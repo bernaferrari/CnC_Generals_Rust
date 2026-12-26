@@ -1,12 +1,14 @@
 use crate::{
     actors::{Actors, Role},
     assets::BridgeAssets,
+    field::{self, Field, Point, SCALE, SEPARATION},
+    rangers::{self, Squad},
     session,
     wire::WireWorld,
 };
 use anyhow::{Context, Result, anyhow, ensure};
 use generals_main::parallel_harness::{HeadlessSkirmish, SharedSkirmishAssets};
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use serde_json::{Value, json};
 use switchback::{Battle, Phase};
 
@@ -36,7 +38,6 @@ const MAPS: [&str; 6] = [
     "BarrenBadlands",
     "Dark Mountain",
 ];
-const SCALE: f32 = 25.0;
 
 pub struct Operation {
     pub sim: HeadlessSkirmish,
@@ -44,6 +45,7 @@ pub struct Operation {
     pub world: WireWorld,
     pub origin: [f32; 2],
     actors: Actors,
+    squads: Vec<Squad>,
 }
 
 impl Operation {
@@ -56,11 +58,8 @@ impl Operation {
         save: &str,
     ) -> Result<Self> {
         ensure!(id < 36 && mode < 3, "Unknown operation");
-        let mut battle = Battle::open(id, mode);
-        if !save.is_empty() {
-            ensure!(battle.restore(save), "Invalid checkpoint")
-        }
-        let map = MAPS[battle.map().biome];
+        let mission = crate::routes::operations().swap_remove(id);
+        let map = MAPS[if id == 0 { 4 } else { mission.biome }];
         let path = format!("Maps/{map}/{map}.map");
         let mut sim = shared
             .start_map(&path, 700 + id as u32)
@@ -70,24 +69,183 @@ impl Operation {
             .map_err(|e| anyhow!("{e}"))?;
         let world = session::build_wire_world(&pf, &path, revision, vec![], assets);
         ensure!(world.heightmap.is_some(), "No retail terrain for {map}");
-        let origin = choose_ground(&sim, &world, id);
-        let actors = Actors::new(&mut sim, &battle, origin, SCALE)?;
+        let field = Field::survey_map(&world, &mission)?;
+        let origin = field.origin;
+        let mut battle = Battle::new(field::formations(mission), mode);
+        let saved: Value = serde_json::from_str(save).unwrap_or(Value::Null);
+        let locations = if let Some(sites) = saved.get("sites") {
+            serde_json::from_value::<Vec<Point>>(sites.clone())
+                .map_err(|_| anyhow!("Invalid checkpoint"))?
+        } else {
+            let mut pts = vec![];
+            for &pad in &battle.map().pads {
+                pts.push(
+                    field
+                        .survey(pad, &pts)
+                        .context("No space for a foundation")?,
+                );
+            }
+            pts
+        };
+        ensure!(
+            locations.len() >= battle.map().pads.len() && locations.len() <= 64,
+            "Invalid checkpoint"
+        );
+        for (i, &point) in locations.iter().enumerate() {
+            let bonus = field.bonus(point).context("Invalid checkpoint")?;
+            ensure!(battle.set_site(i, point, bonus), "Invalid checkpoint");
+        }
+        if !save.is_empty() {
+            let plan = saved.get("plan").and_then(|p| p.as_str()).unwrap_or(save);
+            ensure!(battle.restore(plan), "Invalid checkpoint");
+            for (i, t) in battle.state().plan.towers.iter().enumerate() {
+                ensure!(
+                    t.is_none() || clear(&battle, locations[i], Some(i)),
+                    "Invalid checkpoint"
+                );
+            }
+        }
+        let mut squads = vec![];
+        rangers::sync(&mut squads, &mut battle, &field.roads);
+        for squad in &mut squads {
+            if let Some(point) = saved["rallies"].get(squad.source.to_string()) {
+                let p = serde_json::from_value::<Point>(point.clone())
+                    .map_err(|_| anyhow!("Invalid checkpoint"))?;
+                if p == field.landmarks[0] {
+                    squad.guard(p, true);
+                    continue;
+                }
+                ensure!(
+                    field::nearest(&field.roads, p).2 < 0.01,
+                    "Invalid checkpoint"
+                );
+                squad.order(&field.roads, p, true);
+            }
+        }
+        ensure!(
+            squads.iter().filter(|s| s.guarding).count() <= 1,
+            "Invalid checkpoint"
+        );
+        let actors = Actors::new(&mut sim, &battle, field, &squads)?;
         Ok(Self {
             sim,
             battle,
             actors,
             world,
             origin,
+            squads,
         })
     }
+    pub fn checkpoint(&self) -> String {
+        let plan = self.battle.checkpoint();
+        if plan.is_empty() {
+            return plan;
+        }
+        let mut rallies = json!({});
+        for team in &self.squads {
+            rallies[team.source.to_string()] = json!(team.goal);
+        }
+        json!({"plan":plan,"rallies":rallies,"sites":self.battle.map().pads}).to_string()
+    }
     pub fn sync(&mut self) -> Result<()> {
-        self.actors.sync(&mut self.sim, &self.battle)
+        rangers::sync(&mut self.squads, &mut self.battle, &self.actors.field.roads);
+
+        self.actors.sync(&mut self.sim, &self.battle, &self.squads)
+    }
+    pub fn order(&mut self, cmd: &str, a: usize, b: usize, p: Point) -> bool {
+        let plan = &self.battle.state().plan;
+        if !matches!(plan.phase, Phase::Active | Phase::Plan) {
+            return self.battle.act(cmd, a, b, p);
+        }
+        let field = &self.actors.field;
+        let mut dest = b;
+        if cmd == "guard" {
+            if self.squads.iter().any(|s| s.guarding) {
+                return false;
+            }
+            let Some(team) = self.squads.iter_mut().find(|s| s.source == a) else {
+                return false;
+            };
+            team.guard(field.landmarks[0], plan.phase == Phase::Plan);
+            return true;
+        }
+        if cmd == "rally" {
+            let Some(team) = self.squads.iter_mut().find(|s| s.source == a) else {
+                return false;
+            };
+            if field::nearest(&field.roads, p).2 > 2.2 {
+                return false;
+            }
+            team.order(&field.roads, p, plan.phase == Phase::Plan);
+            return true;
+        }
+        if matches!(cmd, "deploy" | "transfer") {
+            let Some(bonus) = field.bonus(p) else {
+                return false;
+            };
+            if !clear(&self.battle, p, None) {
+                return false;
+            }
+            if cmd == "deploy" && switchback::COST.get(b).is_none_or(|cost| *cost > plan.cash) {
+                return false;
+            }
+            if cmd == "transfer"
+                && (plan.towers.get(a).is_none_or(|t| t.is_none())
+                    || self.battle.state().swap_cd > 0)
+            {
+                return false;
+            }
+            dest = plan
+                .towers
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| t.is_none())
+                .min_by_key(|(i, _)| {
+                    (Vec2::from(self.battle.map().pads[*i]).distance_squared(p.into()) * 100.)
+                        as u32
+                })
+                .map_or(plan.towers.len(), |(i, _)| i);
+            if dest >= 64 || !self.battle.set_site(dest, p, bonus) {
+                return false;
+            }
+            if cmd == "deploy" {
+                return self.battle.act("build", dest, b, p);
+            }
+        }
+        if cmd == "build"
+            && self
+                .battle
+                .map()
+                .pads
+                .get(a)
+                .is_none_or(|&point| !clear(&self.battle, point, None))
+        {
+            return false;
+        }
+        if matches!(cmd, "transfer" | "swap") {
+            if self
+                .battle
+                .map()
+                .pads
+                .get(dest)
+                .is_none_or(|&point| !clear(&self.battle, point, Some(dest)))
+            {
+                return false;
+            }
+            if !self.battle.act("swap", a, dest, p) {
+                return false;
+            }
+            rangers::transfer(&mut self.squads, a, dest);
+            return true;
+        }
+        self.battle.act(cmd, a, b, p)
     }
     pub fn advance(&mut self, steps: u32) -> Result<()> {
         for _ in 0..steps {
             if self.battle.state().plan.phase != Phase::Active {
                 break;
             }
+            rangers::tick(&mut self.squads, &mut self.battle);
             self.battle.advance(1);
             self.sim.advance();
             self.sync()?;
@@ -95,7 +253,9 @@ impl Operation {
         Ok(())
     }
     pub fn start_info(&self) -> Value {
-        json!({"map":self.battle.map(),"origin":self.origin,"scale":SCALE,"world":self.world})
+        let mut info = json!({"map":self.battle.map(),"origin":self.origin,"scale":SCALE,"world":self.world,"landmarks":self.actors.field.landmarks,"sites":self.actors.field.sites,"bonus":field::BONUS,"spacing":SEPARATION,"income":rangers::income(&self.battle)});
+        info["map"]["roads"] = json!(self.actors.field.roads);
+        info
     }
     pub fn snapshot(&mut self) -> Result<Value> {
         let pf = self
@@ -125,6 +285,7 @@ impl Operation {
                     0.,
                     1,
                 ),
+                Role::Ranger(source, k) => ("ranger", source * 3 + k, "AIRngr_SKN", 0, 1., 0., 1),
                 Role::Gate(i) => ("gate", i, "UBUndTunn", 1, 1., 0., 1),
                 Role::Tower(i) => {
                     let t = p.towers[i].as_ref().context("Empty tower pad")?;
@@ -149,18 +310,20 @@ impl Operation {
             };
             let template = match role {
                 Role::Base => "AmericaCommandCenter",
+                Role::Ranger(_, _) => "AmericaInfantryRanger",
                 Role::Gate(_) => "GLATunnelNetworkNoSpawn",
                 Role::Tower(i) => crate::actors::TOWERS[p.towers[i].as_ref().unwrap().kind],
                 Role::Unit(i) => {
                     crate::actors::ENEMIES[state.units.iter().find(|u| u.id == i).unwrap().kind]
                 }
             };
-            let moving = tag == "unit";
-            let firing = tag == "tower"
-                && state
-                    .events
-                    .iter()
-                    .any(|e| e.0 < 6 && e.1 == self.battle.map().pads[index]);
+            let moving = tag == "unit" || tag == "ranger";
+            let firing = (tag == "ranger" && host.status.is_firing_weapon)
+                || tag == "tower"
+                    && state
+                        .events
+                        .iter()
+                        .any(|e| e.0 < 6 && e.1 == self.battle.map().pads[index]);
             if firing {
                 events.push(json!({
                     "kind":"weaponDischarged","objectId":id.0,"targetId":null,
@@ -190,7 +353,7 @@ impl Operation {
                 "healthCurrent":hp*100.,"healthMax":100,"healthFraction":hp,"selected":false,
                 "selectionRadius":if moving{10}else{22},"selectionFlashRemaining":0,"selectionFlashColor":null,
                 "veterancy":(["rookie","rookie","veteran","elite"][level as usize]),
-                "objectType":if moving{"vehicle"}else{"structure"},"buildingType":null,
+                "objectType":if tag=="ranger"{"infantry"}else if moving{"vehicle"}else{"structure"},"buildingType":null,
                 "isUnit":moving,"isStructure":!moving,"underConstruction":false,"constructionPercent":100,
                 "maxHeightAbovePosition":if moving{18}else{36},"destroyed":false,"moving":moving&&host.status.moving,"attacking":firing,
                 "isFiringWeapon":firing,"bodyDamageState":if hp<0.25{2}else if hp<0.55{1}else{0},
@@ -209,11 +372,7 @@ impl Operation {
             }
             let [x, z] = event.2;
             let mut point = Vec3::new(self.origin[0] + x * SCALE, 0., self.origin[1] + z * SCALE);
-            point.y = self
-                .sim
-                .logic()
-                .terrain_height_at(point)
-                .unwrap_or_default();
+            point.y = self.actors.field.at(Vec2::new(x, z));
             blasts.push(
                 json!({"id":tick as u64*1024+blasts.len() as u64,"center":point.to_array(),
                 "radius":if event.0==6{15.}else{event.3*SCALE},"spawnFrame":tick}),
@@ -239,45 +398,15 @@ impl Operation {
             .collect();
         let state: Value = serde_json::from_str(&self.battle.frame())?;
         Ok(
-            json!({"frame":frame,"state":state,"shop":shop,"rating":self.battle.rating(),"save":self.battle.checkpoint()}),
+            json!({"frame":frame,"state":state,"shop":shop,"rating":self.battle.rating(),"save":self.checkpoint(),"pads":self.battle.map().pads,"squads":self.squads}),
         )
     }
 }
 
-// Select a reasonably level patch within each map's authored playable area.
-// Keep all roads at full scale and avoid large elevation changes under buildings.
-fn choose_ground(sim: &HeadlessSkirmish, world: &WireWorld, id: usize) -> [f32; 2] {
-    if id == 0 {
-        return [1091. - 16. * SCALE, 634. - 9. * SCALE];
-    }
-    let width = 32. * SCALE;
-    let height = 18. * SCALE;
-    let mut best = (f32::MAX, [world.world_min[0], world.world_min[2]]);
-    for i in 0..=12 {
-        for j in 0..=12 {
-            let ox = world.world_min[0]
-                + 50.
-                + (world.world_max[0] - world.world_min[0] - width - 100.) * i as f32 / 12.;
-            let oz = world.world_min[2]
-                + 50.
-                + (world.world_max[2] - world.world_min[2] - height - 100.) * j as f32 / 12.;
-            let mut low = f32::MAX;
-            let mut high = f32::MIN;
-            for x in 0..=12 {
-                for z in 0..=8 {
-                    let p = Vec3::new(ox + width * x as f32 / 12., 0., oz + height * z as f32 / 8.);
-                    let y = sim.logic().terrain_height_at(p).unwrap_or_default();
-                    low = low.min(y);
-                    high = high.max(y);
-                }
-            }
-            let penalty = if low <= 0. { 500. } else { 0. };
-            let score =
-                (high - low) + penalty + ((i * 57 + j * 311 + id * 173) % 257) as f32 * 0.025;
-            if score < best.0 {
-                best = (score, [ox, oz]);
-            }
-        }
-    }
-    best.1
+fn clear(battle: &Battle, p: Point, except: Option<usize>) -> bool {
+    battle.state().plan.towers.iter().enumerate().all(|(i, t)| {
+        Some(i) == except
+            || t.is_none()
+            || Vec2::from(p).distance(battle.map().pads[i].into()) >= SEPARATION
+    })
 }

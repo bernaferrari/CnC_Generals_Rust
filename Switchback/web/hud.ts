@@ -11,7 +11,7 @@ export const text = (id: string, value: string | number) => {
 function control(op: string, label: string, symbol: SymbolName) {
   return `<button class="square" data-op="${op}" aria-label="${label}" title="${label}" id="${op}">${icon(symbol, 22)}</button>`
 }
-function ability(op: string, label: string, key: string, symbol: SymbolName) {
+export function ability(op: string, label: string, key: string, symbol: SymbolName) {
   return `<button id="${op}" data-op="${op}" class="ability" aria-label="${label}">
     <span class="skill-icon">${icon(symbol, 30)}<em id="${op}cd"></em></span>
     <span>${label}</span><kbd>${key}</kbd></button>`
@@ -24,6 +24,7 @@ export function hud(
   prices: number[],
   weapons = guns,
   title = 'Switchback',
+  extraAbilities = '',
 ) {
   el('hud').innerHTML = `
   <header id="header">
@@ -53,7 +54,7 @@ export function hud(
     <div id="hint"></div>
     <div class="plate skills">
       ${ability('swap', 'Swap', 'Q', 'ArrowLeftRight')}
-      ${ability('strike', 'Strike', 'E', 'Crosshair')}
+      ${ability('strike', 'Strike', 'E', 'Crosshair')}${extraAbilities}
     </div>
     <div class="plate rack">
       ${weapons
@@ -116,7 +117,7 @@ export interface PriceBook {
   radius(pad: number): number
 }
 
-export function toolbox(battle: PriceBook, s: Frame, pad: number, weapons = guns) {
+export function toolbox(battle: PriceBook, s: Frame, pad: number, weapons = guns, actions = '') {
   const t = s.towers[pad]
   if (!t) return ''
   const [name, desc, a, ad, b, bd] = weapons[t.kind]
@@ -131,6 +132,6 @@ export function toolbox(battle: PriceBook, s: Frame, pad: number, weapons = guns
     <small>Level ${t.level} · ${t.kills} kills · Range ${battle.radius(pad).toFixed(1)}</small><h2>${t.branch ? [a, b][t.branch - 1] : name}</h2>
     <p>${t.branch ? [ad, bd][t.branch - 1] : desc}</p>
     ${t.level === 1 ? choice(0, 'Upgrade', '+85% power and more range') : t.level === 2 ? choice(1, a, ad) + choice(2, b, bd) : ''}
-    <div class="row"><button data-op="target" title="Cycle target priority">${icon('Target', 16)}${priorities[t.priority]}</button>
+    ${actions}<div class="row"><button data-op="target" title="Cycle target priority">${icon('Target', 16)}${priorities[t.priority]}</button>
     <button data-op="sell">Sell ${icon('Coins', 14)}${battle.refund(pad)}</button></div></section>`
 }

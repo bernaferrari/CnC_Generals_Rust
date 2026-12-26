@@ -66,7 +66,7 @@ impl Host {
     }
     fn route(&mut self, path: &str, body: &[u8]) -> Result<Reply> {
         match path {
-            "/api/catalog" => Ok(reply("application/json", switchback::atlas())),
+            "/api/catalog" => Ok(reply("application/json", crate::routes::catalog())),
             "/api/open" => {
                 let args: Open = serde_json::from_slice(body)?;
                 let mut op = Operation::new(
@@ -95,7 +95,7 @@ impl Host {
                     .as_mut()
                     .ok_or_else(|| anyhow!("No active mission"))?;
                 let accepted = if let Some((cmd, a, b, x, z)) = request.order {
-                    let ok = op.battle.order(&cmd, a, b, x, z);
+                    let ok = op.order(&cmd, a, b, [x, z]);
                     if ok {
                         op.sync()?
                     }

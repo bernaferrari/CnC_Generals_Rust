@@ -6,13 +6,16 @@ import '../../Switchback/web/style.css'
 import './command.css'
 import { Radio } from '../../Switchback/web/audio'
 import { Progress } from '../../Switchback/web/progress'
-import { el, hud, text, toolbox, updateHud } from '../../Switchback/web/hud'
+import { ability, el, hud, text, toolbox, updateHud } from '../../Switchback/web/hud'
 import * as panels from '../../Switchback/web/panels'
 import { icon } from '../../Switchback/web/catalog'
 import type { Aim, Mission, Point } from '../../Switchback/web/types'
+import { FieldOrders } from './fieldOrders'
 import { Stage } from './stage'
 import { Effects } from './effects'
 import {
+  approach,
+  traffic,
   briefing,
   pics,
   request,
@@ -44,12 +47,14 @@ async function run() {
   const canvas = el<HTMLCanvasElement>('game')
   const stage = await Stage.create(canvas, el('engine'))
   const fx = new Effects(el('paint'), stage)
-  let current: Update, map: Mission
+  let current: Update, map: Mission, field: FieldOrders, bonus: number, derrick: Point
+  let income = 1
   let speed = 1,
     focus = -1,
     gun = -1,
     hover = -1,
     swap = -1,
+    rally = 0,
     tool = '',
     pointer: Point | null = null
   let region = 0,
@@ -97,9 +102,17 @@ async function run() {
     map.brief = briefing(map)
     store.set('last', mission + '.' + variant)
     store.set(key, current.save)
-    hud(map, variant, pics, prices, towers, 'Generals Defense')
+    hud(map, variant, pics, prices, towers, 'Generals Defense', ability('rally', 'Rally', 'R', 'Flag'))
+    income = data.income
+    derrick = data.landmarks[0]
+    el('hud').insertAdjacentHTML(
+      'afterbegin',
+      `<button id="oil" data-op="oil" title="Guard the derrick to earn +${income} per kill">${icon('Coins', 15)}<span id="oil-label"></span></button>`,
+    )
     el('header').title = data.world.mapName
-    stage.load(data.world, map, data.origin, data.scale)
+    stage.load(data.world, map, data.origin, data.scale, data.sites, data.landmarks)
+    field = new FieldOrders(stage, map, data.sites, data.spacing)
+    bonus = Number(data.bonus.toFixed(2))
     fx.reset(map)
     stack.length = 0
     pointer = null
@@ -120,12 +133,33 @@ async function run() {
       innerHeight - el('dock').getBoundingClientRect().top + 12,
     )
     fx.resize()
-    Array.from(el('sites').children).forEach((button, i) => {
-      const [x, y] = stage.project(map.pads[i])
-      Object.assign((button as HTMLElement).style, { left: x + 'px', top: y + 'px' })
+    const [east, south] = stage.project(derrick, 2.65)
+    Object.assign(el('oil').style, {
+      left: east + 'px',
+      top: Math.max(south, el('header').getBoundingClientRect().bottom + 17) + 'px',
     })
+    positionSites()
     positionMenu()
     dirty = true
+  }
+  function positionSites() {
+    field.survey(current.state)
+    const root = el('sites')
+    while (root.children.length < map.pads.length) {
+      const i = root.children.length
+      root.insertAdjacentHTML(
+        'beforeend',
+        `<button aria-label="Pad ${i + 1}" data-op="pad" data-i="${i}"></button>`,
+      )
+    }
+    Array.from(el('sites').children).forEach((button, i) => {
+      const [x, y] = stage.project(map.pads[i])
+      const available =
+        current.state.towers[i] ||
+        field.open.some((site) => site.point[0] === map.pads[i][0] && site.point[1] === map.pads[i][1])
+      ;(button as HTMLButtonElement).disabled = !available
+      Object.assign((button as HTMLElement).style, { left: x + 'px', top: y + 'px' })
+    })
   }
   function positionMenu() {
     if (!current.state.towers[focus]) return
@@ -167,9 +201,24 @@ async function run() {
         break
       case 'intel':
         root.innerHTML = panels.intel(map, s, pics, units)
+        if (map.roads.length > 1)
+          root.querySelectorAll('.convoy').forEach((row, i) => {
+            const signature = traffic(map, s.wave + i)
+              .map((n, lane) => (n ? approach(map, lane) + ' × ' + n : ''))
+              .filter(Boolean)
+              .join('   ·   ')
+            row.insertAdjacentHTML('beforebegin', '<small class="routes">' + signature + '</small>')
+          })
         break
       case 'guide':
-        root.innerHTML = panels.manual(pics, towers, units)
+        root.innerHTML = panels.manual(pics, towers, units, {
+          title: 'Generals Defense',
+          build: `Select a defense and place it on level ground. Gold dots mark high ground (+${bonus} range), green dots mark low ground.</p>
+          <p><b>Rally</b> &nbsp; HQ and each Fire Base supply three Rangers. Select the soldiers or press R to cycle squads, then click the road. They hold up to three vehicles under your guns. Armor wears them down faster. Overlords only slow. Spent squads regroup for eight seconds.</p>
+          <p><b>Oil</b> &nbsp; Assign one squad to the derrick for +${income} credits per kill. They stop firing while on guard. Select the derrick again to return them to the road.</p>
+          <p><b>Manage</b>`,
+          keys: 'R rally · ',
+        })
         break
       case 'licenses':
         root.innerHTML = panels.licenses(el('notices').innerHTML)
@@ -190,27 +239,58 @@ async function run() {
     previous = performance.now()
     dirty = true
   }
+  function oilHover(cursor: Point | null) {
+    if (!cursor) return false
+    const [x, top] = stage.project(derrick, 2.4)
+    const [, bottom] = stage.project(derrick)
+    return Math.abs(cursor[0] - x) < 21 && cursor[1] > top - 6 && cursor[1] < bottom + 8
+  }
   function refresh() {
     const s = current.state
     updateHud(map, s, prices, gun, tool, speed)
     el('sound').innerHTML = icon(radio.enabled ? 'Volume2' : 'VolumeX', 22)
     el('sound').setAttribute('aria-pressed', String(radio.enabled))
+    const guard = current.squads.find((team) => team.guarding)
+    el('oil').hidden =
+      gun >= 0 || (!!tool && tool !== 'rally') || (s.phase === 'Active' && !tool && !guard)
+    el('oil').classList.toggle('owned', !!guard && !guard.walking)
+    text(
+      'oil-label',
+      guard ? (guard.walking ? 'En route' : '+' + income + ' / kill') : 'Guard +' + income,
+    )
+    el('rally').classList.toggle('on', tool === 'rally')
     let hint = ''
     if (tool === 'strike') hint = 'Designate a target on the road'
+    else if (tool === 'rally')
+      hint =
+        (rally ? 'Fire Base' : 'HQ') +
+        '  /  Hold a road or guard the derrick' +
+        (current.squads.length > 1 ? '  ·  R cycles squads' : '')
     else if (tool === 'swap')
-      hint = swap < 0 ? 'Select a defense to move' : 'Choose a second site to transfer or swap'
-    else if (gun >= 0) hint = towers[gun][0] + '  /  Choose a build site'
+      hint =
+        swap < 0 ? 'Select a defense to move' : 'Click open ground to move or another defense to swap'
+    else if (gun >= 0)
+      hint = towers[gun][0] + '  /  Gold high ground +' + bonus + ' range  ·  Green low ground'
     else if (focus >= 0 && !s.towers[focus]) hint = 'Site secured  /  Choose a defense'
     else if (focus < 0 && !s.towers.some(Boolean))
-      hint = map.id ? map.brief : 'Choose a defense and deploy it on a + site'
+      hint = map.id ? map.brief : 'Cover the north road first  ·  R to move Rangers'
     else if (focus < 0 && s.phase === 'Plan') hint = 'Next convoy  /  ' + map.waves[s.wave].name
     else if (s.phase === 'Active' && map.id === 0 && s.wave === 0 && !s.swaps)
       hint = 'Swap two defenses to double their fire rate for 4 seconds'
     text('hint', hint)
-    const html = toolbox(quote, s, focus, towers)
+    const actions =
+      s.towers[focus]?.kind === 1
+        ? `<div class="row"><button data-op="team" data-i="${focus + 1}">${icon('Flag', 17)} Rally Rangers</button></div>`
+        : ''
+    const html = toolbox(quote, s, focus, towers, actions)
     if (el('toolbox').innerHTML !== html) el('toolbox').innerHTML = html
     positionMenu()
-    canvas.style.cursor = tool === 'strike' ? 'crosshair' : hover >= 0 ? 'pointer' : 'default'
+    canvas.style.cursor =
+      tool || gun >= 0
+        ? 'crosshair'
+        : hover >= 0 || (pointer && (oilHover(pointer) || field.squad(pointer, current.squads)))
+          ? 'pointer'
+          : 'default'
     dirty = true
   }
   function reset() {
@@ -229,15 +309,20 @@ async function run() {
     clock -= steps
     waiting = true
     const stamp = session
+    const squadsBefore = current.squads
     const before = current.state
     const update = await request<Update>('turn', { revision: current.frame.worldRevision, steps, order })
     if (stamp !== session) return
     current = update
+    if (order && update.accepted) {
+      map.pads = update.pads
+      positionSites()
+    }
     waiting = false
     const s = current.state
     if (update.accepted === false) notify('Order unavailable')
     else if (order) {
-      if (['build', 'upgrade'].includes(order[0])) radio.build()
+      if (['deploy', 'build', 'upgrade'].includes(order[0])) radio.build()
       if (['start', 'pick'].includes(order[0])) radio.launch()
     }
     radio.events(s.events)
@@ -253,7 +338,13 @@ async function run() {
         stack.length = 0
         show('')
       }
-    } else if (order || s.cash !== before.cash || s.life !== before.life) refresh()
+    } else if (
+      order ||
+      s.cash !== before.cash ||
+      s.life !== before.life ||
+      squadsBefore.some((t, i) => t.guarding && t.walking !== current.squads[i]?.walking)
+    )
+      refresh()
     else updateHud(map, s, prices, gun, tool, speed)
     if (orders.length) await pump()
   }
@@ -392,6 +483,28 @@ async function run() {
       case 'pad':
         site(i)
         break
+      case 'oil': {
+        const onDuty = current.squads.find((team) => team.guarding)
+        if (onDuty) {
+          act('team', onDuty.source)
+          break
+        }
+        send('guard', tool === 'rally' ? rally : s.towers[focus]?.kind === 1 ? focus + 1 : 0)
+        reset()
+        notify(`Derrick guard  ·  +${income} per kill on arrival`)
+        break
+      }
+      case 'team':
+      case 'rally': {
+        const teams = current.squads
+        const next =
+          tool === 'rally' ? (teams.findIndex((t) => t.source === rally) + 1) % teams.length : 0
+        rally = op === 'team' ? i : s.towers[focus]?.kind === 1 ? focus + 1 : teams[next].source
+        reset()
+        tool = 'rally'
+        refresh()
+        break
+      }
       case 'swap':
       case 'strike': {
         if (tool === op) {
@@ -442,9 +555,14 @@ async function run() {
   window.addEventListener('resize', resize)
   canvas.addEventListener('pointermove', (e) => {
     if (screen || loading) return
-    if (tool === 'strike') pointer = stage.ground(e.clientX, e.clientY)
+    pointer = [e.clientX, e.clientY]
     hover = stage.pick(e.clientX, e.clientY, current.state)
-    canvas.style.cursor = tool === 'strike' ? 'crosshair' : hover >= 0 ? 'pointer' : 'default'
+    canvas.style.cursor =
+      tool || gun >= 0
+        ? 'crosshair'
+        : hover >= 0 || (pointer && (oilHover(pointer) || field.squad(pointer, current.squads)))
+          ? 'pointer'
+          : 'default'
   })
   canvas.addEventListener('pointerleave', () => {
     pointer = null
@@ -453,10 +571,29 @@ async function run() {
   canvas.addEventListener('click', (e) => {
     if (screen || loading) return
     radio.unlock()
+    pointer = [e.clientX, e.clientY]
+    const picked = stage.pick(...pointer, current.state)
     if (tool === 'strike') {
-      send('strike', 0, 0, stage.ground(e.clientX, e.clientY))
+      send('strike', 0, 0, stage.ground(...pointer))
       reset()
-    } else site(stage.pick(e.clientX, e.clientY, current.state))
+    } else if (gun < 0 && (!tool || tool === 'rally') && oilHover(pointer) && picked < 0) {
+      act('oil')
+    } else if (tool === 'rally') {
+      const target = field.road(pointer)
+      if (!target) return notify('Choose a position on the road')
+      send('rally', rally, 0, target)
+      reset()
+    } else if (gun >= 0 || (swap >= 0 && picked < 0)) {
+      const spot = field.closest(pointer)
+      if (!spot) return notify('Choose clear, level ground off the road')
+      if (gun >= 0) send('deploy', 0, gun, spot.point)
+      else send('transfer', swap, 0, spot.point)
+      reset()
+    } else {
+      const team = !tool && field.squad(pointer, current.squads)
+      if (team && picked < 0) act('team', team.source)
+      else site(picked)
+    }
   })
   document.addEventListener('click', (e) => {
     const node = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-op]')
@@ -479,7 +616,9 @@ async function run() {
       else if (!screen) act(current.state.phase === 'Active' ? 'pause' : 'start')
     } else if (!screen) {
       if (/^[1-6]$/.test(key)) act('gun', +key - 1)
-      const op = ({ q: 'swap', e: 'strike', i: 'intel', f: 'speed' } as Record<string, string>)[key]
+      const op = (
+        { q: 'swap', r: 'rally', e: 'strike', i: 'intel', f: 'speed' } as Record<string, string>
+      )[key]
       if (op) act(op)
     }
   })
@@ -496,22 +635,42 @@ async function run() {
     const s = current.state
     if (s.phase === 'Active' && !screen) clock = Math.min(30, clock + dt * speed * 30)
     pump().catch(fail)
-    const pad = tool === 'strike' ? -1 : focus >= 0 ? focus : hover
+    const placing = gun >= 0 || swap >= 0
+    const spot = placing && (swap < 0 || hover < 0) ? field.closest(pointer) : undefined
+    const pad = tool === 'strike' || tool === 'rally' || gun >= 0 ? -1 : focus >= 0 ? focus : hover
+    const moving = s.towers[swap]
+    const preview = moving?.kind ?? gun
     const radius =
       tool === 'strike'
         ? s.mods.includes(8)
           ? 4
           : 3.1
-        : pad < 0
-          ? 0
+        : spot
+          ? ranges[preview] +
+            (s.mods.includes(1) ? 0.75 : 0) +
+            spot.bonus +
+            0.32 * ((moving?.level ?? 1) - 1)
           : s.towers[pad]
             ? quote.radius(pad)
-            : gun < 0
-              ? 0
-              : ranges[gun] + (s.mods.includes(1) ? 0.75 : 0)
-    const aim: Aim = { pad, preview: gun, radius, swap, strike: tool === 'strike' ? pointer : null }
+            : 0
+    const aim: Aim & { site?: Point } = {
+      pad,
+      preview,
+      radius,
+      swap,
+      site: spot?.point,
+      strike: tool === 'strike' && pointer ? stage.ground(...pointer) : null,
+    }
     stage.draw(current.frame, s, aim, dt, speed)
     fx.draw(s, aim, dt)
+    fx.orders(
+      current.squads,
+      tool === 'rally' ? rally : -1,
+      tool === 'rally' ? (oilHover(pointer) ? derrick : field.road(pointer)) : null,
+      placing ? field.open : [],
+      spot,
+      radius,
+    )
     dirty = false
   }
   requestAnimationFrame(animate)

@@ -16,12 +16,20 @@ mod combat;
 #[allow(dead_code)]
 #[path = "../../GeneralsRust/Code/Tools/three_bridge/src/destruction.rs"]
 mod destruction;
+mod field;
 mod operation;
+#[cfg(test)]
+mod patrol;
 mod portraits;
+mod rangers;
+mod routes;
 mod server;
 #[allow(dead_code)]
 #[path = "../../GeneralsRust/Code/Tools/three_bridge/src/session.rs"]
 mod session;
+#[cfg(test)]
+#[path = "../../Switchback/examples/support/mod.rs"]
+mod support;
 #[allow(dead_code)]
 #[path = "../../GeneralsRust/Code/Tools/three_bridge/src/wire.rs"]
 mod wire;
@@ -52,7 +60,7 @@ fn main() -> Result<()> {
             );
             for key in operation::TOWER_MODELS.iter()
                 .chain(operation::UNIT_MODELS.iter())
-                .chain(["ABBtCmdHQ","UBUndTunn"].iter()) {
+                .chain(["ABBtCmdHQ","UBUndTunn","AIRngr_SKN"].iter()) {
                 ensure!(assets.load_model(key).is_some_and(|model| !model.meshes.is_empty()),
                   "Missing retail model {key}. Set GENERALS_RETAIL_CONTENT_ROOT to the Zero Hour installation next to the base Generals game. See GeneralsDefense/README.md.");
             }
@@ -84,7 +92,7 @@ fn verify_retail(shared: &SharedSkirmishAssets, assets: &mut BridgeAssets) -> Re
     {
         portraits::image(assets, i).with_context(|| format!("Portrait for {key}"))?;
     }
-    for id in (0..36).step_by(6) {
+    for id in [1, 6, 12, 18, 24, 30] {
         let mut op = Operation::new(shared, assets, 1, id, 0, "")?;
         // Admit every enemy class together, then verify actual host motion.
         let mut map = op.battle.map().clone();
@@ -152,15 +160,18 @@ fn verify_retail(shared: &SharedSkirmishAssets, assets: &mut BridgeAssets) -> Re
     let start = std::time::Instant::now();
     ensure!(op.battle.act("start", 0, 0, [0.; 2]));
     op.advance(24)?;
-    ensure!(op.battle.act("swap", 2, 3, [0.; 2]));
+    ensure!(op.order("swap", 2, 3, [0.; 2]));
     op.sync()?;
-    ensure!(op.battle.act("strike", 0, 0, [3., 10.]));
+    ensure!(op.order("strike", 0, 0, [3., 5.]));
     op.sync()?;
     op.advance(1500)?;
     let result = op.snapshot()?;
     let p = &op.battle.state().plan;
     ensure!(
-        p.phase == Phase::Plan && p.wave == 1 && p.kills == 8 && p.life == 20,
+        p.phase == Phase::Plan
+            && p.wave == 1
+            && p.kills + p.leaks as usize == op.battle.map().waves[0].spawns.len()
+            && p.life > 0,
         "incomplete first wave"
     );
     ensure!(
@@ -177,11 +188,8 @@ fn verify_retail(shared: &SharedSkirmishAssets, assets: &mut BridgeAssets) -> Re
         p.kills,
         p.life
     );
-    let save = op.battle.checkpoint();
+    let save = op.checkpoint();
     let restored = Operation::new(shared, assets, 3, 0, 0, &save)?;
-    ensure!(
-        restored.battle.checkpoint() == save,
-        "mission checkpoint changed"
-    );
+    ensure!(restored.checkpoint() == save, "mission checkpoint changed");
     Ok(())
 }

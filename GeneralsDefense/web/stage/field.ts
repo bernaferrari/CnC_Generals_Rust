@@ -5,6 +5,7 @@ import type {
   WireWorld,
   WireWorldProp,
 } from '../../../GeneralsThree/src/protocol/types'
+import type { Site } from '../operation'
 import type { Battlefield, Point } from '../../../Switchback/web/types'
 
 type Ground = (point: Point) => Point
@@ -38,7 +39,7 @@ function roads(map: Battlefield, ground: Ground, scale: number, snow: boolean) {
         textureName: snow ? 'TRDirtRoad5.tga' : 'TRDirtRoad4.tga',
         from: [x, 0, z],
         to: [u, 0, v],
-        width: scale * 1.72,
+        width: scale * 3.64,
         widthInTexture: 0.95,
         roadTypeId: 53,
         startIsAngled: false,
@@ -52,7 +53,14 @@ function roads(map: Battlefield, ground: Ground, scale: number, snow: boolean) {
   return segments
 }
 
-function scenery(map: Battlefield, ground: Ground, scale: number, snow: boolean) {
+function scenery(
+  landmarks: Point[],
+  sites: Site[],
+  map: Battlefield,
+  ground: Ground,
+  scale: number,
+  snow: boolean,
+) {
   const props: WireWorldProp[] = []
   let seed = 9371 + 7351 * map.id
   function random() {
@@ -64,7 +72,7 @@ function scenery(map: Battlefield, ground: Ground, scale: number, snow: boolean)
   const tree2 = snow ? 'PTPine01_s' : desert ? 'PTXPALM02' : 'PTDogwod03'
   const bush = snow ? 'PTBush12' : 'PTBush01'
   const town = snow ? 'CBGPub02' : desert ? 'CBMogdis02' : 'CBIndWhs01'
-  const occupied: [number, number, number][] = map.pads.map(([x, z]) => [x, z, 1.47])
+  const occupied: [number, number, number][] = sites.map(([x, z]) => [x, z, 0.82])
   for (const lane of map.roads) occupied.push([...lane[0], 1.45])
   occupied.push([...map.roads[0].at(-1)!, 2.3])
   function scatter(
@@ -75,12 +83,16 @@ function scenery(map: Battlefield, ground: Ground, scale: number, snow: boolean)
     radius: number,
     angle: number,
     foliage = false,
+    sink = 0,
+    reserved = false,
   ) {
-    if (occupied.some(([a, b, r]) => Math.hypot(x - a, z - b) < r + radius)) return false
+    if (!reserved && occupied.some(([a, b, r]) => Math.hypot(x - a, z - b) < r + radius)) return false
     if (
+      !reserved &&
       map.roads.some(
         (lane) =>
-          clearance([x, z], lane) < 0.91 + radius || (x < 1.5 && Math.abs(z - lane[0][1]) < 1 + radius),
+          clearance([x, z], lane) < 1.64 + radius ||
+          (x < 1.5 && Math.abs(z - lane[0][1]) < 1.64 + radius),
       )
     )
       return false
@@ -91,12 +103,37 @@ function scenery(map: Battlefield, ground: Ground, scale: number, snow: boolean)
     props.push({
       templateName: key,
       modelKey: key,
-      position: [east, 0, south],
+      position: [east, -sink, south],
       orientation: angle,
       scale: (size * scale) / 25,
       isTree: foliage,
     })
     return true
+  }
+
+  // The server reserves the same clearings in the construction survey.
+  // The largest site occupies a terrace overlooking the battlefield.
+  for (const [i, [x, z]] of landmarks.entries()) {
+    const key = ['ZBODerrick', town, 'PMTOWER2', town, 'PMTent'][i]
+    const yaw = 0.15 + random() * 0.45
+    const size = key === 'CBIndWhs01' ? 0.34 : key === town ? 0.64 : i === 0 ? 1.05 : 0.83
+    scatter(key, x, z, size, i === 0 ? 0.86 : 0.64, yaw, false, 1.8, true)
+    for (let k = 0; k < 9; k++) {
+      const angle = yaw + k * 2.4
+      const r = i === 0 ? 1.18 : 0.91
+      const model = k === 0 ? tree : k === 1 ? 'PMTent' : k % 2 === 0 ? 'PMUNCrate' : bush
+      const shrub = model === tree || model === bush
+      scatter(
+        model,
+        x + Math.cos(angle) * r,
+        z + Math.sin(angle) * r,
+        shrub ? 0.8 : 0.72,
+        0.21,
+        yaw,
+        shrub,
+        0.8,
+      )
+    }
   }
 
   // A refinery, two villages and a supply depot frame the playable area.
@@ -110,7 +147,7 @@ function scenery(map: Battlefield, ground: Ground, scale: number, snow: boolean)
     [11.5, 19.2],
   ]
   for (const [i, [cx, cz]] of villages.entries()) {
-    const landmark = ['ZBODerrick', town, town, 'PMTOWER2', town, 'ZBODerrick'][i]
+    const landmark = [town, town, town, 'PMTOWER2', town, 'PMTent'][i]
     const yaw = random() * 0.65 - 0.3
     for (let n = 0; n < 7; n++) {
       if (scatter(landmark, cx + random() * 2.8 - 1.4, cz + random() * 2.2 - 1.1, 0.87, 1.55, yaw)) break
@@ -124,7 +161,22 @@ function scenery(map: Battlefield, ground: Ground, scale: number, snow: boolean)
     }
   }
 
-  // Make organic, asymmetric groups. Keep the entrance, sockets and lanes
+  // Rock faces and low brush cluster around the base of the cut. Embed
+  // their downhill edges in the slope, leaving room for road traffic.
+  for (let i = 0; i < 160; i++) {
+    const x = random() * 34 - 1,
+      z = random() * 20 - 1
+    const d = Math.min(...map.roads.map((road) => clearance([x, z], road)))
+    if (d < 2.02 || d > 3.9 || Math.sin(x * 1.2 - z * 0.38 + map.id) < -0.45) continue
+    const scale = 0.68 + random() * 0.63
+    const rock = random() < 0.5 ? 'PMRocks09' : 'PMBoulders'
+    if (scatter(rock, x, z, scale, 0.38 * scale, random() * 6.28, false, scale * 4)) {
+      scatter('PMRocks06', x + 0.55, z - 0.27, 0.81, 0.2, random() * 6.28, false, 1.3)
+      scatter(bush, x - 0.45, z + 0.48, 0.81, 0.21, random() * 6.28, true)
+    }
+  }
+
+  // Make organic, asymmetric groups. Keep the entrance, foundations and lanes
   // clear even when a mission changes the ground plan underneath us.
   for (let i = 0; i < 115; i++) {
     const x = random() * 44 - 6,
@@ -150,6 +202,8 @@ export function battlefield(
   map: Battlefield,
   origin: Point,
   scale: number,
+  sites: Site[],
+  landmarks: Point[],
 ): WireWorld {
   const ground: Ground = ([x, z]) => [origin[0] + x * scale, origin[1] + z * scale]
   return {
@@ -162,7 +216,7 @@ export function battlefield(
         : tile,
     ),
     roadSegments: roads(map, ground, scale, world.isSnow),
-    props: scenery(map, ground, scale, world.isSnow),
+    props: scenery(landmarks, sites, map, ground, scale, world.isSnow),
     bridgeSegments: [],
     authoredScorches: [],
   }

@@ -34,6 +34,7 @@ test('Copper Bend can be won on a restored retail skirmish', async ({ request })
 
   await turn('build', 2, 0)
   await turn('build', 3, 3)
+  await turn('build', 5, 1)
   let shots = 0
   for (let wave = 0; wave < 6; wave++) {
     expect(current.state.wave).toBe(wave)
@@ -43,7 +44,7 @@ test('Copper Bend can be won on a restored retail skirmish', async ({ request })
       shots += current.frame.events.filter((event) => event.kind === 'weaponDischarged').length
     }
     expect(current.state.units).toHaveLength(0)
-    expect(current.state.life).toBe(20)
+    expect(current.state.life, `Integrity after wave ${wave + 1}`).toBe(20)
     if (wave === 0) await turn('upgrade', 2)
     if (wave === 1) await turn('upgrade', 2, 1)
     if (wave === 2) {
@@ -55,11 +56,73 @@ test('Copper Bend can be won on a restored retail skirmish', async ({ request })
       const stale = await request.post('/api/turn', { data: { revision: staleRevision, steps: 1 } })
       expect(stale.status()).toBe(400)
       await turn('pick', current.state.choices[0])
+      await turn('build', 8, 0)
+      await turn('upgrade', 8)
     }
     if (wave === 3) await turn('upgrade', 3)
-    if (wave === 4) await turn('build', 5, 0)
+    if (wave === 4) await turn('upgrade', 8, 1)
   }
   expect(shots).toBeGreaterThan(20)
-  expect(current.state).toMatchObject({ phase: 'Won', kills: 83, leaks: 0 })
+  expect(current.state).toMatchObject({ phase: 'Won', kills: 155, leaks: 0 })
   expect(current.rating).toBe(3)
+})
+
+test('free construction, high ground and Ranger orders survive a planning checkpoint', async ({
+  request,
+}) => {
+  async function open(save = ''): Promise<Start> {
+    const response = await request.post('/api/open', { data: { mission: 0, mode: 0, save } })
+    expect(response.ok()).toBeTruthy()
+    const data = await response.json()
+    await response.dispose()
+    return data
+  }
+  const { map, sites, spacing, bonus, update } = await open()
+  let frame = update
+  async function order(op: string, a: number, b: number, [x, z]: number[], accepted = true, steps = 0) {
+    const res = await request.post('/api/turn', {
+      data: { revision: frame.frame.worldRevision, order: [op, a, b, x, z], steps },
+    })
+    expect(res.ok()).toBeTruthy()
+    frame = await res.json()
+    await res.dispose()
+    expect(frame.accepted).toBe(accepted)
+  }
+  const free = sites.filter(([x, z]) => !map.pads.some(([u, v]) => x === u && z === v))
+  expect(free.length).toBeGreaterThan(100)
+  const ridge = free.find((site) => site[2] > 0)!
+  const flat = free.find(([x, z, h]) => !h && Math.hypot(x - ridge[0], z - ridge[1]) > spacing)!
+  await order('deploy', 0, 1, map.roads[0][1], false)
+  await order('deploy', 0, 1, ridge)
+  const base = frame.state.towers.findIndex(Boolean)
+  const high = frame.shop[base][2]
+  expect(
+    frame.frame.objects.filter((actor) => actor.templateName === 'AmericaInfantryRanger'),
+  ).toHaveLength(6)
+  await order('deploy', 0, 0, ridge, false)
+  await order('rally', base + 1, 0, [-10, -10], false)
+  await order('rally', base + 1, 0, [17, 8])
+  await order('transfer', base, 0, flat)
+  const moved = frame.state.towers.findIndex(Boolean)
+  expect(high - frame.shop[moved][2]).toBeCloseTo(bonus)
+  expect(frame.pads[moved]).toEqual(flat.slice(0, 2))
+  expect(frame.squads[1]).toMatchObject({ source: moved + 1, position: [17, 8] })
+  await order('guard', 0, 0, [0, 0])
+  await order('guard', moved + 1, 0, [0, 0], false)
+  expect(frame.squads[0].guarding).toBe(true)
+  const saved = frame
+  frame = (await open(frame.save)).update
+  expect(frame.squads).toEqual(saved.squads)
+  expect(frame.pads).toEqual(saved.pads)
+  await order('start', 0, 0, [0, 0], true, 2)
+  const [a, b] = frame.state.units
+  expect(Math.abs(a.pos[1] - b.pos[1])).toBeGreaterThan(1.7)
+  await order('rally', moved + 1, 0, [22, 8], true, 6)
+  expect(frame.squads[1].walking).toBe(true)
+  expect(frame.squads[1].position[0]).toBeCloseTo(17 + 6 * 0.16)
+  const cash = frame.state.cash
+  await order('strike', 0, 0, map.roads[0][0])
+  expect(frame.state.cash).toBe(cash + 10)
+  await order('sell', moved, 0, [0, 0])
+  expect(frame.squads).toHaveLength(1)
 })

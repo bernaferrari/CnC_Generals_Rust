@@ -166,19 +166,24 @@ export function intel(map: Mission, s: Frame, pics: string[], enemies = foes) {
   )
 }
 
-export function manual(pics: string[], weapons = guns, enemies = foes) {
+export function manual(
+  pics: string[],
+  weapons = guns,
+  enemies = foes,
+  options?: { title: string; build: string; keys: string },
+) {
   return panel(
-    'Switchback / How to play',
+    (options?.title ?? 'Switchback') + ' / How to play',
     'Field manual',
     `
     <p>Keep the relay standing. Convoys follow the arrows. Each leak costs integrity. A clean defense earns three stars, up to four damage earns two, and any other win earns one.</p>
     <div class="guide">
-      <p><b>Build</b> &nbsp; Select a weapon and tap a + pad, or pick a pad first. Select a tower to upgrade, specialize, change targets or sell. Full refunds before wave one, then 75%.</p>
+      <p><b>Build</b> &nbsp; ${options?.build ?? 'Select a weapon and tap a + pad, or pick a pad first.'} Select a tower to upgrade, specialize, change targets or sell. Full refunds before wave one, then 75%.</p>
       <p><b>Swap</b> &nbsp; Tap two sites to move or trade towers. Free in planning. During combat both guns fire at double speed for 4 seconds. Recharges in 11 seconds.</p>
       <p><b>Strike</b> &nbsp; During combat, mark a cluster of vehicles for an instant blast. Recharges in 30 seconds. Both powers reset every wave.</p>
       <p><b>Scout</b> &nbsp; Open the wave counter to inspect the next three convoys and your upgrades. Choose a supply drop after every third nonfinal wave.</p>
     </div>
-    <h2>Controls</h2><p>1–6 weapons · Q swap · E strike · Space launch or pause · F speed · I intel · Esc or right-click to cancel. Use Tab to focus a pad and Enter to select it.</p>
+    <h2>Controls</h2><p>1–6 weapons · Q swap · E strike · ${options?.keys ?? ''}Space launch or pause · F speed · I intel · Esc or right-click to cancel. Use Tab to focus a pad and Enter to select it.</p>
     <h2>Weapons</h2>${list(weapons, pics)}
     <h2>Convoys</h2>${list(enemies, pics.slice(6))}
     <div class="actions">${button('licenses', 'Third-party notices', 'BookOpen')}</div>`,

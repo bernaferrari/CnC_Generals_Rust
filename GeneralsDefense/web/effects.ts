@@ -1,3 +1,5 @@
+import { approach, traffic, type Squad } from './operation'
+import type { GroundSpot } from './fieldOrders'
 import type { Aim, Frame, Mission, Point, Shot } from '../../Switchback/web/types'
 import type { Stage } from './stage'
 
@@ -82,6 +84,56 @@ export class Effects {
     c.fillStyle = color
     c.fillText(label, ...p)
   }
+  orders(
+    squads: Squad[],
+    rally: number,
+    target: Point | null,
+    sites: GroundSpot[],
+    spot: GroundSpot | undefined,
+    radius: number,
+  ) {
+    const c = this.ctx
+    for (const {
+      screen: [x, y],
+      bonus,
+    } of sites) {
+      c.fillStyle = '#101b1bb0'
+      c.fillRect(x - 2, y - 2, 4, 4)
+      c.fillStyle = bonus ? '#ffdc68' : '#70ffcd'
+      c.fillRect(x - 1.25, y - 1.25, 2.5, 2.5)
+    }
+    if (spot) {
+      const [x, y] = this.stage.project(spot.point, 2.05)
+      this.tag(
+        [x, y],
+        (spot.bonus ? 'RIDGE  ·  ' : '') + 'RANGE ' + radius.toFixed(1),
+        spot.bonus ? ink[0] : ink[9],
+      )
+    }
+    for (const squad of squads) {
+      const active = squad.source === rally
+      const destination = active ? target : squad.walking ? squad.goal : null
+      const [x, y] = this.stage.project(squad.position, 1.02)
+      const color = active ? ink[0] : '#76f5e2'
+      if (destination) {
+        c.setLineDash([5, 5])
+        this.line(this.stage.project(squad.position), this.stage.project(destination), color, 2)
+        c.setLineDash([])
+        this.circle(destination, 1.15, color, true)
+      }
+      if (active) this.circle(squad.position, 1.3, color)
+      if (squad.guarding && !squad.walking && !squad.regroup) continue
+      if (squad.regroup) {
+        this.tag([x, y], Math.ceil(squad.regroup / 30) + 's', ink[0])
+      } else {
+        c.fillStyle = '#101e21'
+        c.fillRect(x - 17, y - 5, 34, 7)
+        c.fillStyle = squad.strength < 90 ? ink[8] : color
+        c.fillRect(x - 15, y - 3, squad.strength / 12, 3)
+        if (active) this.tag([x, y - 10], squad.source ? 'RANGERS' : 'HQ', color)
+      }
+    }
+  }
   draw(s: Frame, aim: Aim, dt: number) {
     const c = this.ctx
     c.clearRect(0, 0, innerWidth, innerHeight)
@@ -154,6 +206,41 @@ export class Effects {
       if ((f.age += dt) >= f.life) this.active.splice(i, 1)
     }
     c.globalAlpha = 1
+
+    if (s.phase === 'Plan') {
+      const counts = traffic(this.map, s.wave)
+      const seen = new Set<string>()
+      this.map.roads.forEach((road, i) => {
+        const entry = road[0]
+        if (seen.has(entry.join())) return
+        seen.add(entry.join())
+        const lanes = this.map.roads.flatMap((path, k) => (path[0].join() === entry.join() ? [k] : []))
+        const total = lanes.reduce((n, k) => n + counts[k], 0)
+        if (!total) return
+        const label = lanes.length > 1 ? 'CONVOY' : approach(this.map, i).toUpperCase()
+        const [u, v] = this.stage.project(entry, 1.36)
+        c.font = '700 14px "Barlow Condensed",sans-serif'
+        const banner = label + '   × ' + total
+        const half = c.measureText(banner).width / 2 + 10
+        const x = Math.max(half + 5, Math.min(innerWidth - 5 - half, u)),
+          y = v - 12
+        c.fillStyle = '#1c2525'
+        c.strokeStyle = '#ffad68'
+        c.lineWidth = 1.5
+        c.beginPath()
+        c.roundRect(x - half, y - 12, 2 * half, 24, 5)
+        c.fill()
+        c.stroke()
+        c.fillStyle = '#ffb46d'
+        c.beginPath()
+        c.moveTo(x - 5, y + 12)
+        c.lineTo(x, y + 18)
+        c.lineTo(x + 5, y + 12)
+        c.fill()
+        c.fillStyle = '#ffdda2'
+        c.fillText(banner, x, y + 5)
+      })
+    }
     if (aim.strike) {
       const [x, y] = this.stage.project(aim.strike)
       this.circle(aim.strike, aim.radius, ink[8], true)

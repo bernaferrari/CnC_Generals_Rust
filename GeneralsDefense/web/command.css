@@ -94,3 +94,67 @@
     width: calc(100% - 3px);
   }
 }
+.mini circle {
+  display: none;
+}
+#rally .skill-icon {
+  color: #a7d4ff;
+  border-color: #82b8fc;
+  background: linear-gradient(#355275, #1f354e);
+}
+@media (min-width: 651px), (orientation: landscape) {
+  #dock {
+    width: min(1230px, 100% - var(--gap) * 2);
+    grid-template-columns: 1.27fr 3.8fr 1fr;
+  }
+  .skill-icon {
+    width: clamp(30px, 4.6vw, 50px);
+  }
+}
+@media (max-width: 760px) {
+  .ability {
+    font-size: 12px;
+    letter-spacing: 0;
+  }
+}
+@media (max-width: 650px) and (orientation: portrait) {
+  #dock {
+    grid-template-columns: 1.35fr 1fr;
+  }
+  .ability {
+    flex-direction: column;
+    gap: 0;
+  }
+  .ability kbd {
+    display: none;
+  }
+}
+#oil {
+  position: absolute;
+  transform: translate(-50%, -70%);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  font: 700 14px/1 var(--display);
+  text-transform: uppercase;
+  background: #1c2525;
+  color: var(--gold);
+  border: 1px solid;
+  border-radius: 5px;
+  box-shadow: 0 2px 4px #151d2040;
+}
+#oil[hidden] {
+  display: none;
+}
+#oil.owned {
+  color: var(--ice);
+}
+#oil:hover {
+  background: #314744;
+}
+.routes {
+  display: block;
+  color: var(--gold);
+  margin: 6px 0;
+}

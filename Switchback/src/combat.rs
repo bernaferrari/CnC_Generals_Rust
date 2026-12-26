@@ -43,7 +43,7 @@ impl Battle {
         }
         for i in 0..self.mission.pads.len() {
             if let Some(mut tower) = self.state.plan.towers[i].take() {
-                self.fire(&mut tower, self.mission.pads[i]);
+                self.fire(&mut tower, self.mission.pads[i], self.range_bonus[i]);
                 self.state.plan.towers[i] = Some(tower);
             }
         }
@@ -91,14 +91,14 @@ impl Battle {
                 return true;
             }
             s.plan.kills += 1;
-            let bounty = [4, 3, 7, 6, 6, 5, 6, 51][u.kind];
+            let bounty = [4, 3, 7, 6, 6, 5, 6, 51][u.kind] + self.bounty_bonus;
             s.plan.cash += bounty;
             s.events.push(Event(6, u.pos, u.pos, bounty as f32));
             false
         });
     }
 
-    fn fire(&mut self, t: &mut Tower, src: Point) {
+    fn fire(&mut self, t: &mut Tower, src: Point, bonus: f32) {
         t.boost = t.boost.saturating_sub(1);
         t.jammed = self
             .state
@@ -112,7 +112,7 @@ impl Battle {
             }
         }
         let k = t.kind;
-        let range = self.range(t);
+        let range = self.range(t) + bonus;
         let score = |u: &Unit| match t.priority {
             1 => -u.hp,
             2 => -SPEED[u.kind],

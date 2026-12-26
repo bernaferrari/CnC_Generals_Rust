@@ -5,16 +5,18 @@ import { GeneralsRenderer } from '../../GeneralsThree/src/renderer/GeneralsRende
 import { EngineClient, FrameInterpolator } from '../../GeneralsThree/src/protocol/EngineClient'
 import type { WireFrame, WireObject, WireWorld } from '../../GeneralsThree/src/protocol/types'
 import type { Aim, Frame, Mission, Point } from '../../Switchback/web/types'
+import type { Site } from './operation'
 import { battlefield } from './stage/field'
 import { defenses, Markers, towerScales } from './stage/markers'
 
 type Actor = WireObject & {
-  tdRole?: 'tower' | 'unit' | 'gate' | 'base'
+  tdRole?: 'tower' | 'unit' | 'ranger' | 'gate' | 'base'
   tdIndex?: number
 }
 
 const scaleByModel: Record<string, number> = {
   ...Object.fromEntries(defenses.map((name, i) => [name.toLowerCase(), towerScales[i]])),
+  airngr_skn: 1.65,
   abbtcmdhq: 0.7,
   ubundtunn: 0.91,
   uvtechtrck: 1.28,
@@ -52,7 +54,7 @@ export class Stage {
     renderer.entities.useRealW3DModels = true
   }
 
-  load(world: WireWorld, map: Mission, origin: Point, scale: number) {
+  load(world: WireWorld, map: Mission, origin: Point, scale: number, sites: Site[], landmarks: Point[]) {
     this.map = map
     this.origin = origin
     this.scale = scale
@@ -60,7 +62,7 @@ export class Stage {
     const r = this.renderer
     // Stream the two endpoints before the surrounding scenery.
     for (const key of ['ABBtCmdHQ', 'UBUndTunn']) void r.modelCache.loadModelData(key)
-    r.loadWorld(battlefield(world, map, origin, scale), true, [
+    r.loadWorld(battlefield(world, map, origin, scale, sites, landmarks), true, [
       origin[0] + 16 * scale,
       0,
       origin[1] + 9 * scale,
@@ -69,7 +71,7 @@ export class Stage {
       fogEnabled: false,
       shadowsEnabled: true,
       sunAzimuthDeg: 213,
-      sunElevationDeg: 48,
+      sunElevationDeg: 39,
       sunIntensity: world.isSnow ? 1.15 : 1.42,
       ambientIntensity: world.isNight ? 1.06 : 0.89,
     })
@@ -103,7 +105,7 @@ export class Stage {
     ctrl.yaw = portrait ? -Math.PI / 2 : 0
     ctrl.pitch = portrait
       ? 1.14
-      : T.MathUtils.clamp(Math.asin(Math.min(0.95, (1.85 * span) / w)), 0.77, 1.16)
+      : T.MathUtils.clamp(Math.asin(Math.min(0.95, (1.85 * span) / w)), 0.77, 0.985)
     ctrl.setFov(portrait ? 29 : 24)
     ctrl.target.copy(this.locate([16, 9]))
     const corners: Point[] = [
@@ -164,8 +166,9 @@ export class Stage {
     let best = -1,
       nearest = Infinity
     this.map.pads.forEach((p, i) => {
+      if (!state.towers[i]) return
       const [px, py] = this.project(p, 0.135)
-      const [, tip] = this.project(p, state.towers[i] ? 1.16 : 0.135)
+      const [, tip] = this.project(p, 1.16)
       const [ax, ay] = this.project([p[0] + 1, p[1]], 0.135)
       const [bx, by] = this.project([p[0], p[1] + 1], 0.135)
       const dx = (x - px) / Math.max(19, Math.abs(ax - px), Math.abs(bx - px))

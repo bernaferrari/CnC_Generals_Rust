@@ -5,7 +5,7 @@ import { guns } from '../../Switchback/web/catalog'
 const names = ['Gattling', 'Fire Base', 'EMP', 'Laser', 'Stinger', 'Patriot']
 const descriptions = [
   'Close-range twin guns. Cuts through Technicals and bikes.',
-  'Artillery shells hit a wide area. Punishes tight columns.',
+  'Shells hit groups. Deploys three Rangers to hold the road.',
   'EMP pulses slow groups to 52% speed. Pair with artillery.',
   'Long-range laser. Bypasses armor and convoy shields.',
   'A volley hits up to three nearby targets in succession.',
@@ -39,7 +39,19 @@ export function briefing(map: Mission) {
   return map.brief.replace('Drones ride the sea breeze', 'Rocket Buggies race')
 }
 export const pics = Array.from({ length: 14 }, (_, i) => '/api/portrait/' + i)
+export interface Squad {
+  source: number
+  position: Point
+  goal: Point
+  strength: number
+  regroup: number
+  walking: boolean
+  guarding: boolean
+}
+export type Site = [number, number, number]
 export interface Update {
+  pads: Point[]
+  squads: Squad[]
   frame: WireFrame
   state: Frame
   save: string
@@ -48,6 +60,11 @@ export interface Update {
   accepted?: boolean
 }
 export interface Start {
+  sites: Site[]
+  landmarks: Point[]
+  spacing: number
+  income: number
+  bonus: number
   map: Mission
   world: WireWorld
   origin: Point
@@ -65,4 +82,15 @@ export async function request<T>(endpoint: string, body?: object): Promise<T> {
   )
   if (!res.ok) throw Error((await res.text()).slice(0, 260))
   return res.json()
+}
+
+// Every centerline has two additional vehicle tracks in the simulation.
+export function approach(map: Mission, lane: number) {
+  return map.id === 0 ? ['North', 'South'][lane] : 'Route ' + String.fromCharCode(65 + lane)
+}
+export function traffic(map: Mission, wave: number, from = 0) {
+  const counts = map.roads.map(() => 0)
+  const spawns = map.waves[wave]?.spawns ?? []
+  for (let i = from; i < spawns.length; i++) counts[spawns[i].lane % counts.length]++
+  return counts
 }

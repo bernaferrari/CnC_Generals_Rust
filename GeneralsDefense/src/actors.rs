@@ -2,6 +2,10 @@
 //! chooses paths and resolves hits. The host admits the actual INI objects,
 //! owns their transforms, partition and bodies, and retires them on deletion.
 
+use crate::{
+    field::{Field, SCALE},
+    rangers::Squad,
+};
 use anyhow::{Context, Result, ensure};
 use generals_main::game_logic::{
     GameLogic, HostStateChange, Object, ObjectId, host_strategy_center::HostAiAttitude,
@@ -10,7 +14,7 @@ use generals_main::parallel_harness::HeadlessSkirmish;
 use generals_sim::object::VeterancyLevel;
 use glam::{Vec2, Vec3};
 use std::collections::BTreeMap;
-use switchback::{Battle, Phase, Unit};
+use switchback::{Battle, Phase};
 
 pub const TOWERS: [&str; 6] = [
     "ChinaGattlingCannon",
@@ -37,6 +41,7 @@ pub enum Role {
     Gate(usize),
     Tower(usize),
     Unit(usize),
+    Ranger(usize, usize),
 }
 
 struct Actor {
@@ -48,8 +53,7 @@ struct Actor {
 
 pub struct Actors {
     live: BTreeMap<Role, Actor>,
-    origin: Vec2,
-    scale: f32,
+    pub field: Field,
     initial_life: u32,
 }
 
@@ -57,8 +61,8 @@ impl Actors {
     pub fn new(
         sim: &mut HeadlessSkirmish,
         battle: &Battle,
-        origin: [f32; 2],
-        scale: f32,
+        field: Field,
+        squads: &[Squad],
     ) -> Result<Self> {
         let world = sim.logic_mut();
         world.pause_skirmish_ai_and_clear_combat(1);
@@ -67,11 +71,10 @@ impl Actors {
         let plan = &battle.state().plan;
         let mut actors = Self {
             live: BTreeMap::new(),
-            origin: origin.into(),
-            scale,
+            field,
             initial_life: (plan.life + plan.leaks).max(1),
         };
-        let roads = &battle.map().roads;
+        let roads = &battle.map().roads[..actors.field.roads.len()];
         actors.spawn(
             world,
             Role::Base,
@@ -84,7 +87,7 @@ impl Actors {
                 actors.spawn(world, Role::Gate(index), "GLATunnelNetworkNoSpawn", road[0])?;
             }
         }
-        actors.sync(sim, battle)?;
+        actors.sync(sim, battle, squads)?;
         Ok(actors)
     }
 
@@ -92,11 +95,9 @@ impl Actors {
         self.live.iter().map(|(&role, a)| (a.id, role))
     }
 
-    fn ground(&self, world: &GameLogic, p: [f32; 2]) -> Vec3 {
-        let at = self.origin + Vec2::from(p) * self.scale;
-        let mut pos = Vec3::new(at.x, 0., at.y);
-        pos.y = world.terrain_height_at(pos).unwrap_or_default();
-        pos
+    fn ground(&self, p: [f32; 2]) -> Vec3 {
+        let at = Vec2::from(self.field.origin) + Vec2::from(p) * SCALE;
+        Vec3::new(at.x, self.field.at(p.into()), at.y)
     }
 
     fn spawn(
@@ -106,7 +107,7 @@ impl Actors {
         template: &'static str,
         p: [f32; 2],
     ) -> Result<()> {
-        let position = self.ground(world, p);
+        let position = self.ground(p);
         let player = u32::from(matches!(role, Role::Gate(_) | Role::Unit(_)));
         let id = world
             .create_object_for_player(template, player, position)
@@ -135,7 +136,12 @@ impl Actors {
 
     /// Called after each order and each paired tick. A transfer between
     /// different sites retires both old footprints before placing either gun.
-    pub fn sync(&mut self, sim: &mut HeadlessSkirmish, battle: &Battle) -> Result<()> {
+    pub fn sync(
+        &mut self,
+        sim: &mut HeadlessSkirmish,
+        battle: &Battle,
+        squads: &[Squad],
+    ) -> Result<()> {
         let world = sim.logic_mut();
         let state = battle.state();
         let plan = &state.plan;
@@ -152,6 +158,7 @@ impl Actors {
                         .units
                         .iter()
                         .any(|u| u.id == i && ENEMIES[u.kind] == template),
+                    Role::Ranger(source, _) => !squads.iter().any(|s| s.source == source),
                     _ => return None,
                 };
                 (gone || world.host_object(actor.id).is_none()).then_some((actor.id, role))
@@ -200,14 +207,30 @@ impl Actors {
             object.refresh_model_condition_bits();
         }
 
+        for squad in squads {
+            for k in 0..3 {
+                let role = Role::Ranger(squad.source, k);
+                let point = squad.member(k);
+                if !self.live.contains_key(&role) {
+                    self.spawn(world, role, "AmericaInfantryRanger", point)?;
+                }
+                let id = self.live[&role].id;
+                place(world, id, self.ground(point));
+                world.unit_command_set_orientation(id, -squad.facing[k]);
+                let o = world.host_object_mut(id).context("Missing Ranger")?;
+                o.set_status_moving(squad.walking);
+                o.set_status_firing_weapon(squad.firing[k]);
+                o.refresh_model_condition_bits();
+            }
+        }
         for unit in &state.units {
             let role = Role::Unit(unit.id);
-            let p = column_position(unit, &state.units);
+            let p = unit.pos;
             if !self.live.contains_key(&role) {
                 self.spawn(world, role, ENEMIES[unit.kind], p)?;
             }
             let id = self.live[&role].id;
-            let position = self.ground(world, p);
+            let position = self.ground(p);
             // This is a scripted convoy. Publish its position through the
             // partition owner instead of enqueueing a second pathfinding goal
             // that can compete with the director or skip a stun.
@@ -247,25 +270,4 @@ fn health(object: &mut Object, fraction: f32) {
     if object.unit_health_script_percent() != percent {
         object.set_initial_health_percent(percent);
     }
-}
-
-/// Fan out at merges and when overtaking. Weight convoy order by proximity
-/// so even three coincident vehicles take distinct, stable positions and
-/// drift back to the centerline as they separate. Targeting stays unchanged.
-fn column_position(unit: &Unit, convoy: &[Unit]) -> [f32; 2] {
-    let center = Vec2::from(unit.pos);
-    let (mut left, mut right) = (0.0, 0.0);
-    for other in convoy {
-        if other.id == unit.id {
-            continue;
-        }
-        let weight = (1.0 - center.distance(Vec2::from(other.pos))).max(0.0);
-        if other.id < unit.id {
-            left += weight;
-        } else {
-            right += weight;
-        }
-    }
-    let offset = 0.38 * (left - right) / (left + right).max(1.0);
-    (center + Vec2::from_angle(unit.facing).perp() * offset).to_array()
 }

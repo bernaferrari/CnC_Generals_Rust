@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { traffic } from '../operation'
 import type { InstancedW3DHandle, W3DModelCache } from '../../../GeneralsThree/src/assets/W3DModelCache'
 import type { Aim, Frame, Mission, Point } from '../../../Switchback/web/types'
 
@@ -14,63 +15,6 @@ export const defenses = [
 // Chinese weapons are modeled just up to the turret housing.
 export const towerScales = [1.86, 0.81, 1.69, 1.72, 0.71, 1.91]
 type Locate = (point: Point, height?: number) => T.Vector3
-
-// A painted hazard stripe, inset ring, white stencil and four mounting studs.
-// Kept in a single texture so every socket shares one face material.
-function plate() {
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 256
-  const c = canvas.getContext('2d')!
-  c.translate(128, 128)
-  c.fillStyle = '#ffc439'
-  c.fillRect(-128, -128, 256, 256)
-  c.fillStyle = '#29303a'
-  for (let i = -10; i <= 10; i++) {
-    c.save()
-    c.rotate(-0.74)
-    c.fillRect(i * 36, -196, 17, 392)
-    c.restore()
-  }
-  const disc = (r: number, color: string) => {
-    c.fillStyle = color
-    c.beginPath()
-    c.arc(0, 0, r, 0, 2 * Math.PI)
-    c.fill()
-  }
-  disc(107, '#121b21')
-  disc(99, '#80775c')
-  disc(93, '#282f33')
-  disc(82, '#1c2629')
-  c.fillStyle = '#ffe896'
-  c.fillRect(-15, -55, 30, 110)
-  c.fillRect(-55, -15, 110, 30)
-  for (let i = 0; i < 4; i++) {
-    c.rotate(Math.PI / 2)
-    c.save()
-    c.translate(55, 55)
-    disc(8, '#11181b')
-    disc(5, '#b7af93')
-    c.restore()
-  }
-  const tex = new T.CanvasTexture(canvas)
-  tex.colorSpace = T.SRGBColorSpace
-  tex.anisotropy = 4
-  const face = new T.Mesh(
-    new T.CircleGeometry(0.92, 8, Math.PI / 8).rotateX(-Math.PI / 2),
-    new T.MeshBasicMaterial({ map: tex }),
-  )
-  // The plate supplies its own cap. A second cap a fraction of a world unit
-  // below it breaks up the stencil at the portrait camera distance.
-  const base = new T.Mesh(
-    new T.CylinderGeometry(0.92, 0.99, 0.29, 8, 1, true).rotateY(Math.PI / 8),
-    new T.MeshStandardMaterial({ color: 0x514d46, roughness: 0.82 }),
-  )
-  base.position.y = -0.15
-  base.castShadow = base.receiveShadow = true
-  const group = new T.Group()
-  group.add(base, face)
-  return group
-}
 
 function ring(inner: number, outer: number, color: number) {
   return new T.Mesh(
@@ -143,9 +87,7 @@ function chevrons() {
 
 export class Markers {
   readonly group = new T.Group()
-  private readonly plate = plate()
   private readonly arrow = chevrons()
-  private readonly pads: T.Group[] = []
   private readonly arrows = new T.Group()
   private readonly selected = ring(0.94, 1.04, 0xffcd4b)
   private readonly swap = ring(1.07, 1.16, 0x56ffdd)
@@ -167,17 +109,8 @@ export class Markers {
     this.scale = scale
     this.previewModel(-1)
     this.range.set(undefined, 0, this.locate)
-    for (const pad of this.pads) pad.removeFromParent()
-    this.pads.length = 0
-    for (const pos of map.pads) {
-      const pad = this.plate.clone()
-      pad.scale.setScalar(scale)
-      pad.position.copy(this.locate(pos, 0.135))
-      this.pads.push(pad)
-      this.group.add(pad)
-    }
     this.arrows.clear()
-    for (const lane of map.roads) {
+    for (const [route, lane] of map.roads.entries()) {
       let next = 2.08
       for (let i = 1; i < lane.length; i++) {
         const [x, z] = lane[i - 1],
@@ -190,8 +123,14 @@ export class Markers {
           marker.position.copy(this.locate([x + (dx * next) / len, z + (dz * next) / len], 0.075))
           marker.renderOrder = 4
           marker.rotation.y = -Math.atan2(dz, dx)
-          if (!this.arrows.children.some((o) => o.position.distanceTo(marker.position) < scale * 1.2))
+          const shared = this.arrows.children.find(
+            (o) => o.position.distanceTo(marker.position) < scale * 1.2,
+          )
+          if (shared) shared.userData.routes.push(route)
+          else {
+            marker.userData.routes = [route]
             this.arrows.add(marker)
+          }
         }
         next -= len
       }
@@ -225,14 +164,11 @@ export class Markers {
     })
   }
 
-  update(state: Frame, aim: Aim, time: number) {
+  update(state: Frame, aim: Aim & { site?: Point }, time: number) {
     const { pad, swap, radius } = aim
-    const target = this.map.pads[pad]
-    const kind = target && !state.towers[pad] ? aim.preview : -1
+    const target = aim.site ?? this.map.pads[pad]
+    const kind = target && (aim.site || !state.towers[pad]) ? aim.preview : -1
     this.previewModel(kind)
-    this.pads.forEach((obj, i) => {
-      obj.visible = !state.towers[i] && !(i === pad && this.ghost)
-    })
     if (target && this.ghost) this.ghost.root.position.copy(this.locate(target, 0.07))
     this.range.set(target, radius, this.locate)
     this.selected.visible = !!target
@@ -242,6 +178,10 @@ export class Markers {
     const pulse = 1 + 0.03 * Math.sin(time * 6)
     this.selected.scale.setScalar(this.scale * pulse)
     this.swap.scale.setScalar(this.scale)
+    const counts = traffic(this.map, state.wave)
+    for (const marker of this.arrows.children) {
+      marker.visible = marker.userData.routes.some((lane: number) => counts[lane] > 0)
+    }
     this.arrow.material.opacity = state.phase === 'Active' ? 0.18 : 0.64 + 0.16 * Math.sin(time * 3)
   }
 }

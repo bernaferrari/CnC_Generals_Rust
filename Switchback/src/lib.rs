@@ -100,6 +100,8 @@ pub struct State {
 pub struct Battle {
     mission: Mission,
     lengths: Vec<f32>,
+    range_bonus: Vec<f32>,
+    bounty_bonus: u32,
     state: State,
 }
 
@@ -174,9 +176,44 @@ impl Battle {
             events: vec![],
         };
         Self {
+            range_bonus: vec![0.; mission.pads.len()],
+            bounty_bonus: 0,
             mission,
             lengths,
             state,
+        }
+    }
+    /// An embedding game can position unoccupied foundations before issuing
+    /// build or transfer orders. Range belongs to the ground, not the gun.
+    pub fn set_site(&mut self, index: usize, point: [f32; 2], bonus: f32) -> bool {
+        if !point.iter().all(|v| v.is_finite())
+            || !bonus.is_finite()
+            || bonus < 0.
+            || index > self.mission.pads.len()
+        {
+            return false;
+        }
+        if index == self.mission.pads.len() {
+            self.mission.pads.push(point);
+            self.range_bonus.push(bonus);
+            self.state.plan.towers.push(None);
+        } else if self.state.plan.towers[index].is_none() {
+            self.mission.pads[index] = point;
+            self.range_bonus[index] = bonus;
+        } else {
+            return false;
+        }
+        true
+    }
+    pub fn set_bounty_bonus(&mut self, credits: u32) {
+        self.bounty_bonus = credits;
+    }
+    /// Apply allied support to the current column. Keep kill credit, bounty
+    /// and wave completion in the same combat loop as ordinary weapons.
+    pub fn support(&mut self, apply: impl FnOnce(&mut [Unit], &mut Vec<Event>)) {
+        if self.state.plan.phase == Phase::Active {
+            apply(&mut self.state.units, &mut self.state.events);
+            self.remove_dead();
         }
     }
     pub fn state(&self) -> &State {
@@ -311,7 +348,7 @@ impl Battle {
             .towers
             .get(index)
             .and_then(Option::as_ref)
-            .map_or(0., |t| self.range(t))
+            .map_or(0., |t| self.range(t) + self.range_bonus[index])
     }
     pub fn price(&self, index: usize) -> u32 {
         self.state
