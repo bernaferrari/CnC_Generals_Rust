@@ -2,8 +2,8 @@
 //! solid pieces that still stand on each other. Hits knock out the pieces they
 //! land on, and whatever no longer rests on something that reaches the ground
 //! comes down after them. Repairs put pieces back. When it dies the rest lose
-//! their footing in a wave and the heap stays on the field. Later blasts throw
-//! it about again and vehicles plough through it.
+//! their footing in a wave. While the rubble cools, blasts and vehicles
+//! can still scatter it. Loose ruins then crumble away.
 //!
 //! Drawing only. The simulation has already opened the ground to traffic, so
 //! nothing here is saved or read back. A heap at rest costs one draw per
@@ -26,7 +26,6 @@ const GRAVITY: f32 = 74.;
 const GRID: usize = 20;
 /// Heaps kept. Beyond that the oldest goes, out of sight if there is one.
 const MOST: usize = 44;
-const SINKS: f32 = 14.;
 /// A piece that reaches this far up from its middle stands rather than lies.
 const TIPS: f32 = 4.6;
 
@@ -194,8 +193,8 @@ pub(super) struct Ruin {
     awake: bool,
     /// Moved by a load since it was last drawn.
     pressed: bool,
-    /// Seconds spent sinking.
-    gone: f32,
+    /// First displayed tick of a replacement building on the footprint.
+    cleared_at: Option<f64>,
     /// The tick of the newest blast it has felt.
     felt: u32,
     /// Distinct fronts that have already transferred their momentum.
@@ -221,7 +220,7 @@ impl Ruin {
         let reach = shape.radius * size * 2.2;
         // The strongest blast of the last second is the one that felled it.
         let blow = blows.iter()
-            .filter(|b| tick < b.tick + 40 && b.at.distance(root) < b.reach + shape.radius * size)
+            .filter(|b| tick.saturating_sub(b.tick) < 40 && b.at.distance(root) < b.reach + shape.radius * size)
             .max_by(|a, b| a.damage.total_cmp(&b.damage)).copied();
         let (from, force) = blow.map_or((root, 14.), |b| (b.at.with_y(b.at.y.min(root.y + 3.)), speed(b.damage)));
         let spread = blow.map_or(1., |b| b.reach.max(shape.radius * size * 0.7)).max(18.);
@@ -262,7 +261,7 @@ impl Ruin {
         let mut ruin = Self {
             id, items, world, scale: size, reach, born: f64::from(tick), shown: f64::from(tick), owed: 0., bodies,
             joints: Vec::new(), built: Vec::new(), upright: false,
-            heap: vec![0.; GRID * GRID], surface: None, pressed: false, awake: true, gone: 0., felt: tick, swept: Vec::new(), kept: false, seen: false, shows: true,
+            heap: vec![0.; GRID * GRID], surface: None, pressed: false, awake: true, cleared_at: None, felt: tick, swept: Vec::new(), kept: false, seen: false, shows: true,
             palette: Arc::default(), inside: Arc::default(),
         };
         ruin.skin();
@@ -448,7 +447,19 @@ impl Ruin {
 
     fn age(&self) -> f32 { ((self.shown - self.born) / f64::from(generals_sim::time::LOGIC_HZ)) as f32 }
 
-    pub(super) fn heat(&self) -> f32 { if self.upright { 0. } else { (-self.age() / 9.).exp() } }
+    /// The display clock advances even on retained draws, off screen and
+    /// under rotor wash. Never wait for physics to sleep to start clearing.
+    fn erosion(&self) -> f32 {
+        if self.upright || self.kept { return 0.; }
+        let lifetime = f64::from(crate::game_logic::gunnery::SMOULDER);
+        let natural = 2. * (self.shown - self.born) / lifetime - 1.;
+        let building = self.cleared_at.map_or(0., |start| {
+            (self.shown - start) / f64::from(generals_sim::time::LOGIC_HZ)
+        });
+        natural.max(building).clamp(0., 1.) as f32
+    }
+
+    pub(super) fn heat(&self) -> f32 { if self.upright { 0. } else { (-self.age() / 3.).exp() } }
 
     fn cell(&self, x: f32, z: f32) -> usize {
         let step = 2. * self.reach / GRID as f32;
@@ -471,7 +482,7 @@ impl Ruin {
         let root = self.world.w_axis;
         if (x - root.x).abs().max((z - root.z).abs()) >= self.reach { return None; }
         let s = self.surface.as_ref()?;
-        let high = if walk { s.walk(x, z) } else { s.top(x, z) } - 0.9 * self.gone;
+        let high = (if walk { s.walk(x, z) } else { s.top(x, z) }) * (1. - self.erosion());
         (high > 0.05).then_some((root.y, high))
     }
 
@@ -724,15 +735,17 @@ impl Ruin {
     fn bind(&self, item: &mut RenderItem) {
         let palette = if item.mesh_index == usize::MAX { &self.inside } else { &self.palette };
         item.admitted_skin = Some(AdmittedSkin::Pose(palette.clone()));
-        item.construction_front = Some((self.heat(), 2));
+        // The low byte selects the rubble material. Use the spare upper
+        // bits for erosion so sleeping heaps keep their cached skin.
+        let erosion = (self.erosion() * 65535.).round() as u32;
+        item.construction_front = Some((self.heat(), 2 | (erosion << 8)));
     }
 
     fn skin(&mut self) {
         let back = self.world.inverse();
         let size = Vec3::splat(self.scale);
-        let sunk = Vec3::Y * (-0.9 * self.gone);
         let mut palette = Vec::with_capacity(self.bodies.len() + 1);
-        palette.push(back * Mat4::from_translation(sunk) * self.world);
+        palette.push(Mat4::IDENTITY);
         let age = self.age();
         let fraction = (self.owed / STEP).clamp(0., 1.);
         palette.extend(self.bodies[1..].iter().map(|b| {
@@ -740,12 +753,12 @@ impl Ruin {
             let (at, turn) = if self.awake && b.lies.is_none() && !b.stands() {
                 (b.previous.0.lerp(b.at, fraction), b.previous.1.slerp(b.turn, fraction))
             } else { (b.at, b.turn) };
-            back * Mat4::from_scale_rotation_translation(size, turn, at + sunk) * Mat4::from_translation(-b.rest)
+            back * Mat4::from_scale_rotation_translation(size, turn, at) * Mat4::from_translation(-b.rest)
         }));
         // Gravel swells up under the slabs once most of them are down.
         let up = if self.upright { 0. } else if self.awake { ((age - 0.5) / 3.).clamp(0., 1.) } else { 1. };
         let up = (up * up * (3. - 2. * up)).max(1e-4);
-        palette.push(back * Mat4::from_translation(sunk - Vec3::Y * (1. - up)) * self.world * Mat4::from_scale(Vec3::new(0.7 + 0.3 * up, up, 0.7 + 0.3 * up)));
+        palette.push(back * Mat4::from_translation(-Vec3::Y * (1. - up)) * self.world * Mat4::from_scale(Vec3::new(0.7 + 0.3 * up, up, 0.7 + 0.3 * up)));
         self.palette = Arc::new(palette);
         self.inside = if self.bodies[1..].iter().any(Body::stands) {
             let mut inside = Vec::clone(&self.palette);
@@ -848,10 +861,10 @@ impl Ruins {
 
     /// Deaths and blasts of the ticks since the last call.
     pub(super) fn hear(&mut self, falls: impl Iterator<Item = (ObjectId, u32)>, blows: impl Iterator<Item = Blow>, knocks: &[Knock], now: u32) {
-        if now + 30 < self.newest { *self = Self::default(); }
+        if self.newest.saturating_sub(now) > 30 { *self = Self::default(); }
         self.knocks.extend(knocks.iter().filter(|k| k.tick > self.heard).copied());
         self.heard = knocks.iter().map(|k| k.tick).fold(self.heard, u32::max);
-        for fall in falls.filter(|f| f.1 + 60 > now) {
+        for fall in falls.filter(|f| now.wrapping_sub(f.1) < 60) {
             if !self.falls.contains(&fall) && !self.heaps.iter().any(|r| r.id == fall.0 && !r.upright) { self.falls.push(fall); }
         }
         self.newest = now;
@@ -923,19 +936,19 @@ impl Ruins {
                 r.repair(left);
                 if left > 0.97 && !r.awake && r.lost() <= 0. { return false; }
             }
-            r.receive_waves(waves);
-            r.stir(&blows, rotors);
-            for (climb, push) in loads { r.press(climb, *push); }
-            let before = r.shown;
-            r.advance(tick, ground, blocks);
-            // It stays for good, unless builders clear what is in the way.
-            let root = r.world.w_axis.truncate();
-            let cleared = sites.iter().any(|(at, radius)| at.distance(root) < radius + 0.35 * r.reach);
-            if !r.kept && !r.upright && (cleared || r.gone > 0.) && !r.awake {
-                r.gone += ((r.shown - before) / f64::from(generals_sim::time::LOGIC_HZ)) as f32 * 5.;
-                r.skin();
+            if !r.kept && !r.upright && r.cleared_at.is_none() {
+                let root = r.world.w_axis.truncate();
+                if sites.iter().any(|(at, radius)| at.distance(root) < radius + 0.35 * r.reach) {
+                    r.cleared_at = Some(tick);
+                }
             }
-            r.gone < SINKS
+            if r.erosion() == 0. {
+                r.receive_waves(waves);
+                r.stir(&blows, rotors);
+                for (climb, push) in loads { r.press(climb, *push); }
+            }
+            r.advance(tick, ground, blocks);
+            r.erosion() < 1.
         });
         for r in &mut self.heaps {
             let at = r.world.w_axis;
@@ -1026,9 +1039,10 @@ impl super::RenderPipeline {
         let mut changed = false;
         for r in &mut self.ruins.heaps {
             if tick <= r.shown { continue; }
-            r.receive_waves(&waves);
+            if r.erosion() == 0. { r.receive_waves(&waves); }
             changed |= r.awake || r.pressed;
             r.advance(tick, &ground, &self.ruins.blocks);
+            changed |= r.erosion() > 0. && r.shows;
         }
         if !changed { return; }
         for item in &mut self.render_items {
@@ -1121,7 +1135,13 @@ impl super::RenderPipeline {
             if dead { self.ruins.raise(id, items, &shape, was.world, tick); }
             else { self.ruins.heaps.push(Ruin::cracked(id, items, &shape, was.world, tick.saturating_sub(1))); }
         }
-        if self.ruins.idle() && self.remains.idle() { return; }
+        if self.ruins.idle() && self.remains.idle() {
+            self.remains.prune(now, |id| frame.objects.by_id(id).is_some());
+            self.ruins.climbers.clear();
+            self.ruins.knocks.clear();
+            self.ruins.standing.retain(|_, s| now.wrapping_sub(s.seen) <= 90);
+            return;
+        }
         #[cfg(feature = "game_client")]
         let rotors: Vec<Rotor> = frame.surface_motion.live.iter().filter(|(_, r)| r[3] > 0.)
             .map(|(_, [x, y, z, radius])| Rotor::Disc { at: Vec3::new(*x, *y, *z), radius: *radius })
@@ -1160,7 +1180,7 @@ impl super::RenderPipeline {
         self.ruins.climbers.retain(|_, c| tick - c.tick < 60. && c.tick <= tick);
         // One that is coming apart is watched through its pieces instead.
         let heaps = &self.ruins.heaps;
-        self.ruins.standing.retain(|id, s| now <= s.seen + 90 || heaps.iter().any(|r| r.upright && r.id == *id));
+        self.ruins.standing.retain(|id, s| now.wrapping_sub(s.seen) <= 90 || heaps.iter().any(|r| r.upright && r.id == *id));
         self.ruins.blocks = blocks;
         self.ruins.movers = movers;
         self.ruins.rotors = rotors;
@@ -1189,6 +1209,47 @@ mod tests {
             r.advance(tick, &|_, _| Some(0.), &[]);
         }
         tick
+    }
+
+    #[test]
+    fn fallen_buildings_clear_even_out_of_view_or_under_continuous_rotor_wash() {
+        let mut field = Ruins::default();
+        let mut shape = tower();
+        shape.pieces[1].half = Vec3::ONE; // light enough to catch the rotor wash
+        for id in 1..=3 {
+            field.raise(ObjectId(id), vec![], &shape, Mat4::IDENTITY, 100);
+        }
+        field.heaps.push(Ruin::cracked(ObjectId(4), vec![], &shape, Mat4::IDENTITY, 100));
+        let wash = [Rotor::Disc { at: Vec3::Y * 18., radius: 50. }];
+        for tick in 100..=460 {
+            field.draw(tick as f64, &[], &[], &wash, &[], &[], |id| match id.0 {
+                3 => Some(0.), // Still owned by the world, such as a map ruin.
+                4 => Some(0.7),
+                _ => None,
+            }, |_, _| false, None, &|_, _| Some(0.), |_| unreachable!());
+            if tick == 190 {
+                assert_eq!(field.heaps.len(), 4, "allow time to see the collapse");
+            }
+        }
+        let remaining: Vec<_> = field.heaps.iter().map(|r| r.id.0).collect();
+        assert_eq!(remaining, [3, 4], "only world-owned buildings stay");
+    }
+
+    #[test]
+    fn rebuilding_accelerates_clearance_only_on_the_new_footprint() {
+        let mut field = Ruins::default();
+        let shape = tower();
+        field.raise(ObjectId(1), vec![], &shape, Mat4::IDENTITY, 100);
+        field.raise(ObjectId(2), vec![], &shape, Mat4::from_translation(Vec3::X * 150.), 100);
+        for (tick, expected) in [
+            (150., &[0., 0.][..]), (165., &[0.5, 0.][..]), (180., &[0.][..]),
+            (220., &[0.][..]), (280., &[0.5][..]), (340., &[][..]),
+        ] {
+            field.draw(tick, &[], &[], &[], &[], &[(Vec3::ZERO, 28.)], |_| None,
+                |_, _| true, None, &|_, _| Some(0.), |_| unreachable!());
+            let actual: Vec<_> = field.heaps.iter().map(Ruin::erosion).collect();
+            assert_eq!(actual, expected, "tick {tick}");
+        }
     }
 
     #[test]
@@ -1281,6 +1342,9 @@ mod tests {
         let mut r = Ruin::cracked(ObjectId(7), Vec::new(), &shape, Mat4::IDENTITY, 100);
         r.shown = 110.;
         r.fell(110, &shape, &[]);
+        // Settling and driving the entire course can outlast a temporary
+        // wreck. Use a world-owned ruin to exercise the full crossing.
+        r.kept = true;
         let tick = settle(&mut r, 110.);
         r.shape_up();
         let top = (0..60).flat_map(|i| (0..60).map(move |k| (i, k))).filter_map(|(i, k)| r.high(i as f32 - 30., k as f32 - 30., false)).map(|h| h.1).fold(0., f32::max);

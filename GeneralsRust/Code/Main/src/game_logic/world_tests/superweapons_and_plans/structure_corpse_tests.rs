@@ -875,6 +875,10 @@ fn a_killed_barracks_leaves_its_own_ruin_and_its_walls_come_down_on_people() {
     }
     assert!(health(&world, beside) < whole, "the wall came down on him");
     assert_eq!(health(&world, far), whole);
+    for _ in 0..crate::game_logic::gunnery::SMOULDER {
+        world.update();
+    }
+    assert!(world.falls.is_empty(), "cleared rubble no longer attracts infantry to cover");
 
     // Classic throws the authored pieces and clears them away again.
     let (mut classic, id) = retail_barracks_world(generals_sim::world_rules::MotionRules::Classic);

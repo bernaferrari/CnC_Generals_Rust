@@ -1,10 +1,7 @@
 //! What the dead leave behind. A body, a hull or a torn off part that has come
 //! to rest is taken over from the rules as it lies: its last pose is kept, no
-//! joint is solved again and no rule visits it. It stays until something in
-//! the world moves it. Blasts throw it, tracks shove it, rotors sweep small
-//! scrap away, the heart of a nuclear flash turns men to ash and builders push
-//! everything off their site. Only when the field is crowded does the oldest
-//! one go, and then out of sight.
+//! joint is solved again and no rule visits it. Blasts, tracks, rotors and
+//! builders can move it until it weathers away on the display clock.
 use super::contact::{over, Block};
 use super::{Blow, Mover, Rotor, Wave, WAVE_REACH};
 use crate::fow_rendering::{ObjectVisibility, PresentationFowGrid};
@@ -38,6 +35,17 @@ impl Kind {
 
     fn mass(self) -> f32 { match self { Self::Body => 5., Self::Hull => 50., Self::Scrap => 9. } }
 
+    /// Keep a wreck readable longer than a chip of metal. Start the clock
+    /// at rest, so even a long flight gets a visible landing.
+    fn erosion(self, age: f32) -> f32 {
+        let (hold, fade) = match self {
+            Self::Scrap => (2., 1.5),
+            Self::Body => (3., 2.),
+            Self::Hull => (6., 3.),
+        };
+        ((age - hold) / fade).clamp(0., 1.)
+    }
+
     /// How many may lie about.
     fn room(self) -> usize { match self { Self::Body => 180, Self::Hull => 56, Self::Scrap => 90 } }
 }
@@ -67,6 +75,7 @@ struct Relic {
     items: Vec<RenderItem>,
     /// As the rules had it when it was taken over. Gone once they let go of it.
     bound: Option<Mat4>,
+    taken_at: u32,
     taken: Pose,
     was: Pose,
     now: Pose,
@@ -84,7 +93,7 @@ struct Relic {
 pub(in super::super) struct Remains {
     watched: FxHashMap<ObjectId, Watched>,
     relics: Vec<Relic>,
-    /// Burnt to nothing while the rules still count them.
+    /// Already gone from view while the simulation still owns them.
     gone: Vec<ObjectId>,
     tick: u32,
 }
@@ -118,13 +127,17 @@ impl Remains {
             (0..6).find_map(|i| {
                 let back = i as f32 * 1.2;
                 let q = p.xz() - away.normalize_or_zero() * back.min(far);
-                over(middle, r.now.turn, half, q.x, q.y).map(|h| h - p.y - 1.6 * back)
+                over(middle, r.now.turn, half, q.x, q.y)
+                    .map(|h| (h - p.y - 1.6 * back) * (1. - r.erosion(f64::from(self.tick))))
             })
         }).fold(0., f32::max).min(14.)
     }
 
     pub(in super::super) fn care(&mut self, u: &UnitRenderInput, now: u32, at_rest: impl FnOnce() -> bool) -> Care {
-        if self.gone.contains(&u.id) { return Care::Kept; }
+        if let Some(i) = self.gone.iter().position(|&id| id == u.id) {
+            if Kind::of(u).is_some() { return Care::Kept; }
+            self.gone.swap_remove(i);
+        }
         let held = self.relics.iter().position(|r| r.id == u.id && r.bound.is_some());
         let Some(kind) = Kind::of(u) else {
             // Burnt to ash, picked up or washed away. The rules have it back.
@@ -139,7 +152,7 @@ impl Remains {
         let watched = self.watched.entry(u.id).or_insert(Watched { pose, since: now, seen: now });
         if !lies(&watched.pose, &pose) || now < watched.since { (watched.pose, watched.since) = (pose, now); }
         watched.seen = now;
-        if now < watched.since + SETTLED || !at_rest() { Care::Watch } else { Care::Take(kind) }
+        if now.wrapping_sub(watched.since) < SETTLED || !at_rest() { Care::Watch } else { Care::Take(kind) }
     }
 
     pub(in super::super) fn take(&mut self, u: &UnitRenderInput, kind: Kind, middle: Option<Vec3>, mut items: Vec<RenderItem>, now: u32) {
@@ -164,7 +177,7 @@ impl Remains {
         // It already lies where it fell.
         body.rest();
         self.relics.push(Relic {
-            id: u.id, kind, items, bound: Some(pose), taken, was: taken, now: taken, body, felt: now, swept: Vec::new(), ash: None, sunk: 0., shown: true,
+            id: u.id, kind, items, bound: Some(pose), taken_at: now, taken, was: taken, now: taken, body, felt: now, swept: Vec::new(), ash: None, sunk: 0., shown: true,
         });
     }
 
@@ -195,6 +208,7 @@ impl Remains {
             }
         }
         // Hulls and large scrap do not lie inside each other.
+        if self.relics.iter().all(|r| r.kind == Kind::Body || r.body.asleep()) { return; }
         for i in 1..self.relics.len() {
             let (before, rest) = self.relics.split_at_mut(i);
             let b = &mut rest[0];
@@ -213,7 +227,7 @@ impl Remains {
     }
 
     pub(super) fn advance(&mut self, tick: f64, now: u32, f: &Forces<'_>, ground: &dyn Fn(f32, f32) -> Option<f32>) {
-        if self.tick == 0 || self.tick + 90 < now || self.tick > now + 2 { self.tick = now; }
+        if self.tick == 0 || now.saturating_sub(self.tick) > 90 || self.tick.saturating_sub(now) > 2 { self.tick = now; }
         while f64::from(self.tick) < tick {
             self.tick += 1;
             self.step(f, ground);
@@ -226,7 +240,7 @@ impl Remains {
         let share = (tick - f64::from(self.tick) + 1.).clamp(0., 1.) as f32;
         for item in items {
             let PoseSource::Remains { body, mesh } = item.pose_source else { continue };
-            self.relics[body as usize].pose(mesh as usize, share, item);
+            self.relics[body as usize].pose(mesh as usize, share, tick, item);
         }
     }
 
@@ -234,8 +248,7 @@ impl Remains {
         &mut self, tick: f64, now: u32, f: &Forces<'_>, alive: impl Fn(ObjectId) -> bool, fog: Option<&PresentationFowGrid>,
         ground: &dyn Fn(f32, f32) -> Option<f32>, scattered: &mut Vec<(Vec3, Vec2, f32)>, in_view: impl Fn(Vec3) -> bool, mut show: impl FnMut(RenderItem),
     ) {
-        self.gone.retain(|id| alive(*id));
-        self.watched.retain(|_, w| now <= w.seen + 30);
+        self.prune(now, &alive);
         for r in &mut self.relics { if r.bound.is_some() && !alive(r.id) { r.bound = None; } }
         self.advance(tick, now, f, ground);
         self.crowd();
@@ -250,6 +263,10 @@ impl Remains {
                 if r.bound.is_some() { gone.push(r.id); }
                 return false;
             }
+            if r.erosion(tick) >= 1. {
+                if r.bound.is_some() { gone.push(r.id); }
+                return false;
+            }
             let state = fog.map_or(PresentationFowGrid::CELL_VISIBLE, |g| g.state_at_world_xy(at.x, at.z));
             r.shown = state != PresentationFowGrid::CELL_HIDDEN && in_view(at);
             if r.sunk > 5. { return false; }
@@ -259,12 +276,17 @@ impl Remains {
             for (mesh, source) in r.items.iter().enumerate() {
                 let mut item = source.clone();
                 item.pose_source = PoseSource::Remains { body, mesh: mesh as u32 };
-                r.pose(mesh, share, &mut item);
+                r.pose(mesh, share, tick, &mut item);
                 item.fow_visibility = if state == PresentationFowGrid::CELL_VISIBLE { ObjectVisibility::VISIBLE } else { ObjectVisibility::FOGGED };
                 show(item);
             }
             true
         });
+    }
+
+    pub(super) fn prune(&mut self, now: u32, alive: impl Fn(ObjectId) -> bool) {
+        self.watched.retain(|_, w| now.wrapping_sub(w.seen) <= 30);
+        self.gone.retain(|id| alive(*id));
     }
 
     /// Past the limit the oldest goes, out of sight if there is one.
@@ -284,7 +306,12 @@ impl Remains {
 }
 
 impl Relic {
-    fn pose(&self, mesh: usize, share: f32, item: &mut RenderItem) {
+    fn erosion(&self, tick: f64) -> f32 {
+        let age = (tick - f64::from(self.taken_at)) / f64::from(generals_sim::time::LOGIC_HZ);
+        self.kind.erosion(age as f32)
+    }
+
+    fn pose(&self, mesh: usize, share: f32, tick: f64, item: &mut RenderItem) {
         let at = self.was.at.lerp(self.now.at, share);
         let turn = self.was.turn.slerp(self.now.turn, share);
         let source = self.items[mesh].world_matrix;
@@ -296,7 +323,12 @@ impl Relic {
                 * Mat4::from_translation(-self.taken.at) * source
         };
         if world != item.world_matrix { item.set_world_matrix(world); }
-        if let Some(ash) = self.ash { item.construction_front = Some((ash, 3)); }
+        if let Some(ash) = self.ash {
+            item.construction_front = Some((ash, 3));
+        } else {
+            let fade = self.erosion(tick);
+            if fade > 0. { item.construction_front = Some((fade, 5)); }
+        }
     }
 
     fn throw(&mut self, away: Vec3, speed: f32) {
@@ -367,7 +399,7 @@ mod tests {
         let pose = Pose { at: Vec3::new(10., 0., 0.), turn: Quat::IDENTITY };
         let mut body = Loose::new(Vec3::new(3., 1., 2.));
         body.rest();
-        Relic { id: ObjectId(4), kind, items: Vec::new(), bound: None, taken: pose, was: pose, now: pose, body, felt: 0, swept: Vec::new(), ash: None, sunk: 0., shown: true }
+        Relic { id: ObjectId(4), kind, items: Vec::new(), bound: None, taken_at: 0, taken: pose, was: pose, now: pose, body, felt: 0, swept: Vec::new(), ash: None, sunk: 0., shown: true }
     }
 
     fn run(kind: Kind, f: &Forces<'_>, ticks: u32) -> Relic {
@@ -377,6 +409,29 @@ mod tests {
     }
 
     const NONE: Forces<'static> = Forces { waves: &[], blows: &[], movers: &[], blocks: &[], rotors: &[], sites: &[] };
+
+    #[test]
+    fn old_bodies_scrap_and_hulls_clear_without_a_blast_or_camera_visit() {
+        let mut remains = Remains::default();
+        for (i, kind) in [Kind::Body, Kind::Scrap, Kind::Hull].into_iter().enumerate() {
+            let mut r = relic(kind);
+            r.id = ObjectId(i as u32 + 1);
+            r.bound = Some(Mat4::IDENTITY);
+            remains.relics.push(r);
+        }
+        let mut scattered = Vec::new();
+        for tick in [5, 45, 360] {
+            remains.draw(tick as f64, tick, &NONE, |id| id == ObjectId(1), None,
+                &|_, _| Some(0.), &mut scattered, |_| false, |_| unreachable!());
+            if tick == 45 { assert_eq!(remains.relics.len(), 3); }
+        }
+        assert!(remains.idle(), "retired models must stop drawing and colliding");
+        assert_eq!(remains.gone, [ObjectId(1)], "a body still in the world must not reappear");
+        assert!(scattered.is_empty(), "normal decay should not trigger a second explosion");
+        remains.draw(361., 361, &NONE, |_| false, None, &|_, _| Some(0.),
+            &mut scattered, |_| true, |_| unreachable!());
+        assert!(remains.gone.is_empty());
+    }
 
     #[test]
     fn retained_scrap_keeps_mesh_offsets_after_sort_and_retirement() {

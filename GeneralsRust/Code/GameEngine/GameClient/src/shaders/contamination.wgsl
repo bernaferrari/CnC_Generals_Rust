@@ -147,9 +147,13 @@ fn contaminate(base: vec3f, value: f32, p: vec2f, danger: vec2f, footprint: f32)
         // Dead ground: grey ash over char, black where it still harms and
         // fading to a pale dust once it no longer does.
         let ash = smoothstep(0.03, 0.75, taint.x * (1. + 0.30 * broad));
-        let flecks = smoothstep(0.10, 0.42, fine + 0.6 * mid);
+        // Drift finer dust across the first noise grid. A hard threshold on
+        // one octave leaves a checkerboard over the whole blast footprint.
+        let drift = mat2x2f(1.05, 0.73, -0.73, 1.05) * p + 1.4 * vec2f(broad, mid);
+        let dust = surface_noise(drift) * (1. - smoothstep(0.3, 0.9, footprint));
+        let flecks = smoothstep(-0.06, 0.56, 0.48 * fine + 0.62 * dust + 0.42 * mid + 0.30 * broad);
         let bed = mix(vec3f(0.30, 0.29, 0.28), vec3f(0.115, 0.108, 0.105), live) * (0.45 + 0.55 * value) * (1. + 0.25 * mid)
-            + vec3f(0.13, 0.13, 0.125) * flecks * (0.35 + 0.65 * live);
+            + vec3f(0.068, 0.066, 0.062) * flecks * (0.35 + 0.65 * live);
         out.albedo = mix(base, bed, max(0.62 * ash, live * mix(0.86, 1., smoothstep(12., DEAD_DEPTH, danger.x))));
         let rim = danger_rim(danger.x, p);
         let hot = rim.x;

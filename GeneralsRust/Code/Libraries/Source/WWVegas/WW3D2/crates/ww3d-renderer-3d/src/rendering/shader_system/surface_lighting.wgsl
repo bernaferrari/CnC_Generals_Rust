@@ -293,7 +293,7 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
     }
     if !FIELD_SKIN && (model.texture_stage_uv_map.z & 255u) == 3u {
         // Rubble: plaster dust on what faces up, soot in patches, and embers
-        // in the deepest of them that go out within half a minute.
+        // in the deepest of them that cool as the walls settle.
         let heat = bitcast<f32>(model.texture_stage_uv_map.y);
         // Lay the pattern flat on each face, never dragged down its side.
         let facing = abs(normal);
@@ -324,6 +324,24 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         paint = mix(paint, vec3f(0.215, 0.175, 0.115) * (0.9 + 0.5 * grit), 0.72 * foot * smoothstep(-0.2, 0.6, normal.y + 0.5 * grit));
         let ember = smoothstep(0.26, 0.48, broad + 0.3 * fine) * smoothstep(-0.1, 0.4, fine);
         emissive = emissive * 0.1 + ember * heat * heat * vec3f(2.3, 0.62, 0.11);
+    }
+    // Weathered debris loses its paint, then breaks up in contiguous
+    // patches, high edges first. Anchor the grain to the model so the
+    // boundary is stable when the camera pans or a wreck is pushed.
+    let finish = model.texture_stage_uv_map.z & 255u;
+    if !FIELD_SKIN && (finish == 6u || (finish == 3u && model.texture_stage_uv_map.z > 255u)) {
+        let age = select(bitcast<f32>(model.texture_stage_uv_map.y),
+                         f32(model.texture_stage_uv_map.z >> 8u) / 65535., finish == 3u);
+        let offset = position - model.model[3].xyz;
+        let local = offset * mat3x3f(model.model[0].xyz, model.model[1].xyz, model.model[2].xyz);
+        let q = (local.xz + local.y * vec2f(0.63, -1.17)) * select(0.45, 0.19, finish == 3u);
+        let grain = stone_grain(q) + 0.36 * stone_grain(3.1 * q);
+        let height = saturate(offset.y * select(0.18, 0.06, finish == 3u));
+        let edge = 0.71 + 0.43 * grain - 0.24 * height - 1.04 * age;
+        if edge <= 0. { discard; }
+        let ash = vec3f(0.17, 0.155, 0.138) * (1. + 0.48 * grain + 0.25 * saturate(normal.y));
+        paint = mix(paint, ash, smoothstep(0., 0.46, age) * (1. - smoothstep(0., 0.62, edge)));
+        emissive *= 1. - age;
     }
     if !FIELD_SKIN && (model.texture_stage_uv_map.z & 255u) == 4u {
         // A man of ash: grey crust over cracks that still glow. Past a

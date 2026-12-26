@@ -31,6 +31,18 @@ pub(crate) struct Round {
     pub struck: Option<Material>,
 }
 
+impl Round {
+    /// Rotary bursts include a few shots scheduled just beyond this tick.
+    /// A signed relative age keeps those shots pending across frame wrap.
+    pub(crate) fn age_ticks(&self, now: u32) -> i32 {
+        now.wrapping_sub(self.tick) as i32
+    }
+
+    pub(crate) fn pending_or_visible(&self, now: u32) -> bool {
+        self.age_ticks(now) < ROUND_TICKS as i32
+    }
+}
+
 /// Energy released at one point: propellant at a muzzle or a warhead going off.
 /// The renderer sizes the smoke, fire and dust from it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -194,15 +206,24 @@ pub(crate) struct Knock {
     pub left: f32,
 }
 
-/// Ticks a heap of rubble keeps smouldering.
-pub(crate) const SMOULDER: u32 = 1100;
+/// Debris, smoke and the temporary infantry cover share one end point.
+pub(crate) const SMOULDER: u32 = 8 * generals_sim::time::LOGIC_HZ;
 
 impl GameLogic {
+    /// Expire short-lived records once per tick. A burst can add hundreds
+    /// of rounds in a tick, and the last shot may be followed by silence.
+    pub(in crate::game_logic) fn expire_combat_effects(&mut self, frame: u32) {
+        self.rounds.retain(|r| r.pending_or_visible(frame));
+        self.charges.retain(|c| frame.wrapping_sub(c.tick) < CHARGE_TICKS);
+        self.falls.retain(|fall| frame.wrapping_sub(fall.tick) < SMOULDER);
+    }
+
     pub(in crate::game_logic) fn note_charge(&mut self, kind: ChargeKind, at: Vec3, damage: f32, reach: f32) {
         if !self.motion_rules.enhanced() || !at.is_finite() || damage <= 0. { return; }
         let now = self.frame;
-        if self.charges.len() >= 240 { self.charges.retain(|c| now < c.tick + CHARGE_TICKS / 2); }
-        self.charges.retain(|c| now < c.tick + CHARGE_TICKS);
+        if self.charges.len() >= 240 {
+            self.charges.retain(|c| now.wrapping_sub(c.tick) < CHARGE_TICKS / 2);
+        }
         if self.charges.len() >= 480 { self.charges.drain(..120); }
         self.charges.push(Charge { at, tick: now, damage, reach, kind });
         if kind == ChargeKind::Blast && reach > 4. {
@@ -221,7 +242,6 @@ impl GameLogic {
             || o.status.sold || o.rebuild_hole.present || o.mine_data.is_some()
             || o.status.under_construction && o.construction_percent < 0.3 { return; }
         let fall = Fall { id, at: o.get_position(), radius: o.geometry_info().bounding_circle_radius(), tick: now };
-        self.falls.retain(|f| now < f.tick + SMOULDER);
         self.falls.push(fall);
         self.bury_crew(id);
         self.drop_masonry(id);
@@ -231,7 +251,7 @@ impl GameLogic {
     pub(in crate::game_logic) fn trace_motors(&mut self) {
         if !self.motion_rules.enhanced() { return; }
         let now = self.frame;
-        for wake in &mut self.wakes { wake.points.retain(|(_, tick)| now < tick + WAKE_TICKS); }
+        for wake in &mut self.wakes { wake.points.retain(|(_, tick)| now.wrapping_sub(*tick) < WAKE_TICKS); }
         self.wakes.retain(|wake| !wake.points.is_empty());
         for p in self.combat_system.projectiles_snapshot() {
             let Some(size) = motor_size(&p.exhaust_name, p.damage) else { continue };
@@ -374,7 +394,6 @@ impl GameLogic {
         let (side, hit) = (o.owner_player_id, victim.is_some());
         self.frighten(side, end, if heavy { 16. } else { 11. }, if hit { 0.13 } else { 0.09 } * if heavy { 1.8 } else { 1. });
         if self.rounds.len() >= MOST { self.rounds.drain(..MOST / 4); }
-        self.rounds.retain(|r| now < r.tick + ROUND_TICKS);
         self.rounds.push(round);
         // One authored shot of a rotary gun stands for a burst.
         if heavy || !infantry {
@@ -382,7 +401,7 @@ impl GameLogic {
             for i in 1..(gap / 2).min(6) {
                 let seed = seed ^ i.wrapping_mul(0x9E37_79B1);
                 let wide = |salt| (noise(seed, salt) - 0.5) * (3. + 0.05 * from.distance(end));
-                self.rounds.push(Round { to: end + Vec3::new(wide(1), 0., wide(2)), tick: now + 2 * i, seed, ..round });
+                self.rounds.push(Round { to: end + Vec3::new(wide(1), 0., wide(2)), tick: now.wrapping_add(2 * i), seed, ..round });
             }
         }
         true
@@ -392,7 +411,6 @@ impl GameLogic {
     pub(in crate::game_logic) fn rain_rounds(&mut self, side: Option<u32>, from: Vec3, to: Vec3, calibre: f32) {
         let now = self.frame;
         self.frighten(side, to, 18., 0.24);
-        self.rounds.retain(|r| now < r.tick + ROUND_TICKS);
         if self.rounds.len() >= MOST { self.rounds.drain(..MOST / 4); }
         let seed = side.unwrap_or(0) ^ now.wrapping_mul(0x85EB_CA6B);
         self.rounds.push(Round { from, to, tick: now, seed, calibre, struck: None });
@@ -457,6 +475,27 @@ mod tests {
     use super::*;
     use crate::game_logic::{Team, ThingTemplate};
     use generals_sim::world_rules::MotionRules;
+
+    #[test]
+    fn a_burst_crossing_frame_wrap_keeps_only_pending_and_visible_rounds() {
+        let mut world = GameLogic::new();
+        world.motion_rules = MotionRules::Enhanced;
+        world.frame = u32::MAX - 2;
+        world.note_charge(ChargeKind::Gun, Vec3::ZERO, 10., 1.);
+        let round = Round { from: Vec3::ZERO, to: Vec3::X, tick: world.frame,
+            seed: 7, calibre: 1., struck: None };
+        let later = Round { tick: world.frame.wrapping_add(4), ..round };
+        world.rounds.extend([round, later]);
+        world.expire_combat_effects(0);
+        assert_eq!(world.rounds.len(), 2);
+        assert_eq!(world.rounds[0].age_ticks(0), 3);
+        assert_eq!(world.rounds[1].age_ticks(0), -1);
+        world.expire_combat_effects(round.tick.wrapping_add(ROUND_TICKS));
+        assert_eq!(world.rounds, [later]);
+        assert_eq!(world.charges.len(), 1);
+        world.expire_combat_effects(round.tick.wrapping_add(CHARGE_TICKS));
+        assert!(world.rounds.is_empty() && world.charges.is_empty());
+    }
 
     fn range(rules: MotionRules, far: f32) -> (f32, usize) {
         let mut world = GameLogic::new();

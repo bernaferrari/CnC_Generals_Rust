@@ -103,6 +103,7 @@ impl FixedStepWorld for GameLogic {
 
     fn frame_advanced(&mut self, frame: u32) {
         if self.motion_rules.enhanced() {
+            self.expire_combat_effects(frame);
             self.trace_motors();
             let sky = self.sky_at(frame);
             self.strike_lightning(frame, &sky);

@@ -4,7 +4,7 @@
 #![cfg(feature = "game_client")]
 use crate::game_logic::{GameLogic, KindOf};
 use crate::game_logic::rocket::Rocket;
-use crate::game_logic::gunnery::{self, ROUND_TICKS, Round, noise};
+use crate::game_logic::gunnery::{self, Round, noise};
 use crate::presentation_frame::PresentationFrame;
 use game_client::effects::particle_renderer::{Charge, ChargeKind, GunRound, Motor, SCAR_SECONDS, FINISH_SECONDS, SkyBeam, SmokingHull, Wake, Worksite, Zone, ZoneKind, Liquid, Spout};
 use glam::Vec3Swizzles;
@@ -133,9 +133,9 @@ impl GunfireTracker {
                 || frame.fow_grid.state_at_world_xy(p.x, p.z) != crate::fow_rendering::PresentationFowGrid::CELL_HIDDEN
         };
         self.rounds.clear();
-        self.rounds.extend(world.rounds.iter().filter(|r| world.frame < r.tick + ROUND_TICKS && (seen(r.from) || seen(r.to))));
+        self.rounds.extend(world.rounds.iter().filter(|r| r.pending_or_visible(world.frame) && (seen(r.from) || seen(r.to))));
         self.charges.clear();
-        self.charges.extend(world.charges.iter().filter(|c| world.frame < c.tick + gunnery::CHARGE_TICKS).map(|c| Charge {
+        self.charges.extend(world.charges.iter().filter(|c| world.frame.wrapping_sub(c.tick) < gunnery::CHARGE_TICKS).map(|c| Charge {
             kind: match c.kind {
                 gunnery::ChargeKind::Gun => ChargeKind::Gun,
                 gunnery::ChargeKind::Rocket => ChargeKind::Rocket,
@@ -229,7 +229,7 @@ impl GunfireTracker {
         for fall in world.falls.iter().rev().take(12).filter(|f| found(f.at)) {
             for spot in 0..3u32 {
                 let r = |lane| noise(fall.id.0 as u32 ^ (spot * 977), lane);
-                let age = world.frame.saturating_sub(fall.tick) as f32 / gunnery::SMOULDER as f32;
+                let age = world.frame.wrapping_sub(fall.tick) as f32 / gunnery::SMOULDER as f32;
                 let loss = (1. - age / (0.35 + 0.65 * r(1))).clamp(0., 1.);
                 if age < 0.02 || loss <= 0. { continue; }
                 let away = glam::Vec3::new(r(2) - 0.5, 0., r(3) - 0.5) * (0.9 * fall.radius);
@@ -307,7 +307,7 @@ impl GunfireTracker {
             to: r.to.xzy(),
             // A tick's work is published under the next number. Weapons act on
             // whole ticks, so spread the shots of one tick over the next two.
-            age: (now as f32 - 1. - r.tick as f32 - lag.clamp(0., 1.) - 1.6 * noise(r.seed, 5))
+            age: (r.age_ticks(now) as f32 - 1. - lag.clamp(0., 1.) - 1.6 * noise(r.seed, 5))
                 * generals_sim::time::LOGIC_FRAME_TIMESTEP,
             seed: r.seed,
             calibre: r.calibre,
