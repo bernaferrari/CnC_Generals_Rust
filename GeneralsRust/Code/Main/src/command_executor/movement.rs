@@ -160,16 +160,23 @@ impl<'a> CommandExecutor<'a> {
             return (!air.is_empty()).then(|| group_movement::plan_free_move_destinations(&air, destination));
         }
         let reach = 60. + ground.iter().map(|m| m.bounding_radius.powi(2)).sum::<f32>().sqrt() * 2.;
-        let bystanders: Vec<_> = self.game_logic.object_ids_near(destination, reach)
-            .into_iter()
-            .filter(|id| !ground.iter().any(|m| m.id == *id))
+        // Positions alone miss the squad still crossing the map to this click.
+        // Keep the spatial query for parked units and merge live reservations
+        // from earlier orders without ever consulting the enemy's orders.
+        let mut nearby = self.game_logic.object_ids_near(destination, reach);
+        self.game_logic.include_incoming_group(&mut nearby, self.current_player_id, destination, reach);
+        let mut accounted: HashSet<_> = ground.iter().map(|m| m.id).collect();
+        let bystanders: Vec<_> = nearby.into_iter()
+            .filter(|&id| accounted.insert(id))
             .filter_map(|id| self.game_logic.host_object(id))
             .filter_map(|o| {
                 let fact = self.group_movement_fact(o);
                 let hulk = o.is_kind_of(crate::game_logic::KindOf::Hulk);
                 let body = hulk || (fact.alive && (fact.infantry || fact.vehicle) && !fact.held_or_contained);
                 // Where he will be, if he is on his way.
-                let at = o.requested_destination.filter(|_| o.ai_state() == AIState::Moving).unwrap_or(o.get_position());
+                let at = o.requested_destination.filter(|_| {
+                    o.owner_player_id == Some(self.current_player_id) && o.ai_state() == AIState::Moving
+                }).unwrap_or(o.get_position());
                 body.then(|| group_movement::Bystander {
                     at: glam::Vec2::new(at.x, at.z),
                     radius: if fact.infantry { 4. } else { fact.bounding_radius * 0.9 },
@@ -250,44 +257,14 @@ impl<'a> CommandExecutor<'a> {
             return Ok(result);
         }
         self.apply_group_desired_speed(units, false);
-        let translated = if from_player && units.len() > 1 && self.game_logic.motion_rules.enhanced() {
-            let facts = self.group_movement_facts(units);
-            let ground_layer = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
-            let all_on_ground_layer = facts.iter().all(|m| {
-                self.game_logic
-                    .host_object(m.id)
-                    .is_some_and(|unit| unit.pathfind_layer == ground_layer)
-            });
-            if !all_on_ground_layer {
-                None
-            } else {
-                let grid = &self.game_logic.pathfinding_system.grid;
-                group_movement::local_group_goals(&facts, destination, |id, from, to| {
-                    let Some(unit) = self.game_logic.host_object(id) else { return false };
-                    let cell = grid.world_to_grid(to);
-                    let surfaces = if unit.locomotor_surfaces == 0 {
-                        generals_sim::pathfinding::SURFACE_GROUND
-                    } else {
-                        unit.locomotor_surfaces
-                    };
-                    grid.is_valid_pos(cell)
-                        && grid.cell_passable_for(cell, surfaces, false)
-                        && grid.solid_contact(from, to, false).is_none()
-                })
-            }
-        } else {
-            None
-        };
-        let keep_spacing = translated.is_some();
         let goals = from_player
             .then(|| self.own_ground(units, destination))
             .flatten()
-            .or(translated)
             .unwrap_or_else(|| self.group_move_destinations(units, destination));
         // C++ free-move loop: setFormationID(NO_FORMATION_ID) (AIGroup.cpp:1681).
         let free_ids: Vec<ObjectId> = goals.iter().map(|(id, _)| *id).collect();
         self.dissolve_free_move_formation_stamps(&free_ids);
-        if !keep_spacing && !self.game_logic.motion_rules.enhanced() && units.len() > 1 && self.compute_ground_path_should_group(units, destination) {
+        if !self.game_logic.motion_rules.enhanced() && units.len() > 1 && self.compute_ground_path_should_group(units, destination) {
             let assigned_shared_path = if from_player {
                 self.game_logic
                     .assign_shared_group_paths(&goals, destination)

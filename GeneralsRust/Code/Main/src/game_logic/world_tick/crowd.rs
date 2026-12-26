@@ -259,6 +259,12 @@ impl GameLogic {
             }) {
                 continue;
             }
+            // Reject contacts beyond the prediction horizon before sweeping all
+            // fifteen headings. Include both hull ends and the peer's full travel.
+            // Idle peers can receive a step-aside request out to the full look.
+            let travel = if peer.obliging { look.max(patience) } else { patience };
+            let bound = me.half + peer.half + reach + travel * (1. + peer.going.length() / pace);
+            if to.length_squared() > bound * bound { continue; }
             let vx: Lanes = std::array::from_fn(|i| dx[i] * pace - peer.going.x);
             let vy: Lanes = std::array::from_fn(|i| dy[i] * pace - peer.going.y);
             let mut first = [f32::INFINITY; LANES];

@@ -155,8 +155,14 @@ impl GameLogic {
                     && crowd.places.get(&p.id).and_then(|&k| ways[k as usize])
                         .is_some_and(|theirs| theirs.dot(way) < -0.3 || p.at.distance_squared(me.at) < 80. * 80.));
                 if !met { return None; }
-                let route = self.route_ahead(self.objects.get(&me.id)?, me.at);
-                Some(route)
+                let unit = self.objects.get(&me.id)?;
+                // A known approach is still resolved in driver order below.
+                // No need to sample the same strip of ground for each vehicle.
+                if doors.iter().any(|(gap, _)| gap.within_approach(me.at)
+                    && Self::crosses(unit, me, gap).is_some()) {
+                    return Some(Vec::new());
+                }
+                Some(self.route_ahead(unit, me.at))
             };
             crowd.bodies.iter().enumerate().map(look).collect()
         };
@@ -242,6 +248,34 @@ impl GameLogic {
                     })
                     .unwrap_or_else(|| if out > near { place(near, over) } else { b.at });
                 crowd.bays.insert(id, at);
+            }
+        }
+        // A foot path can graze the corner of a blocked cell even when its
+        // centerline is valid. Aim through the usable width of the opening,
+        // without joining the long vehicle queue. Never shortcut a wall.
+        if !doors.is_empty() {
+            for b in &crowd.bodies {
+                if !b.man || !b.moving || b.layer != ground { continue; }
+                let Some(unit) = self.objects.get(&b.id) else { continue };
+                if unit.movement_yield.is_moving_away() { continue; }
+                for (gap, _) in &doors {
+                    if gap.at.distance_squared(b.at) > 65. * 65. { continue; }
+                    let Some(side) = Self::crosses(unit, b, gap) else { continue };
+                    let half_lane = (gap.width * 0.5 - b.radius - 2.).max(0.);
+                    let offset = gap.aside(b.at).clamp(-half_lane, half_lane);
+                    let outside = -side * gap.along(b.at);
+                    let to = if outside > gap.half && gap.aside(b.at).abs() > half_lane {
+                        gap.before(side, gap.half + b.radius, offset)
+                    } else {
+                        gap.before(side, -gap.half - b.radius, offset)
+                    };
+                    if b.at.distance_squared(to) > 1. && grid.solid_contact(
+                        unit.get_position(), Vec3::new(to.x, unit.get_position().y, to.y), false,
+                    ).is_none() {
+                        crowd.leads.insert(b.id, to);
+                        break;
+                    }
+                }
             }
         }
         self.fieldcraft.room.gaps = doors.into_iter().map(|d| d.0).collect();

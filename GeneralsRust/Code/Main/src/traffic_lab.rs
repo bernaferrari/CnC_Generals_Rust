@@ -54,7 +54,7 @@ const SCENES: &[Scene] = &[
         orders: &[Order(30, &[0], [1260., 1080.]), Order(30, &[1], [1040., 1080.])], ticks: 900, gate: Some(Gate(1150., 1080., 30.)) },
 ];
 
-struct Actor { id: ObjectId, man: bool, half: Vec2, squad: usize, track: Vec<(Vec2, f32, bool)> }
+struct Actor { id: ObjectId, man: bool, half: Vec2, squad: usize, goal: Option<Vec2>, track: Vec<(Vec2, f32, bool)> }
 
 /// How deep two boxes sit in each other. Zero or less: apart.
 fn sunk(a: (Vec2, f32, Vec2), b: (Vec2, f32, Vec2)) -> f32 {
@@ -104,24 +104,29 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
                 let man = o.is_kind_of(KindOf::Infantry);
                 if !man { gap = g.bounding_circle_radius() * 1.05; }
                 let half = if man { Vec2::splat(2.5) } else { Vec2::new(g.major_radius, g.minor_radius) };
-                actors.push(Actor { id, man, half, squad, track: Vec::new() });
+                actors.push(Actor { id, man, half, squad, goal: None, track: Vec::new() });
             }
         }
         Ok(())
     })?;
     let tail = std::env::var("LAB_TAIL").is_ok();
     let watch: Option<u32> = std::env::var("LAB_WATCH").ok().and_then(|v| v.parse().ok());
-    let mut goals = Vec::new();
     let (mut cost, mut worst) = (0f64, 0f64);
     for tick in 0..scene.ticks {
         for Order(_, squads, to) in scene.orders.iter().filter(|o| o.0 == tick) {
             let group: Vec<_> = actors.iter().filter(|a| squads.contains(&a.squad)).map(|a| a.id).collect();
-            world.with_own_services_mut(|world| {
+            world.with_own_services_mut(|world| -> Result<(), String> {
                 let mut to = Vec3::new(to[0], 0., to[1]);
                 to.y = world.terrain_ground_height_at(to).unwrap_or_default();
                 let before = Instant::now();
-                let _ = CommandExecutor::new(world, player).execute_move(&group, to);
-                goals.extend(group.iter().filter_map(|id| { let o = world.host_object(*id)?; Some((o.requested_destination?.xz(), o.is_kind_of(KindOf::Infantry))) }));
+                let outcome = CommandExecutor::new(world, player).execute_move(&group, to)
+                    .map_err(|error| format!("move at tick {tick}: {error:?}"))?;
+                if outcome != crate::command_system::CommandResult::Success {
+                    return Err(format!("move at tick {tick}: {outcome:?}"));
+                }
+                for actor in actors.iter_mut().filter(|a| squads.contains(&a.squad)) {
+                    actor.goal = world.host_object(actor.id).and_then(|o| o.requested_destination).map(|p| p.xz());
+                }
                 if tail { for &id in &group {
                     let Some(o) = world.host_object(id) else { continue };
                     if o.ai_state() != AIState::Moving || o.movement.path.is_empty() || o.requested_destination.is_some_and(|p| p.distance(o.get_position()) < 20.) {
@@ -129,7 +134,8 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
                     }
                 } }
                 eprintln!("order for {} took {:.2} ms", group.len(), before.elapsed().as_secs_f64() * 1e3);
-            });
+                Ok(())
+            })?;
         }
         let before = Instant::now();
         world.with_own_services_mut(GameLogic::update);
@@ -150,7 +156,7 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
             a.track.push((o.get_position().xz(), o.get_orientation(), o.ai_state() == AIState::Moving));
         }
     }
-    let report = score(scene, &actors, &goals, cost / f64::from(scene.ticks), worst);
+    let report = score(scene, &actors, cost / f64::from(scene.ticks), worst);
     if tail {
         for (squad, s) in scene.squads.iter().enumerate() {
             let of: Vec<_> = actors.iter().filter(|a| a.squad == squad).collect();
@@ -162,19 +168,30 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
         for a in &actors {
             let (Some(&(rest, ..)), Some(o)) = (a.track.last(), world.host_object(a.id)) else { continue };
             let last = a.track.iter().rposition(|t| t.0.distance(rest) > 2.).unwrap_or(0);
-            let off = goals.iter().filter(|g| g.1 == a.man).map(|g| g.0.distance(rest)).fold(f32::INFINITY, f32::min);
+            let off = distance_to_formation(a, &actors);
             eprintln!("{:?} squad {} settled {last} off {off:.0} at {rest:.0} state {:?} goal {:?} away {}", a.id, a.squad, o.ai_state(), o.requested_destination, o.movement_yield.is_moving_away());
         }
     }
     if let Some(path) = picture {
         let grid = &world.pathfinding_system.grid;
         let blocked = |p: Vec2| !grid.cell_passable_for(grid.world_to_grid(Vec3::new(p.x, 0., p.y)), generals_sim::pathfinding::SURFACE_GROUND, false);
+        let goals: Vec<_> = actors.iter().filter_map(|a| Some((a.goal?, a.man))).collect();
         draw(scene, &actors, blocked, &goals, path)?;
     }
     Ok(report)
 }
 
-fn score(scene: &Scene, actors: &[Actor], goals: &[(Vec2, bool)], cost: f64, worst: f64) -> String {
+// Members may trade places, but a spot in the opposing column or in a
+// superseded order does not count as arriving at this squad's destination.
+fn distance_to_formation(actor: &Actor, actors: &[Actor]) -> f32 {
+    let (Some((at, ..)), Some(_)) = (actor.track.last(), actor.goal) else {
+        return f32::INFINITY;
+    };
+    actors.iter().filter(|a| a.squad == actor.squad)
+        .filter_map(|a| a.goal).map(|goal| goal.distance(*at)).fold(f32::INFINITY, f32::min)
+}
+
+fn score(scene: &Scene, actors: &[Actor], cost: f64, worst: f64) -> String {
     let first = scene.orders[0].0 as usize;
     let mut settled = Vec::new();
     let (mut jam, mut detour, mut ways, mut shoved) = (0usize, 0f32, 0f32, 0f32);
@@ -193,10 +210,10 @@ fn score(scene: &Scene, actors: &[Actor], goals: &[(Vec2, bool)], cost: f64, wor
         jam += (first + 45..a.track.len()).filter(|&t| a.track[t].2 && a.track[t].0.distance(a.track[t - 15].0) < 1.).count();
     }
     settled.sort_by(f32::total_cmp);
-    // Whoever ended up nowhere near a place given to one of his kind.
-    let lost = actors.iter().filter(|a| scene.orders.iter().any(|o| o.1.contains(&a.squad)) && a.track.last().is_some_and(|t| {
-        !goals.iter().any(|g| g.1 == a.man && g.0.distance(t.0) < 2. * a.half.length() + 6.)
-    })).count();
+    let missed = actors.iter().filter(|a| {
+        scene.orders.iter().any(|o| o.1.contains(&a.squad))
+            && (a.track.len() != scene.ticks as usize || distance_to_formation(a, actors) >= 2. * a.half.length() + 6.)
+    }).count();
     let at = |part: f32| settled[((settled.len() - 1) as f32 * part) as usize];
     let ticks = actors.iter().map(|a| a.track.len()).min().unwrap_or(0);
     let mut clash = [0usize; 2];
@@ -218,8 +235,8 @@ fn score(scene: &Scene, actors: &[Actor], goals: &[(Vec2, bool)], cost: f64, wor
         turned += a.track.windows(2).map(|w| { let d = (w[1].1 - w[0].1).abs() % std::f32::consts::TAU; d.min(std::f32::consts::TAU - d) }).sum::<f32>();
     }
     let n = actors.len() as f32;
-    format!("{:8} units {:3} lost {:2} | stand after 50% {:5.1}s 95% {:5.1}s all {:5.1}s | jammed {:5.2}s each | way x{:.2} | shoved {:4.1} | turned {:3.0}° | overlap tank-tank {:5.1}s tank-man {:5.1}s, left {}+{} | tick {:.2} ms, worst {:.1}",
-        scene.name, actors.len(), lost, at(0.5), at(0.95), at(1.), jam as f32 / 30. / n, detour / ways.max(1.), shoved / n,
+    format!("{:8} units {:3} missed {:2} | stand after 50% {:5.1}s 95% {:5.1}s all {:5.1}s | jammed {:5.2}s each | way x{:.2} | shoved {:4.1} | turned {:3.0}° | overlap tank-tank {:5.1}s tank-man {:5.1}s, left {}+{} | tick {:.2} ms, worst {:.1}",
+        scene.name, actors.len(), missed, at(0.5), at(0.95), at(1.), jam as f32 / 30. / n, detour / ways.max(1.), shoved / n,
         turned.to_degrees() / n, clash[0] as f32 / 30., clash[1] as f32 / 30., rest[0], rest[1], cost, worst)
 }
 
