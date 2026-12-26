@@ -370,6 +370,7 @@ fn capture_world_runtime_impl(
     persist.landscape = game_logic.landscape.clone();
     persist.atmosphere = game_logic.atmosphere.clone();
     persist.fieldcraft = game_logic.fieldcraft.clone();
+    game_logic.note_held_up(&mut persist.fieldcraft.room);
     persist.show_behind_building_markers = game_logic.show_behind_building_markers();
     persist.draw_icon_ui = game_logic.get_draw_icon_ui();
     persist.show_dynamic_lod = game_logic.show_dynamic_lod();
@@ -683,6 +684,7 @@ pub(super) fn apply_world_runtime(
     game_logic.landscape.clone_from(&persist.landscape);
     game_logic.atmosphere.clone_from(&persist.atmosphere);
     game_logic.fieldcraft.clone_from(&persist.fieldcraft);
+    game_logic.restore_held_up();
     game_logic.set_draw_icon_ui(persist.draw_icon_ui);
     game_logic.set_show_behind_building_markers(persist.show_behind_building_markers);
     game_logic.set_show_dynamic_lod(persist.show_dynamic_lod);

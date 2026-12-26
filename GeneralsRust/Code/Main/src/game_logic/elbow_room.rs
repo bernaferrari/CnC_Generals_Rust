@@ -33,7 +33,10 @@ pub(super) struct Gap {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(super) struct ElbowRoom {
+pub(crate) struct ElbowRoom {
+    /// Only in a save: how long everybody has been held up, see `Object::standstill`.
+    #[serde(default)]
+    held_up: Vec<(ObjectId, Vec3, u16)>,
     berths: BTreeMap<ObjectId, Berth>,
     orders: u32,
     shuffles: BTreeMap<ObjectId, Shuffle>,
@@ -269,6 +272,17 @@ impl GameLogic {
         self.fieldcraft.room.errands = errands;
     }
 
+    pub(crate) fn note_held_up(&self, room: &mut ElbowRoom) {
+        room.held_up = self.objects.registered().filter(|(_, o)| o.standstill.1 > 0).map(|(&id, o)| (id, o.standstill.0, o.standstill.1)).collect();
+        room.held_up.sort_unstable_by_key(|h| h.0);
+    }
+
+    pub(crate) fn restore_held_up(&mut self) {
+        for (id, at, ticks) in std::mem::take(&mut self.fieldcraft.room.held_up) {
+            if let Some(o) = self.objects.get_mut(&id) { o.standstill = (at, ticks); }
+        }
+    }
+
     /// Someone who has got nowhere for a while: near his goal he is content,
     /// farther off he looks for another way with the jam before his eyes.
     pub(super) fn think_again(&mut self) {
@@ -284,7 +298,7 @@ impl GameLogic {
             {
                 continue;
             }
-            let Some(bound) = o.requested_destination.map(|p| p.xz()) else { continue };
+            let Some(bound) = o.requested_destination.or(o.movement.path.last().copied()).map(|p| p.xz()) else { continue };
             let at = o.get_position().xz();
             // A dock names a new spot for every side one comes from.
             let same = if hauling(o) { 80. } else { 0. };

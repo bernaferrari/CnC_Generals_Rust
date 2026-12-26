@@ -47,12 +47,13 @@ impl GameLogic {
     /// ground. False if there is none, as when it leads over a bridge.
     pub(super) fn walk_the_line(&mut self, who: ObjectId, from: Vec3, flag: Vec3) -> bool {
         use super::rally_route::{rounded, Route, SOLDIER};
-        if !self.motion_rules.enhanced() || !self.objects.get(&who).is_some_and(|o| o.is_kind_of(KindOf::Infantry)) { return false; }
+        if !self.motion_rules.enhanced() || from.xz().distance(flag.xz()) < 1. || !self.objects.get(&who).is_some_and(|o| o.is_kind_of(KindOf::Infantry)) { return false; }
         let Some(found) = Route::find(&self.pathfinding_system.grid, from.xz(), flag.xz(), SOLDIER).filter(|r| r.sound) else { return false };
         let mut line = vec![from.xz()];
         line.extend(found.bends);
         line.push(flag.xz());
-        let points = rounded(&line).into_iter().map(|p| Vec3::new(p.x, flag.y, p.y)).collect();
+        // He is sent to the first of them already.
+        let points = rounded(&line).into_iter().skip(1).map(|p| Vec3::new(p.x, flag.y, p.y)).collect();
         let leg = self.route_for_points(points);
         if let Some(unit) = self.objects.get_mut(&who) { unit.movement.path.append_route(leg); }
         true

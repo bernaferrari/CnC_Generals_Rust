@@ -196,7 +196,7 @@ impl GameLogic {
             for &(_, id, long) in &file {
                 let b = &crowd.bodies[crowd.places[&id] as usize];
                 let (out, over) = (-flow * gap.along(b.at), gap.aside(b.at));
-                if out > gap.half && out < 120. && over.abs() > (gap.width / 2. - b.radius + 2.).max(5.) {
+                if out > gap.half && out < 120. && over.abs() > (gap.width / 2. - b.radius - 3.).max(1.5) {
                     let lead = gap.before(flow, gap.half + 1.3 * long, 0.);
                     if lead.distance(b.at) > 6. { crowd.leads.insert(id, lead); }
                 }

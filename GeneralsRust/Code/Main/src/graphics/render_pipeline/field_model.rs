@@ -272,7 +272,7 @@ fn ranger_requires_compatible_palette_and_complete_binary() {
     let colors = near.palette.unwrap();
     let blue = library.replacement(&source, [0., 0., 1., 1.], None).unwrap().palette.unwrap();
     let changed = colors.chunks_exact(4).zip(blue.chunks_exact(4)).filter(|(a, b)| a != b).count();
-    assert_eq!(changed, SHADES, "only the band carries the side's colour");
+    assert_eq!(changed, 2 * SHADES, "helmet and armband carry the side's colour");
     library.skins.insert("AIRNGR_SKN.AIRNGR-SKN".into(), vec![]);
     assert!(library.replacement(&source, [1.; 4], None).is_none());
 }

@@ -1998,12 +1998,12 @@ fn screen_box_select_rejects_drawable_centers_outside_camera_frustum_xy() {
     unit.add_kind_of(KindOf::Selectable);
     logic.templates.insert("NdcBoundaryBoxUnit".into(), unit);
     let offscreen = logic
-        .create_object("NdcBoundaryBoxUnit", Team::USA, Vec3::new(11.0, 0.0, 0.0))
+        .create_object("NdcBoundaryBoxUnit", Team::USA, Vec3::new(40.0, 0.0, 0.0))
         .expect("offscreen unit");
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
 
     // A 90-degree perspective camera at (0,0,10) looking at the origin puts
-    // world center (11,0,0) at NDC x=1.1 / screen x=1050 for a 1000px view.
+    // world center (40,0,0) far beyond the right edge of a 1000px view.
     // The endpoint is outside the viewport, which the live input path permits.
     // C++ CameraClass::Project returns OUTSIDE_FRUSTUM for x > 1, so
     // W3DView::iterateDrawablesInRegion excludes this center even though the
@@ -2013,7 +2013,7 @@ fn screen_box_select_rejects_drawable_centers_outside_camera_frustum_xy() {
         Mat4::look_at_rh(Vec3::new(0.0, 0.0, 10.0), Vec3::ZERO, Vec3::Y),
         Mat4::perspective_rh(90.0_f32.to_radians(), 1.0, 1.0, 100.0),
         Vec2::new(950.0, 450.0),
-        Vec2::new(1_100.0, 550.0),
+        Vec2::new(3_000.0, 550.0),
         Vec2::splat(1_000.0),
     );
     assert!(!selected.contains(&offscreen));

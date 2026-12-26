@@ -213,6 +213,10 @@ impl GameLogic {
         // A man who has been stuck for a while squeezes past his own, or two
         // streams meeting in a narrow place would wait for each other for good.
         let wedged = me.man && self.fieldcraft.room.stalled(me.id, self.frame);
+        // Nose to nose with nobody giving way, both back out to the same hand
+        // and pass as closely as it takes.
+        let fed_up = !me.man && !waits && !crowd.queue.contains_key(&me.id) && me.going.length_squared() < 4.
+            && self.fieldcraft.room.stalled(me.id, self.frame);
         // Friends in the way who would move if asked.
         let mut asked: Vec<(f32, ObjectId, bool)> = Vec::new();
         for peer in crowd.near(at, look + me.half + me.radius + crowd.widest + 20.) {
@@ -222,7 +226,7 @@ impl GameLogic {
             let span = me.half + me.radius + peer.half + peer.radius;
             if ahead < -0.3 * me.half || to.length_squared() > (look + span + 20.).powi(2) { continue; }
             // Men walk between their own. Nobody needs a wide berth.
-            let reach = me.radius + peer.radius + if me.man && peer.man { 0.5 } else if peer.moving { 2.5 } else { 1.5 };
+            let reach = me.radius + peer.radius + if fed_up { 0.2 } else if me.man && peer.man { 0.5 } else if peer.moving { 2.5 } else { 1.5 };
             if wedged && peer.man && peer.moving && peer.owner == me.owner { continue; }
             let mut patience = look;
             let soft = !me.man && peer.man && peer.owner == me.owner;
@@ -231,14 +235,17 @@ impl GameLogic {
                 patience = 0.35 * pace;
             } else if peer.moving {
                 let speed = peer.going.length();
-                let along = if speed > 1. { peer.going.dot(want) / speed } else { 1. };
+                let course = if speed > 1. { peer.going / speed } else { peer.axis };
+                let along = if speed > 1. || !crowd.bays.contains_key(&peer.id) { course.dot(want) } else { 1. };
                 if !me.man && peer.man { patience = 0.12 * pace; }
                 else if me.man == peer.man && along.abs() < 0.8 {
-                    // Whoever is closer to the crossing has it.
-                    let across = want.perp_dot(peer.going / speed);
-                    let mine = to.perp_dot(peer.going / speed) / across;
-                    let theirs = to.perp_dot(want) / across;
-                    let first = (mine / pace, me.id.0) < (theirs / speed, peer.id.0);
+                    // Whoever is there sooner has the crossing. Both must come
+                    // to the same answer, also when it is a tie, or they would
+                    // swerve the same way and lock together.
+                    let across = want.perp_dot(course);
+                    let mine = to.perp_dot(course) / across / me.going.length().max(8.);
+                    let theirs = to.perp_dot(want) / across / speed.max(8.);
+                    let first = if (mine - theirs).abs() < 0.25 { me.id < peer.id } else { mine < theirs };
                     if first { patience = 0.4 * pace; }
                 }
             } else if self.objects.get(&peer.id).is_some_and(|other| {
@@ -270,9 +277,6 @@ impl GameLogic {
         }
         let velocity = o.movement.velocity.xz();
         let forward = if velocity.length_squared() > 9. { velocity.normalize_or_zero() } else { me.axis };
-        // Nose to nose with nobody giving way, both back out to the same hand.
-        let fed_up = !me.man && !waits && !crowd.queue.contains_key(&me.id) && me.going.length_squared() < 4.
-            && self.fieldcraft.room.stalled(me.id, self.frame);
         let far = |i: usize| {
             let (cos, _, turn) = crowd.fan[i];
             let f = free[i];
@@ -289,10 +293,12 @@ impl GameLogic {
         ranked.sort_unstable_by(|&a, &b| costs[a].total_cmp(&costs[b]).then(a.cmp(&b)));
         let grid = &self.pathfinding_system.grid;
         let from = o.get_position();
-        let best = ranked.into_iter().take(6).find(|&i| {
+        // Whoever is wedged is glad of a hull's length to turn in.
+        let (tries, most) = if fed_up { (LANES, 2. * (me.half + me.radius)) } else { (6, look * 0.6) };
+        let best = ranked.into_iter().take(tries).find(|&i| {
             if i == 0 { return true; }
             let dir = directions[i];
-            let run = free[i].min(look * 0.6).max(me.half + me.radius);
+            let run = free[i].min(most).max(me.half + me.radius);
             let to = from + Vec3::new(dir.x, 0., dir.y) * run;
             if me.man { grid.solid_contact(from, to, false).is_none() }
             else { grid.steering_contact(from, to, dir, Vec2::new(me.half + me.radius, me.radius), o.crusher_level > 0).is_none() }
@@ -340,13 +346,18 @@ impl GameLogic {
             let surfaces = if o.locomotor_surfaces == 0 { generals_sim::pathfinding::SURFACE_GROUND } else { o.locomotor_surfaces };
             let grid = &self.pathfinding_system.grid;
             let reach = 2. * off.abs() + need;
-            let spot = [(side, need, 0.), (-side, reach, 0.), (side, need, body.radius * 2.), (side, need * 1.8, 0.), (-side, reach * 1.4, 0.)].into_iter()
+            let spot = [(side, need, 0.), (side, need * 0.85, 0.), (-side, reach, 0.), (side, need, body.radius * 2.), (side, need * 1.8, 0.), (-side, reach * 1.4, 0.)].into_iter()
                 .map(|(side, out, on)| body.at + want.perp() * side * out + want * on)
                 .find(|&p| {
                     let at = Vec3::new(p.x, height, p.y);
                     let cell = grid.world_to_grid(at);
                     grid.is_valid_pos(cell) && grid.cell_passable_for(cell, surfaces, false)
                         && grid.solid_contact(Vec3::new(body.at.x, height, body.at.y), at, false).is_none()
+                        // His nose has to fit as well.
+                        && (body.man || [1., -1.].iter().all(|side| {
+                            let edge = p + want.perp() * *side * (body.half + body.radius);
+                            grid.cell_passable_for(grid.world_to_grid(Vec3::new(edge.x, height, edge.y)), surfaces, false)
+                        }))
                         && !crowd.standing(p, body.radius, id)
                 });
             let Some(spot) = spot else { continue };

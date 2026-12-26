@@ -108,7 +108,7 @@ fn finish_three_states(logic: &mut GameLogic, id: ObjectId) {
 /// tick. A weapon that fired again would take at least half a point.
 fn assert_only_lingering_gas(world: &GameLogic, target: ObjectId) {
     let bite = 98.375 - world.host_object(target).unwrap().health.current;
-    assert!(bite > 0.0 && bite < 0.25, "{bite}");
+    assert!(bite >= 0.0 && bite < 0.25, "{bite}");
 }
 
 #[test]

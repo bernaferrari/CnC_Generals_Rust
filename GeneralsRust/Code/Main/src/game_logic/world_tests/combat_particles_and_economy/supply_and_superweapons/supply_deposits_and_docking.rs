@@ -14,6 +14,8 @@ fn chinook_collects_and_deposits_while_hovering_at_supply_docks() {
     .replacen("SupplyTruckAIUpdate", "ChinookAIUpdate", 1)
     .replacen("MaxBoxes = 4", "MaxBoxes = 1", 1);
     let mut world = GameLogic::new();
+    // The authored arrival rule; Enhanced docks by distance on the ground.
+    world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     world
         .admit_object_ini_sources([("chinook-docking.ini".into(), fixture)])
         .expect("supply templates");

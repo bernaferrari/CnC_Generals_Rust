@@ -1272,7 +1272,7 @@ mod tests {
         world.selected_objects = vec![ObjectId(8)];
         assert!(plan.paths(&world, None, None).is_empty());
         world.selected_objects = vec![ObjectId(7)];
-        assert_eq!(plan.paths(&world, None, None).len(), 2);
+        assert_eq!(plan.paths(&world, None, None).len(), 1);
         plan.clear_for(&world.selected_objects);
         assert!(plan.paths(&world, None, None).is_empty());
     }

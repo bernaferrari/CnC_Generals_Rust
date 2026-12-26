@@ -215,7 +215,7 @@ fn constructed_raw_height_survives_native_encoded_restore_and_next_creation() {
             let id = construct(&mut source, builder, Vec3::new(30., 10., 30.));
             let request = Vec3::new(50., 52., 30.);
             let adjusted = source.adjust_group_member_goal(member, request, request);
-            assert_eq!(adjusted, request, "an order keeps the exact place");
+            assert_eq!((adjusted.x, adjusted.z), (request.x, request.z), "an order keeps the exact place");
             let accepted = bytes(&source);
             let mut saves = SaveFileManager::with_save_directory(temp.path().join("saves"));
             saves.init().unwrap();
@@ -394,7 +394,7 @@ fn actual_construction_changes_receiving_group_ground_and_layer_without_peer_wri
             );
             assert_eq!(borrowed_group_layer(&b, request), layer_b);
             let adjusted = a.adjust_group_member_goal(member_a, request, request);
-            assert_eq!(adjusted, request, "an order keeps the exact place");
+            assert_eq!((adjusted.x, adjusted.z), (request.x, request.z), "an order keeps the exact place");
             assert_eq!(bytes(&b), peer_before);
             b.reset();
             assert_eq!(

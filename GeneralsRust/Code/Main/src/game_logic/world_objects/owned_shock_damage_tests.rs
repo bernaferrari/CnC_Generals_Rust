@@ -679,8 +679,12 @@ fn scud_field_seeds_river_once_without_a_target_or_field_template() {
     assert!(world.special_power_strikes.toxin_fields().iter()
         .any(|f| f.id == field && f.object_id.is_none()));
     assert!(world.special_power_strikes.toxin_spawned_this_frame().is_empty());
-    let first = world.landscape.ground.sample(at.xz());
-    assert!(first.dissolved > 0. && first.gas == 0.);
+    let once = world.landscape.spreads.clone();
+    assert_eq!(once.len(), 1);
     world.spawn_anthrax_toxin_field_objects_for_new_fields();
-    assert_eq!(world.landscape.ground.sample(at.xz()).dissolved, first.dissolved);
+    assert_eq!(world.landscape.spreads, once, "a field is laid once");
+    // It creeps outward from where the missile came down.
+    for frame in 1..30 { world.frame = frame; world.advance_landscape(frame, 0.); }
+    let cell = world.landscape.ground.sample(at.xz());
+    assert!(cell.dissolved > 0. && cell.gas == 0.);
 }

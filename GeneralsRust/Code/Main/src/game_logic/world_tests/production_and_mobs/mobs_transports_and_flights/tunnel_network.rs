@@ -312,6 +312,7 @@ fn a_rally_point_on_a_tunnel_leads_inside_even_before_it_is_finished() {
     let door = Vec3::new(202.0, 0.0, 200.0);
     let rebel = game_logic.create_object("TestInfantry", Team::GLA, door).unwrap();
 
+    game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     game_logic.objects.get_mut(&tunnel).unwrap().status.under_construction = true;
     assert_eq!(game_logic.shelter_at(factory, flag), Some(tunnel));
     assert!(game_logic.send_inside(rebel, factory, flag, door));

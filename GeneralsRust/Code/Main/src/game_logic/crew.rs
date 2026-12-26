@@ -168,7 +168,8 @@ impl GameLogic {
     pub(super) fn drop_masonry(&mut self, id: ObjectId) {
         let Some(house) = self.objects.get(&id) else { return };
         let info = house.geometry_info();
-        let high = info.height.clamp(0., 60.);
+        // Many buildings were given a height of one for want of a better one.
+        let high = info.height.max(0.3 * info.major_radius.min(info.minor_radius)).clamp(0., 60.);
         // A tall wall reaches further out when it goes.
         let reach = info.bounding_circle_radius() * 0.8 + 0.3 * high;
         if high < 8. || reach < 12. { return; }

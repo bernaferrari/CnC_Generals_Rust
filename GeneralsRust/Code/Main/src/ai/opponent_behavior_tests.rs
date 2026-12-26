@@ -41,6 +41,9 @@ fn world(savings: u32) -> (GameLogic, ObjectId) {
         player.resources.supplies = savings;
         world.add_player(player);
     }
+    for (id, foe) in [(AI, ENEMY), (ENEMY, AI)] {
+        world.get_player_mut(id).unwrap().set_map_relationship(foe, game_engine::common::game_common::Relationship::Enemies);
+    }
     let barracks = world
         .create_object_for_player("ChestBarracks", AI, Vec3::new(30.0, 0.0, 30.0))
         .unwrap();
@@ -76,11 +79,11 @@ fn spare_money_buys_fighters_but_the_reserve_stays() {
     assert_eq!(queue(&rich, barracks), ["ChestRifle"], "a fighter, never a builder");
     assert_eq!(rich.get_player(AI).unwrap().resources.supplies, 4_700);
 
-    let (mut thrifty, barracks) = world(4_200);
+    let (mut thrifty, barracks) = world(1_400);
     on_review_frame(&mut thrifty);
     opponent(&thrifty).spend_surplus(&mut thrifty);
     assert!(queue(&thrifty, barracks).is_empty());
-    assert_eq!(thrifty.get_player(AI).unwrap().resources.supplies, 4_200);
+    assert_eq!(thrifty.get_player(AI).unwrap().resources.supplies, 1_400);
 }
 
 fn riflemen(world: &mut GameLogic, owner: u32, count: usize, at: Vec3) -> Vec<ObjectId> {

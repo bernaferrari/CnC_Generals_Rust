@@ -69,7 +69,7 @@ impl Man {
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Fieldcraft {
     men: BTreeMap<ObjectId, Man>,
-    pub(super) room: super::elbow_room::ElbowRoom,
+    pub(crate) room: super::elbow_room::ElbowRoom,
     /// New units on their way into a shelter.
     #[serde(default)]
     pub(super) inbound: Vec<super::shelter::Bound>,
