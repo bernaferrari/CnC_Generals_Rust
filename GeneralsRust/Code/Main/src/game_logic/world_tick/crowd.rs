@@ -33,30 +33,38 @@ fn steering_fan() -> [(f32, f32, f32); LANES] {
 
 /// A unit as its neighbours see it: two discs along the hull, one for a man.
 #[derive(Clone, Copy)]
-struct Body {
-    id: ObjectId,
-    at: Vec2,
-    axis: Vec2,
-    going: Vec2,
-    half: f32,
-    radius: f32,
-    layer: u8,
-    owner: Option<u32>,
-    man: bool,
-    moving: bool,
+pub(super) struct Body {
+    pub(super) id: ObjectId,
+    pub(super) at: Vec2,
+    pub(super) axis: Vec2,
+    pub(super) going: Vec2,
+    pub(super) half: f32,
+    pub(super) radius: f32,
+    pub(super) layer: u8,
+    pub(super) owner: Option<u32>,
+    pub(super) man: bool,
+    pub(super) moving: bool,
     /// Stands idle and may be asked to step aside.
-    obliging: bool,
+    pub(super) obliging: bool,
 }
 
 #[derive(Default)]
 pub(super) struct Crowd {
     fan: [(f32, f32, f32); LANES],
-    bodies: Vec<Body>,
+    pub(super) bodies: Vec<Body>,
     cells: FxHashMap<(i32, i32), Vec<u32>>,
-    places: FxHashMap<ObjectId, u32>,
+    pub(super) places: FxHashMap<ObjectId, u32>,
     widest: f32,
     /// Who was asked to make way, by whom, and which way he is going.
     asked: BTreeMap<ObjectId, (ObjectId, Vec2)>,
+    /// As good as there: a hull does not turn on the spot for the last steps.
+    content: Vec<ObjectId>,
+    /// Whoever drives in file into one, and how much closer he may come now.
+    pub(super) queue: FxHashMap<ObjectId, f32>,
+    /// Whoever has to wait at a one-lane gap, and where.
+    pub(super) bays: FxHashMap<ObjectId, Vec2>,
+    /// Where to line up before driving into one.
+    pub(super) leads: FxHashMap<ObjectId, Vec2>,
 }
 
 #[derive(Debug)]
@@ -109,7 +117,7 @@ impl Crowd {
         crowd
     }
 
-    fn near(&self, at: Vec2, reach: f32) -> impl Iterator<Item = &Body> {
+    pub(super) fn near(&self, at: Vec2, reach: f32) -> impl Iterator<Item = &Body> {
         let (lo, hi) = (cell(at - reach), cell(at + reach));
         (lo.1..=hi.1).flat_map(move |y| (lo.0..=hi.0).map(move |x| (x, y)))
             .filter_map(|key| self.cells.get(&key)).flatten()
@@ -144,7 +152,8 @@ impl GameLogic {
                 ahead.advance(&m.path);
                 ahead.current().and_then(|i| m.path.node(i))
             }) else { continue };
-            if next.layer.is_some_and(|l| l != o.pathfind_layer) { continue; }
+            // Bends on and before a bridge lead onto it.
+            if m.path.nodes().iter().any(|n| n.layer.is_some_and(|l| l != o.pathfind_layer)) { continue; }
             let near = node.xz().distance(at.xz());
             if near > if man { 40. } else { 60. } { continue; }
             let next = next.position;
@@ -166,8 +175,22 @@ impl GameLogic {
     pub(super) fn find_way(&self, crowd: &mut Crowd, o: &Object, want: Vec3, left: f32) -> Option<Course> {
         if !self.motion_rules.enhanced() || o.moving_backwards || GroundRole::active(o).is_none() { return None; }
         let me = *crowd.bodies.get(*crowd.places.get(&o.id)? as usize)?;
-        let want = want.xz().try_normalize()?;
+        let mut want = want.xz().try_normalize()?;
+        let mut left = left;
+        let waits = crowd.bays.contains_key(&me.id);
+        if let Some(bay) = crowd.bays.get(&me.id) {
+            let to = *bay - me.at;
+            left = to.length();
+            if left < 8. { return Some(Course { heading: Vec3::new(me.axis.x, 0., me.axis.y), speed_limit: 0. }); }
+            want = to / left;
+        }
+        let led = crowd.leads.get(&me.id).and_then(|p| (*p - me.at).try_normalize());
+        if let Some(way) = led { want = way; }
         let at = o.get_position().xz();
+        if !me.man && left < 0.35 * (me.half + me.radius) && want.dot(me.axis) < 0.7 && !o.movement.has_next_path_node()
+            && o.requested_destination.is_some_and(|to| self.fieldcraft.room.bound_for(me.id, to.xz())) {
+            crowd.content.push(me.id);
+        }
         let pace = o.effective_max_speed().min(o.desired_speed.max(1.)).max(4.);
         let look = if me.man { (pace * 1.6).clamp(14., 45.) } else { (pace * 2.2).clamp(45., 120.) };
         let look = look.min(left.max(me.half + me.radius));
@@ -227,6 +250,9 @@ impl GameLogic {
         }
         let velocity = o.movement.velocity.xz();
         let forward = if velocity.length_squared() > 9. { velocity.normalize_or_zero() } else { me.axis };
+        // Nose to nose with nobody giving way, both back out to the same hand.
+        let fed_up = !me.man && !waits && !crowd.queue.contains_key(&me.id) && me.going.length_squared() < 4.
+            && self.fieldcraft.room.stalled(me.id, self.frame);
         let far = |i: usize| {
             let (cos, _, turn) = crowd.fan[i];
             let f = free[i];
@@ -234,6 +260,7 @@ impl GameLogic {
             // mind costs a little, and all agree to pass on the same side.
             let swing = 1. - directions[i].dot(forward);
             (look * look + f * f - 2. * look * f * cos).max(0.).sqrt()
+                + if fed_up { 0.7 * (look - f).max(0.) } else { 0. }
                 + look * (0.07 * swing + if turn < 0. { 0.02 } else { 0. })
         };
         let mut ranked = [0usize; LANES];
@@ -257,24 +284,28 @@ impl GameLogic {
         // Only those with somewhere to go may ask. Stepping aside and going
         // back is done around the others, or it would never end.
         let errand = o.movement_yield.is_moving_away();
+        // A man wedged between parked hulls knocks on the armour.
+        let wedged = me.man && self.fieldcraft.room.stalled(me.id, self.frame);
         for (way, id, man) in asked {
             if errand { break; }
-            if (man && !me.man && way < pace * 1.5) || (boxed && me.man == man && way < look) {
+            if (man && !me.man && way < pace * 1.5) || (boxed && (me.man == man || wedged) && way < look) {
                 crowd.asked.entry(id).or_insert((me.id, want));
             }
         }
+        if let Some(room) = crowd.queue.get(&me.id) { free[best] = free[best].min(*room); }
         // Hemmed in: stand and wait, without looking about for a way.
         if free[best] < if me.man { 0.8 } else { 2. } {
             return Some(Course { heading: Vec3::new(me.axis.x, 0., me.axis.y), speed_limit: 0. });
         }
         let headway = if me.man { 0.3 } else { 0.5 };
         let limit = if free[best] >= look * 0.98 { f32::INFINITY } else { free[best] / headway };
-        (best != 0 || limit.is_finite()).then(|| Course { heading: Vec3::new(dir.x, 0., dir.y), speed_limit: limit })
+        (best != 0 || limit.is_finite() || waits || led.is_some()).then(|| Course { heading: Vec3::new(dir.x, 0., dir.y), speed_limit: limit })
     }
 
     /// Those asked step aside, by as much as it takes and no further.
     pub(super) fn step_aside(&mut self, crowd: &mut Crowd) {
         let now = self.frame;
+        self.fieldcraft.halt.append(&mut crowd.content);
         for (id, (from, want)) in std::mem::take(&mut crowd.asked) {
             let (Some(&i), Some(&k)) = (crowd.places.get(&id), crowd.places.get(&from)) else { continue };
             let (body, mover) = (crowd.bodies[i as usize], crowd.bodies[k as usize]);

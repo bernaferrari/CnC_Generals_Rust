@@ -185,26 +185,7 @@ fn repair_action_after_filling_the_vehicle_leaves_for_the_rally() {
         unit.movement.path
     );
     let end = unit.movement.path.last().copied().expect("rally path");
-    let rally_cell = logic.pathfinding_system.grid.world_to_grid(rally);
-    let cpp_adjusted_rally = ({
-        let ground_owner = logic.world_services.terrain();
-        let ground_loan = crate::read_or_recover(ground_owner);
-        let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-            ground_loan.geometry(),
-            logic.map_loaded,
-            logic.terrain.as_ref(),
-            &logic.pathfinding_system.grid,
-        );
-        logic
-            .pathfinding_system
-            .grid
-            .adjust_coord_to_cell(rally_cell, true, &ground_source)
-    });
-    assert!(
-        logic.pathfinding_system.grid.world_to_grid(end) == rally_cell
-            && end.distance(cpp_adjusted_rally) < 0.1,
-        "ordinary ground path ends at the CPP-adjusted rally cell, end={end:?} expected={cpp_adjusted_rally:?}"
-    );
+    assert!(end.distance(rally) < 0.1, "the way ends at the rally point itself, end={end:?}");
     assert_eq!(unit.ignored_obstacle_id, Some(pad));
     let ending = 1u128 << crate::game_logic::host_enum_table_residual::docking_ending_model_bit();
     let dock = logic.host_object(pad).expect("repair pad");

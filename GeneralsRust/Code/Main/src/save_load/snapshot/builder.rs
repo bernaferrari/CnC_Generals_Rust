@@ -886,7 +886,7 @@ impl SnapshotBuilder {
         Ok(bindings)
     }
 
-    /// Validate every v5 identity before installing any of them.  This keeps
+    /// Validate every identity before installing any of them.  This keeps
     /// malformed or stale snapshot data from leaving a half-bound session.
     fn restore_player_template_bindings(
         &self,

@@ -98,6 +98,75 @@ impl Decks {
     }
 }
 
+/// A wide taint does not lie there all at once. It runs out from its source,
+/// fast at first and slower towards its full reach. The edge of the harm, and
+/// the burning line drawn there, are wherever it has got to.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Spread {
+    pub at: Vec3,
+    pub radius: f32,
+    pub gas: bool,
+    pub claim: Claim,
+    since: u32,
+    /// When its source last fed it.
+    fed: u32,
+}
+
+impl Spread {
+    pub const LIMIT: usize = 64;
+    /// Smaller spills cover their few cells directly.
+    pub const LEAST: f32 = 40.;
+    /// Speed at the source, in world units per second.
+    const PACE: f32 = 90.;
+    /// From clean ground to the full dose of the front.
+    const RAMP: f32 = 40.;
+
+    pub fn new(at: Vec3, radius: f32, gas: bool, claim: Claim, now: u32) -> Self {
+        Self { at, radius, gas, claim, since: now, fed: now }
+    }
+    pub fn same(&self, at: Vec3, radius: f32, gas: bool) -> bool {
+        self.gas == gas && self.at.distance_squared(at) < 64. && (self.radius - radius).abs() < 1.
+    }
+    pub fn feed(&mut self, now: u32) {
+        self.fed = now;
+    }
+    pub fn spent(&self, now: u32) -> bool {
+        now > self.fed.saturating_add(90)
+    }
+    fn ticks(&self) -> f32 {
+        60. * self.radius / Self::PACE
+    }
+    pub fn front(&self, now: u32) -> f32 {
+        let left = 1. - (now.saturating_sub(self.since) as f32 / self.ticks()).min(1.);
+        self.radius * (1. - left * left)
+    }
+    /// Still moving, or arrived only just now.
+    pub fn running(&self, now: u32) -> bool {
+        now.saturating_sub(self.since) as f32 <= self.ticks() + 3.
+    }
+    /// How much of its dose has arrived at this distance from the source.
+    pub fn arrived(&self, now: u32, distance: f32) -> f32 {
+        let front = self.front(now);
+        if front >= self.radius { return 1.; }
+        ((front - distance) / Self::RAMP).clamp(0., 1.)
+    }
+    /// The least that lies behind the moving front. Farther in, the source
+    /// itself has seen to it already.
+    pub fn floor(&self, now: u32, distance: f32) -> f32 {
+        let front = self.front(now);
+        if distance > front || distance < front - 1.6 * Self::RAMP { return 0.; }
+        (if self.gas { 0.36 } else { 0.26 }) * ((front - distance) / Self::RAMP).min(1.)
+    }
+    pub(super) fn valid(&self) -> bool {
+        self.at.is_finite() && (Self::LEAST..=300.).contains(&self.radius) && self.fed >= self.since
+    }
+    pub(super) fn fingerprint(&self, put: &mut impl FnMut(u32)) {
+        for v in [self.at.x, self.at.y, self.at.z, self.radius] { put(v.to_bits()); }
+        for v in [u32::from(self.gas), self.since, self.fed] { put(v); }
+        self.claim.bits().into_iter().for_each(put);
+    }
+}
+
 impl Cell {
     pub(super) fn foul(&self) -> f32 {
         self.gas + self.dissolved + self.fallout
@@ -135,6 +204,21 @@ mod tests {
         let next = ground.sample(at + Vec2::X * SPAN);
         assert!(next.gas > 0.01 && next.claim == by, "{next:?}");
         assert_eq!(by.get(), Some((42, 0)));
+    }
+
+    #[test]
+    fn a_wide_taint_runs_out_smoothly_and_stops_at_its_reach() {
+        let s = Spread::new(Vec3::ZERO, 200., false, Claim::default(), 100);
+        assert_eq!(s.front(100), 0.);
+        let mut last = 0.;
+        for now in (103..=235).step_by(3) {
+            let front = s.front(now);
+            // No step longer than two thirds of a cell, and never backwards.
+            assert!(front >= last && front - last < 10., "{now}: {last} to {front}");
+            assert!(s.floor(now, front + 1.) == 0. && s.arrived(now, front + 1.) == if front < 200. { 0. } else { 1. });
+            last = front;
+        }
+        assert!(last == 200. && !s.running(240) && s.spent(191) && !s.spent(190));
     }
 
     #[test]

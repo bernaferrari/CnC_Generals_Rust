@@ -1,4 +1,4 @@
-//! Version-zero continuation for paradrop, leaflet and Sneak Attack missions.
+//! Continuation for paradrop, leaflet and Sneak Attack missions.
 
 use crate::game_logic::GameLogic;
 use crate::game_logic::host_leaflet_drop::HostLeafletDropMission;

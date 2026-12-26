@@ -132,16 +132,6 @@ fn contaminate(base: vec3f, value: f32, p: vec2f, danger: vec2f, footprint: f32)
         let rim = danger_rim(danger.x, p);
         out.albedo *= 1. - 0.8 * saturate(rim);
         out.glow = mix(vec3f(1.05, 0.40, 0.03), vec3f(1.35, 0.92, 0.22), smoothstep(0.45, 1.1, rim)) * rim;
-        // Grains that decay flash for an instant, as they do on film.
-        if live > 0. && footprint < 1.8 {
-            let q = p * 0.55;
-            let id = floor(q);
-            let own = taint_hash(id + 3.);
-            let beat = floor(camera.time * 8. + 9. * own.x);
-            let roll = taint_hash(id + vec2f(beat * 1.37, beat * 0.71));
-            let spot = 1. - smoothstep(0.10, 0.28, length(fract(q) - 0.3 - 0.4 * own));
-            out.glow += vec3f(1.3, 0.92, 0.30) * spot * step(1. - 0.022 * taint.x * taint.x * live, roll.x) * (0.3 + 0.9 * roll.y);
-        }
     }
     let sour = smoothstep(0., 10., danger.y);
     if taint.y > 0.004 || danger.y > -12. {

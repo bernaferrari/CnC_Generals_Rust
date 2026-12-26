@@ -530,7 +530,7 @@ impl SnapshotBuilder {
             game_logic.physics_definitions.base.gravity,
         );
         // C++ Object::xfer (`Object.cpp:4068`) persists `m_name` independently
-        // of the template. Constructor leaves it empty; the v11 world tail
+        // of the template. Constructor leaves it empty; the world tail
         // writes the instance name after every object exists.
         object.name.clear();
 
@@ -627,8 +627,7 @@ impl SnapshotBuilder {
         object.weapon = primary;
         object.secondary_weapon = secondary;
         object.tertiary_weapon = tertiary;
-        // v8 carries the source-keyed temporary behavior ownership tail. A
-        // missing legacy tail must not manufacture runtime state from a
+        // Source-keyed ownership of temporary behaviors. A missing record must not manufacture runtime state from a
         // template name; it remains an explicitly inactive bundle.
         if let Some(runtime) = &snapshot.temporary_weapon_runtime {
             let template = &object.thing().template;
@@ -1469,7 +1468,7 @@ impl SnapshotBuilder {
     }
 
     /// Restore the serialized host skirmish-AI rows after players/objects are
-    /// available. Accepted v23/v24 rows are authoritative even when empty;
+    /// available. Accepted rows are authoritative even when empty;
     /// replacement also removes stale controllers from a populated receiver.
     pub(super) fn restore_ai_players(
         &self,

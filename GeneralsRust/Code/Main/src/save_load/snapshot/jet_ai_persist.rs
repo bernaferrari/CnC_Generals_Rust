@@ -8,8 +8,7 @@
 //! `Object.jet_ai` was constructed as `HostJetAi::default()` on restore —
 //! mid-takeoff jets snapped, RTB was forgotten, stealth lock-on vanished.
 //!
-//! JTAI v4 carries the engine ambient latch. World snapshot version 52
-//! requires this layout for serialized JetAI state.
+//! Carries the engine ambient latch.
 
 use crate::game_logic::object::HostJetAi;
 use crate::game_logic::{GameLogic, ObjectId};

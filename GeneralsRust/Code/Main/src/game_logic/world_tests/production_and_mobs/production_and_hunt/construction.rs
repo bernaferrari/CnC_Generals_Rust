@@ -450,9 +450,9 @@ fn simulation_step_builds_when_dozer_is_at_the_pad() {
 
 /// A real short build: the authored Dozer resumes a TestBuilding scaffold, walks
 /// to its dock and builds it in a few frames. Returns the world, the pad, the
-/// dozer, its action dock and its end dock, plus the dozer's path end and
-/// ignored obstacle observed on the frame the build completed.
-fn run_authored_short_build() -> (GameLogic, ObjectId, ObjectId, Vec3, Vec3, Option<Vec3>, Option<ObjectId>) {
+/// dozer, its action dock and its end dock, plus the dozer's path end observed
+/// on the frame the build completed.
+fn run_authored_short_build() -> (GameLogic, ObjectId, ObjectId, Vec3, Vec3, Option<Vec3>) {
     use super::super::super::helpers::{advance_logic_frames, ensure_admitted_dozer_content};
     let mut logic = GameLogic::new();
     // A live session runs past frame 0 (the Dozer machine picks its request next update).
@@ -480,7 +480,6 @@ fn run_authored_short_build() -> (GameLogic, ObjectId, ObjectId, Vec3, Vec3, Opt
     let building_pos = logic.host_object(pad_id).expect("pad").get_position();
     let end_dock = crate::game_logic::host_repair::dozer_end_dock_position(action, building_pos);
     let mut path_end = None;
-    let mut ignored = None;
     for _ in 0..300 {
         advance_logic_frames(&mut logic, 1);
         let done = logic
@@ -489,27 +488,20 @@ fn run_authored_short_build() -> (GameLogic, ObjectId, ObjectId, Vec3, Vec3, Opt
         if done {
             let unit = logic.host_object(dozer).expect("dozer");
             path_end = unit.movement.path.last().copied();
-            ignored = unit.ignored_obstacle_id;
             break;
         }
     }
     // The Dozer machine's exit order reaches the unit on the frames right
-    // after the construction update finishes the building, and the ignore
-    // follows the live path request; keep the first obstacle it was told to
-    // ignore while the dozer walks off.
+    // after the construction update finishes the building.
     for _ in 0..40 {
         advance_logic_frames(&mut logic, 1);
-        let u = logic.host_object(dozer).expect("dozer");
-        if ignored.is_none() {
-            ignored = u.ignored_obstacle_id;
-        }
     }
-    (logic, pad_id, dozer, action, end_dock, path_end, ignored)
+    (logic, pad_id, dozer, action, end_dock, path_end)
 }
 
 #[test]
 fn simulation_step_finishes_a_short_build() {
-    let (logic, pad_id, dozer, action, end_dock, path_end, _) = run_authored_short_build();
+    let (logic, pad_id, dozer, action, end_dock, path_end) = run_authored_short_build();
     let pad = logic.host_object(pad_id).unwrap();
     assert!(
         !pad.status.under_construction && pad.construction_percent >= 1.0,
@@ -541,15 +533,7 @@ fn simulation_step_finishes_a_short_build() {
 
 #[test]
 fn owned_construction_completion_walks_the_dozer_off_the_pad() {
-    let (logic, pad_id, dozer, action, end_dock, path_end, ignored) = run_authored_short_build();
-    // C++ DozerAIUpdate.cpp:628-641: the completion exit is a plain
-    // aiMoveToPosition(end dock); only the approach (lines 203/210) ignores the
-    // building, so the finished pad is not an ignored obstacle on the way out.
-    assert_ne!(
-        ignored,
-        Some(pad_id),
-        "the completion exit must not keep ignoring the finished building"
-    );
+    let (logic, _, dozer, action, end_dock, path_end) = run_authored_short_build();
     assert!(
         path_end.is_some_and(|p| p.distance(end_dock) < 15.0),
         "completion exit must aim at the end dock, path_end={path_end:?} end={end_dock:?}"

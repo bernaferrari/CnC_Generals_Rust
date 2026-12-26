@@ -225,7 +225,7 @@ impl ParticleRenderFrame {
         {
             return;
         }
-        self.add_rays(mirror.as_deref_mut(), cells, &visible);
+        self.add_edge_sparks(mirror.as_deref_mut(), cells, &visible);
         let mut film = Vec::new();
         let mut fragments = Vec::new();
         let mut foam = Vec::new();
@@ -423,7 +423,7 @@ impl ParticleRenderFrame {
                 plume_at(c.height, parcel);
             }
             // Fallout is ash, and it has not finished falling.
-            if super::rays::dangerous(&c) && let Some((at, size, show)) = super::rays::ash(p, &c, self.uniforms.time) {
+            if super::ashfall::dangerous(&c) && let Some((at, size, show)) = super::ashfall::ash(p, &c, self.uniforms.time) {
                 let mut flake = mark(at.z - c.height, [size; 2], [0.36, 0.35, 0.34], 0.85 * show, 1.);
                 (flake.position[0], flake.position[1]) = (at.x, at.y);
                 film.push(flake);
@@ -951,7 +951,7 @@ mod tests {
     }
 
     #[test]
-    fn fallout_crackles_but_does_not_smoke_and_settles_in_water() {
+    fn fallout_sparks_at_its_edge_but_does_not_smoke_and_settles_in_water() {
         use generals_sim::environment::landscape::Cell;
         let draw = |cell: Cell, time: f32, visible: bool| {
             let mut f = frame(vec![]);

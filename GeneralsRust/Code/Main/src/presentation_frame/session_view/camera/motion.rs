@@ -24,8 +24,7 @@ pub(crate) enum AxisKind {
 
 /// These references point to the existing engine fields. The canonical counter
 /// is an integer, matching source curFrame; requests initialize it to zero.
-/// Positional persist-v18 omits these timers; the versioned CAMC camera
-/// companion retains them without changing that historical layout.
+/// The camera record of a save keeps these timers.
 pub(crate) struct AxisMotion<'a> {
     pub value: &'a mut f32,
     pub target: &'a mut Option<f32>,

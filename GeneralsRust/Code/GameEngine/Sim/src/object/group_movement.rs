@@ -313,13 +313,23 @@ pub fn plan_own_ground(
     let scale = (snug / spread.max(1.)).min(1.);
     let mut places: Vec<(Vec2, f32, &GroupMovementFacts)> = members.iter()
         .map(|m| (goal + (m.position.xz() - center) * scale, size(m), m)).collect();
+    // Next to a cliff the crowd as a whole moves over. Squeezed against the
+    // edge one by one they would all have to cross each other's way.
+    for _ in 0..24 {
+        let shift = places.iter().map(|p| settle(p.0, !p.2.infantry) - p.0).sum::<Vec2>() / count;
+        if shift.length_squared() < 1. { break; }
+        for p in &mut places { p.0 += shift * 1.5; }
+    }
+    let goal = goal + places.iter().map(|p| p.0 - goal - (p.2.position.xz() - center) * scale).sum::<Vec2>() / count;
     places.sort_by(|a, b| a.0.x.total_cmp(&b.0.x).then(a.2.id.0.cmp(&b.2.id.0)));
     let widest = places.iter().map(|p| p.1).fold(0., f32::max);
     let minds = |m: &GroupMovementFacts, b: &Bystander| m.infantry || !b.infantry;
     for round in 0..90 {
         // Closing up, then only making room.
         let pull = if round < 30 { 0.04 } else { 0. };
-        for p in &mut places { p.0 += (goal - p.0) * pull; }
+        // Men slip between the hulls: drawn in like them they would all end
+        // up in the middle, with the others in their way.
+        for p in &mut places { if !p.2.infantry || p.0.distance(goal) > snug { p.0 += (goal - p.0) * pull; } }
         let mut worst = 0f32;
         for i in 0..places.len() {
             for b in bystanders {
@@ -352,10 +362,10 @@ pub fn plan_own_ground(
     places.sort_by(|a, b| a.2.infantry.cmp(&b.2.infantry)
         .then(a.0.distance_squared(goal).total_cmp(&b.0.distance_squared(goal))).then(a.2.id.0.cmp(&b.2.id.0)));
     let mut taken: Vec<(Vec2, f32)> = Vec::with_capacity(places.len());
-    places.into_iter().map(|(mark, size, m)| {
+    let mut own: Vec<(ObjectId, Vec3)> = places.iter().map(|&(mark, size, m)| {
         let around = |from: Vec2, step: f32, tries: usize| (0..tries).map(move |i| from + Vec2::from_angle(i as f32 * 2.4) * step * (i as f32).sqrt());
         // His mark, close by it, half way back to the click, anywhere near it.
-        let at = around(mark, size * 0.7, 40)
+        let at = around(mark, size * 0.7, if m.infantry { 200 } else { 40 })
             .chain(around(mark.lerp(goal, 0.5), size * 0.9, 80))
             .chain(around(goal, size * 0.9, 1200))
             .find(|&at| {
@@ -366,7 +376,27 @@ pub fn plan_own_ground(
             .unwrap_or(mark);
         taken.push((at, size));
         (m.id, Vec3::new(at.x, destination.y, at.y))
-    }).collect()
+    }).collect();
+    // Who goes where among equals: so that nobody has to cross another's way
+    // and no one has much farther to go than the rest.
+    let who: Vec<_> = places.iter().map(|p| (p.2.position.xz(), p.1, p.2.infantry)).collect();
+    for _ in 0..8 {
+        let mut better = false;
+        for i in 0..own.len() {
+            for j in i + 1..own.len() {
+                if who[i].2 != who[j].2 || (who[i].1 - who[j].1).abs() > 0.05 * who[i].1 { continue; }
+                // Less in squares: (a - x)² + (b - y)² against (a - y)² + (b - x)².
+                if (who[i].0 - who[j].0).dot(own[i].1.xz() - own[j].1.xz()) < -1. {
+                    let at = own[i].1;
+                    own[i].1 = own[j].1;
+                    own[j].1 = at;
+                    better = true;
+                }
+            }
+        }
+        if !better { break; }
+    }
+    own
 }
 
 /// Free-move ordering and relative-position preservation from the

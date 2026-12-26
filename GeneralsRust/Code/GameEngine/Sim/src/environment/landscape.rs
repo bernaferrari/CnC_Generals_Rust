@@ -5,7 +5,7 @@
 use super::relief::{bowl_depth, crater_profile, yielding};
 use super::transport::{Bed, Transport};
 use crate::material::Material;
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -18,7 +18,7 @@ pub use contact::{
     ASH_STANDS, Coating, Contact, IGNITION_HEAT, MAX_SINGE, SINGE_HEAT, ash_after, crumble, flash_foliage,
     heat_foliage, thermal_dose,
 };
-pub use fouling::{Claim, Decks, Film};
+pub use fouling::{Claim, Decks, Film, Spread};
 pub use reaction::Flash;
 
 /// Angular speed at the point where crown loading breaks the root hinge.
@@ -215,15 +215,20 @@ pub struct Landscape {
     /// Dust and poison on bridges.
     #[serde(default)]
     pub decks: Decks,
+    /// Fallout and poison still on their way out from where they came down.
+    #[serde(default)]
+    pub spreads: Vec<Spread>,
 }
 impl Landscape {
     pub fn is_empty(&self) -> bool {
         self.ground.is_empty() && self.transport.patches().is_empty() && self.carried.is_empty()
-            && self.decks.is_empty()
+            && self.decks.is_empty() && self.spreads.is_empty()
     }
     pub fn valid(&self) -> bool {
         self.transport.valid()
             && self.decks.valid()
+            && self.spreads.len() <= Spread::LIMIT
+            && self.spreads.iter().all(Spread::valid)
             && self.carried.values().all(Coating::valid)
             && self.ground.cells.len() <= LIMIT
             && self.ground.flashes.len() <= LIMIT
@@ -258,6 +263,7 @@ impl Landscape {
             c.claim.bits().into_iter().for_each(&mut put);
         }
         self.decks.fingerprint(&mut put);
+        self.spreads.iter().for_each(|s| s.fingerprint(&mut put));
         put(self.ground.flashes.len() as u32);
         for f in &self.ground.flashes {
             for v in [f.at.x, f.at.y, f.at.z, f.energy] {

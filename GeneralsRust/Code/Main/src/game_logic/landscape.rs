@@ -3,7 +3,7 @@
 use super::{GameLogic, KindOf, ObjectId, ScriptPresentationEffects, Team, combat::DamageType};
 use generals_sim::environment::{
     atmosphere::{Atmosphere, Parcel},
-    landscape::{Claim, Contact, Deposit, FALLOUT_HARMS, IGNITION_HEAT, SINGE_HEAT, Site},
+    landscape::{Claim, Contact, Deposit, FALLOUT_HARMS, IGNITION_HEAT, SINGE_HEAT, SPAN, Site, Spread},
     transport::{Bed, Release},
 };
 use generals_sim::material::Material;
@@ -60,6 +60,82 @@ impl GameLogic {
                     .is_some_and(|o| o.area_effect.anthrax_toxin_field || o.is_kind_of(KindOf::CleanupHazard)),
                 _ => false,
             }
+    }
+
+    /// Put a load on every surface around `from` that it can reach. `dose` is
+    /// asked with the distance and with what already lies there.
+    fn lay(&mut self, from: Vec3, r: f32, load: Deposit, by: Claim, dose: impl Fn(f32, f32) -> f32) {
+        let taints = matches!(load, Deposit::Gas | Deposit::Fallout);
+        let air_cache = self.build_structure_air_cache();
+        let terrain = crate::read_or_recover(self.world_services.terrain());
+        // An area pulse can reach a nearby wet contact even if its own
+        // center is insulating. From the first contact, charge, wash and
+        // contaminants all follow the ordinary edge laws.
+        let extent = (r / SPAN).floor().min(if taints { 18. } else { 6. }) as i32;
+        // Wide fields test shelter once for every four cells.
+        let coarse = i32::from(extent > 6);
+        let mut shelter = std::collections::HashMap::new();
+        // Dust and poison settle on a deck as they do on the ground. Dust falls
+        // from high above. Vapour only reaches what it can roll onto.
+        let decks = (taints || matches!(load, Deposit::Wash))
+            && self.pathfinding_system.grid.admitted_bridge_states_iter().any(|b| !b.2);
+        let sky = from.y + if matches!(load, Deposit::Gas) { 6. } else { 400. };
+        let from = from + Vec3::Y;
+        let ground = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+        for z in -extent..=extent {
+            for x in -extent..=extent {
+                let offset = Vec2::new(x as f32, z as f32) * SPAN;
+                let middle = x == 0 && z == 0;
+                let d = offset.length();
+                if !middle && d > r {
+                    continue;
+                }
+                let p = from.xz() + offset;
+                let lies = |gas: f32, fallout: f32| if matches!(load, Deposit::Gas) { gas } else { fallout };
+                let cell = self.landscape.ground.sample(p);
+                let mut ground_dose = dose(d, lies(cell.gas + cell.dissolved, cell.fallout));
+                if ground_dose <= 0. && !decks {
+                    continue;
+                }
+                let site = bed(&terrain, p);
+                if decks {
+                    let (top, _, _) = self.pathfinding_system.grid.air_contact(&terrain, Vec3::new(p.x, sky, p.y), None);
+                    if top.layer != ground && top.height > site.height + 0.5 {
+                        let film = self.landscape.decks.sample(top.layer, p);
+                        let dose = dose(d, lies(film.gas, film.fallout));
+                        let to = Vec3::new(p.x, top.height + 1., p.y);
+                        if dose > 0. && (middle || self.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.45) {
+                            self.landscape.decks.deposit(top.layer, p, load, dose, by);
+                        }
+                        ground_dose *= if matches!(load, Deposit::Gas) { 0. } else { UNDER_DECK };
+                    }
+                }
+                if ground_dose <= 0. {
+                    continue;
+                }
+                let to = Vec3::new(p.x, site.height + 1., p.y);
+                let open = middle || *shelter.entry((x >> coarse, z >> coarse)).or_insert_with(|| {
+                    air_cache.airflow_clear(&self.partition_manager, from, to, |_| true)
+                        && self.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.45
+                });
+                if open {
+                    self.landscape.ground.deposit_at_surface(p, site, load, ground_dose);
+                    if taints {
+                        self.landscape.ground.claim(p, by);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Carry every wide taint on to where its front has got to.
+    fn advance_spreads(&mut self, now: u32) {
+        self.landscape.spreads.retain(|s| !s.spent(now));
+        let running: Vec<_> = self.landscape.spreads.iter().filter(|s| s.running(now)).copied().collect();
+        for s in running {
+            let load = if s.gas { Deposit::Gas } else { Deposit::Fallout };
+            self.lay(s.at, s.radius, load, s.claim, |d, lies| s.floor(now, d) - lies);
+        }
     }
 
     /// Single landing point for kinetic, thermal, chemical and electrical loads.
@@ -133,69 +209,35 @@ impl GameLogic {
             }
             return;
         }
-        let air_cache = self.build_structure_air_cache();
-        if let Some(load) = load {
-            // An area pulse can reach a nearby wet contact even if its own
-            // center is insulating. From the first contact, charge, wash and
-            // contaminants all follow the ordinary edge laws.
-            let span = generals_sim::environment::landscape::SPAN;
-            let extent = (r / span).floor().min(if taints { 18. } else { 6. }) as i32;
+        let terrain = if let Some(load) = load {
+            let from = at.with_y(at.y.max(support.height).max(here.height));
+            // Release the ground before writing to it.
+            drop(terrain);
             // Heavy at the centre and thin, but never harmless, at the rim.
-            let (strength, rim) = match load {
-                Deposit::Gas if r >= 7. => (strength.max(0.12), 0.3),
-                _ => (strength, 0.05),
-            };
-            // Wide fields test shelter once for every four cells.
-            let coarse = i32::from(extent > 6);
-            let mut shelter = std::collections::HashMap::new();
-            // Dust falls from high above. Vapour only reaches what it can roll onto.
-            let decks = settles && self.pathfinding_system.grid.admitted_bridge_states_iter().any(|b| !b.2);
-            let sky = at.y.max(support.height).max(here.height) + if matches!(load, Deposit::Gas) { 6. } else { 400. };
-            let from = at.with_y(at.y.max(support.height).max(here.height) + 1.);
-            for z in -extent..=extent {
-                for x in -extent..=extent {
-                    let offset = Vec2::new(x as f32, z as f32) * span;
-                    let middle = x == 0 && z == 0;
-                    if !middle && offset.length_squared() > r * r {
-                        continue;
-                    }
-                    let p = at.xz() + offset;
-                    let site = bed(&terrain, p);
-                    let dose = strength * if middle { 1. } else { (1. - offset.length() / r).max(rim) };
-                    let mut ground_dose = dose;
-                    if decks {
-                        let (top, _, _) = self.pathfinding_system.grid.air_contact(&terrain, Vec3::new(p.x, sky, p.y), None);
-                        if top.layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8 && top.height > site.height + 0.5 {
-                            let to = Vec3::new(p.x, top.height + 1., p.y);
-                            if middle || self.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.45 {
-                                self.landscape.decks.deposit(top.layer, p, load, dose, by);
-                            }
-                            ground_dose *= match load {
-                                Deposit::Gas => 0.,
-                                _ => UNDER_DECK,
-                            };
-                        }
-                    }
-                    let to = Vec3::new(p.x, site.height + 1., p.y);
-                    let open = middle || *shelter.entry((x >> coarse, z >> coarse)).or_insert_with(|| {
-                        air_cache.airflow_clear(&self.partition_manager, from, to, |_| true)
-                            && self.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.45
-                    });
-                    if open {
-                        self.landscape.ground.deposit_at_surface(p, site, load, ground_dose);
-                        if taints {
-                            self.landscape.ground.claim(p, by);
-                        }
-                    }
+            let gas = matches!(load, Deposit::Gas);
+            let (strength, rim) = if gas && r >= 7. { (strength.max(0.12), 0.3) } else { (strength, 0.05) };
+            let now = self.frame;
+            let spread = (taints && r > Spread::LEAST).then(|| {
+                let spreads = &mut self.landscape.spreads;
+                if let Some(s) = spreads.iter_mut().find(|s| s.same(from, r, gas)) {
+                    s.feed(now);
+                    return Some(*s);
                 }
-            }
-        }
+                let s = Spread::new(from, r, gas, by, now);
+                (spreads.len() < Spread::LIMIT).then(|| spreads.push(s)).map(|_| s)
+            }).flatten();
+            self.lay(from, r, load, by, |d, _| {
+                strength * (1. - d / r).max(rim) * spread.map_or(1., |s| s.arrived(now, d))
+            });
+            crate::read_or_recover(self.world_services.terrain())
+        } else { terrain };
         if aloft {
             return;
         }
         if !blast {
             return;
         }
+        let air_cache = self.build_structure_air_cache();
         let ground = self.ground_surface.as_ref();
         let mut state = std::mem::take(&mut self.landscape);
         let source = at.with_y(at.y.max(here.height) + 1.);
@@ -401,6 +443,9 @@ impl GameLogic {
     pub(super) fn advance_landscape(&mut self, frame: u32, rain: f32) -> Option<super::atmosphere::AirScene> {
         if frame.is_multiple_of(30) {
             self.landscape.ground.regrow(rain);
+        }
+        if frame.is_multiple_of(3) && !self.landscape.spreads.is_empty() {
+            self.advance_spreads(frame);
         }
         if frame.is_multiple_of(3) && !self.landscape.decks.is_empty() {
             self.landscape.decks.step(rain);

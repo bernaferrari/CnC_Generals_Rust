@@ -39,6 +39,7 @@ mod contact_policy;
 mod motion_sweep;
 mod street_traffic;
 mod crowd;
+mod doorways;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod street_tests;
 #[cfg(test)]

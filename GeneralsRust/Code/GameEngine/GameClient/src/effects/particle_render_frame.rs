@@ -21,8 +21,8 @@ mod wake;
 pub use wake::Wake;
 #[path = "particle_field.rs"]
 mod field;
-#[path = "particle_rays.rs"]
-mod rays;
+#[path = "particle_ashfall.rs"]
+mod ashfall;
 #[path = "particle_worksite.rs"]
 mod worksite;
 pub use worksite::Worksite;

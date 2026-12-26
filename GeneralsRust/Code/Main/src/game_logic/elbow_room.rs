@@ -24,6 +24,14 @@ pub(super) struct Errand { post: Vec2, pub(super) since: u32, back: bool, tries:
 #[derive(Clone, Copy, Debug)]
 struct Berth { order: u32, at: Vec2, slow: u8 }
 
+/// A one-lane gap in use: its middle, the way through, half its length, its
+/// width, and whose turn it is, going along the axis or against it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Gap {
+    pub(super) at: Vec2, pub(super) axis: Vec2, pub(super) half: f32, pub(super) width: f32,
+    pub(super) flow: f32, pub(super) seen: u32,
+}
+
 #[derive(Default)]
 pub(super) struct ElbowRoom {
     berths: BTreeMap<ObjectId, Berth>,
@@ -31,6 +39,7 @@ pub(super) struct ElbowRoom {
     shuffles: BTreeMap<ObjectId, Shuffle>,
     stalls: BTreeMap<ObjectId, Stall>,
     errands: BTreeMap<ObjectId, Errand>,
+    pub(super) gaps: Vec<Gap>,
 }
 
 impl ElbowRoom {
@@ -39,6 +48,16 @@ impl ElbowRoom {
         self.orders += 1;
         let order = self.orders;
         self.berths.extend(places.map(|(id, at)| (id, Berth { order, at, slow: 0 })));
+    }
+
+    /// On his way to the place he was given in his group, and to nothing else.
+    pub(super) fn bound_for(&self, id: ObjectId, to: Vec2) -> bool {
+        self.berths.get(&id).is_some_and(|b| b.at.distance(to) < 2.)
+    }
+
+    /// Under way, and no closer to the goal for a second and a half.
+    pub(super) fn stalled(&self, id: ObjectId, now: u32) -> bool {
+        self.stalls.get(&id).is_some_and(|s| s.tries > 0 || now >= s.since + 45)
     }
 
     pub(super) fn errand(&self, id: ObjectId) -> Option<Errand> { self.errands.get(&id).copied() }
@@ -271,7 +290,7 @@ impl GameLogic {
         }
         stuck.sort_unstable_by_key(|(id, ..)| id.0);
         for (id, stall, at) in stuck.into_iter().take(12) {
-            if at.xz().distance(stall.bound) < 14. + 14. * stall.tries as f32 {
+            if at.xz().distance(stall.bound) < 14. + 14. * stall.tries.min(3) as f32 {
                 stalls.remove(&id);
                 self.fieldcraft.halt.push(id);
                 continue;
