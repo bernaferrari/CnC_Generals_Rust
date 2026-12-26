@@ -191,6 +191,33 @@ impl GameLogic {
 
     /// Find the nearest supply center (refinery/supply dropzone) for a team.
 
+    /// Whether any road leads there. Aircraft need none.
+    pub(crate) fn can_get_to(&self, id: ObjectId, to: Vec3) -> bool {
+        let Some(unit) = self.objects.get(&id) else { return false };
+        unit.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0
+            || self.road_leads_to(unit.get_position(), to, unit.locomotor_surfaces)
+    }
+
+    /// Whether one can drive up to something.
+    pub(crate) fn road_leads_to(&self, from: Vec3, to: Vec3, surfaces: u32) -> bool {
+        !self.motion_rules.enhanced() || !self.map_loaded || self.ground_beside(from, to, surfaces).is_some()
+    }
+
+    /// Ground within reach next to something, on its side of any cliff. The
+    /// thing itself stands on ground nobody can drive on.
+    pub(crate) fn ground_beside(&self, from: Vec3, to: Vec3, surfaces: u32) -> Option<Vec3> {
+        const AROUND: [(f32, f32); 8] = [(1., 0.), (0.7, 0.7), (0., 1.), (-0.7, 0.7), (-1., 0.), (-0.7, -0.7), (0., -1.), (0.7, -0.7)];
+        if self.quick_path_exists_in_world(from, to, surfaces) {
+            return Some(to);
+        }
+        [15., 30., 50., 70.].into_iter().find_map(|far| {
+            AROUND.iter().map(|(x, z)| to + Vec3::new(x * far, 0., z * far)).filter(|beside| {
+                self.terrain_ground_height_at(*beside).is_some_and(|height| (height - to.y).abs() < 15.)
+                    && self.quick_path_exists_in_world(from, *beside, surfaces)
+            }).min_by(|a, b| a.distance_squared(from).total_cmp(&b.distance_squared(from)))
+        })
+    }
+
     /// C++ `ResourceGatheringManager::findBestSupplyWarehouse` scan cap.
     /// `max_scan` is already AI-doubled via `warehouse_scan_distance`.
     /// C++ `computeRelativeCost` returns FLT_MAX when `!isClearToApproach`.
@@ -262,6 +289,9 @@ impl GameLogic {
                             }
                         }
                         if !self.supply_warehouse_available_for(id, query_id) {
+                            return None;
+                        }
+                        if !self.can_get_to(query_id, position) {
                             return None;
                         }
                     } else {

@@ -921,6 +921,9 @@ impl AIPlayer {
                     .push(ai_placement::OwnedCashGenerator { x: p.x, y: p.z });
             }
             let p = source.get_position();
+            if !game_logic.road_leads_to(self.base_center, p) {
+                continue;
+            }
             candidates.push(ai_placement::SupplyCenterCandidate {
                 id: id.0,
                 x: p.x,

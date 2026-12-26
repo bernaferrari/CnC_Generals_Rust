@@ -103,6 +103,10 @@ impl<'a> AiWorldView<'a> {
     ) -> &generals_sim::command::ControlBarOverrides {
         self.world.control_bar_overrides()
     }
+    /// Whether a builder could drive from one place to the other.
+    pub(super) fn road_leads_to(&self, from: Vec3, to: Vec3) -> bool {
+        self.world.road_leads_to(from, to, generals_sim::pathfinding::SURFACE_GROUND)
+    }
     pub(super) fn supply_box_value(&self) -> i32 {
         self.world.supply_box_value()
     }

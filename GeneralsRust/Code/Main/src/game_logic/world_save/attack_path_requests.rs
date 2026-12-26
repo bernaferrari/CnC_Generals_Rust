@@ -155,6 +155,15 @@ impl GameLogic {
                 )
             }) {
                 let last = path.last().copied();
+                // The nearest spot may be the foot of the cliff the dock stands
+                // on. If a road leads up, take the road.
+                let falls_short = self.motion_rules.enhanced()
+                    && last.is_none_or(|end| (end.x - req.destination.x).hypot(end.z - req.destination.z) > 60.);
+                let beside = falls_short.then(|| self.ground_beside(start, req.destination, surfaces)).flatten();
+                let path = beside.and_then(|goal| self.compute_assigned_unit_path(
+                    req.unit_id, start, goal, &[], false, surfaces, is_crusher, Some(true),
+                )).map_or(path, |(road, _)| road);
+                let last = path.last().copied().or(last);
                 let _ =
                     self.apply_computed_unit_path(req.unit_id, start, req.destination, path, false);
                 if let Some(last) = last {
