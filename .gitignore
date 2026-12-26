@@ -59,6 +59,8 @@ __pycache__/
 /GeneralsRust/Code/Tools/.w3d_to_gltf.git-local/
 
 # Runtime/session artifacts — retain locally, never version.
+/UserData/Models/original/v2/*/*.glb
+/GeneralsRust/UserData/Models/original/v2/*/*.glb
 /GeneralsRust/.beads/
 /GeneralsRust/.claude/state/
 /GeneralsRust/UserData/Save/
