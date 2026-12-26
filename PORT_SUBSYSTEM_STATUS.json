@@ -1,5 +1,5 @@
 {
-  "input_digest": "54dca26522699b54955edf6cb32eb49e3f1760dc1d07fb9ccc771e71a75d7d43",
+  "input_digest": "37eb14754be56c84a97a275b369e3847551542ce97656eb3dcf4d9a7bbdb751d",
   "metric_contract": {
     "behavior_requires_explicit_evidence": true,
     "candidate_mapping_is_reviewed": false,
@@ -20,11 +20,11 @@
       },
       "by_provenance_scope": {
         "game_engine": {
-          "units_with_records": 1,
+          "units_with_records": 5,
           "verified_units": 1
         },
         "game_engine_device": {
-          "units_with_records": 0,
+          "units_with_records": 2,
           "verified_units": 0
         },
         "libraries": {
@@ -41,36 +41,37 @@
         }
       },
       "informational_records": 0,
-      "rejected_records": 0,
-      "units_with_records": 1,
+      "rejected_records": 16,
+      "units_with_records": 7,
       "unmatched_units": [],
       "verified_units": 1
     },
     "behavior_verified": 1,
     "blockers_by_kind": {
-      "duplicate_implementation_destination": 748,
-      "missing_mapping": 601,
-      "no_reachable_implementation": 811,
-      "ownership_range": 2,
-      "ownership_symbol": 12,
-      "unreviewed_mapping": 1378,
-      "unreviewed_source_range_ownership": 70,
+      "duplicate_implementation_destination": 257,
+      "missing_mapping": 860,
+      "no_reachable_implementation": 919,
+      "ownership_range": 5,
+      "ownership_symbol": 44,
+      "stale_mapped_path": 4,
+      "unreviewed_mapping": 1372,
+      "unreviewed_source_range_ownership": 61,
       "unreviewed_symbol_ownership": 1388
     },
     "by_scope": {
       "game_engine": {
-        "behavior_evidence_units": 1,
+        "behavior_evidence_units": 5,
         "behavior_verified": 1,
         "deferred_network": 47,
-        "reachable_implementation_candidates": 482,
+        "reachable_implementation_candidates": 358,
         "required": 539,
-        "reviewed_path_implementations": 11,
-        "source_range_ownership_reviewed": 2,
+        "reviewed_path_implementations": 14,
+        "source_range_ownership_reviewed": 1,
         "symbol_ownership_reviewed": 1,
         "translation_units": 586
       },
       "game_engine_device": {
-        "behavior_evidence_units": 0,
+        "behavior_evidence_units": 2,
         "behavior_verified": 0,
         "deferred_network": 0,
         "reachable_implementation_candidates": 21,
@@ -106,7 +107,7 @@
         "behavior_evidence_units": 0,
         "behavior_verified": 0,
         "deferred_network": 0,
-        "reachable_implementation_candidates": 29,
+        "reachable_implementation_candidates": 45,
         "required": 368,
         "reviewed_path_implementations": 0,
         "source_range_ownership_reviewed": 0,
@@ -115,13 +116,13 @@
       }
     },
     "deferred_network_translation_units": 47,
-    "duplicate_implementation_destinations": 349,
+    "duplicate_implementation_destinations": 121,
     "orphan_ownership_records": 0,
-    "reachable_implementation_candidates": 578,
+    "reachable_implementation_candidates": 470,
     "required_translation_units": 1389,
-    "reviewed_path_implementations": 11,
-    "source_range_ownership_reviewed": 2,
-    "strict_blockers": 5010,
+    "reviewed_path_implementations": 14,
+    "source_range_ownership_reviewed": 1,
+    "strict_blockers": 4910,
     "symbol_ownership_reviewed": 1,
     "translation_units": 1436
   }

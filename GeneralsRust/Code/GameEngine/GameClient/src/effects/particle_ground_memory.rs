@@ -254,7 +254,7 @@ impl ParticleRenderFrame {
                 size,
                 color: Vec3::from(rgb).extend(1.).to_array(),
                 alpha: alpha.min(0.86),
-                rotation: seed * 6.28,
+                rotation: seed * std::f32::consts::TAU,
                 uv_rect: [seed, 0.4, seed * billboard, 1.],
                 billboard,
                 ..Default::default()
@@ -388,7 +388,7 @@ impl ParticleRenderFrame {
                 let load = c.slide.min(4.).sqrt();
                 let tint = c.material.props().albedo.map(|v| 0.16 + 0.84 * v);
                 for i in 0..2 {
-                    let turn = seed * 6.28 + i as f32 * 2.6;
+                    let turn = seed * std::f32::consts::TAU + i as f32 * 2.6;
                     let at = p + push * (4. + 9. * i as f32) + Vec2::from_angle(turn) * 4.;
                     let radius = (10. + 7. * load) * (1. - 0.22 * i as f32);
                     powder.push(super::super::gas_volume::GasBody {

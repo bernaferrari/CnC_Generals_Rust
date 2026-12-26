@@ -541,7 +541,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
                         block.mixed = false;
                     } else if !block.mixed {
                         let first = i * 64 + block.resting.trailing_zeros() as usize;
-                        block.mixed = !same(self.slots[first].as_ref().unwrap().1.as_ref(), object);
+                        block.mixed = !self.slots[first].as_ref().is_some_and(|(_, other)| same(other.as_ref(), object));
                     }
                     let slot = i * 64 + lane;
                     let scan = object.resting_scan();

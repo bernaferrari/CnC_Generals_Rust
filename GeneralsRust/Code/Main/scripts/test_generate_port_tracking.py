@@ -35,7 +35,7 @@ EXPECTED_GUI_HINTS = {
 class GeneratePortTrackingTests(unittest.TestCase):
     def test_upgrade_hint_targets_the_canonical_ini_callback(self) -> None:
         key = ("Source", "Common/INI/INIUpgrade.cpp")
-        destination = "Common/src/common/ini/ini.rs"
+        destination = "Common/src/common/ini/ini/block_parsers.rs"
         self.assertEqual(tracking.MANUAL_CPP_TO_RUST[key], destination)
         source = (SCRIPT_DIR.parents[2] / "Code/GameEngine" / destination).read_text(
             encoding="utf-8"

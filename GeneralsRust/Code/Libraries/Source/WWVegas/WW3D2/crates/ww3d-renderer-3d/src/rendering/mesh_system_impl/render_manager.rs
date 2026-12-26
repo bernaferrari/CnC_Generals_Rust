@@ -320,19 +320,14 @@ impl MeshRenderManager {
     /// Permanent identity two-mat4 storage bound as `instances` for rigid
     /// draws that are not instanced, so bind groups stay cached per page.
     pub(crate) fn rigid_dummy_instances(&mut self) -> Arc<wgpu::Buffer> {
-        if self.rigid_dummy_instances.is_none() {
-            let identity = [Mat4::IDENTITY, Mat4::IDENTITY];
-            self.rigid_dummy_instances = Some(Arc::new(
-                self.gpu_device.wgpu_device().create_buffer_init(
-                    &wgpu::util::BufferInitDescriptor {
-                        label: Some("Rigid dummy instances"),
-                        contents: bytemuck::cast_slice(&identity),
-                        usage: wgpu::BufferUsages::STORAGE,
-                    },
-                ),
-            ));
-        }
-        Arc::clone(self.rigid_dummy_instances.as_ref().unwrap())
+        let device = self.gpu_device.wgpu_device();
+        Arc::clone(self.rigid_dummy_instances.get_or_insert_with(|| {
+            Arc::new(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Rigid dummy instances"),
+                contents: bytemuck::cast_slice(&[Mat4::IDENTITY, Mat4::IDENTITY]),
+                usage: wgpu::BufferUsages::STORAGE,
+            }))
+        }))
     }
 
     /// True when a mesh can join an instanced indirect opaque batch:

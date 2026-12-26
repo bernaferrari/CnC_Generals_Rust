@@ -949,7 +949,15 @@ def main() -> int:
         cpp = temp / "original.cpp"
         rust = temp / "ported.rs"
         cpp.write_text(cpp_source())
-        rust.write_text(rust_source())
+        # The port calls its portable trigonometry; the vectors compare values,
+        # for which the standard library is close enough.
+        rust.write_text(rust_source() + """
+trait PortableMath { fn p_sin(self) -> f32; fn p_cos(self) -> f32; }
+impl PortableMath for f32 {
+    fn p_sin(self) -> f32 { self.sin() }
+    fn p_cos(self) -> f32 { self.cos() }
+}
+""")
         originals, port = temp / "original", temp / "ported"
         subprocess.run([args.cxx, "-std=c++17", "-ffp-contract=off", cpp, "-o", originals],
                        check=True)

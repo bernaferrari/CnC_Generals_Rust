@@ -341,9 +341,7 @@ impl UnitPreparation {
         if self
             .sender
             .as_ref()
-            .unwrap()
-            .try_send(Work::Project(job))
-            .is_ok()
+            .is_some_and(|sender| sender.try_send(Work::Project(job)).is_ok())
         {
             *frame.render_memo.pending.lock() = Some(Pending { owner, result });
         }

@@ -132,9 +132,9 @@ pub(super) fn add(
         let each = field.radius * 1.55 / (count as f32).sqrt();
         for i in 0..count {
             let out = field.radius * 0.92 * ((i as f32 + 0.35) / count as f32).sqrt();
-            let turn = i as f32 * 2.39996 + 6.28 * field.chance(0, 1);
+            let turn = i as f32 * 2.39996 + std::f32::consts::TAU * field.chance(0, 1);
             // Slow, unrelated drifts. The bank churns without going anywhere.
-            let (a, b) = (field.chance(i, 2) * 6.28, field.chance(i, 3) * 6.28);
+            let (a, b) = (field.chance(i, 2) * std::f32::consts::TAU, field.chance(i, 3) * std::f32::consts::TAU);
             let sway = Vec2::new((time * 0.23 + a).sin(), (time * 0.19 + b).cos()) * each * 0.30
                 + wind.clamp_length_max(10.) * (0.10 * each / 10.);
             let mut at = center + (Vec2::from_angle(turn) * out + sway).extend(0.);
@@ -172,7 +172,7 @@ pub(super) fn motes(fields: &[Field], time: f32, wind: Vec2, pickup: &impl Fn(Ve
             let (turn, u) = (clock.floor() as usize, clock.fract());
             // A new place each time round.
             let pick = |lane| field.chance(i + 97 * (turn % 512), lane);
-            let place = Vec2::from_angle(6.28 * pick(13)) * field.radius * 0.9 * pick(14).sqrt();
+            let place = Vec2::from_angle(std::f32::consts::TAU * pick(13)) * field.radius * 0.9 * pick(14).sqrt();
             let curl = Vec2::new((time * 1.1 + 9. * pick(15)).sin(), (time * 0.9 + 9. * pick(16)).cos()) * 1.6;
             let at = field.at + (place + curl + wind.clamp_length_max(10.) * (0.25 * u * life)).extend(0.);
             let level = pickup(at).0;

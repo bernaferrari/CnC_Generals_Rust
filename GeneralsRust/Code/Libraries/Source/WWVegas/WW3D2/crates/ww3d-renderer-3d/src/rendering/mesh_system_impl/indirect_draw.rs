@@ -636,8 +636,8 @@ impl GpuIndirectDrawSystem {
                 }) {
                     continue;
                 }
+                let Some(size) = wgpu::BufferSize::new((clip.len() * 64) as u64) else { continue };
                 uploaded += clip.len() * 64;
-                let size = wgpu::BufferSize::new((clip.len() * 64) as u64).unwrap();
                 let mut upload = gpu.queue().write_buffer_with(visible, (end * 64) as u64, size)
                     .expect("nonempty raw skin upload within the visible buffer");
                 for (index, frame) in clip.frames.iter().enumerate() {
@@ -710,8 +710,8 @@ impl GpuIndirectDrawSystem {
         });
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, bind_group, &[]);
-        if use_depth {
-            pass.set_bind_group(1, &self.depth.as_ref().unwrap().1, &[]);
+        if let Some(depth) = self.depth.as_ref().filter(|_| use_depth) {
+            pass.set_bind_group(1, &depth.1, &[]);
         }
         pass.dispatch_workgroups(inputs.len().div_ceil(64) as u32, 1, 1);
     }

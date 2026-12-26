@@ -314,8 +314,8 @@ fn upload_geometry(
     } else {
         changed_geometry(previous, next)
     };
-    if !range.is_empty() {
-        queue.write_buffer(buffer.as_ref().unwrap(), range.start as u64, &next[range.clone()]);
+    if let Some(buffer) = buffer.as_ref().filter(|_| !range.is_empty()) {
+        queue.write_buffer(buffer, range.start as u64, &next[range.clone()]);
     }
     range.len()
 }

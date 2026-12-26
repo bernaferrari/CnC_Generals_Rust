@@ -259,8 +259,8 @@ struct StepExchange {
 #[cfg(feature = "game_client")]
 impl StepExchange {
     fn publish(&mut self, step: crate::presentation_frame::render_worker::WorldStep) {
-        if self.pending.len() == MAX_BATCH as usize {
-            self.spare.push(self.pending.pop_front().unwrap().changes);
+        if self.pending.len() == MAX_BATCH as usize && let Some(oldest) = self.pending.pop_front() {
+            self.spare.push(oldest.changes);
         }
         self.pending.push_back(step);
     }

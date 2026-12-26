@@ -25,7 +25,7 @@ impl MarkedRows {
         for (i, row) in words.chunks_exact(self.cols).enumerate() {
             self.spans[first + i] = match row.iter().position(|&w| w != 0) {
                 None => 0..0,
-                Some(start) => start..row.iter().rposition(|&w| w != 0).unwrap() + 1,
+                Some(start) => start..row.iter().rposition(|&w| w != 0).map_or(start, |last| last + 1),
             };
         }
     }

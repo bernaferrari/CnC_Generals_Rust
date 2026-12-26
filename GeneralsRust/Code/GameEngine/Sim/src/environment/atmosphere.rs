@@ -458,13 +458,14 @@ impl Atmosphere {
             // Saturate predictably under a barrage. A bullet-sized event
             // must never evict a strategic wave.
             let score = |f: &PressureFront| f.strength * (f.reach() - f.radius).max(0.);
-            let (i, weak) = self
+            let weakest = self
                 .fronts
                 .iter()
                 .enumerate()
                 .min_by(|a, b| score(a.1).total_cmp(&score(b.1)))
-                .unwrap();
-            if score(&wave) > score(weak) {
+                .filter(|(_, weak)| score(&wave) > score(weak))
+                .map(|(i, _)| i);
+            if let Some(i) = weakest {
                 self.fronts[i] = wave;
             }
         } else {

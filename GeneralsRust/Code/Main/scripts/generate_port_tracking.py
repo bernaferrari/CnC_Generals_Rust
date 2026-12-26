@@ -26,7 +26,7 @@ SOURCE_STATUS_MISSING = "MISSING"
 MANUAL_CPP_TO_RUST: dict[tuple[str, str], str] = {
     # INIUpgrade.cpp delegates to UpgradeCenter; the registration callback
     # moved into the shared INI parser when upgrade definitions were unified.
-    ("Source", "Common/INI/INIUpgrade.cpp"): "Common/src/common/ini/ini.rs",
+    ("Source", "Common/INI/INIUpgrade.cpp"): "Common/src/common/ini/ini/block_parsers.rs",
     ("Source", "Common/System/KindOf.cpp"): "Common/src/System/kind_of.rs",
     ("Include", "Common/KindOf.h"): "Common/src/System/kind_of.rs",
     ("Include", "Common/System/KindOf.h"): "Common/src/System/kind_of.rs",
