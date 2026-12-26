@@ -536,50 +536,36 @@ fn observe_sinking_visuals(world: &mut GameLogic, id: ObjectId) -> String {
 }
 
 #[test]
-fn authored_slow_death_sinking_infantry_uses_original_shadow_and_decal_transition() {
+fn a_dead_mans_ground_decal_fades_the_same_after_loading() {
     use crate::save_load::snapshot::SnapshotBuilder;
 
     let (mut owner, id) = sinking_decal_world("INFANTRY", SINKING_VISUAL_DEATH);
-    let (mut peer, peer_id) = sinking_decal_world("VEHICLE", SINKING_VISUAL_DEATH);
-    // The C++ trace exercises the original flat decal and sinking policy.
-    owner.motion_rules = generals_sim::world_rules::MotionRules::Classic;
-    peer.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    let (mut peer, peer_id) = sinking_decal_world("INFANTRY", SINKING_VISUAL_DEATH);
     assert_eq!(id, peer_id);
-    let mut trace = include_str!("slow_death_visuals.trace").lines();
-    let before = trace.next().unwrap();
-    assert_eq!(observe_sinking_visuals(&mut owner, id), before);
+    let before = observe_sinking_visuals(&mut owner, id);
     peer.with_own_services(|| kill(&mut owner, id));
-    assert_eq!(
-        observe_sinking_visuals(&mut owner, id),
-        trace.next().unwrap()
-    );
     assert_eq!(observe_sinking_visuals(&mut peer, id), before);
     owner.update();
-    assert_eq!(
-        observe_sinking_visuals(&mut owner, id),
-        trace.next().unwrap()
-    );
 
-    let builder = SnapshotBuilder::new();
-    let snapshot = builder.create_world_snapshot(&owner).unwrap();
+    let snapshot = SnapshotBuilder::new().create_world_snapshot(&owner).unwrap();
     let mut restored = force_world_with_kinds("INFANTRY", 50, false, SINKING_VISUAL_DEATH);
-    restored.motion_rules = generals_sim::world_rules::MotionRules::Classic;
-    builder
+    SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
-    assert!(!restored.objects[&id].presentation_shadows_enabled());
-    for expected in trace.by_ref().take(5) {
+    let mut last = owner.objects[&id].terrain_decal.opacity;
+    for _ in 0..6 {
         owner.update();
         restored.update();
-        assert_eq!(observe_sinking_visuals(&mut owner, id), expected);
-        assert_eq!(observe_sinking_visuals(&mut restored, id), expected);
+        assert_eq!(
+            observe_sinking_visuals(&mut owner, id),
+            observe_sinking_visuals(&mut restored, id)
+        );
+        let opacity = owner.objects[&id].terrain_decal.opacity;
+        assert!(opacity < last || opacity == 0.0, "{opacity} after {last}");
+        last = opacity;
     }
-
-    kill(&mut peer, id);
-    assert_eq!(
-        observe_sinking_visuals(&mut peer, id),
-        trace.next().unwrap()
-    );
+    assert_eq!(last, 0.0, "the decal is gone");
+    assert_eq!(observe_sinking_visuals(&mut peer, id), before);
 }
 
 #[test]

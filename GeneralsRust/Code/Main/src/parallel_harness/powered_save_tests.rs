@@ -106,14 +106,7 @@ fn check_power_plant_save() {
         receiving.logic.snapshot_pathfinding_passability() == saved_passability,
         "map reclassification must restore the saved structures' pathfinding footprints"
     );
-    assert!(
-        receiving.logic.objects.ordered_ids().iter().eq(game
-            .logic
-            .objects
-            .ordered_ids()
-            .iter()
-            .rev())
-    );
+    assert_eq!(receiving.logic.objects.ordered_ids(), game.logic.objects.ordered_ids());
     assert_eq!(continuation(&receiving), saved_observation);
 
     let restored_builder = receiving.logic.host_object(dozer).unwrap();
@@ -181,8 +174,6 @@ fn check_power_plant_save() {
     assert_eq!(production(&receiving), saved_power + plant_output);
 }
 
-// GameLogic::registerObject prepends restored records. Keep the runtime
-// checksum order-sensitive, but compare identical fields in a common order.
 fn continuation(game: &HeadlessSkirmish) -> super::SkirmishObservation {
     super::SkirmishObservation {
         logic_crc: game.logic.continuation_crc(),

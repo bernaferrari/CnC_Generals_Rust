@@ -197,40 +197,6 @@ fn attack_team() -> ScriptAction {
         .unwrap();
     action
 }
-struct ObserveActions<'a> {
-    actual: HostScriptExecutionDriver<'a>,
-    unit: ObjectId,
-    targets: Vec<Option<ObjectId>>,
-}
-impl ScriptExecutionDriver for ObserveActions<'_> {
-    fn named_attack_team(
-        &mut self,
-        unit: &str,
-        team: &str,
-        object: Option<u32>,
-        calling: Option<u32>,
-        condition: Option<u32>,
-    ) -> Option<generals_sim::GameLogicResult<()>> {
-        self.actual
-            .named_attack_team(unit, team, object, calling, condition)
-    }
-    fn team_attack_team(
-        &mut self,
-        source: &str,
-        target: &str,
-        calling: Option<u32>,
-        condition: Option<u32>,
-    ) -> Option<generals_sim::GameLogicResult<()>> {
-        self.actual
-            .team_attack_team(source, target, calling, condition)
-    }
-    fn after_action(&mut self) -> generals_sim::GameLogicResult<()> {
-        self.actual.after_action()?;
-        self.targets
-            .push(self.actual.world.host_object(self.unit).unwrap().target);
-        Ok(())
-    }
-}
 
 #[test]
 fn held_interpreter_actions_change_victim_before_next_action_and_restore_owner() {
@@ -255,25 +221,23 @@ fn held_interpreter_actions_change_victim_before_next_action_and_restore_owner()
             disable.next_action = Some(Box::new(second_attack));
             first_attack.next_action = Some(Box::new(disable));
             actions.next_action = Some(Box::new(first_attack));
-            let mut observer = ObserveActions {
-                actual: HostScriptExecutionDriver::with_interpreter(receiving, engine),
-                unit,
-                targets: Vec::new(),
-            };
+            let mut targets = Vec::new();
+            let mut observer = |world: &GameLogic| targets.push(world.host_object(unit).unwrap().target);
             engine.friend_execute_action_with_driver(
                 &actions,
                 None,
                 generals_sim::scripting::context::ScriptContext::at_frame(0),
-                &mut observer,
+                &mut HostScriptExecutionDriver::with_interpreter(receiving, engine)
+                    .with_after_action_observer(&mut observer),
             );
-            assert_eq!(observer.targets.len(), 6);
-            assert_eq!(observer.targets[1], Some(near));
-            assert_eq!(observer.targets[3], Some(far));
+            assert_eq!(targets.len(), 6);
+            assert_eq!(targets[1], Some(near));
+            assert_eq!(targets[3], Some(far));
             // C++ ScriptActions.cpp:4243-4262 resolves the button only through
             // the unit's CommandSet; PolicyUnit authors none, so the re-enabled
             // policy issues no new command and the far victim stays selected.
             assert_eq!(
-                observer.targets[5],
+                targets[5],
                 Some(far),
                 "a button outside the unit's CommandSet is a no-op"
             );

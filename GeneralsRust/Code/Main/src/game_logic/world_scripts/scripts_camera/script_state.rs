@@ -120,7 +120,7 @@ impl GameLogic {
             for name in names {
                 let mut event = event.clone();
                 event.event_type = name;
-                if !self.uses_legacy_script_bindings() && !event.stop && event.position.is_none() {
+                if !event.stop && event.position.is_none() {
                     event.position = event
                         .object_id
                         .and_then(|id| self.objects.get_registered(&id))
@@ -169,7 +169,7 @@ impl GameLogic {
         object_id: Option<ObjectId>,
         stop: bool,
     ) -> Option<(Arc<()>, glam::Vec3)> {
-        if self.uses_legacy_script_bindings() || stop {
+        if stop {
             return None;
         }
         let object = self.objects.get_registered(&object_id?)?;
@@ -180,7 +180,7 @@ impl GameLogic {
         &self,
         event: &mut crate::game_logic::audio_dispatch_impl::AdmittedAudioRequest,
     ) {
-        if !self.uses_legacy_script_bindings() && !event.stop {
+        if !event.stop {
             // A source removed before admission uses the request's last pose.
             // A surviving source follows its exact object birth in the audio phase.
             event.bind_receiving_object(|id| {

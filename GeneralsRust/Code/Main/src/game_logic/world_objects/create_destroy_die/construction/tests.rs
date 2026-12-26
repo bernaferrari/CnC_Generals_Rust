@@ -647,7 +647,7 @@ fn completion_callback_executes_attachment_with_already_borrowed_interpreter() {
         )
         .unwrap();
     world
-        .notify_structure_construction_complete_with_interpreter(id, ScriptExecution::Receiving(&runtime))
+        .notify_structure_construction_complete_with_interpreter(id, ScriptExecution(&runtime))
         .unwrap();
     assert_eq!(world.new_script_messages, ["attached:done"]);
     assert_eq!(world.host_object(id).unwrap().health.current, 675.0);

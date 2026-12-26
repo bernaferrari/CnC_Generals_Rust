@@ -116,6 +116,10 @@ pub struct MovementRuntimePersist {
     pub path_timestamp: u32,
     // Guard/panic can override the host's projected template width.
     pub wander_width_override: Option<f32>,
+    /// The unit has just gone idle and settles down on its next tick.
+    pub settling: bool,
+    /// Its next look around is put off by a random delay.
+    pub random_first_look: bool,
 }
 
 /// World-owned AI orders and pending path requests. Team targets live in TeamFactory.
@@ -131,6 +135,7 @@ pub struct AiTeamRecordSnapshot {
     pub pending_quick_goals: Vec<u32>,
     pub goal_layers: Vec<PathGoalLayerPersist>,
     position_cells: Vec<PathGoalCellPersist>,
+    pub(super) cell_claims: super::cell_claims::CellClaims,
 }
 
 fn finite_arr(value: [f32; 3]) -> bool {
@@ -293,6 +298,8 @@ pub(super) fn capture_record(
             wander_width_override: (object.unit_ai_runtime.panic().is_some()
                 || object.unit_ai_runtime.guard_phase().is_some())
             .then_some(object.wander_width_factor),
+            settling: object.idle_mood_reset_pending,
+            random_first_look: object.randomly_offset_mood_check,
         })
         .collect();
     movement_runtime.sort_by_key(|row| row.receiver);
@@ -396,6 +403,7 @@ pub(super) fn capture_record(
         pending_quick_goals,
         goal_layers,
         position_cells,
+        cell_claims: super::cell_claims::CellClaims::capture(&game_logic.pathfinding_system.grid),
     };
     validate_typed_payload(&record)?;
     Ok(Some(record))
@@ -511,6 +519,8 @@ pub(super) fn apply_prepared(
         pending_quick_goals,
         goal_layers,
         position_cells,
+        // Applied once every unit and the map are in place.
+        cell_claims: _,
     })) = prepared
     else {
         // Fail closed when the owner record is absent: reused receivers must not
@@ -603,6 +613,8 @@ pub(super) fn apply_prepared(
         object.set_movement_goal_object(row.goal_object.map(ObjectId));
         object.path_goal_position = row.path_goal_position.map(arr_to_vec3);
         object.path_timestamp = row.path_timestamp;
+        object.idle_mood_reset_pending = row.settling;
+        object.randomly_offset_mood_check = row.random_first_look;
         if let Some(width) = row.wander_width_override {
             object.wander_width_factor = width;
         }

@@ -1,5 +1,4 @@
-//! Actual Main script/map state, C++ Object.cpp1019/2015/3314/3505,
-//! with a genuinely registered foreign Core owner reusing the same ID.
+//! Actual Main script/map state, C++ Object.cpp1019/2015/3314/3505.
 use crate::game_logic::{GameLogic, KindOf, ObjectId, Team, ThingTemplate};
 use crate::save_load::snapshot::SnapshotBuilder;
 use game_engine::common::{dict::Dict, well_known_keys};
@@ -29,65 +28,16 @@ fn world_from_template(template: ThingTemplate) -> (GameLogic, ObjectId) {
     (world, id)
 }
 
-fn foreign_core(
-    id: ObjectId,
-) -> (
-    gamelogic::object::object_factory::ObjectFactory,
-    gamelogic::system::game_logic::GameLogic,
-    std::sync::Arc<std::sync::RwLock<gamelogic::object::Object>>,
-) {
-    let mut factory = gamelogic::object::object_factory::ObjectFactory::new();
-    let mut world = gamelogic::system::game_logic::GameLogic::new();
-    let mut template = gamelogic::common::DefaultThingTemplate::new("ForeignScriptHero".into());
-    template.add_kind_of(generals_sim::kind_of::classic::KindOf::Hero);
-    let admitted = factory
-        .prepare_object(
-            &mut world,
-            std::sync::Arc::new(template),
-            glam::Vec3::ZERO,
-            None,
-            gamelogic::object::object_factory::ObjectCreationFlags::NO_AI,
-        )
-        .unwrap();
-    assert_eq!(admitted, id.0);
-    let object = factory
-        .get_object(admitted)
-        .unwrap()
-        .get_base_object()
-        .unwrap();
-    object.write().unwrap().set_script_status(
-        gamelogic::object::ObjectScriptStatusBit::ScriptTargetable,
-        true,
-    );
-    assert_eq!(world.register_object(object.clone()).unwrap(), admitted);
-    (factory, world, object)
-}
-
-fn assert_foreign_unchanged(object: &gamelogic::object::Object) {
-    use gamelogic::object::ObjectScriptStatusBit;
-    assert!(object.test_script_status_bit(ObjectScriptStatusBit::ScriptTargetable));
-    assert!(!object.test_script_status_bit(ObjectScriptStatusBit::ScriptDisabled));
-    assert!(!object.test_script_status_bit(ObjectScriptStatusBit::ScriptUnderpowered));
-    assert!(!object.test_status(generals_sim::object::ObjectStatusTypes::Masked));
-    assert!(object.is_kind_of(generals_sim::kind_of::classic::KindOf::Hero));
-}
-
 #[test]
-fn main_script_and_map_flags_ignore_registered_foreign_core_id_and_survive_save() {
+fn script_and_map_flags_stay_in_their_world_and_survive_save() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),
-        "main_script_and_map_flags_ignore_registered_foreign_core_id_and_survive_save",
+        "script_and_map_flags_stay_in_their_world_and_survive_save",
         || {
             let (mut main, id) = world();
             let (mut peer, peer_id) = world();
             assert_eq!(id, peer_id);
-            let (_factory, _core, foreign) = foreign_core(id);
-            assert_foreign_unchanged(&foreign.read().unwrap());
             assert!(!main.host_object(id).unwrap().is_script_targetable());
-            assert!(
-                !main.unit_is_hero(id),
-                "the foreign Core hero is not this Main unit"
-            );
 
             let mut properties = Dict::new();
             properties.set_bool(well_known_keys::key_object_targetable(), false);
@@ -116,7 +66,6 @@ fn main_script_and_map_flags_ignore_registered_foreign_core_id_and_survive_save(
             assert!(unchanged.is_script_underpowered());
             assert!(unchanged.status.masked);
             assert!(!unchanged.status.selected);
-            assert_foreign_unchanged(&foreign.read().unwrap());
             assert!(!peer.host_object(id).unwrap().is_script_disabled());
             assert!(!peer.host_object(id).unwrap().is_script_underpowered());
             assert!(!peer.host_object(id).unwrap().status.masked);
@@ -155,7 +104,6 @@ fn main_script_and_map_flags_ignore_registered_foreign_core_id_and_survive_save(
             assert!(!peer.host_object(id).unwrap().status.masked);
             assert!(main.host_object(id).unwrap().is_script_targetable());
             assert!(main.host_object(id).unwrap().status.masked);
-            assert_foreign_unchanged(&foreign.read().unwrap());
         },
     );
 }
@@ -169,7 +117,6 @@ fn contained_hero_query_uses_driving_main_roster_and_survives_save() {
             let (mut main, carrier_id) = transport_world();
             let (peer, peer_id) = transport_world();
             assert_eq!(carrier_id, peer_id);
-            let (_factory, _core, foreign) = foreign_core(carrier_id);
             let mut hero = ThingTemplate::new("OwnedPassengerHero");
             hero.add_kind_of(KindOf::Infantry);
             hero.add_kind_of(KindOf::Hero);
@@ -187,7 +134,6 @@ fn contained_hero_query_uses_driving_main_roster_and_survives_save() {
             assert!(!main.host_object(carrier_id).unwrap().is_hero());
             assert!(main.unit_is_hero(carrier_id));
             assert!(!peer.unit_is_hero(carrier_id));
-            assert_foreign_unchanged(&foreign.read().unwrap());
             let snapshotter = SnapshotBuilder::new();
             let saved = snapshotter.create_world_snapshot(&main).unwrap();
             let mut receiving = GameLogic::new();
@@ -211,7 +157,6 @@ fn contained_hero_query_uses_driving_main_roster_and_survives_save() {
             assert!(!receiving.unit_is_hero(carrier_id));
             assert!(main.unit_is_hero(carrier_id));
             assert!(!peer.unit_is_hero(carrier_id));
-            assert_foreign_unchanged(&foreign.read().unwrap());
         },
     );
 }

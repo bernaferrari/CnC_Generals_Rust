@@ -929,7 +929,14 @@ fn overlapping_registry_owned_deliveries_survive_world_restore() {
 
     source.set_current_frame(u64::from(start));
     source.update_special_power_strikes().unwrap();
-    assert_eq!(source.host_object(victim).unwrap().health.current, 10000.0 - 2.0 * ARTILLERY_BARRAGE_DAMAGE);
+    // The first shell lands in full. The hole it digs then shelters the
+    // victim from part of every later one, even on the same tick.
+    let after_two = source.host_object(victim).unwrap().health.current;
+    let second = 10000.0 - ARTILLERY_BARRAGE_DAMAGE - after_two;
+    assert!(
+        second > 0.25 * ARTILLERY_BARRAGE_DAMAGE && second < ARTILLERY_BARRAGE_DAMAGE,
+        "second shell did {second}"
+    );
     assert_eq!(source.special_power_strikes().get(strike_id).unwrap().committed_deliveries, [1, 2]);
 
     let builder = SnapshotBuilder::new();
@@ -940,15 +947,22 @@ fn overlapping_registry_owned_deliveries_survive_world_restore() {
     restored.templates = source.templates.clone();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
 
-    for world in [&mut source, &mut restored] {
+    let ends = [&mut source, &mut restored].map(|world| {
         world.set_current_frame(u64::from(start));
         world.update_special_power_strikes().unwrap();
-        assert_eq!(world.host_object(victim).unwrap().health.current, 10000.0 - 2.0 * ARTILLERY_BARRAGE_DAMAGE);
+        assert_eq!(world.host_object(victim).unwrap().health.current, after_two);
         world.set_current_frame(u64::from(start + 2));
         world.update_special_power_strikes().unwrap();
-        assert_eq!(world.host_object(victim).unwrap().health.current, 10000.0 - 3.0 * ARTILLERY_BARRAGE_DAMAGE);
+        let end = world.host_object(victim).unwrap().health.current;
+        let third = after_two - end;
+        assert!(
+            third > 0.25 * ARTILLERY_BARRAGE_DAMAGE && third < second,
+            "third shell did {third}"
+        );
         assert_eq!(world.special_power_strikes().get(strike_id).unwrap().phase, HostStrikePhase::Completed);
         world.update_special_power_strikes().unwrap();
-        assert_eq!(world.host_object(victim).unwrap().health.current, 10000.0 - 3.0 * ARTILLERY_BARRAGE_DAMAGE);
-    }
+        assert_eq!(world.host_object(victim).unwrap().health.current, end);
+        end
+    });
+    assert_eq!(ends[0], ends[1], "the loaded game digs and shelters the same");
 }

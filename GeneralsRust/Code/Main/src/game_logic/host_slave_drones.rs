@@ -681,6 +681,10 @@ Body = ActiveBody MasterBody
 MaxHealth = 100
 InitialHealth = 100
 End
+Behavior = ObjectCreationUpgrade MasterScout
+UpgradeObject = OCL_AmericanScoutDrone
+TriggeredBy = Upgrade_AmericaScoutDrone
+End
 End
 "#,
         );

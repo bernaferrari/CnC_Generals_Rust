@@ -23,15 +23,12 @@ impl AIPlayer {
     }
 
     #[cfg(test)]
-    pub(in super::super) fn should_build_new_team(&self, game_logic: &(impl AiReadSource + ?Sized)) -> bool {
-        let ai_data = AiDataView::from_source(game_logic);
+    pub(in super::super) fn should_build_new_team(&mut self, game_logic: &mut GameLogic) -> bool {
         self.can_attempt_team_selection(game_logic)
             && self
                 .player_team_prototype_candidates()
                 .iter()
-                .any(|(name, _)| {
-                    self.is_a_good_idea_to_build_team_with_ai_data(game_logic, name, &ai_data)
-                })
+                .any(|(name, _)| self.is_a_good_idea_to_build_team(game_logic, name))
     }
 
     /// C++ `AIPlayer::selectTeamToBuild` — player TeamPrototypes only.
@@ -78,7 +75,23 @@ impl AIPlayer {
         current_time: f32,
         ai_data: &AiDataView,
     ) -> OwnedTeamSelection {
-        self.prepare_team_selection_with_conditions(game_logic, current_time, ai_data, None, None)
+        let candidates = self.player_team_prototype_candidates();
+        let conditions = candidates
+            .iter()
+            .map(|(name, _)| {
+                (
+                    name.clone(),
+                    self.team_production_condition_allowed(game_logic, name),
+                )
+            })
+            .collect();
+        self.prepare_team_selection_with_conditions(
+            game_logic,
+            current_time,
+            ai_data,
+            &conditions,
+            candidates,
+        )
     }
 
     pub(in super::super) fn prepare_team_selection_with_conditions(
@@ -86,16 +99,12 @@ impl AIPlayer {
         game_logic: &mut GameLogic,
         current_time: f32,
         ai_data: &AiDataView,
-        conditions: Option<&game_engine::common::fast_hash::FxHashMap<String, bool>>,
-        candidates: Option<Vec<(String, i32)>>,
+        conditions: &game_engine::common::fast_hash::FxHashMap<String, bool>,
+        candidates: Vec<(String, i32)>,
     ) -> OwnedTeamSelection {
-        let candidates = candidates.unwrap_or_else(|| self.player_team_prototype_candidates());
         let mut choices = TeamProductionChoiceSet::new();
         for (name, pri) in candidates {
-            let allowed = match conditions {
-                Some(results) => results.get(&name).copied().unwrap_or(false),
-                None => self.team_production_condition_allowed(game_logic, &name),
-            };
+            let allowed = conditions.get(&name).copied().unwrap_or(false);
             let mut captured = Vec::new();
             let eligible = self.is_a_good_idea_with_condition(
                 game_logic, &name, ai_data, allowed, |index| captured.push(index),
@@ -171,43 +180,13 @@ impl AIPlayer {
     /// C++ `AIPlayer::isAGoodIdeaToBuildTeam`.
     #[cfg(test)]
     pub(in super::super) fn is_a_good_idea_to_build_team(
-        &self,
-        game_logic: &(impl AiReadSource + ?Sized),
+        &mut self,
+        game_logic: &mut GameLogic,
         team_name: &str,
     ) -> bool {
-        let ai_data = AiDataView::from_source(game_logic);
-        self.is_a_good_idea_to_build_team_with_ai_data(game_logic, team_name, &ai_data)
-    }
-
-    pub(in super::super) fn is_a_good_idea_to_build_team_with_ai_data(
-        &self,
-        game_logic: &(impl AiReadSource + ?Sized),
-        team_name: &str,
-        ai_data: &AiDataView,
-    ) -> bool {
+        let ai_data = AiDataView::from_world(game_logic);
         let allowed = self.team_production_condition_allowed(game_logic, team_name);
-        self.is_a_good_idea_with_condition(game_logic, team_name, ai_data, allowed, |_| {})
-    }
-
-    fn team_production_condition_allowed(
-        &self,
-        game_logic: &(impl AiReadSource + ?Sized),
-        team_name: &str,
-    ) -> bool {
-        self.team_factory
-            .lock()
-            .ok()
-            .and_then(|factory| factory.find_team_prototype(team_name))
-            .is_some_and(|prototype| {
-                {
-                    let view = game_logic.ai_view();
-                    let mut host = view.team_production_condition_host();
-                    prototype.evaluate_production_condition_at_frame_with_host(
-                        game_logic.logic_frame(),
-                        &mut host,
-                    )
-                }
-            })
+        self.is_a_good_idea_with_condition(game_logic, team_name, &ai_data, allowed, |_| {})
     }
 
     fn is_a_good_idea_with_condition(

@@ -1996,6 +1996,7 @@ fn evacuate_command_unloads_selected_transport_occupants() {
         let (unit, fixture_partition_unit) = game_logic
             .host_object_and_partition_mut(unit_id)
             .expect("unit should exist");
+        unit.set_contained_by_with_partition_owner(Some(transport_id), true, fixture_partition_unit);
         unit.target = Some(transport_id);
         unit.set_ai_state(
             AIState::Docked,
@@ -2019,6 +2020,12 @@ fn evacuate_command_unloads_selected_transport_occupants() {
         modifier_keys: crate::command_system::ModifierKeys::default(),
     });
     game_logic.process_commands();
+    // The rider is told to leave, then drives out on its own next AI update.
+    assert_eq!(
+        game_logic.host_object(unit_id).unwrap().ai_state(),
+        AIState::Exiting
+    );
+    game_logic.update_ai(&[unit_id], 1.0 / 30.0).unwrap();
 
     let transport = game_logic
         .host_object(transport_id)

@@ -5,32 +5,26 @@ use glam::Vec3;
 
 #[test]
 fn authored_transport_held_updates_passenger_power_before_next_tick() {
-    const SOURCE: &str = r#"
-Object TransportHoldCarrier
- KindOf = VEHICLE
- Behavior = TransportContain Contain
-  Slots = 2
-  AllowInsideKindOf = INFANTRY
- End
-End
-Object TransportHoldPassenger
- KindOf = INFANTRY
- TransportSlotCount = 1
- EnergyProduction = 20
-End
-"#;
+    use crate::fixture_content::{FixtureObject, admit_fixture_objects};
+
     let fixture = || {
         let mut world = GameLogic::new();
         world.add_player(Player::new(1, Team::USA, "Transport owner", true));
-        world
-            .admit_receiving_module_content(
-                crate::assets::ReceivingObjectContent::from_sources([(
-                    "transport-held.ini".into(),
-                    SOURCE.into(),
-                )])
-                .unwrap(),
-            )
-            .unwrap();
+        admit_fixture_objects(
+            &mut world,
+            &[
+                FixtureObject::new("TransportHoldCarrier")
+                    .kind_of("VEHICLE")
+                    .health(100.0)
+                    .module("Behavior = TransportContain Contain\n Slots = 2\n AllowInsideKindOf = INFANTRY\nEnd"),
+                FixtureObject::new("TransportHoldPassenger")
+                    .kind_of("INFANTRY")
+                    .health(100.0)
+                    .field("TransportSlotCount = 1")
+                    .field("EnergyProduction = 20")
+                    .walker(),
+            ],
+        );
         let transport = world.create_object_for_player("TransportHoldCarrier", 1, Vec3::ZERO).unwrap();
         let passenger = world.create_object_for_player("TransportHoldPassenger", 1, Vec3::ZERO).unwrap();
         (world, transport, passenger)
@@ -45,6 +39,9 @@ End
     assert!(owner.objects[&passenger].is_held_disabled(), "TransportContain::onContaining");
     assert_eq!(owner.players[&1].power_produced, 0, "boarding callback removes power immediately");
     assert!(owner.evacuate_container_now(transport, false).unwrap());
+    assert_eq!(owner.objects[&passenger].ai_state(), AIState::Exiting);
+    assert_eq!(owner.players[&1].power_produced, 0, "still aboard until he climbs out");
+    owner.update_ai(&[passenger], 1.0 / 30.0).unwrap();
     assert_eq!(owner.objects[&passenger].contained_by, None);
     assert!(!owner.objects[&passenger].is_held_disabled(), "TransportContain::onRemoving");
     assert_eq!(owner.players[&1].power_produced, 20, "unloading callback restores power immediately");
@@ -1081,7 +1078,11 @@ fn evac_burst_walks_out_instead_of_idling_at_origin() {
         r.set_contained_by_with_partition_owner(Some(bunker), true, fixture_partition_r);
     }
     assert!(logic.evacuate_container_now(bunker, false).unwrap());
+    // Each man walks out on his own next AI update.
+    assert_eq!(logic.host_object(ranger_id).unwrap().ai_state(), AIState::Exiting);
+    logic.update_ai(&[ranger_id], 1.0 / 30.0).unwrap();
     let r = logic.host_object(ranger_id).unwrap();
+    assert!(r.contained_by.is_none());
     assert!(matches!(r.ai_state(), AIState::Moving));
     assert!(r.status.moving);
     let dest = r.movement.target_position.unwrap_or(r.get_position());
@@ -1159,6 +1160,9 @@ fn really_damaged_ejects_garrison_with_burst_walk() {
     }
     damage_garrison_to_really_damaged(&mut logic, bunker);
     logic.check_building_damage_states(&[bunker]).unwrap();
+    // Each man walks out on his own next AI update.
+    assert_eq!(logic.host_object(ranger_id).unwrap().ai_state(), AIState::Exiting);
+    logic.update_ai(&[ranger_id], 1.0 / 30.0).unwrap();
     let r = logic.host_object(ranger_id).unwrap();
     assert!(r.contained_by.is_none());
     assert!(

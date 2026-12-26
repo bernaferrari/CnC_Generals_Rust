@@ -21,12 +21,13 @@ fn new_owned_world() -> GameLogic {
         player.alliance_team = alliance;
         world.add_player(player);
     }
+    // Bullets spread, so shots that must add up exactly are melee hits.
     let mut rows = HashMap::new();
     let names = [
         (
             FIRST_WEAPON,
             17,
-            "SMALL_ARMS",
+            "MELEE",
             "NONE",
             30000000,
             "OCL_AcceptedQueueFirst",
@@ -34,7 +35,7 @@ fn new_owned_world() -> GameLogic {
         (
             SECOND_WEAPON,
             13,
-            "SMALL_ARMS",
+            "MELEE",
             "NONE",
             30000000,
             "OCL_AcceptedQueueSecond",
@@ -42,7 +43,7 @@ fn new_owned_world() -> GameLogic {
         (
             "SnapshotFiniteFirstWeapon",
             17,
-            "SMALL_ARMS",
+            "MELEE",
             "NONE",
             300,
             "NONE",
@@ -50,7 +51,7 @@ fn new_owned_world() -> GameLogic {
         (
             "SnapshotFiniteSecondWeapon",
             13,
-            "SMALL_ARMS",
+            "MELEE",
             "NONE",
             300,
             "NONE",
@@ -58,7 +59,7 @@ fn new_owned_world() -> GameLogic {
         (
             "AcceptedImpactFrameDamage",
             17,
-            "SMALL_ARMS",
+            "MELEE",
             "NONE",
             300,
             "NONE",

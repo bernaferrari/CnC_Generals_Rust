@@ -243,7 +243,6 @@ fn live_tech_condition_ignores_foreign_registry_and_world_lifecycle() {
                     .unwrap(),
                 &foreign
             ));
-            assert_eq!(foreign.read().unwrap().get_health(), 100.0);
         },
     );
 }

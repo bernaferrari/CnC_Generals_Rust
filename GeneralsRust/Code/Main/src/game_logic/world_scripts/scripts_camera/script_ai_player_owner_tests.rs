@@ -249,10 +249,10 @@ fn enemy_player_census_assesses_on_the_receiving_condition() {
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
-fn authored_player_ai_actions_ignore_foreign_same_id_controller_and_preserve_core_fallback() {
+fn authored_player_ai_actions_ignore_foreign_same_id_controller() {
     super::sequential_actor_tests::isolated(
         module_path!(),
-        "authored_player_ai_actions_ignore_foreign_same_id_controller_and_preserve_core_fallback",
+        "authored_player_ai_actions_ignore_foreign_same_id_controller",
         || {
             gamelogic::ai::integration::initialize_ai_integration().unwrap();
             install_foreign_player(1, "ScriptAiOwner");
@@ -305,27 +305,6 @@ fn authored_player_ai_actions_ignore_foreign_same_id_controller_and_preserve_cor
                     .unwrap(),
                 serde_json::to_vec(&second_before).unwrap()
             );
-
-            // A genuine standalone Core walk must still execute its controller.
-            // Use each action separately to witness all three fallback effects.
-            let mut prior = before;
-            for action in [
-                repair_action("ScriptAiOwner", "ScriptRepairTarget"),
-                player_action(ScriptActionType::PlayerSelectSkillset, "ScriptAiOwner", 4),
-                player_action(
-                    ScriptActionType::SetBaseConstructionSpeed,
-                    "ScriptAiOwner",
-                    7,
-                ),
-            ] {
-                engine.friend_execute_action(&action, None);
-                let next = foreign_controller_snapshot(1);
-                assert_ne!(
-                    next, prior,
-                    "standalone Core action retains its real controller effect"
-                );
-                prior = next;
-            }
         },
     );
 }

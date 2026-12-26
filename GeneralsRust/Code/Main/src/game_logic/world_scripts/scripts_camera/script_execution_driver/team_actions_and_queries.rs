@@ -351,9 +351,6 @@ impl HostScriptExecutionDriver<'_> {
         calling: Option<u32>,
         context: Option<u32>,
     ) -> generals_sim::GameLogicResult<ScriptOwnerQuery<u32>> {
-        if self.world.uses_legacy_script_bindings() {
-            return Ok(ScriptOwnerQuery::Unavailable);
-        }
         Ok(match self.world.resolve_owned_script_team(name, calling, context)? {
             Some((id, _)) => ScriptOwnerQuery::Present(id),
             None => ScriptOwnerQuery::Missing,

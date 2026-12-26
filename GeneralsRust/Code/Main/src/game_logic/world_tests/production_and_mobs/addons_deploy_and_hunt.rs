@@ -3210,6 +3210,7 @@ fn command_button_hunt_script_drain_requires_module_not_mobile() {
             u.template_mut(),
             "ConvertToHijackedVehicleCrateCollide",
         );
+        crate::fixture_content::attach_fixture_behavior_module(u.template_mut(), "CommandButtonHuntUpdate");
         u.status.disabled_held = true;
         assert!(!u.can_move(), "HELD hijacker cannot walk");
     }

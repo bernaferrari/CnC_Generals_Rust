@@ -176,11 +176,11 @@ mod tests {
             module_path!(),
             "mounted_md_usa01_installs_ordinary_ai_and_runs_its_first_player_phase",
             || {
-                let definitions = crate::parallel_harness::RetailWorldDefinitions::load()
-                    .expect("mounted Zero Hour startup definitions");
-                let map = crate::game_logic::resolve_retail_map_path("MD_USA01")
-                    .expect("mounted MD_USA01 map");
-                let mut world = GameLogic::new();
+                let definitions =
+                    crate::parallel_harness::RetailWorldDefinitions::load_for_verification()
+                        .expect("mounted Zero Hour startup definitions");
+                // The map comes out of the mounted game archives.
+                let mut world = definitions.new_mounted_world().unwrap();
                 world
                     .with_own_services_mut(|world| definitions.admit(world))
                     .unwrap();
@@ -188,7 +188,7 @@ mod tests {
                     .start_new_game_in_campaign_session(GameMode::SinglePlayer, true, false)
                     .unwrap();
                 let frame_at_admission = world.getFrame();
-                assert!(world.load_map(map.to_str().unwrap()));
+                assert!(world.load_map("Maps/MD_USA01/MD_USA01.map"));
                 assert!(world.has_campaign_session());
                 let id_of = |name| {
                     world

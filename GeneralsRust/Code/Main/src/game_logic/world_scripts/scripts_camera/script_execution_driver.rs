@@ -174,16 +174,10 @@ impl<'a> HostScriptExecutionDriver<'a> {
         &mut self,
         execute: impl FnOnce(&ScriptInterpreter, u32, &mut ReceivingScriptProgram<'_>) -> R,
     ) -> R {
-        match self.interpreter.expect("script walk borrowed its interpreter") {
-            ScriptExecution::Receiving(runtime) => {
-                let frame = self.world.frame;
-                let mut program = ReceivingScriptProgram::new(runtime, self);
-                execute(runtime, frame, &mut program)
-            }
-            ScriptExecution::Legacy(engine) => {
-                engine.with_script_program(self.world.script_context(), self, execute)
-            }
-        }
+        let ScriptExecution(runtime) = self.interpreter.expect("script walk borrowed its interpreter");
+        let frame = self.world.frame;
+        let mut program = ReceivingScriptProgram::new(runtime, self);
+        execute(runtime, frame, &mut program)
     }
 
     #[cfg(test)]

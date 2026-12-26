@@ -375,18 +375,21 @@ fn laser_guided_preparation_engages_with_the_secondary_weapon() {
     let mut logic = GameLogic::new();
 
     let cfg = golden_skirmish_config("MdAuth");
-    crate::fixture_content::admit_fixture_objects(
+    crate::fixture_content::admit_fixture_content_with_actions(
         &mut logic,
         &[
             crate::fixture_content::FixtureObject::new("AmericaInfantryMissileDefender")
                 .kind_of("INFANTRY")
                 .health(100.0)
-                .walker(),
+                .walker()
+                .module("Behavior = SpecialAbility ModuleTag_Laser\n SpecialPowerTemplate = SpecialAbilityMissileDefenderLaserGuidedMissiles\nEnd"),
             crate::fixture_content::FixtureObject::new("MdE")
                 .kind_of("INFANTRY")
                 .health(100.0)
                 .walker(),
         ],
+        &[],
+        "SpecialPower SpecialAbilityMissileDefenderLaserGuidedMissiles\n Enum = SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES\n ReloadTime = 0\nEnd\n",
     );
     apply_skirmish_config(&mut logic, &cfg).expect("cfg");
     let md_name = "AmericaInfantryMissileDefender";

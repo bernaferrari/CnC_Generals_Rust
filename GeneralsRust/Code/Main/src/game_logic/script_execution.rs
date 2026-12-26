@@ -2,12 +2,14 @@
 
 use super::GameLogic;
 use game_engine::common::game_common::MAX_PLAYER_COUNT;
+#[cfg(any(test, feature = "internal"))]
 use gamelogic::scripting::engine::ScriptEngine;
 use gamelogic::system::engine_stores::WorldServices;
 use generals_sim::scripting::interpreter::ScriptInterpreter;
 
 pub(super) enum SessionScripts {
     Receiving(ScriptInterpreter),
+    #[cfg(any(test, feature = "internal"))]
     Legacy(ScriptEngine),
 }
 
@@ -20,6 +22,7 @@ impl SessionScripts {
     pub(super) fn interpreter(&self) -> &ScriptInterpreter {
         match self {
             Self::Receiving(interpreter) => interpreter,
+            #[cfg(any(test, feature = "internal"))]
             Self::Legacy(engine) => engine.interpreter(),
         }
     }
@@ -27,23 +30,19 @@ impl SessionScripts {
     pub(super) fn interpreter_mut(&mut self) -> &mut ScriptInterpreter {
         match self {
             Self::Receiving(interpreter) => interpreter,
+            #[cfg(any(test, feature = "internal"))]
             Self::Legacy(engine) => engine.interpreter_mut(),
         }
     }
 }
 
+/// The interpreter a script walk borrows, whatever the game mode.
 #[derive(Clone, Copy)]
-pub(crate) enum ScriptExecution<'a> {
-    Receiving(&'a ScriptInterpreter),
-    Legacy(&'a ScriptEngine),
-}
+pub(crate) struct ScriptExecution<'a>(pub(crate) &'a ScriptInterpreter);
 
 impl<'a> ScriptExecution<'a> {
     pub(crate) fn interpreter(self) -> &'a ScriptInterpreter {
-        match self {
-            Self::Receiving(interpreter) => interpreter,
-            Self::Legacy(engine) => engine.interpreter(),
-        }
+        self.0
     }
 
     pub(crate) fn is_game_ending(self) -> bool {
@@ -52,28 +51,20 @@ impl<'a> ScriptExecution<'a> {
 }
 
 impl GameLogic {
-    /// Only the deferred legacy modes need the compatibility dispatcher.
+    #[cfg(test)]
     pub(crate) fn script_execution_for<'a>(&self, engine: &'a ScriptEngine) -> ScriptExecution<'a> {
-        if self.uses_legacy_script_bindings() {
-            ScriptExecution::Legacy(engine)
-        } else {
-            ScriptExecution::Receiving(engine.interpreter())
-        }
+        ScriptExecution(engine.interpreter())
     }
 
     pub(crate) fn with_script_execution<R>(
         &mut self,
         operation: impl FnOnce(ScriptExecution<'_>, &mut Self) -> R,
     ) -> Option<R> {
-        if self.uses_legacy_script_bindings() {
-            return self.with_owned_script_engine(|engine, world| {
-                operation(ScriptExecution::Legacy(engine), world)
-            });
-        }
         let scripts = self.session_scripts.take()?;
         let owner = ScriptLoan {
             world: self,
             scripts: Some(scripts),
+            #[cfg(test)]
             detach_legacy: false,
         };
         let interpreter = owner
@@ -82,7 +73,7 @@ impl GameLogic {
             .expect("receiving script loan")
             .interpreter();
         Some(operation(
-            ScriptExecution::Receiving(interpreter),
+            ScriptExecution(interpreter),
             owner.world,
         ))
     }
@@ -115,7 +106,8 @@ impl GameLogic {
         })
     }
 
-    /// Lend the old dispatcher at a compatibility boundary.
+    /// Lend the interpreter inside a script engine of its own.
+    #[cfg(test)]
     pub(crate) fn with_owned_script_engine<R>(
         &mut self,
         operation: impl FnOnce(&ScriptEngine, &mut Self) -> R,
@@ -143,12 +135,14 @@ impl GameLogic {
 struct ScriptLoan<'a> {
     world: &'a mut GameLogic,
     scripts: Option<Box<SessionScripts>>,
+    #[cfg(test)]
     detach_legacy: bool,
 }
 
 impl Drop for ScriptLoan<'_> {
     fn drop(&mut self) {
         self.world.session_scripts = match self.scripts.take() {
+            #[cfg(test)]
             Some(boxed) if self.detach_legacy => match *boxed {
                 SessionScripts::Legacy(engine) => {
                     Some(Box::new(SessionScripts::Receiving(engine.into_interpreter())))
@@ -165,70 +159,30 @@ mod tests {
     use super::*;
     use crate::game_logic::GameMode;
     use std::panic::{AssertUnwindSafe, catch_unwind};
-    use std::sync::Arc;
 
     #[test]
-    fn offline_script_owner_survives_a_legacy_loan_and_unwind() {
+    fn every_mode_runs_scripts_on_the_worlds_own_interpreter() {
+        let counter = |world: &GameLogic| {
+            world.script_interpreter().unwrap().frame().variables.counter("Loan").map(|c| c.value)
+        };
         let mut world = GameLogic::new();
         let peer = GameLogic::new();
-        assert!(matches!(
-            world.session_scripts.as_deref(),
-            Some(SessionScripts::Receiving(_))
-        ));
-        world
-            .with_script_execution(|execution, world| {
-                let ScriptExecution::Receiving(interpreter) = execution else {
-                    panic!("offline world must lend its interpreter directly");
-                };
-                assert!(world.script_interpreter().is_none());
-                interpreter
-                    .frame_mut()
-                    .variables
-                    .set_counter("Loan", 41)
-                    .unwrap();
-            })
-            .unwrap();
-
-        world.prepare_native_command_mode(GameMode::Replay);
-        let result = catch_unwind(AssertUnwindSafe(|| {
-            world.with_script_execution(|execution, world| {
-                let ScriptExecution::Legacy(engine) = execution else {
-                    panic!("replay must use the legacy dispatcher");
-                };
-                assert!(Arc::ptr_eq(
-                    &engine.owning_world_services().unwrap(),
-                    &world.world_services
-                ));
-                assert!(world.script_interpreter().is_none());
-                assert_eq!(engine.get_counter("Loan").unwrap().value, 41);
-                engine.set_counter("Loan", 42).unwrap();
-                panic!("test interpreter return on unwind");
-            });
-        }));
-        assert!(result.is_err());
-        world.prepare_native_command_mode(GameMode::Skirmish);
-        assert!(matches!(
-            world.session_scripts.as_deref(),
-            Some(SessionScripts::Receiving(_))
-        ));
-        assert_eq!(
-            world
-                .script_interpreter()
-                .unwrap()
-                .frame()
-                .variables
-                .counter("Loan")
-                .unwrap()
-                .value,
-            42
-        );
-        assert!(
-            peer.script_interpreter()
-                .unwrap()
-                .frame()
-                .variables
-                .counter("Loan")
-                .is_none()
-        );
+        for (step, mode) in [GameMode::Skirmish, GameMode::Replay, GameMode::Lan, GameMode::Internet]
+            .into_iter()
+            .enumerate()
+        {
+            world.prepare_native_command_mode(mode);
+            // The interpreter comes back even when the borrowed walk unwinds.
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                world.with_script_execution(|execution, world| {
+                    assert!(world.script_interpreter().is_none());
+                    execution.interpreter().frame_mut().variables.set_counter("Loan", 41 + step as i32).unwrap();
+                    panic!("test interpreter return on unwind");
+                });
+            }));
+            assert!(result.is_err());
+            assert_eq!(counter(&world), Some(41 + step as i32));
+        }
+        assert_eq!(counter(&peer), None);
     }
 }

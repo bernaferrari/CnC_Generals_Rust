@@ -173,22 +173,13 @@ impl GameLogic {
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned)
                 .or_else(|| self.command_set_for_template(&source.template_name));
-            if let Some(slots) = set_name
+            let has_button = set_name
                 .as_deref()
                 .and_then(|name| self.effective_command_slots(name))
-            {
-                if !slots
-                    .iter()
-                    .flatten()
-                    .any(|name| name.eq_ignore_ascii_case(button))
-                {
-                    return Ok(());
-                }
-            } else if matches!(*request, Button::NamedAtWaypoint { .. })
-                && self
-                    .admitted_command_button(button)
-                    .is_some_and(|def| def.command.eq_ignore_ascii_case("SPECIAL_POWER"))
-            {
+                .is_some_and(|slots| {
+                    slots.iter().flatten().any(|name| name.eq_ignore_ascii_case(button))
+                });
+            if !has_button {
                 return Ok(());
             }
         }

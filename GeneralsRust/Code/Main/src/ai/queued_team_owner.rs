@@ -5,6 +5,86 @@ use gamelogic::scripting::engine::ScriptEngine;
 
 use crate::{lock_factory, write_or_recover};
 
+/// Runs a team's authored production condition on the driving world's scripts,
+/// remembering the script and its next evaluation frame in `state`.
+fn evaluate_team_condition(
+    world: &mut GameLogic,
+    player: u32,
+    difficulty: AIDifficulty,
+    condition: String,
+    state: &mut OwnedProductionConditionState,
+) -> bool {
+    if state.condition_name != condition {
+        *state = OwnedProductionConditionState {
+            condition_name: condition.clone(),
+            ..Default::default()
+        };
+    }
+    if state.always_false {
+        false
+    } else if condition.is_empty() {
+        state.always_false = true;
+        false
+    } else {
+        world.with_script_execution(|engine, world| {
+            let cached = state.script.is_some();
+            if !cached {
+                state.script = engine.interpreter().find_script_clone_by_name(&condition);
+                let allowed = state
+                    .script
+                    .as_ref()
+                    .is_some_and(|script| match difficulty {
+                        AIDifficulty::Easy => script.easy,
+                        AIDifficulty::Medium => script.normal,
+                        AIDifficulty::Hard => script.hard,
+                    });
+                if !allowed {
+                    state.always_false = true;
+                    return false;
+                }
+            }
+            let Some(script) = state.script.as_mut() else {
+                state.always_false = true;
+                return false;
+            };
+            if cached {
+                if world.frame < script.frame_to_evaluate_at {
+                    return false;
+                }
+                if script.delay_evaluation_seconds > 0 {
+                    script.frame_to_evaluate_at = world.frame.wrapping_add(
+                        (script.delay_evaluation_seconds as u32).wrapping_mul(30),
+                    );
+                }
+            }
+            let owner_name = world.get_player(player).map(|p| p.name.clone());
+            world.evaluate_owned_script_conditions(engine, script, owner_name.as_deref())
+        })
+        .unwrap_or(false)
+    }
+}
+
+impl AIPlayer {
+    /// Whether the team's production condition holds now, for a controller
+    /// borrowed out of the world.
+    pub(super) fn team_production_condition_allowed(
+        &mut self,
+        world: &mut GameLogic,
+        team: &str,
+    ) -> bool {
+        let condition = self.prototype_production_condition(team);
+        let mut state = self
+            .production_condition_states
+            .remove(team)
+            .unwrap_or_default();
+        let allowed =
+            evaluate_team_condition(world, self.player_id, self.difficulty, condition, &mut state);
+        self.production_condition_states
+            .insert(team.to_owned(), state);
+        allowed
+    }
+}
+
 impl GameLogic {
     /// AISkirmishPlayer::adjustBuildList (957–959). Release the footprint
     /// before building the replacement. Cells accept only one owner, and
@@ -184,54 +264,7 @@ impl GameLogic {
             .production_condition_states
             .remove(team)
             .unwrap_or_default();
-        if state.condition_name != condition {
-            state = OwnedProductionConditionState {
-                condition_name: condition.clone(),
-                ..Default::default()
-            };
-        }
-        let result = if state.always_false {
-            false
-        } else if condition.is_empty() {
-            state.always_false = true;
-            false
-        } else {
-            self.with_script_execution(|engine, world| {
-                let cached = state.script.is_some();
-                if !cached {
-                    state.script = engine.interpreter().find_script_clone_by_name(&condition);
-                    let allowed = state
-                        .script
-                        .as_ref()
-                        .is_some_and(|script| match difficulty {
-                            AIDifficulty::Easy => script.easy,
-                            AIDifficulty::Medium => script.normal,
-                            AIDifficulty::Hard => script.hard,
-                        });
-                    if !allowed {
-                        state.always_false = true;
-                        return false;
-                    }
-                }
-                let Some(script) = state.script.as_mut() else {
-                    state.always_false = true;
-                    return false;
-                };
-                if cached {
-                    if world.frame < script.frame_to_evaluate_at {
-                        return false;
-                    }
-                    if script.delay_evaluation_seconds > 0 {
-                        script.frame_to_evaluate_at = world.frame.wrapping_add(
-                            (script.delay_evaluation_seconds as u32).wrapping_mul(30),
-                        );
-                    }
-                }
-                let owner_name = world.get_player(player).map(|p| p.name.clone());
-                world.evaluate_owned_script_conditions(engine, script, owner_name.as_deref())
-            })
-            .unwrap_or(false)
-        };
+        let result = evaluate_team_condition(self, player, difficulty, condition, &mut state);
         if let Some(ai) = self.ai_manager.ai_players.get_mut(&player) {
             ai.production_condition_states
                 .insert(team.to_owned(), state);
@@ -287,8 +320,8 @@ impl GameLogic {
                 self,
                 now,
                 data,
-                Some(&conditions),
-                Some(candidates),
+                &conditions,
+                candidates,
             )
         } else {
             OwnedTeamSelection::None
@@ -415,8 +448,8 @@ impl GameLogic {
                 self,
                 now,
                 data,
-                Some(&conditions),
-                Some(candidates),
+                &conditions,
+                candidates,
             );
             self.ai_manager.ai_players.insert(player, ai);
             selection

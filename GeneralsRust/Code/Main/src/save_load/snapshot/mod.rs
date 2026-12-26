@@ -97,6 +97,7 @@ mod world_codec;
 
 pub(crate) mod ai_player_queue_persist;
 mod ai_team_persist;
+mod cell_claims;
 mod angry_mob_persist;
 mod auto_deposit_persist;
 mod bridge_behavior_persist;

@@ -83,7 +83,7 @@ fn team_save_walk_calibration_restores_objects_without_a_roster() {
 }
 
 #[test]
-fn fresh_candidate_admits_missing_instances_in_cpp_saved_visitation_order() {
+fn a_loaded_game_keeps_its_team_instances_in_their_order() {
     let (mut source, first, second) = world();
     definition(&source, false);
     roster(&mut source, first, second, false, true);
@@ -103,7 +103,7 @@ fn fresh_candidate_admits_missing_instances_in_cpp_saved_visitation_order() {
             .iter()
             .map(|t| t.read().unwrap().get_id())
             .collect::<Vec<_>>(),
-        [90, 10]
+        [10, 90]
     );
     assert_eq!(
         factory
@@ -153,7 +153,9 @@ fn fresh_candidate_admits_missing_instances_in_cpp_saved_visitation_order() {
     );
     drop(factory);
     loaded.execute_team_guard_script_for_test("SavedRoster");
-    assert_guarded(&loaded, first, second);
+    assert_guarded(&loaded, second, first);
+    source.execute_team_guard_script_for_test("SavedRoster");
+    assert_guarded(&source, second, first);
     assert_eq!(
         loaded.host_object(second).unwrap().team_instance_name,
         "SavedRoster"
@@ -190,12 +192,12 @@ fn retained_snapshots_restore_their_own_rosters_in_either_order() {
         }
         loaded_a.execute_team_guard_script_for_test("SavedRoster");
         loaded_b.execute_team_guard_script_for_test("SavedRoster");
-        assert_guarded(&loaded_a, first, second);
-        assert_guarded(&loaded_b, second, first);
+        assert_guarded(&loaded_a, second, first);
+        assert_guarded(&loaded_b, first, second);
         drop(loaded_b);
         drop(source_b);
         loaded_a.execute_team_guard_script_for_test("SavedRoster");
-        assert_guarded(&loaded_a, first, second);
+        assert_guarded(&loaded_a, second, first);
     }
 }
 

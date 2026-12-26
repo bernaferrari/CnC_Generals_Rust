@@ -22,7 +22,7 @@ fn assert_finite_weapon(world: &GameLogic, name: &str, damage_type: &str) {
         if damage_type == "HEALING" {
             generals_sim::damage::DamageType::Healing
         } else {
-            generals_sim::damage::DamageType::SmallArms
+            generals_sim::damage::DamageType::Melee
         }
     );
 }
@@ -58,7 +58,7 @@ fn consume_only(world: &mut GameLogic) {
 #[test]
 fn accepted_impact_timestamp_uses_driving_frame_after_foreign_normal_drain() {
     let (mut first, source, target) = world(FINITE_DAMAGE);
-    assert_finite_weapon(&first, FINITE_DAMAGE, "SMALL_ARMS");
+    assert_finite_weapon(&first, FINITE_DAMAGE, "MELEE");
     let (mut second, other_source, other_target) = world(SECOND_WEAPON);
     second.set_current_frame(300);
     assert_eq!((source, target), (other_source, other_target));
@@ -75,7 +75,7 @@ fn accepted_impact_timestamp_uses_driving_frame_after_foreign_normal_drain() {
     assert_eq!(first.objects[&target].last_damage_source, Some(source));
     assert_eq!(
         first.objects[&target].last_damage_info_type,
-        Some(crate::game_logic::combat::DamageType::Bullet)
+        Some(crate::game_logic::combat::DamageType::Melee)
     );
     assert_eq!(second.objects[&other_target].health.current, 100.0);
     assert_eq!(second.objects[&other_target].last_damage_timestamp, None);
@@ -94,7 +94,7 @@ fn accepted_impact_timestamp_uses_driving_frame_after_foreign_normal_drain() {
 #[test]
 fn accepted_impact_same_owner_clock_control_preserves_hp_source_and_timestamp() {
     let (mut first, source, target) = world(FINITE_DAMAGE);
-    assert_finite_weapon(&first, FINITE_DAMAGE, "SMALL_ARMS");
+    assert_finite_weapon(&first, FINITE_DAMAGE, "MELEE");
     first.drain_pending_projectiles_into_combat();
     accept(&mut first, source, target, 10.0);
     materialize_only(&mut first);

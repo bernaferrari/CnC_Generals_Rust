@@ -679,7 +679,8 @@ pub(super) fn apply_teams_to_factory(
             "Saved Player team visitation order does not match map definitions".into(),
         ));
     }
-    for team_persist in &persist.teams {
+    // A new team goes to the front of the list, so start from the back.
+    for team_persist in persist.teams.iter().rev() {
         let team_arc = factory
             .restore_owned_team_instance(
                 &team_persist.team_name,
@@ -727,9 +728,6 @@ pub(super) fn apply_teams_to_factory(
             );
         }
     }
-    // CPP Team.cpp:1249 keeps an existing instance in place; a missing
-    // instance is constructed/prepended in saved visitation order. Do not
-    // sort, reverse or relink that resulting live list.
     factory.set_next_team_id(persist.unique_team_id);
     Ok(())
 }

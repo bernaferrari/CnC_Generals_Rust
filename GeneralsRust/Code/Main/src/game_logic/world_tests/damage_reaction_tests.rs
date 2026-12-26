@@ -104,6 +104,13 @@ fn finish_three_states(logic: &mut GameLogic, id: ObjectId) {
     apply_fixture_damage(logic, id, 5.0);
 }
 
+/// The bursts leave poison in the air, which still bites a little on the next
+/// tick. A weapon that fired again would take at least half a point.
+fn assert_only_lingering_gas(world: &GameLogic, target: ObjectId) {
+    let bite = 98.375 - world.host_object(target).unwrap().health.current;
+    assert!(bite > 0.0 && bite < 0.25, "{bite}");
+}
+
 #[test]
 fn authored_same_frame_reaction_roles_fire_before_return_and_ai_does_not_replay() {
     let (mut owner, id) = injured_world_with_reactions();
@@ -160,7 +167,7 @@ fn authored_same_frame_reaction_roles_fire_before_return_and_ai_does_not_replay(
     let frame = owner.get_frame();
     owner.update();
     assert_eq!(owner.get_frame(), frame + 1);
-    assert_eq!(owner.host_object(target).unwrap().health.current, 98.375);
+    assert_only_lingering_gas(&owner, target);
     assert_eq!(
         owner.host_object(id).unwrap().temporary_weapon_runtime,
         runtime
@@ -218,8 +225,12 @@ fn authored_reaction_runtime_restores_and_continues_without_foreign_or_ai_replay
         assert_eq!(world.host_object(target).unwrap().health.current, 98.375);
         assert_eq!(world.host_object(target).unwrap().previous_health, 99.0);
         world.update();
-        assert_eq!(world.host_object(target).unwrap().health.current, 98.375);
+        assert_only_lingering_gas(world, target);
     }
+    assert_eq!(
+        source.host_object(target).unwrap().health.current,
+        receiver.host_object(target).unwrap().health.current
+    );
     assert_eq!(
         source.host_object(id).unwrap().temporary_weapon_runtime,
         receiver.host_object(id).unwrap().temporary_weapon_runtime

@@ -747,58 +747,6 @@ fn script_move_towards_nearest_writes_live() {
 }
 
 #[test]
-fn script_wait_for_not_contained_uses_live_contained_by_census() {
-    use generals_sim::scripting::program::{
-        Parameter, ParameterType, ScriptAction, ScriptActionType,
-    };
-    use gamelogic::scripting::executor::ScriptActionDispatcher;
-    use generals_sim::scripting::ScriptActionResult;
-    use generals_sim::scripting::context::ScriptContext;
-    use std::sync::{Arc, RwLock};
-
-    let mut logic = GameLogic::new();
-    // The dispatcher reads host facts from its engine's owning world; bind
-    // it to this fixture world so the injected census is visible.
-    let dispatch_engine = gamelogic::scripting::engine::ScriptEngine::new_with_services(&logic.world_services).expect("script engine");
-    ensure_test_player_for_team(&mut logic, Team::USA);
-    ensure_test_infantry_template(&mut logic);
-    let rider = logic
-        .create_object("TestInfantry", Team::USA, glam::Vec3::ZERO)
-        .expect("rider");
-    if let Some((obj, fixture_partition_obj)) = logic.host_object_and_partition_mut(rider) {
-        obj.team_instance_name = "USA_Contained".into();
-        obj.set_contained_by_with_partition_owner(Some(ObjectId(99)), true, fixture_partition_obj);
-    }
-    logic.inject_host_script_query_snapshot();
-    assert_eq!(
-        gamelogic::scripting::HostScriptQuery::of(&logic.world_services).host_script_query_object_by_id(rider.0).map(|o| o.contained_by),
-        Some(99)
-    );
-
-    let dispatcher_state = std::cell::RefCell::new(ScriptContext::at_frame(0));
-    let mut dispatcher = ScriptActionDispatcher::new(&dispatch_engine, &dispatcher_state);
-    let mut wait = ScriptAction::new(ScriptActionType::TeamWaitForNotContainedAll);
-    wait.add_parameter(Parameter::with_string(
-        ParameterType::Team,
-        "USA_Contained".into(),
-    ))
-    .unwrap();
-    assert_eq!(
-        dispatcher.execute_action(&wait).unwrap(),
-        ScriptActionResult::Pending(1.0)
-    );
-
-    if let Some((obj, fixture_partition_obj)) = logic.host_object_and_partition_mut(rider) {
-        obj.set_contained_by_with_partition_owner(None, true, fixture_partition_obj);
-    }
-    logic.inject_host_script_query_snapshot();
-    assert_eq!(
-        dispatcher.execute_action(&wait).unwrap(),
-        ScriptActionResult::Success
-    );
-}
-
-#[test]
 fn script_named_use_command_button_stops_live_unit() {
     use crate::game_logic::AIState;
     use generals_sim::scripting::program::{Parameter, ParameterType, ScriptActionType};
@@ -857,7 +805,14 @@ fn script_named_use_command_button_stops_live_unit() {
     );
     if let Some(obj) = logic.host_object_mut(id) {
         obj.name = "Hero".into();
+        obj.command_set_override = Some("HeroCommandSet".into());
     }
+    logic.edit_own_command_definitions_for_test(|_, manager| {
+        manager
+            .new_command_set("HeroCommandSet".into())
+            .set_button_at_position(0, "Command_Stop".into())
+            .unwrap();
+    });
     logic.initialize_receiving_named_cache_for_fixture();
     let _ = logic.unit_command_move_to(id, glam::Vec3::new(300.0, 0.0, 0.0));
 

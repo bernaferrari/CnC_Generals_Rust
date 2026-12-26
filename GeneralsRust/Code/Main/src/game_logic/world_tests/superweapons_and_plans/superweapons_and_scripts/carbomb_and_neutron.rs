@@ -16,6 +16,10 @@ InitialHealth = 100
 End
 Behavior = AIUpdateInterface BomberAI
 End
+Behavior = ConvertToCarBombCrateCollide BomberCarBomb
+RequiredKindOf = VEHICLE
+FXList = FX_MakeCarBombSuccess
+End
 End
 Object CivilianCar
 KindOf = VEHICLE
@@ -35,18 +39,6 @@ End
         .unwrap();
     ensure_test_tank_template(&mut game_logic);
 
-    // C++ ConvertToCarBombCrateCollide: only a GLA Terrorist may convert a
-    // vehicle; author the retail bomber template (JBA_ name residual).
-    if !game_logic.templates.contains_key("GLAInfantryTerrorist") {
-        let mut terrorist = ThingTemplate::new("GLAInfantryTerrorist");
-        terrorist
-            .add_kind_of(KindOf::Infantry)
-            .add_kind_of(KindOf::Selectable)
-            .set_health(100.0);
-        game_logic
-            .templates
-            .insert("GLAInfantryTerrorist".into(), terrorist);
-    }
     let bomber_id = game_logic
         .create_object(
             "GLAInfantryTerrorist",
@@ -188,6 +180,10 @@ InitialHealth = 100
 End
 Behavior = AIUpdateInterface BomberAI
 End
+Behavior = ConvertToCarBombCrateCollide BomberCarBomb
+RequiredKindOf = VEHICLE
+FXList = FX_MakeCarBombSuccess
+End
 End
 Object CivilianCar
 KindOf = VEHICLE
@@ -207,18 +203,6 @@ End
         .unwrap();
     ensure_test_tank_template(&mut game_logic);
 
-    // C++ ConvertToCarBombCrateCollide: only a GLA Terrorist may convert a
-    // vehicle; author the retail bomber template (JBA_ name residual).
-    if !game_logic.templates.contains_key("GLAInfantryTerrorist") {
-        let mut terrorist = ThingTemplate::new("GLAInfantryTerrorist");
-        terrorist
-            .add_kind_of(KindOf::Infantry)
-            .add_kind_of(KindOf::Selectable)
-            .set_health(100.0);
-        game_logic
-            .templates
-            .insert("GLAInfantryTerrorist".into(), terrorist);
-    }
     let bomber_id = game_logic
         .create_object(
             "GLAInfantryTerrorist",
