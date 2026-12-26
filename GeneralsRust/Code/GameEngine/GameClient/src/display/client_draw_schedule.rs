@@ -392,11 +392,8 @@ mod tests {
             .unwrap()
             .set_drawable(Some(logic_drawable));
         gamelogic::system::engine_stores::with_world_services(world, || {
-            gamelogic::system::game_logic::get_game_logic()
-                .lock()
-                .unwrap()
-                .register_object(object)
-                .unwrap();
+            // Draw candidates come from the receiving world's object registry.
+            gamelogic::object::registry::OBJECT_REGISTRY.register_object(object_id, &object);
         });
     }
 
