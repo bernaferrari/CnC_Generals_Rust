@@ -179,9 +179,16 @@ impl RenderPassResources {
         }
         pass.set_vertex_buffer(0, buffer.slice(..model.vertex_bytes));
         if model.index_count != 0 {
-            pass.set_index_buffer(buffer.slice(model.vertex_bytes..), wgpu::IndexFormat::Uint32);
+            pass.set_index_buffer(buffer.slice(model.vertex_bytes..), model.index_format);
         }
         self.geometry = Some(buffer.clone());
+    }
+
+    pub(super) fn bind_field_vertices(&mut self, pass: &mut wgpu::RenderPass<'_>, vertices: &wgpu::Buffer) {
+        // The original index buffer remains bound. Force the next mesh to
+        // rebind its standard stream even when it shares this model.
+        pass.set_vertex_buffer(0, vertices.slice(..));
+        self.geometry = None;
     }
 
     pub(super) fn retain_buffer(&mut self, buffer: Arc<wgpu::Buffer>) {

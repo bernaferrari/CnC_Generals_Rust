@@ -90,8 +90,10 @@ impl DeviceAuthority {
     ) -> Result<(wgpu::Device, wgpu::Queue), GpuError> {
         self.begin_exclusive_request()?;
         let mut descriptor = descriptor.clone();
-        // Optional second instance span for GPU-selected mesh detail.
-        descriptor.required_features |= adapter.features() & wgpu::Features::INDIRECT_FIRST_INSTANCE;
+        // Optional second instance span for GPU-selected mesh detail
+        // and hardware clipping of projected terrain receivers.
+        descriptor.required_features |= adapter.features()
+            & (wgpu::Features::INDIRECT_FIRST_INSTANCE | wgpu::Features::CLIP_DISTANCES);
         if std::env::var_os("GENERALS_GPU_TIMINGS").is_some() {
             descriptor.required_features |= adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
         }

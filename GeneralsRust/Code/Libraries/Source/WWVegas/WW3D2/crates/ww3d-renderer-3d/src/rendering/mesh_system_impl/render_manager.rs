@@ -39,7 +39,7 @@ use crate::rendering::wgpu_renderer::gpu_anim_library::GpuAnimLibrary;
 use crate::rendering::wgpu_renderer::indirect_draw::IndirectDrawSystem;
 use super::indirect_draw::{GpuIndirectDrawSystem, IndirectBatchDraw, IndirectFramePlan};
 use crate::rendering::wgpu_renderer::wgpu_material_binds::{ModelGroupCache, SingleDynamicGroupCache};
-use crate::rendering::wgpu_renderer::wgpu_pipeline_manager::{MESH_MODEL_GROUP, OcclusionMaskLayer};
+use crate::rendering::wgpu_renderer::wgpu_pipeline_manager::{MESH_MODEL_GROUP, OcclusionMaskLayer, SkinLayout};
 use glam::{Mat4, Vec3, Vec4};
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
@@ -805,8 +805,23 @@ impl MeshRenderManager {
             }
         }
 
+        // Only opaque indirect runs with a single diffuse stage have no
+        // per-mesh construction, weathering or disintegration effects.
+        let layout = if !prepared.single_bone || !stage_masks.uses_only_first_uv() {
+            SkinLayout::Full
+        } else if resources.indirect_batch.is_some()
+            && prepared.material_passes.len() == 1
+            && stage_masks.mask == 1 && stage_masks.hints == 0 && stage_masks.cube_mask & 1 == 0
+            && mesh.construction_front.is_none() && prepared.stone_mask == 0
+            && let Some(buffer) = &prepared.field_vertices
+        {
+            resources.bind_field_vertices(render_pass, buffer);
+            SkinLayout::Field
+        } else {
+            SkinLayout::Compact
+        };
         let pipeline = self.pipeline_mgr.get_or_create_with_occlusion(
-            &pipeline_shader, prepared.single_bone && stage_masks.uses_only_first_uv(), prepared.is_skinned,
+            &pipeline_shader, layout, prepared.is_skinned,
             render_info.lighting.is_some(), render_info.fog.is_some(),
             wgpu::PrimitiveTopology::TriangleList, vertex_format,
             self.color_format, self.depth_format, 0, force_two_sided, occlusion_mask,

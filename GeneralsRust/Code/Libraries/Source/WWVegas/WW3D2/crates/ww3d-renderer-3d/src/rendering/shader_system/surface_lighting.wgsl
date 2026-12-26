@@ -1,5 +1,9 @@
 // Shared by rigid, translucent and skinned W3D meshes. Material pass order,
 // team colors, coverage, emissive layers, fog and projected shroud stay intact.
+// Special effects contain discard instructions that can prevent tile
+// GPUs from rejecting hidden fragments before evaluating lighting.
+override FIELD_SKIN: bool = false;
+
 fn enhanced_surface() -> bool {
     return camera.eye_position.w > 1.5 && (model.texture_stage_mask.w & (1u << 10u)) != 0u;
 }
@@ -268,7 +272,7 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
     let env_contrib = environment_rgb * (specular_tint * env_specular);
 
     var emissive = layers.emissive * emissive_scale;
-    if camera.eye_position.w > 1.5 && model.texture_stage_uv_map.z == 1u {
+    if !FIELD_SKIN && camera.eye_position.w > 1.5 && model.texture_stage_uv_map.z == 1u {
         // A warm work light on the rising floor. Its height comes from the
         // drawable, so all submeshes pause and resume together.
         let dy = position.y - bitcast<f32>(model.texture_stage_uv_map.y);
@@ -276,12 +280,12 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         emissive += band * vec3f(0.32,0.18,0.054) * (0.4 + 0.6*layers.diffuse);
     }
     var paint = layers.diffuse;
-    if model.texture_stage_uv_map.z == 2u {
+    if !FIELD_SKIN && model.texture_stage_uv_map.z == 2u {
         let raised = raise_building(position, normal, bitcast<f32>(model.texture_stage_uv_map.y), paint);
         paint = raised.paint;
         emissive = emissive * 0.2 + raised.glow;
     }
-    if model.texture_stage_uv_map.z == 3u {
+    if !FIELD_SKIN && model.texture_stage_uv_map.z == 3u {
         // Rubble: plaster dust on what faces up, soot in patches, and embers
         // in the deepest of them that go out within half a minute.
         let heat = bitcast<f32>(model.texture_stage_uv_map.y);
@@ -315,7 +319,7 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         let ember = smoothstep(0.26, 0.48, broad + 0.3 * fine) * smoothstep(-0.1, 0.4, fine);
         emissive = emissive * 0.1 + ember * heat * heat * vec3f(2.3, 0.62, 0.11);
     }
-    if model.texture_stage_uv_map.z == 4u {
+    if !FIELD_SKIN && model.texture_stage_uv_map.z == 4u {
         // A man of ash: grey crust over cracks that still glow. Past a
         // quarter he comes apart from the head down, flake by flake.
         let gone = saturate((bitcast<f32>(model.texture_stage_uv_map.y) - 0.25) / 0.6);
@@ -328,7 +332,7 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         let crack = 1. - smoothstep(0.02, 0.13, abs(flake));
         emissive = vec3f(2.2, 0.55, 0.09) * (crack * fresh * fresh * 0.22 + select(0., 1. - smoothstep(0.15, 0.32, left), gone > 0.));
     }
-    if camera.eye_position.w > 1.5 && (model.texture_stage_mask.w & (1u << 13u)) != 0u {
+    if !FIELD_SKIN && camera.eye_position.w > 1.5 && (model.texture_stage_mask.w & (1u << 13u)) != 0u {
         paint = stone_finish(position, normal, paint);
     }
     // VertexMaterialClass::UseLighting off means prelit vertex colors.

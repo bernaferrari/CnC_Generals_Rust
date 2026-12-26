@@ -126,15 +126,21 @@ fn quilt_at(p: vec3f, dx: vec3f, dy: vec3f, axes: vec3f, footprint: f32) -> Grou
     var ids = vec4i(-1);
     var w = vec4f(0.);
     for (var k = 0; k < 9; k++) {
-        let corner = quilt_corner(vec2i(c) + vec2i(k % 3 - 1, k / 3 - 1));
+        let word = quilt_word(vec2i(c) + vec2i(k % 3 - 1, k / 3 - 1));
         let share = kx[k % 3] * ky[k / 3];
+        if share <= 0.002 { continue; }
+        let second = f32((word >> 16u) & 255u) / 255.;
+        // Keep encounter order and the four-material limit. Most corners
+        // contain one material. Use explicit lanes so the compiler can
+        // keep these accumulators in registers on divergent borders.
         for (var n = 0; n < 2; n++) {
-            let id = i32(corner[n]);
-            let amount = share * select(1. - corner.z, corner.z, n == 1);
+            let amount = share * select(1. - second, second, n == 1);
             if amount <= 0.002 { continue; }
-            for (var s = 0; s < 4; s++) {
-                if ids[s] == id || ids[s] < 0 { ids[s] = id; w[s] += amount; break; }
-            }
+            let id = i32(select(word & 63u, (word >> 8u) & 255u, n == 1));
+            if ids.x == id || ids.x < 0 { ids.x = id; w.x += amount; }
+            else if ids.y == id || ids.y < 0 { ids.y = id; w.y += amount; }
+            else if ids.z == id || ids.z < 0 { ids.z = id; w.z += amount; }
+            else if ids.w == id || ids.w < 0 { ids.w = id; w.w += amount; }
         }
     }
     // Growth comes in clumps, so it retreats clump by clump.
@@ -143,7 +149,8 @@ fn quilt_at(p: vec3f, dx: vec3f, dy: vec3f, axes: vec3f, footprint: f32) -> Grou
     var kinds = array<vec4f, 4>(vec4f(0.), vec4f(0.), vec4f(0.), vec4f(0.));
     var tops = vec4f(-10.);
     for (var s = 0; s < 4; s++) {
-        if w[s] <= 0.02 || ids[s] < 0 { continue; }
+        if ids[s] < 0 { break; }
+        if w[s] <= 0.02 { continue; }
         kinds[s] = quilt_kind(u32(ids[s]));
         layers[s] = quilt_layer(u32(ids[s]), p, dx, dy, axes, kinds[s].w);
         // Grains only fight over a border, never inside either material.

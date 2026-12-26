@@ -292,7 +292,11 @@ impl CnCGameEngine {
                 .map(|meta| meta.completed_at);
             let (tick, time) = self.render_pipeline.retained_step(frame.frame.0)
                 .map_or((frame.frame.0, completed), |(tick, time)| (tick, Some(time)));
-            (tick, self.render_limit.published_alpha(tick, time, Instant::now()))
+            // The client owns the full publication for one draw before
+            // resubmission. Its last retained pose still has to bridge
+            // that draw and the beginning of the next worker step.
+            let streaming = self.game_logic.is_simulating() || self.async_full_tick_eligible();
+            (tick, self.render_limit.published_alpha(tick, time, Instant::now(), streaming))
         } else {
             (0, self.render_limit.alpha())
         };
@@ -383,7 +387,7 @@ impl CnCGameEngine {
         let advanced = self.last_presentation_frame.as_ref().is_some_and(|f| draw_tick > f.frame.0);
         let (camera_position, camera_zoom) = if let Some(offset) = tracking {
             (self.render_limit.track_drawable(camera_base_pos, offset), camera_zoom)
-        } else if !advanced && let Some(alpha) = interpolation_alpha
+        } else if let Some(alpha) = interpolation_alpha
             && let Some(shown) = self.render_limit.present_keyboard(super::render_limit::KeyboardView {
                 eye: camera_base_pos,
                 target: camera_target,

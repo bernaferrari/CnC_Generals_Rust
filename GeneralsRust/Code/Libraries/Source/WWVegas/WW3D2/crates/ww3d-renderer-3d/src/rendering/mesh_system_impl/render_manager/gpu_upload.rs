@@ -24,16 +24,20 @@ pub(crate) const MISSING_TEXTURE_PIXEL: [u8; 4] = [255, 0, 255, 255];
 pub struct PreparedMeshModel {
     pub(super) rounded_stone: Option<Arc<PreparedMeshModel>>,
     pub(super) stone_mask: u32,
-    /// Immutable vertices followed by tightly packed u32 indices. Both
+    /// Immutable vertices followed by packed triangle indices. Both
     /// streams have one lifetime, one upload and one binding identity.
     pub(super) geometry: Arc<wgpu::Buffer>,
     pub(super) vertex_bytes: u64,
+    pub(super) index_format: wgpu::IndexFormat,
     pub(super) vertex_count: u32,
     pub(super) index_count: u32,
     pub(super) distant_range: Option<(u32, u32)>,
     pub(super) material_passes: Vec<MaterialPassClass>,
     pub(super) is_skinned: bool,
     pub(super) single_bone: bool,
+    /// Both detail ranges retain the original indexing. Extra passes
+    /// still use the full vertex stream.
+    pub(super) field_vertices: Option<Arc<wgpu::Buffer>>,
     pub(super) source_revision: u64,
     /// Index ranges for each material pass `(start_index, index_count)`.
     pub(super) pass_index_ranges: Vec<(u32, u32)>,
@@ -107,20 +111,23 @@ impl MeshBounds {
             Self::Skin(bones) if !pose.is_empty() => bones,
             _ => return [0.; 4],
         };
-        let mut lo = Vec3::INFINITY;
-        let mut hi = Vec3::NEG_INFINITY;
+        // Keep whole matrix columns in SIMD registers through the
+        // union. Only the final sphere needs three-component vectors.
+        let mut lo = Vec4::INFINITY;
+        let mut hi = Vec4::NEG_INFINITY;
         for bone in bones.iter() {
             let m = &pose[bone.index.min(pose.len() - 1)];
             if !m.is_finite() || m.row(3) != Vec4::W {
                 return [0.; 4];
             }
-            let p = m.transform_point3(bone.center);
-            let r = m.x_axis.truncate().abs() * bone.half_size.x
-                + m.y_axis.truncate().abs() * bone.half_size.y
-                + m.z_axis.truncate().abs() * bone.half_size.z;
+            let p = *m * bone.center.extend(1.);
+            let r = m.x_axis.abs() * bone.half_size.x
+                + m.y_axis.abs() * bone.half_size.y
+                + m.z_axis.abs() * bone.half_size.z;
             lo = lo.min(p - r);
             hi = hi.max(p + r);
         }
+        let (lo, hi) = (lo.truncate(), hi.truncate());
         let center = (lo + hi) * 0.5;
         let radius = (hi - lo).length() * 0.5;
         if !center.is_finite() || !radius.is_finite() {
@@ -436,8 +443,20 @@ impl PreparedMeshModel {
                 index_data.extend(lod.triangles.iter().flat_map(|tri| tri.vindex.map(|i| base + i)));
                 (index_count, index_data.len() as u32 - index_count)
             });
-            let indices: &[u8] = bytemuck::cast_slice(&index_data);
-            // f32 and u32 streams are naturally copy and index aligned.
+            // Near and distant draws use the same buffer. Check the combined
+            // range after rebasing, and pad only the tail for mapped writes.
+            // first_index and count are in elements for both index formats.
+            let short: Vec<u16>;
+            let (index_format, indices): (_, &[u8]) = if distant_range.is_some()
+                && index_data.iter().all(|&i| u16::try_from(i).is_ok())
+            {
+                let mut packed: Vec<u16> = index_data.iter().map(|&i| i as u16).collect();
+                if packed.len() % 2 != 0 { packed.push(0); }
+                short = packed;
+                (wgpu::IndexFormat::Uint16, bytemuck::cast_slice(&short))
+            } else {
+                (wgpu::IndexFormat::Uint32, bytemuck::cast_slice(&index_data))
+            };
             // Keep one word for empty vertex bindings, as on the old path.
             let vertex_bytes = vertices.len().max(4);
             let geometry = device.create_buffer(&wgpu::BufferDescriptor {
@@ -458,18 +477,36 @@ impl PreparedMeshModel {
                 .map(Vec3::from_slice)
                 .collect();
             let bounds = MeshBounds::new(&positions, &influences);
+            let single_bone = is_skinned && influences.iter().all(|(_, w)| *w == [1., 0., 0., 0.]);
+            let field_vertices = (single_bone && distant_range.is_some()).then(|| {
+                use wgpu::util::DeviceExt;
+                let packed: Vec<[u32; 9]> = vertex_data.chunks_exact(stride).zip(influences.iter())
+                    .map(|(v, (joints, _))| {
+                        let mut row = [0; 9];
+                        row[..8].copy_from_slice(bytemuck::cast_slice(&v[..8]));
+                        row[8] = joints[0];
+                        row
+                    }).collect();
+                Arc::new(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("Single-joint field vertices"),
+                    contents: bytemuck::cast_slice(&packed),
+                    usage: wgpu::BufferUsages::VERTEX,
+                }))
+            });
             Self {
                 rounded_stone: None,
                 stone_mask,
                 geometry: Arc::new(geometry),
                 vertex_bytes: vertex_bytes as u64,
+                index_format,
                 vertex_count: (vertex_data.len() / stride) as u32,
                 index_count,
                 distant_range,
                 material_passes,
                 is_skinned,
                 // Includes both index ranges. Never discard a secondary weight.
-                single_bone: is_skinned && influences.iter().all(|(_, w)| *w == [1., 0., 0., 0.]),
+                single_bone,
+                field_vertices,
                 source_revision: model.revision(),
                 pass_index_ranges,
                 positions,

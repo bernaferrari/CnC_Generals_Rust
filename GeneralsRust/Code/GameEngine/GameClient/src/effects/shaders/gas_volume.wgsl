@@ -40,7 +40,7 @@ struct Body {
 
 @group(0) @binding(0) var<uniform> gas: Gas;
 @group(0) @binding(1) var<storage, read> bodies: array<Body>;
-// Two masks of 256 bits per tile: bodies on the view ray, then their shadows.
+// Nonempty word bits, then two 256-bit masks per tile (view, shadow).
 @group(0) @binding(2) var<storage, read> tiles: array<u32>;
 @group(0) @binding(3) var depth_map: texture_depth_2d;
 @group(0) @binding(4) var noise_map: texture_3d<f32>;
@@ -353,8 +353,11 @@ fn dither(p: vec2f) -> f32 {
 // has a closed form, so neither needs a ray of its own.
 fn cast_light(p: vec3f, n: vec3f, ray: vec3f, tile: u32) -> vec4f {
     var depth = 0.;
-    for (var word = 0u; word * 32u < u32(gas.size.z); word++) {
-        var bits = tiles[tile * 16u + 8u + word];
+    var words = tiles[tile * 17u] >> 8u;
+    while words != 0u {
+        let word = countTrailingZeros(words);
+        words &= words - 1u;
+        var bits = tiles[tile * 17u + 9u + word];
         while bits != 0u {
             let b = bodies[word * 32u + countTrailingZeros(bits)];
             bits &= bits - 1u;
@@ -422,8 +425,11 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     var veil_t = 0.;
     // Where thick gas starts, to put the veil on the right side of it.
     var hit_t = 1e6;
-    for (var word = 0u; word * 32u < u32(gas.size.z); word++) {
-        var bits = tiles[tile * 16u + word];
+    var words = tiles[tile * 17u] & 255u;
+    while words != 0u {
+        let word = countTrailingZeros(words);
+        words &= words - 1u;
+        var bits = tiles[tile * 17u + 1u + word];
         while bits != 0u {
             let id = word * 32u + countTrailingZeros(bits);
             bits &= bits - 1u;

@@ -379,6 +379,20 @@ struct ProjectedShadowGpu {
     index_buffer: Option<Buffer>,
 }
 
+fn projected_shadow_shader(clip: bool) -> std::borrow::Cow<'static, str> {
+    const SOURCE: &str = concat!(
+        include_str!("../../shaders/ground_memory.wgsl"),
+        include_str!("../../shaders/ground_relief.wgsl"),
+        include_str!("../../shaders/projected_shadow.wgsl"),
+    );
+    if clip {
+        let vertex = include_str!("../../shaders/projected_shadow_clip.wgsl");
+        format!("enable clip_distances;\n{SOURCE}\n{vertex}").into()
+    } else {
+        SOURCE.into()
+    }
+}
+
 impl ProjectedShadowGpu {
     fn new(device: &wgpu::Device, camera_layout: &wgpu::BindGroupLayout, memory: &wgpu::BindGroupLayout) -> Self {
         let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -434,22 +448,17 @@ impl ProjectedShadowGpu {
             ],
             immediate_size: 0,
         });
+        let clip = device.features().contains(wgpu::Features::CLIP_DISTANCES);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Projected shadow shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("../../shaders/ground_memory.wgsl"),
-                    include_str!("../../shaders/ground_relief.wgsl"),
-                    include_str!("../../shaders/projected_shadow.wgsl"),
-                ).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(projected_shadow_shader(clip)),
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Projected terrain shadow"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs_main"),
+                entry_point: Some(if clip { "vs_clipped" } else { "vs_main" }),
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<ProjectedShadowVertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
@@ -1289,6 +1298,15 @@ fn append_projected_shadow(
 #[cfg(test)]
 mod projected_unit_shadow_tests {
     use super::*;
+
+    #[test]
+    fn projected_shadow_validates_with_and_without_clip_distances() {
+        for clip in [false, true] {
+            let module = naga::front::wgsl::parse_str(&projected_shadow_shader(clip)).unwrap();
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                .validate(&module).unwrap();
+        }
+    }
 
     #[test]
     fn shadow_poses_rebind_cached_vertices_when_casters_change_order() {

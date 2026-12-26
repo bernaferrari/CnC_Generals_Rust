@@ -291,6 +291,19 @@ fn sync_instances<T: bytemuck::Pod>(
 }
 
 #[test]
+fn completed_plan_reuses_pose_capacity_without_replaying_old_rows() {
+    let mut gpu = GpuIndirectDrawSystem::new();
+    let mut first = gpu.begin_plan([0.; 4]);
+    first.palettes.resize(2048, glam::Mat4::IDENTITY);
+    let allocated = first.palettes.as_ptr();
+    gpu.finish_plan(&mut first);
+    let next = gpu.begin_plan([0.; 4]);
+    assert!(next.palettes.is_empty());
+    assert_eq!(next.palettes.as_ptr(), allocated);
+    assert!(next.palettes.capacity() >= 2048);
+}
+
+#[test]
 fn installed_rows_survive_only_committed_batches_and_track_exact_changes() {
     use bytemuck::Zeroable;
     let mut gpu = GpuIndirectDrawSystem::new();
@@ -374,6 +387,9 @@ pub struct GpuIndirectDrawSystem {
     uploaded: Vec<GpuInstanceInput>,
     palette_base: usize,
     resident_poses: Vec<glam::Mat4>,
+    // The packing buffer and the last uploaded poses are distinct. An
+    // abandoned plan may discard its scratch space, never resident data.
+    pose_scratch: Vec<glam::Mat4>,
     resident_clips: Vec<(usize, std::sync::Weak<RawSkinClip>)>,
     /// Dense per-batch output spans, exact `array<mat4x4<f32>>` layout.
     visible_buffer: Option<Arc<wgpu::Buffer>>,
@@ -391,6 +407,7 @@ impl GpuIndirectDrawSystem {
         IndirectFramePlan {
             viewport,
             inputs: std::mem::take(&mut self.uploaded),
+            palettes: std::mem::take(&mut self.pose_scratch),
             dirty: Some(UploadRanges::default()),
             ..Default::default()
         }
@@ -398,6 +415,10 @@ impl GpuIndirectDrawSystem {
 
     pub(super) fn finish_plan(&mut self, plan: &mut IndirectFramePlan) {
         self.uploaded = std::mem::take(&mut plan.inputs);
+        // Reuse several MiB of matrix storage in a marching crowd. The
+        // encoder has already copied all changed ranges into staging.
+        plan.palettes.clear();
+        self.pose_scratch = std::mem::take(&mut plan.palettes);
     }
 
     /// Reuse addresses in upload order, independent of this draw's sort
@@ -413,6 +434,7 @@ impl GpuIndirectDrawSystem {
             uploaded: Vec::new(),
             palette_base: 0,
             resident_poses: Vec::new(),
+            pose_scratch: Vec::new(),
             resident_clips: Vec::new(),
             visible_buffer: None,
             visible_capacity_mat4: 0,

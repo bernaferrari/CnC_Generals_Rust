@@ -23,6 +23,10 @@ struct ProjectedVertex {
 @vertex
 fn vs_main(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>,
            @location(2) receiver: vec2f, @location(3) pose: u32, @location(4) opacity: f32) -> ProjectedVertex {
+    return project_vertex(position, uv, receiver, pose, opacity);
+}
+
+fn project_vertex(position: vec3f, uv: vec2f, receiver: vec2f, pose: u32, opacity: f32) -> ProjectedVertex {
     let joints = poses[pose];
     // Shade the grass standing on the receiver as well. Keep the picture and
     // move only its depth toward the eye, by about the height of a blade.
@@ -113,10 +117,23 @@ fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
         let p = in.receiver;
         let spine = in.head.xyz - in.hip.xyz;
         let shoulders = in.hip.xyz + spine * 0.76;
+        // The receiver covers complete terrain cells. Reject their empty
+        // margins before evaluating four tapered shadows per pixel. Every
+        // limb lies inside the endpoint box, and its penumbra is bounded
+        // by both the widest joint and the highest endpoint.
+        let crown = in.head.xyz + spine * 0.16;
+        let lo = min(min(in.left.xz, in.right.xz), min(in.hip.xz, crown.xz));
+        let hi = max(max(in.left.xyz, in.right.xyz), max(in.hip.xyz, crown));
+        let width = max(in.left.w, max(in.hip.w, in.head.w));
+        let lift = max(0., hi.y - p.y);
+        let extent = width + min(width * 1.8, 0.35 * pixel + 0.065 * lift + width * 0.16);
+        if any(max(lo - p.xz, p.xz - hi.xz) > vec2f(extent + 0.001)) {
+            return vec4f(1.);
+        }
         let legs = max(cast_segment(p, in.left.xyz, in.hip.xyz, in.left.w, pixel),
                        cast_segment(p, in.right.xyz, in.hip.xyz, in.left.w, pixel));
         let torso = cast_segment(p, in.hip.xyz, shoulders, in.hip.w, pixel);
-        let helmet = cast_segment(p, shoulders, in.head.xyz + spine * 0.16, in.head.w, pixel);
+        let helmet = cast_segment(p, shoulders, crown, in.head.w, pixel);
         let silhouette = max(max(legs, torso), helmet);
         let strength = (0.49 + 0.055 * in.right.w) * in.opacity;
         return vec4f(vec3f(1.) - vec3f(1., 0.965, 0.87) * silhouette * strength, 1.);
