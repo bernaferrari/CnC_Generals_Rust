@@ -80,6 +80,9 @@ pub struct ObjectAiOrderPersist {
     move_away_from_2: u32,
     /// Frames left in AI_MOVE_OUT_OF_THE_WAY. 0 means the ids are idle.
     move_away_frames: u32,
+    // The sidestep can outlive its route. Without its own destination the
+    // expiry tick cannot distinguish a yield from a subsequent player order.
+    move_away_destination: Option<[f32; 3]>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -165,6 +168,7 @@ pub(crate) fn validate_typed_payload(record: &AiTeamRecordSnapshot) -> SaveLoadR
             || !finite_arr(order.final_position)
             || !order.path_extra_distance.is_finite()
             || !finite_opt_arr(order.pending_move)
+            || !finite_opt_arr(order.move_away_destination)
             || !order.locomotor_goal_angle.is_finite()
             || !order.desired_speed.is_finite()
             || !pending_valid
@@ -489,6 +493,7 @@ fn clear_ai_order(object: &mut crate::game_logic::Object) {
     object.movement_yield.move_away_from = None;
     object.movement_yield.move_away_from_2 = None;
     object.movement_yield.move_away_frames = 0;
+    object.movement_yield.move_away_destination = None;
     object.locomotor_goal_type = crate::game_logic::LocoGoalType::None;
     object.locomotor_goal_angle = 0.0;
     object.next_mood_check_time = 0;
@@ -664,6 +669,7 @@ fn capture_orders(game_logic: &GameLogic) -> Vec<ObjectAiOrderPersist> {
             || object.movement_yield.move_away_from.is_some()
             || object.movement_yield.move_away_from_2.is_some()
             || object.movement_yield.move_away_frames > 0
+            || object.movement_yield.move_away_destination.is_some()
             || object.locomotor_goal_type != crate::game_logic::LocoGoalType::None
             || object.locomotor_goal_angle != 0.0
             || object.next_mood_check_time != 0
@@ -708,6 +714,7 @@ fn capture_orders(game_logic: &GameLogic) -> Vec<ObjectAiOrderPersist> {
             move_away_from: object.movement_yield.move_away_from.map(|v| v.0).unwrap_or(0),
             move_away_from_2: object.movement_yield.move_away_from_2.map(|v| v.0).unwrap_or(0),
             move_away_frames: object.movement_yield.move_away_frames,
+            move_away_destination: object.movement_yield.move_away_destination.as_ref().map(vec3_to_arr),
             locomotor_goal_type: object.locomotor_goal_type as u8,
             locomotor_goal_angle: object.locomotor_goal_angle,
             next_mood_check_time: object.next_mood_check_time,
@@ -787,6 +794,7 @@ fn apply_payload(
         object.movement_yield.move_away_from_2 =
             (order.move_away_from_2 != 0).then_some(ObjectId(order.move_away_from_2));
         object.movement_yield.move_away_frames = order.move_away_frames;
+        object.movement_yield.move_away_destination = order.move_away_destination.map(arr_to_vec3);
         object.locomotor_goal_type = match order.locomotor_goal_type {
             1 => crate::game_logic::LocoGoalType::PositionOnPath,
             2 => crate::game_logic::LocoGoalType::PositionExplicit,
@@ -920,6 +928,7 @@ mod typed_wire_tests {
             desired_speed: 1.0e-42,
             move_away_from_2: 3,
             move_away_frames: 40,
+            move_away_destination: Some([9., 3., 5.]),
         }
     }
 
@@ -1340,6 +1349,7 @@ mod tests {
             obj.movement_yield.move_away_from = Some(ObjectId(7));
             obj.movement_yield.move_away_from_2 = Some(ObjectId(3));
             obj.movement_yield.move_away_frames = 40;
+            obj.movement_yield.move_away_destination = Some(plant);
             obj.locomotor_goal_type = crate::game_logic::LocoGoalType::Angle;
             obj.locomotor_goal_angle = 1.25;
             obj.can_path_through_units = true;
@@ -1374,6 +1384,7 @@ mod tests {
         assert_eq!(loaded.movement_yield.move_away_from, Some(ObjectId(7)));
         assert_eq!(loaded.movement_yield.move_away_from_2, Some(ObjectId(3)));
         assert_eq!(loaded.movement_yield.move_away_frames, 40);
+        assert_eq!(loaded.movement_yield.move_away_destination, Some(plant));
         assert_eq!(
             loaded.locomotor_goal_type,
             crate::game_logic::LocoGoalType::Angle
