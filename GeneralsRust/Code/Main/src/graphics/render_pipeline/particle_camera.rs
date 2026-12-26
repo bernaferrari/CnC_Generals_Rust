@@ -174,8 +174,10 @@ impl NativeParticleFrame {
         lag: f32,
         wind: glam::Vec2,
     ) {
+        // The sprites of the great bombs are gone at every detail level, so
+        // the clouds that stand for them must be there at every level too.
+        self.scene.weigh_bursts(charges);
         if self.enhance_scene {
-            self.scene.weigh_bursts(charges);
             self.scene.add_wakes(wakes, tick as f32 - lag, wind);
             self.scene.add_hull_smoke(hulls, tick, lag, wind);
         }

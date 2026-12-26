@@ -42,14 +42,9 @@ fn startup_movie_action(
     after_intro: bool,
     play_sizzle: bool,
     startup_sizzle_pending: bool,
-    low_res_movies: bool,
 ) -> Option<StartupMovieAction> {
     if play_intro {
-        return Some(StartupMovieAction::PlayLogo(if low_res_movies {
-            "EALogoMovie640"
-        } else {
-            "EALogoMovie"
-        }));
+        return Some(StartupMovieAction::PlayLogo("EALogoMovie"));
     }
 
     if !after_intro {
@@ -57,11 +52,7 @@ fn startup_movie_action(
     }
 
     if startup_sizzle_pending && play_sizzle {
-        return Some(StartupMovieAction::PlaySizzle(if low_res_movies {
-            "Sizzle640"
-        } else {
-            "Sizzle"
-        }));
+        return Some(StartupMovieAction::PlaySizzle("Sizzle"));
     }
 
     Some(StartupMovieAction::FinalizeStartup)

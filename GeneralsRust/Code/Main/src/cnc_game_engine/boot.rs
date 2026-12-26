@@ -157,3 +157,25 @@ fn movie_install_root_uses_the_receiving_zero_hour_archive() {
     assert_eq!(movie_install_root("Mods/Video.big"), None);
     assert_eq!(movie_install_root("INIZH.big"), None);
 }
+
+/// The best chip in this machine, which is also the one the renderer asks for.
+/// `None` where nobody may look, as in a browser.
+fn graphics_chip() -> Option<game_engine::common::game_lod::GraphicsChip> {
+    #[cfg(target_arch = "wasm32")]
+    return None;
+    #[cfg(not(target_arch = "wasm32"))]
+    ww3d_engine::enumerate_adapters(wgpu::Backends::PRIMARY).iter().map(chip_class).max()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn chip_class(adapter: &wgpu::AdapterInfo) -> game_engine::common::game_lod::GraphicsChip {
+    use game_engine::common::game_lod::GraphicsChip;
+    match adapter.device_type {
+        wgpu::DeviceType::DiscreteGpu => GraphicsChip::Fast,
+        wgpu::DeviceType::Cpu => GraphicsChip::Software,
+        // Apple's chips share their memory, but not the weakness that
+        // usually comes with it.
+        _ if adapter.name.starts_with("Apple") => GraphicsChip::Fast,
+        _ => GraphicsChip::Shared,
+    }
+}

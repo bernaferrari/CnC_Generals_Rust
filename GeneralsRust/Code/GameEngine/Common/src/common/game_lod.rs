@@ -1,10 +1,9 @@
 // game_lod.rs - Game Level of Detail system
 // Loads GameLOD.ini and exposes dynamic LOD parameters used by gameplay systems.
 
-use std::fs;
 use crate::common::ini::ini_game_data::{GlobalData, get_global_data};
 use crate::common::ini::ini_game_lod::{
-    ChipsetType, CpuType, DynamicGameLODLevel, StaticGameLODInfo, StaticGameLODLevel,
+    DynamicGameLODLevel, StaticGameLODInfo, StaticGameLODLevel,
     get_game_lod_manager, get_game_lod_manager_mut, set_dynamic_lod_level,
 };
 use crate::common::ini::{INI, INILoadType};
@@ -68,9 +67,6 @@ fn sync_writable_shadow_decals(use_volumes: bool, use_decals: bool) {
     }
 }
 
-const MINIMUM_MEMORY_BYTES: u64 = 256 * 1024 * 1024;
-const PROFILE_ERROR_LIMIT: f32 = 0.94;
-
 /// LOD levels
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LodLevel {
@@ -132,64 +128,6 @@ fn canonical_static_lod_name(value: &str) -> Option<&'static str> {
         "unknown" => Some("Unknown"),
         _ => None,
     }
-}
-
-#[cfg(unix)]
-fn detected_physical_memory_bytes() -> Option<u64> {
-    // SAFETY: sysconf(_SC_PHYS_PAGES) is a thread-safe libc query taking
-    // no pointers.
-    let pages = unsafe { libc::sysconf(libc::_SC_PHYS_PAGES) };
-    // SAFETY: sysconf(_SC_PAGE_SIZE) is a thread-safe libc query taking
-    // no pointers.
-    let page_size = unsafe { libc::sysconf(libc::_SC_PAGE_SIZE) };
-    if pages <= 0 || page_size <= 0 {
-        return None;
-    }
-    Some((pages as u64).saturating_mul(page_size as u64))
-}
-
-#[cfg(not(unix))]
-fn detected_physical_memory_bytes() -> Option<u64> {
-    None
-}
-
-#[cfg(target_os = "linux")]
-fn detected_cpu_frequency_mhz() -> Option<i32> {
-    let contents = fs::read_to_string("/proc/cpuinfo").ok()?;
-    contents.lines().find_map(|line| {
-        let (key, value) = line.split_once(':')?;
-        if !key.trim().eq_ignore_ascii_case("cpu mhz") {
-            return None;
-        }
-        value.trim().parse::<f32>().ok().map(|mhz| mhz as i32)
-    })
-}
-
-#[cfg(target_os = "macos")]
-fn detected_cpu_frequency_mhz() -> Option<i32> {
-    let mut freq_hz: u64 = 0;
-    let mut len = std::mem::size_of::<u64>();
-    let name = b"hw.cpufrequency\0";
-    // SAFETY: sysctlbyname with a static NUL-terminated name, an output
-    // buffer sized by `len`, and null oldp/newp arguments.
-    let result = unsafe {
-        libc::sysctlbyname(
-            name.as_ptr() as *const libc::c_char,
-            (&mut freq_hz as *mut u64).cast(),
-            &mut len,
-            std::ptr::null_mut(),
-            0,
-        )
-    };
-    if result != 0 || freq_hz == 0 {
-        return None;
-    }
-    Some((freq_hz / 1_000_000) as i32)
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn detected_cpu_frequency_mhz() -> Option<i32> {
-    None
 }
 
 pub fn set_dynamic_lod(name: &str) {
@@ -322,19 +260,7 @@ fn apply_static_lod_level(
     }
 
     let lod_info = get_game_lod_manager().static_game_lod_info[index].clone();
-    // Lazy recommendation can now write this manager's ideal field. End the
-    // preset read before invoking it; callbacks likewise retain no guard.
-    let requested_texture_reduction = if level == StaticGameLODLevel::Custom {
-        lod_info.texture_reduction
-    } else {
-        recommended_texture_reduction(level)
-    };
-
-    let requested_trees = if level == StaticGameLODLevel::Custom {
-        lod_info.use_trees
-    } else {
-        did_mem_pass()
-    };
+    let requested_trees = level != StaticGameLODLevel::Custom || lod_info.use_trees;
 
     let Some(global_data) = get_global_data() else {
         return None;
@@ -346,6 +272,7 @@ fn apply_static_lod_level(
     let prev_soft_water = global.show_soft_water_edge;
 
     let prev_texture = global.texture_reduction_factor;
+    let requested_texture_reduction = lod_info.texture_reduction;
 
     global.max_particle_count = lod_info.max_particle_count;
     global.use_shadow_volumes = lod_info.use_shadow_volumes;
@@ -365,9 +292,6 @@ fn apply_static_lod_level(
     global.enable_dynamic_lod = lod_info.enable_dynamic_lod;
     global.use_fps_limit = lod_info.use_fps_limit;
     global.use_trees = requested_trees;
-    if !did_mem_pass() || is_really_low_mhz() {
-        global.shell_map_on = false;
-    }
     drop(global);
     sync_writable_shadow_decals(lod_info.use_shadow_volumes, lod_info.use_shadow_decals);
 
@@ -403,29 +327,6 @@ fn apply_static_lod_level(
         }
     }
     Some(())
-}
-
-fn recommended_texture_reduction(requested_level: StaticGameLODLevel) -> i32 {
-    if get_ideal_static_lod().eq_ignore_ascii_case("Unknown") {
-        let _ = find_static_lod_level();
-    }
-    if !did_mem_pass() {
-        return get_game_lod_manager().static_game_lod_info
-            [StaticGameLODLevel::Low.to_index().unwrap_or(0)]
-        .texture_reduction;
-    }
-
-    let ideal_level = canonical_static_lod_name(&get_ideal_static_lod())
-        .and_then(StaticGameLODLevel::from_str)
-        .filter(|level| {
-            matches!(
-                level,
-                StaticGameLODLevel::Low | StaticGameLODLevel::Medium | StaticGameLODLevel::High
-            )
-        })
-        .unwrap_or(requested_level);
-
-    get_game_lod_manager().static_game_lod_info[ideal_level.to_index().unwrap_or(0)].texture_reduction
 }
 
 /// Mirrors C++ `GameLODManager::refreshCustomStaticLODLevel`.
@@ -496,166 +397,73 @@ pub fn get_ideal_static_lod() -> String {
         .to_owned()
 }
 
-/// Matches C++ GameLODManager::didMemPass.
-///
-/// C++ sets this during GameLODManager::init when detected physical memory is
-/// within PROFILE_ERROR_LIMIT of 256 MB. Rust falls back to passing when memory
-/// detection is unavailable so low-level load-screen code does not trigger
-/// graphics/display probing.
-pub fn did_mem_pass() -> bool {
-    if let Some(value) = get_game_lod_manager().mem_passed_override {
-        return value;
-    }
-
-    detected_physical_memory_bytes()
-        .map(|total_bytes| {
-            (total_bytes as f32 / MINIMUM_MEMORY_BYTES as f32) >= PROFILE_ERROR_LIMIT
-        })
-        .unwrap_or(true)
+/// What draws the picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum GraphicsChip {
+    /// The processor pretends to be one.
+    Software,
+    /// A small chip that borrows the processor's memory.
+    Shared,
+    /// A graphics card, or an Apple chip.
+    Fast,
 }
 
-pub fn is_really_low_mhz() -> bool {
-    let cpu_freq_mhz = get_game_lod_manager()
-        .cpu_freq_mhz_override
-        .or_else(detected_cpu_frequency_mhz);
-    let Some(cpu_freq_mhz) = cpu_freq_mhz else {
-        return false;
-    };
-
-    cpu_freq_mhz < get_game_lod_manager().really_low_mhz
-}
-
-#[doc(hidden)]
-pub fn set_mem_passed_override_for_tests(value: Option<bool>) {
-    get_game_lod_manager_mut().mem_passed_override = value;
-}
-
-#[doc(hidden)]
-pub fn set_cpu_freq_mhz_override_for_tests(value: Option<i32>) {
-    get_game_lod_manager_mut().cpu_freq_mhz_override = value;
-}
-
-#[doc(hidden)]
-pub fn reset_static_lod_state_for_tests() {
-    {
-        let mut manager = get_game_lod_manager_mut();
-        manager.skip_options_persist = true;
-        manager.set_current_static_lod_level(StaticGameLODLevel::Unknown);
-        manager.set_ideal_static_lod_level(StaticGameLODLevel::Unknown);
-        manager.mem_passed_override = None;
-        manager.cpu_freq_mhz_override = None;
-        manager.cpu_type_override = None;
-        manager.video_chip_override = None;
-        manager.ram_mb_override = None;
+/// The detail a machine starts with until its player chooses.
+fn suitable_detail(chip: Option<GraphicsChip>, cores: usize) -> StaticGameLODLevel {
+    match (chip, cores) {
+        (Some(GraphicsChip::Software), _) => StaticGameLODLevel::Low,
+        (Some(GraphicsChip::Fast), 4..) => StaticGameLODLevel::High,
+        (Some(GraphicsChip::Fast), _) | (_, 4..) => StaticGameLODLevel::Medium,
+        _ => StaticGameLODLevel::Low,
     }
 }
 
-fn probe_cpu_type() -> CpuType {
-    if let Some(value) = get_game_lod_manager().cpu_type_override {
-        return value;
-    }
-    // Presets only name P3/P4/K7. Modern hardware is treated as P4 so the
-    // HIGH walk can match; unknown XX never equals a preset (C++ remaps via bench).
-    CpuType::P4
+fn recommend_detail(chip: Option<GraphicsChip>) -> StaticGameLODLevel {
+    let cores = std::thread::available_parallelism().map_or(4, |cores| cores.get());
+    let level = suitable_detail(chip, cores);
+    get_game_lod_manager_mut().set_ideal_static_lod_level(level);
+    level
 }
 
-fn probe_video_chip() -> ChipsetType {
-    if let Some(value) = get_game_lod_manager().video_chip_override {
-        return value;
-    }
-    // C++ unknown video becomes TNT2. Modern wgpu/Metal is at least R300.
-    ChipsetType::Radeon9700
+/// The detail recommended for this machine. A recommendation is never written
+/// to the player's options: a better machine or a better guess counts at once.
+pub fn recommended_static_lod() -> String {
+    let known = get_game_lod_manager().get_ideal_static_lod_level();
+    let level = if known == StaticGameLODLevel::Unknown { recommend_detail(None) } else { known };
+    level.to_str().to_owned()
 }
 
-fn probe_ram_mb() -> i32 {
-    if let Some(value) = get_game_lod_manager().ram_mb_override {
-        return value;
-    }
-    detected_physical_memory_bytes()
-        .map(|bytes| (bytes / (1024 * 1024)) as i32)
-        .unwrap_or(256)
-}
-
-fn probe_cpu_mhz() -> i32 {
-    get_game_lod_manager()
-        .cpu_freq_mhz_override
-        .or_else(detected_cpu_frequency_mhz)
-        .unwrap_or(2000)
-}
-
-fn persist_recommended_static_lod(ideal: &str, also_static: bool) {
-    if get_game_lod_manager().skip_options_persist {
+/// Earlier versions wrote their own guess, nearly always Low, as if the player
+/// had chosen it. Take that guess back once; a real choice stays.
+fn forget_guessed_detail(prefs: &mut UserPreferences) {
+    let Some(guess) = prefs.remove("IdealStaticGameLOD") else {
         return;
-    }
-    let mut prefs = UserPreferences::new();
-    let _ = prefs.load("Options.ini");
-    prefs.set_string("IdealStaticGameLOD", ideal.to_string());
-    if also_static {
-        prefs.set_string("StaticGameLOD", ideal.to_string());
+    };
+    if prefs.get_string("StaticGameLOD").is_some_and(|level| level.eq_ignore_ascii_case(&guess)) {
+        prefs.remove("StaticGameLOD");
     }
     let _ = prefs.write();
 }
 
-/// C++ `GameLODManager::findStaticLODLevel`.
-///
-/// First run (ideal still Unknown) walks GameLODPresets.ini against
-/// CPU/MHz/video/RAM (`PROFILE_ERROR_LIMIT` 0.94), writes
-/// `IdealStaticGameLOD`, and writes `StaticGameLOD` when current is Unknown.
-pub fn find_static_lod_level() -> String {
-    let current_ideal = get_ideal_static_lod();
-    if !current_ideal.eq_ignore_ascii_case("Unknown") {
-        return current_ideal;
-    }
-
-    let matched = get_game_lod_manager().match_static_lod_presets(
-        probe_cpu_type(),
-        probe_cpu_mhz(),
-        probe_video_chip(),
-        probe_ram_mb(),
-    );
-    let name = matched.to_str();
-    set_ideal_static_lod_from_string(name);
-
-    let current_unknown =
-        get_game_lod_manager().get_static_lod_level() == StaticGameLODLevel::Unknown;
-    persist_recommended_static_lod(name, current_unknown);
-    name.to_string()
+#[doc(hidden)]
+pub fn reset_static_lod_state_for_tests() {
+    let mut manager = get_game_lod_manager_mut();
+    manager.set_current_static_lod_level(StaticGameLODLevel::Unknown);
+    manager.set_ideal_static_lod_level(StaticGameLODLevel::Unknown);
 }
 
-/// C++ W3DDisplay::init / Options first-open: if static LOD is still
-/// UNKNOWN, apply `findStaticLODLevel()`.
+/// Give a machine without a chosen level its recommended one.
 pub fn ensure_static_lod_applied() {
     let unknown = get_game_lod_manager().get_static_lod_level() == StaticGameLODLevel::Unknown;
     if unknown {
-        let level = find_static_lod_level();
+        let level = recommended_static_lod();
         set_static_lod_from_string(&level);
     }
 }
 
-#[doc(hidden)]
-pub fn set_hardware_overrides_for_tests(
-    cpu: Option<CpuType>,
-    mhz: Option<i32>,
-    video: Option<ChipsetType>,
-    ram_mb: Option<i32>,
-) {
-    let mut manager = get_game_lod_manager_mut();
-    manager.cpu_type_override = cpu;
-    manager.cpu_freq_mhz_override = mhz;
-    manager.video_chip_override = video;
-    manager.ram_mb_override = ram_mb;
-}
-
-pub fn prefers_low_res_movies() -> bool {
-    // C++ ScoreScreen: !didMemPass() || findStaticLODLevel()==LOW || getStatic==LOW
-    !did_mem_pass()
-        || matches!(find_static_lod_level().as_str(), "Low")
-        || matches!(get_static_lod().as_str(), "Low")
-}
-
-/// C++ `GameLODManager::init`: load GameLOD.ini, GameLODPresets.ini, snapshot
-/// Custom from GlobalData, apply OptionPreferences, then setStaticLODLevel.
-pub fn load_game_lod_ini_presets_and_options() {
+/// Load GameLOD.ini and the player's options and apply the chosen detail. Only
+/// a player who never chose has `graphics` looked at.
+pub fn load_game_lod_ini_and_options(graphics: impl FnOnce() -> Option<GraphicsChip>) {
     let services = crate::common::common_services::common_services();
     {
         let mut loaded = services
@@ -672,23 +480,17 @@ pub fn load_game_lod_ini_presets_and_options() {
     crate::common::ini::ini_game_lod::init_game_lod_manager();
 
     let mut ini = INI::new();
-    for virtual_path in ["Data/INI/GameLOD.ini", "Data/INI/GameLODPresets.ini"] {
-        if let Some(path) =
-            crate::common::system::install_layout::resolve_data_ini_file(virtual_path)
-        {
-            if let Err(err) = ini.load(&path, INILoadType::Overwrite) {
-                eprintln!("Failed to load GameLOD INI '{}': {err}", path.display());
-            }
-        }
+    if let Some(path) = crate::common::system::install_layout::resolve_data_ini_file("Data/INI/GameLOD.ini")
+        && let Err(err) = ini.load(&path, INILoadType::Overwrite)
+    {
+        eprintln!("Failed to load GameLOD INI '{}': {err}", path.display());
     }
 
     refresh_custom_static_lod_level(true);
 
     let mut prefs = UserPreferences::new();
     let _ = prefs.load("Options.ini");
-    if let Some(ideal) = prefs.get_string("IdealStaticGameLOD").cloned() {
-        set_ideal_static_lod_from_string(&ideal);
-    }
+    forget_guessed_detail(&mut prefs);
     let user_detail = prefs
         .get_string("StaticGameLOD")
         .cloned()
@@ -749,6 +551,7 @@ pub fn load_game_lod_ini_presets_and_options() {
     }
 
     if user_detail.eq_ignore_ascii_case("Unknown") {
+        recommend_detail(graphics());
         ensure_static_lod_applied();
     } else {
         set_static_lod_from_string(&user_detail);

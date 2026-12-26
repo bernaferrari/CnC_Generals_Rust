@@ -639,7 +639,7 @@ impl OptionsMenu {
             &game_engine::common::game_lod::get_static_lod(),
         );
         let detail_name = if detail_name.eq_ignore_ascii_case("Unknown") {
-            game_engine::common::game_lod::find_static_lod_level()
+            game_engine::common::game_lod::recommended_static_lod()
         } else {
             detail_name
         };
@@ -770,7 +770,7 @@ impl OptionsMenu {
     }
 
     pub fn recommended_detail() -> usize {
-        Self::detail_index_from_name(&game_engine::common::game_lod::find_static_lod_level())
+        Self::detail_index_from_name(&game_engine::common::game_lod::recommended_static_lod())
     }
 
     pub(super) fn populate_controls_with_camera_input(
@@ -1142,7 +1142,7 @@ impl OptionsMenu {
         );
         Self::set_checkbox(self.check_props_id, true, receiving_manager, effects);
         if self.projected_window.is_some() || !Self::in_active_match(effects) {
-            let recommended = game_engine::common::game_lod::find_static_lod_level();
+            let recommended = game_engine::common::game_lod::recommended_static_lod();
             Self::set_combo_selected(
                 self.combo_detail_id,
                 Self::detail_index_from_name(&recommended),
@@ -1642,7 +1642,6 @@ impl OptionsMenu {
         } else {
             game_engine::common::game_lod::set_static_lod_from_string(detail_name);
         }
-        game_engine::common::game_lod::set_ideal_static_lod_from_string(detail_name);
 
         let volumes = SystemAudioVolumes {
             music: music_volume as f32 / 100.0,

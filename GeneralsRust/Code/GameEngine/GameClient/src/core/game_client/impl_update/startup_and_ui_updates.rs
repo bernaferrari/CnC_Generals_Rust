@@ -141,52 +141,6 @@ impl GameClient {
         })
     }
 
-    fn show_low_memory_legal_page(
-        &mut self,
-        display: &mut GraphicsDisplay,
-    ) -> GameClientResult<()> {
-        let Some((layout, _info)) = self.with_window_event_effects(None, |effects| {
-            effects.with_manager(|manager, effects| {
-                manager
-                    .create_layout_with_windows("Menus/LegalPage.wnd", effects)
-                    .ok()
-            })
-        }) else {
-            return Ok(());
-        };
-
-        self.window_manager_owner.with_manager(|manager| {
-            let mut layout_mut = layout.borrow_mut();
-            layout_mut.hide(manager, false);
-            layout_mut.bring_forward(manager);
-        });
-
-        let begin = Instant::now();
-        while begin.elapsed() < Duration::from_millis(4000) {
-            self.with_window_event_effects(None, |effects| {
-                effects.with_manager(|manager, effects| manager.update(effects))
-            });
-            display.draw_owned(
-                self.script_display.fx_mut(),
-                self.ui_renderer.as_mut(),
-                Some(&self.window_manager_owner),
-                self.subsystem_manager.in_game_ui.as_ref(),
-                self.frame,
-                &mut self.drawable_manager,
-                &mut self.render_bridge,
-                &self.drawables.fx,
-                &self.drawables.projected_decals.manager,
-&mut self.client_random,
-            )?;
-            thread::sleep(Duration::from_millis(100));
-        }
-
-        self.with_window_event_effects(None, |effects| {
-            effects.with_manager(|manager, effects| manager.destroy_layout(&layout, effects))
-        });
-        Ok(())
-    }
-
     fn finish_unavailable_startup_movies(&mut self) -> GameClientResult<()> {
         let Some(global_data) = get_global_data() else {
             return Ok(());
@@ -220,13 +174,11 @@ impl GameClient {
         }
 
         let mut global = global_data.write();
-        let low_res_movies = prefers_low_res_movies();
         let Some(action) = startup_movie_action(
             global.play_intro,
             global.after_intro,
             global.play_sizzle,
             self.startup_sizzle_pending,
-            low_res_movies,
         ) else {
             return Ok(());
         };
@@ -261,9 +213,6 @@ impl GameClient {
                 global.allow_exit_out_of_movies = true;
                 global.after_intro = false;
                 drop(global);
-                if low_res_movies && !self.host_presents_startup() {
-                    self.show_low_memory_legal_page(&mut display)?;
-                }
                 drop(display);
                 self.activate_shell_after_startup()?;
             }

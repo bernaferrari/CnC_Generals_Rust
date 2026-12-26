@@ -147,7 +147,7 @@ fn load_screen_init_context_default_preserves_single_local_slot() {
             local_general_portrait: None,
             local_load_screen_music: String::new(),
             local_team_number: 4,
-            shell_game_did_mem_pass: true,
+            show_legal_page: true,
             map_name: None,
             start_positions: Vec::new(),
             slots: Vec::new(),
@@ -305,41 +305,6 @@ fn game_info_context_hides_map_when_local_slot_is_missing_like_cpp() {
         assert_eq!(game_info.get_local_slot_num(), -1);
         assert_eq!(context.local_player_name, "Host");
         assert_eq!(context.map_name, None);
-    });
-}
-
-#[test]
-fn game_info_context_uses_game_lod_mem_pass_for_shell_intro_gate() {
-    crate::test_support::ensure_ambient_host();
-    let mut fixture = LoadScreenFixture::new();
-    fixture.with_runtime(|runtime, presentation_pump, audio_trace| {
-        let operation_windows = runtime.windows.clone();
-
-        game_engine::common::game_lod::set_mem_passed_override_for_tests(Some(false));
-
-        let mut game_info = SkirmishLobby::default();
-        game_info.set_in_game();
-        game_info.set_local_ip(0x7F00_0001);
-
-        let mut local = LobbySlot::default();
-        local.set_state(SlotState::Player, "Local".to_string(), 0x7F00_0001);
-        local.set_player_template(-1);
-        *game_info.get_slot_mut(0).unwrap() = local;
-
-        let context = load_screen_init_context_from_lobby(
-            &game_info,
-            runtime.effects.challenge_generals(),
-        );
-        assert!(!context.shell_game_did_mem_pass);
-
-        game_engine::common::game_lod::set_mem_passed_override_for_tests(Some(true));
-        let context = load_screen_init_context_from_lobby(
-            &game_info,
-            runtime.effects.challenge_generals(),
-        );
-        assert!(context.shell_game_did_mem_pass);
-
-        game_engine::common::game_lod::set_mem_passed_override_for_tests(None);
     });
 }
 

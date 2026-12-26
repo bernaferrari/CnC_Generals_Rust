@@ -83,10 +83,12 @@ impl KindOfSet {
         Self { bits: 0 }
     }
 
+    #[inline(always)]
     const fn bit(kind: KindOf) -> u128 {
         1u128 << (kind as u8)
     }
 
+    #[inline]
     pub fn contains<Q: Borrow<KindOf>>(&self, kind: &Q) -> bool {
         self.bits & Self::bit(*kind.borrow()) != 0
     }
@@ -114,6 +116,7 @@ impl KindOfSet {
     }
 
     /// Raw membership bits, indexed by host `KindOf` discriminant.
+    #[inline]
     pub const fn bits(&self) -> u128 {
         self.bits
     }

@@ -114,6 +114,11 @@ impl ParticleRenderFrame {
     /// Size this frame's bursts by the weapons that caused them.
     pub fn weigh_bursts(&mut self, charges: &[Charge]) {
         burst::weigh(&mut self.bursts, charges);
+        // The flame front has eaten the fuel.
+        let bursts = &self.bursts;
+        self.fields.retain(|f| f.taint != field::Taint::Fuel || !bursts.iter().any(|b| {
+            b.kind == BurstKind::Great && b.at.distance_squared(f.at) < f.radius.max(b.size).powi(2)
+        }));
     }
 
     /// Smoke from damaged machines joins the shared medium.

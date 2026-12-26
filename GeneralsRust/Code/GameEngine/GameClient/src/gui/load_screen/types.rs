@@ -79,7 +79,7 @@ pub struct LoadScreenInitContext {
     pub local_general_portrait: Option<String>,
     pub local_load_screen_music: String,
     pub local_team_number: i32,
-    pub shell_game_did_mem_pass: bool,
+    pub show_legal_page: bool,
     pub map_name: Option<String>,
     pub start_positions: Vec<Option<usize>>,
     pub slots: Vec<LoadScreenSlotInitContext>,
@@ -102,7 +102,6 @@ pub struct LoadScreenSlotInitContext {
 enum LoadScreenPreludeState {
     NotRequired,
     Movie,
-    VoiceDelay,
     Complete,
     Failed,
     Skipped,
@@ -185,8 +184,6 @@ struct SinglePlayerLoadScreenState {
     current_objective_line_character: usize,
     finished_objective_text: bool,
     prelude_state: LoadScreenPreludeState,
-    prelude_deadline: Option<Instant>,
-    prelude_duration: Duration,
     movie_prelude_active: bool,
     movie_label: String,
     briefing_voice_played: bool,
@@ -333,8 +330,6 @@ struct ChallengeLoadScreenState {
     player: Option<ChallengePersonaText>,
     opponent: Option<ChallengePersonaText>,
     prelude_state: LoadScreenPreludeState,
-    prelude_deadline: Option<Instant>,
-    prelude_duration: Duration,
     background_movie_label: String,
     high_spec_prelude_active: bool,
     current_frame: i32,
@@ -397,7 +392,7 @@ impl Default for LoadScreenInitContext {
             // This field predates campaign preload support, but it is the
             // shared C++ GameLODManager::didMemPass result for every load
             // screen that needs the high-spec movie gate.
-            shell_game_did_mem_pass: game_engine::common::game_lod::did_mem_pass(),
+            show_legal_page: true,
             map_name: None,
             start_positions: Vec::new(),
             slots: Vec::new(),

@@ -345,6 +345,7 @@ impl PathfindingGrid {
         }
     }
 
+    #[inline]
     pub fn is_valid_pos(&self, pos: GridPos) -> bool {
         pos.x >= 0 && pos.x < self.width && pos.y >= 0 && pos.y < self.height
     }
@@ -353,6 +354,7 @@ impl PathfindingGrid {
         self.origin
     }
 
+    #[inline]
     pub fn world_to_grid(&self, world_pos: Vec3) -> GridPos {
         // C++ Pathfinder::worldToGrid REAL_TO_INT truncate-toward-zero
         // (AIPathfind.h:856-858, BaseType.h:213). Host ground plane is XZ.

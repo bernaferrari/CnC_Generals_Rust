@@ -220,11 +220,3 @@ fn current_challenge_movie_label(
     (!movie_label.is_empty()).then(|| movie_label.to_string())
 }
 
-fn current_challenge_voice_length(
-    campaign_manager: &crate::gui::campaign_manager::CampaignManager,
-) -> i32 {
-    campaign_manager
-        .get_current_mission()
-        .map(|mission| mission.voice_length)
-        .unwrap_or(0)
-}

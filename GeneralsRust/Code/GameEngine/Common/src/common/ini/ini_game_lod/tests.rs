@@ -85,29 +85,6 @@ fn test_particle_priority_matches_cpp_index_list() {
 }
 
 #[test]
-fn test_cpu_type_conversion() {
-    assert_eq!(CpuType::from_str("P3"), Some(CpuType::P3));
-    assert_eq!(CpuType::from_str("P4"), Some(CpuType::P4));
-    assert_eq!(CpuType::from_str("K7"), Some(CpuType::K7));
-    assert_eq!(CpuType::from_str("Invalid"), None);
-
-    assert_eq!(CpuType::P3.to_str(), "P3");
-    assert_eq!(CpuType::P4.to_str(), "P4");
-    assert_eq!(CpuType::K7.to_str(), "K7");
-}
-
-#[test]
-fn test_chipset_type_conversion() {
-    assert_eq!(ChipsetType::from_str("GF3"), Some(ChipsetType::GeForce3));
-    assert_eq!(ChipsetType::from_str("GF4"), Some(ChipsetType::GeForce4));
-    assert_eq!(ChipsetType::from_str("R300"), Some(ChipsetType::Radeon9700));
-    assert_eq!(ChipsetType::from_str("Invalid"), None);
-
-    assert_eq!(ChipsetType::GeForce3.to_str(), "GF3");
-    assert_eq!(ChipsetType::Radeon9700.to_str(), "R300");
-}
-
-#[test]
 fn test_static_lod_info_defaults() {
     let info = StaticGameLODInfo::default();
     assert_eq!(info.min_fps, 0);
@@ -206,40 +183,6 @@ fn test_game_lod_manager() {
 }
 
 #[test]
-fn test_add_lod_preset() {
-    let mut manager = GameLODManager::new();
-
-    // Add preset to Low level (index 0)
-    let preset = manager.new_lod_preset(0);
-    assert!(preset.is_some());
-
-    let preset = preset.unwrap();
-    preset.cpu_type = CpuType::P4;
-    preset.mhz = 1500;
-    preset.video_type = ChipsetType::GeForce3;
-    preset.memory = 128;
-
-    assert_eq!(manager.num_level_presets[0], 1);
-}
-
-#[test]
-fn test_add_bench_profile() {
-    let mut manager = GameLODManager::new();
-
-    let profile = manager.new_bench_profile();
-    assert!(profile.is_some());
-
-    let profile = profile.unwrap();
-    profile.cpu_type = CpuType::P4;
-    profile.mhz = 2189;
-    profile.int_bench_index = 6.108187;
-    profile.float_bench_index = 15.113676;
-    profile.mem_bench_index = 9.402223;
-
-    assert_eq!(manager.num_bench_profiles, 1);
-}
-
-#[test]
 fn test_skip_mask_zero_never_skips() {
     let mut manager = GameLODManager::new();
     assert_eq!(manager.dynamic_debris_skip_mask, 0);
@@ -334,16 +277,3 @@ fn retail_gamelod_ini_parses() {
     assert_eq!(manager.dynamic_game_lod_info[very_high].min_fps, 25);
 }
 
-#[test]
-fn bench_profile_reads_successive_header_tokens() {
-    let mut manager = GameLODManager::new();
-    parse_owned(
-        &mut manager,
-        "BenchProfile = P4 2189 6.1 15.1 9.4\n",
-        GameLODManager::parse_bench_profile,
-    )
-    .expect("bench profile header");
-    let profile = manager.bench_profiles[0].as_ref().expect("profile stored");
-    assert_eq!(profile.mhz, 2189);
-    assert!((profile.mem_bench_index - 9.4).abs() < 0.001);
-}

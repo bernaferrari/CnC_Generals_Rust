@@ -21,9 +21,7 @@ fn actual_options_apply_uses_own_path_then_cancel_does_not_commit_draft_scroll()
             game_engine::common::ini::ini_game_data::ensure_global_data()
                 .write()
                 .set_path_user_data(legacy_user_data.to_str().unwrap().to_string());
-            // C++ OptionsMenu populate probes TheGameLODManager->findStaticLODLevel()
-            // (OptionsMenu.cpp:763); the port writes IdealStaticGameLOD through the
-            // same UserDataDir adapter. Run that real probe inside the child.
+            // The menu shows the detail in force, chosen or recommended.
             #[cfg(feature = "game_client")]
             game_engine::common::game_lod::ensure_static_lod_applied();
             let a_path = directory.path().join("A.ini");
@@ -75,22 +73,6 @@ fn actual_options_apply_uses_own_path_then_cancel_does_not_commit_draft_scroll()
             assert!(
                 matches!(a.control_value("controls.scroll_speed"),Some(OptionValue::Float(value)) if *value==0.8)
             );
-            #[cfg(feature = "game_client")]
-            {
-                let legacy_options =
-                    std::fs::read_to_string(legacy_user_data.join("Options.ini")).unwrap();
-                assert!(
-                    legacy_options
-                        .lines()
-                        .any(|line| line.starts_with("IdealStaticGameLOD = ")),
-                    "actual LOD recommendation write must stay in the child temp directory"
-                );
-                assert!(
-                    legacy_options
-                        .lines()
-                        .any(|line| line.starts_with("StaticGameLOD = "))
-                );
-            }
         },
     );
 }

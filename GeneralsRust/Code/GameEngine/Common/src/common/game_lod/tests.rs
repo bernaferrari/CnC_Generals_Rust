@@ -9,27 +9,6 @@ fn isolated(name: &str, body: impl FnOnce()) {
 }
 
 #[test]
-fn static_lod_parser_tracks_current_and_ideal_low_detail() {
-    isolated(
-        "static_lod_parser_tracks_current_and_ideal_low_detail",
-        || {
-            reset_static_lod_state_for_tests();
-            crate::common::ini::ini_game_data::init_global_data();
-            set_static_lod_from_string("Medium");
-            set_ideal_static_lod_from_string("Medium");
-            assert!(!prefers_low_res_movies());
-
-            set_static_lod_from_string("Low");
-            assert!(prefers_low_res_movies());
-
-            set_static_lod_from_string("High");
-            set_ideal_static_lod_from_string("Low");
-            assert!(prefers_low_res_movies());
-        },
-    );
-}
-
-#[test]
 fn session_static_lod_reports_only_real_applications_and_reapplies_custom() {
     isolated(
         "session_static_lod_reports_only_real_applications_and_reapplies_custom",
@@ -204,47 +183,6 @@ fn custom_static_lod_snapshots_current_global_settings_before_apply() {
 }
 
 #[test]
-fn non_custom_static_lod_uses_cpp_memory_recommended_texture_reduction() {
-    isolated(
-        "non_custom_static_lod_uses_cpp_memory_recommended_texture_reduction",
-        || {
-            reset_static_lod_state_for_tests();
-            crate::common::ini::ini_game_data::init_global_data();
-            let global_data = get_global_data().expect("global data initialized");
-
-            {
-                let mut manager = get_game_lod_manager_mut();
-                let low_index = StaticGameLODLevel::Low.to_index().unwrap();
-                let high_index = StaticGameLODLevel::High.to_index().unwrap();
-                manager.static_game_lod_info[low_index].texture_reduction = 3;
-                manager.static_game_lod_info[high_index].texture_reduction = 0;
-                manager.static_game_lod_info[high_index].use_trees = true;
-            }
-
-            {
-                let mut global = global_data.write();
-                global.texture_reduction_factor = 0;
-                global.use_trees = true;
-                global.shell_map_on = true;
-            }
-
-            set_ideal_static_lod_from_string("Unknown");
-            set_mem_passed_override_for_tests(Some(false));
-            set_static_lod_from_string("High");
-
-            {
-                let global = global_data.read();
-                assert_eq!(global.texture_reduction_factor, 3);
-                assert!(!global.use_trees);
-                assert!(!global.shell_map_on);
-            }
-
-            set_mem_passed_override_for_tests(None);
-        },
-    );
-}
-
-#[test]
 fn repeated_non_custom_static_lod_does_not_reapply_cpp_current_level() {
     isolated(
         "repeated_non_custom_static_lod_does_not_reapply_cpp_current_level",
@@ -263,9 +201,6 @@ fn repeated_non_custom_static_lod_does_not_reapply_cpp_current_level() {
                 let mut global = global_data.write();
                 global.max_particle_count = 111;
             }
-
-            set_mem_passed_override_for_tests(Some(true));
-            set_cpu_freq_mhz_override_for_tests(Some(1000));
             set_static_lod_from_string("High");
             assert_eq!(global_data.read().max_particle_count, 222);
 
@@ -276,98 +211,8 @@ fn repeated_non_custom_static_lod_does_not_reapply_cpp_current_level() {
             global_data.write().max_particle_count = 444;
             set_static_lod_from_string("Custom");
             assert_eq!(global_data.read().max_particle_count, 444);
-
-            set_mem_passed_override_for_tests(None);
-            set_cpu_freq_mhz_override_for_tests(None);
         },
     );
-}
-
-#[test]
-fn really_low_mhz_disables_shell_map_even_when_memory_passes() {
-    isolated(
-        "really_low_mhz_disables_shell_map_even_when_memory_passes",
-        || {
-            reset_static_lod_state_for_tests();
-            crate::common::ini::ini_game_data::init_global_data();
-            let global_data = get_global_data().expect("global data initialized");
-
-            {
-                let mut manager = get_game_lod_manager_mut();
-                manager.set_really_low_mhz(400);
-            }
-
-            {
-                let mut global = global_data.write();
-                global.shell_map_on = true;
-            }
-
-            set_mem_passed_override_for_tests(Some(true));
-            set_cpu_freq_mhz_override_for_tests(Some(399));
-            set_static_lod_from_string("High");
-
-            assert!(!global_data.read().shell_map_on);
-
-            set_mem_passed_override_for_tests(None);
-            set_cpu_freq_mhz_override_for_tests(None);
-        },
-    );
-}
-
-#[test]
-fn did_mem_pass_uses_override_for_cpp_load_screen_gate() {
-    isolated(
-        "did_mem_pass_uses_override_for_cpp_load_screen_gate",
-        || {
-            set_mem_passed_override_for_tests(Some(false));
-            assert!(!did_mem_pass());
-
-            set_mem_passed_override_for_tests(Some(true));
-            assert!(did_mem_pass());
-
-            set_mem_passed_override_for_tests(None);
-        },
-    );
-}
-
-#[test]
-fn find_static_lod_level_walks_presets_high_to_low() {
-    isolated("find_static_lod_level_walks_presets_high_to_low", || {
-        reset_static_lod_state_for_tests();
-        {
-            let mut manager = get_game_lod_manager_mut();
-            manager.init();
-            let high = manager.new_lod_preset(2).expect("high preset");
-            high.cpu_type = CpuType::P4;
-            high.mhz = 1500;
-            high.video_type = ChipsetType::GeForce4;
-            high.memory = 256;
-            let low = manager.new_lod_preset(0).expect("low preset");
-            low.cpu_type = CpuType::P3;
-            low.mhz = 800;
-            low.video_type = ChipsetType::TNT2;
-            low.memory = 128;
-        }
-
-        set_hardware_overrides_for_tests(
-            Some(CpuType::P4),
-            Some(2000),
-            Some(ChipsetType::Radeon9700),
-            Some(1024),
-        );
-        assert_eq!(find_static_lod_level(), "High");
-
-        reset_static_lod_state_for_tests();
-        set_hardware_overrides_for_tests(
-            Some(CpuType::P3),
-            Some(850),
-            Some(ChipsetType::TNT2),
-            Some(128),
-        );
-        assert_eq!(find_static_lod_level(), "Low");
-        set_hardware_overrides_for_tests(None, None, None, None);
-        get_game_lod_manager_mut().init();
-    });
 }
 
 #[test]
@@ -384,4 +229,19 @@ fn get_slow_death_scale_reads_live_dynamic_lod() {
         assert!((get_slow_death_scale() - 0.25).abs() < f32::EPSILON);
         set_dynamic_lod_from_string("High");
     });
+}
+
+#[test]
+fn detail_follows_the_graphics_chip() {
+    use GraphicsChip::{Fast, Shared, Software};
+    for (chip, cores, level) in [
+        (Some(Fast), 8, StaticGameLODLevel::High),
+        (Some(Fast), 2, StaticGameLODLevel::Medium),
+        (Some(Shared), 8, StaticGameLODLevel::Medium),
+        (Some(Shared), 2, StaticGameLODLevel::Low),
+        (None, 8, StaticGameLODLevel::Medium),
+        (Some(Software), 64, StaticGameLODLevel::Low),
+    ] {
+        assert_eq!(suitable_detail(chip, cores), level, "{chip:?} {cores}");
+    }
 }

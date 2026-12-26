@@ -12,6 +12,8 @@ pub(super) enum Taint {
     Anthrax,
     Gamma,
     Radiation,
+    /// Fuel a great bomb sprays out before it lights it.
+    Fuel,
 }
 
 /// One bank, Z up.
@@ -42,6 +44,7 @@ impl Taint {
             Self::Anthrax => c([0.34, 0.54, 0.10], [0.62, 0.84, 0.30]),
             Self::Gamma => c([0.50, 0.58, 0.08], [0.80, 0.88, 0.30]),
             Self::Radiation => c([0.44, 0.54, 0.50], [0.66, 0.80, 0.76]),
+            Self::Fuel => c([0.74, 0.70, 0.62], [0.90, 0.88, 0.84]),
         }
     }
 
@@ -51,6 +54,7 @@ impl Taint {
             Self::Anthrax => Vec3::new(0.60, 1., 0.22),
             Self::Gamma => Vec3::new(0.85, 0.35, 1.),
             Self::Radiation => Vec3::new(0.42, 1., 1.05),
+            Self::Fuel => Vec3::ZERO,
         }
     }
 }
@@ -59,6 +63,7 @@ impl Field {
     /// What one emitter still adds, if it marks tainted ground.
     pub(super) fn of(system: &ParticleSystem) -> Option<Self> {
         let name = system.template().name().to_ascii_lowercase();
+        if ["moab", "daisy", "aurorabomb"].iter().any(|w| name.contains(w)) && name.contains("gas") { return Self::fuel(system); }
         if !(name.contains("field") || name.contains("contamination") || name.contains("puddlecontinuous")) { return None; }
         let taint = Taint::of(&name)?;
         let info = system.info();
@@ -74,6 +79,18 @@ impl Field {
         }).sum::<f32>() * 3. / (radius * radius);
         let at = system.position();
         at.is_finite().then_some(Self { taint, at, radius, load })
+    }
+
+    /// Fuel flies out from the bomb, so the droplets say how far it has come.
+    fn fuel(system: &ParticleSystem) -> Option<Self> {
+        let at = system.position();
+        let (mut far, mut load) = (0f32, 0.);
+        for p in system.particles() {
+            far = far.max((p.position - at).truncate().length() + 0.5 * p.size);
+            load += 0.02;
+        }
+        let radius = far.clamp(8., 110.);
+        at.is_finite().then_some(Self { taint: Taint::Fuel, at, radius, load })
     }
 
     /// Pulses of one weapon land on the same spot and are one bank.
@@ -147,7 +164,7 @@ pub(super) fn motes(fields: &[Field], time: f32, wind: Vec2, pickup: &impl Fn(Ve
     let mut out = Vec::new();
     for field in fields {
         let strength = field.strength();
-        if strength < 0.1 { continue; }
+        if strength < 0.1 || field.taint == Taint::Fuel { continue; }
         let color = field.taint.mote();
         for i in 0..(4. + field.radius * 0.30).min(34.) as usize {
             let life = 2.4 + 2.2 * field.chance(i, 11);

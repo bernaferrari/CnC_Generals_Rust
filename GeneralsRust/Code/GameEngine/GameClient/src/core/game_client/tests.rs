@@ -742,21 +742,8 @@ use crate::message_stream::game_message::GameMessageType;
     fn test_startup_movie_action_prefers_logo_before_after_intro() {
         crate::test_support::ensure_ambient_host();
         assert_eq!(
-            startup_movie_action(true, true, true, true, false),
+            startup_movie_action(true, true, true, true),
             Some(StartupMovieAction::PlayLogo("EALogoMovie"))
-        );
-    }
-
-    #[test]
-    fn test_startup_movie_action_uses_low_res_variants() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(
-            startup_movie_action(true, false, false, false, true),
-            Some(StartupMovieAction::PlayLogo("EALogoMovie640"))
-        );
-        assert_eq!(
-            startup_movie_action(false, true, true, true, true),
-            Some(StartupMovieAction::PlaySizzle("Sizzle640"))
         );
     }
 
@@ -764,11 +751,11 @@ use crate::message_stream::game_message::GameMessageType;
     fn test_startup_movie_action_only_plays_sizzle_when_pending() {
         crate::test_support::ensure_ambient_host();
         assert_eq!(
-            startup_movie_action(false, true, true, true, false),
+            startup_movie_action(false, true, true, true),
             Some(StartupMovieAction::PlaySizzle("Sizzle"))
         );
         assert_eq!(
-            startup_movie_action(false, true, true, false, false),
+            startup_movie_action(false, true, true, false),
             Some(StartupMovieAction::FinalizeStartup)
         );
     }
@@ -776,7 +763,7 @@ use crate::message_stream::game_message::GameMessageType;
     #[test]
     fn test_startup_movie_action_ignores_sizzle_when_after_intro_is_clear() {
         crate::test_support::ensure_ambient_host();
-        assert_eq!(startup_movie_action(false, false, true, true, false), None);
+        assert_eq!(startup_movie_action(false, false, true, true), None);
     }
 
     #[test]

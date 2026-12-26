@@ -85,7 +85,6 @@ use crate::system::{
 };
 use crate::video_player::{VideoPlayerInterface as GlobalVideoPlayerInterface, get_video_player};
 use game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL;
-use game_engine::common::game_lod::prefers_low_res_movies;
 use game_engine::common::global_data as runtime_global_data;
 use game_engine::common::ini::ini_game_data::TimeOfDay as IniTimeOfDay;
 use game_engine::common::ini::{INI, INILoadType, get_global_data, get_global_language_read};

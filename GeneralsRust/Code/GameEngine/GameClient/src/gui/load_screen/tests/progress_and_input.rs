@@ -42,7 +42,7 @@ fn multiplayer_process_progress_uses_cpp_player_lookup_mapping() {
                 local_general_portrait: None,
                 local_load_screen_music: String::new(),
                 local_team_number: 0,
-                shell_game_did_mem_pass: true,
+                show_legal_page: true,
                 map_name: None,
                 start_positions: Vec::new(),
                 slots: vec![
@@ -123,7 +123,7 @@ fn multiplayer_update_without_lookup_does_not_fallback_to_slot_zero() {
                 local_general_portrait: None,
                 local_load_screen_music: String::new(),
                 local_team_number: 7,
-                shell_game_did_mem_pass: true,
+                show_legal_page: true,
                 map_name: None,
                 start_positions: Vec::new(),
                 slots: vec![load_screen_slot("Alice", "USA", 0, false, true)],

@@ -49,7 +49,9 @@ impl SceneOptions {
     fn saved(prefs: &UserPreferences) -> Self {
         // Classic options use the authored detail labels. A custom profile may
         // also contain independent overrides written by the native host.
-        let quality = match prefs.get_string("StaticGameLOD") {
+        // Without a choice the recommended detail of this machine counts.
+        let current = game_engine::common::game_lod::get_static_lod();
+        let quality = match prefs.get_string("StaticGameLOD").or(Some(&current)) {
             Some(lod) if lod.eq_ignore_ascii_case("low") => 0,
             Some(lod) if lod.eq_ignore_ascii_case("medium") => 1,
             Some(lod) if lod.eq_ignore_ascii_case("high") => 2,

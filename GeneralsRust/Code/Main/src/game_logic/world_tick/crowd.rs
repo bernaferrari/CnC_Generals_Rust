@@ -77,15 +77,24 @@ fn facing(o: &Object) -> Vec2 {
     Vec2::new(turn.p_cos(), -turn.p_sin())
 }
 
-/// Time until a disc of `reach` at `p`, closing in with `v`, is touched.
-fn touch(p: Vec2, v: Vec2, reach: f32) -> f32 {
-    let c = p.length_squared() - reach * reach;
-    let b = p.dot(v);
-    if b <= 0. { return f32::INFINITY; }
-    if c <= 0. { return 0.; }
-    let a = v.length_squared();
-    let d = b * b - a * c;
-    if d <= 0. { f32::INFINITY } else { (b - d.sqrt()) / a }
+/// One number for each direction of the fan.
+type Lanes = [f32; LANES];
+
+/// Time until a disc of `reach` at `p`, closing in with `v`, is touched, kept
+/// where it is the first in its direction. Every direction at once and
+/// without a branch, so that the processor takes several in one stride.
+#[inline]
+fn touch(first: &mut Lanes, px: &Lanes, py: &Lanes, vx: &Lanes, vy: &Lanes, reach: f32) {
+    for i in 0..LANES {
+        let c = px[i] * px[i] + py[i] * py[i] - reach * reach;
+        let b = px[i] * vx[i] + py[i] * vy[i];
+        let a = vx[i] * vx[i] + vy[i] * vy[i];
+        let d = b * b - a * c;
+        let t = if d <= 0. { f32::INFINITY } else { (b - d.max(0.).sqrt()) / a };
+        let t = if c <= 0. { 0. } else { t };
+        let t = if b <= 0. { f32::INFINITY } else { t };
+        first[i] = if t < first[i] { t } else { first[i] };
+    }
 }
 
 impl Crowd {
@@ -198,7 +207,7 @@ impl GameLogic {
         let right = want.perp();
         let mut free = [look; LANES];
         let directions = crowd.fan.map(|(cos, sin, _)| want * cos + right * sin);
-        let velocities = directions.map(|dir| dir * pace);
+        let (dx, dy) = (directions.map(|dir| dir.x), directions.map(|dir| dir.y));
         // A man who has been stuck for a while squeezes past his own, or two
         // streams meeting in a narrow place would wait for each other for good.
         let wedged = me.man && self.fieldcraft.room.stalled(me.id, self.frame);
@@ -236,15 +245,19 @@ impl GameLogic {
             }) {
                 continue;
             }
-            for i in 0..LANES {
-                let dir = directions[i];
-                let v = velocities[i] - peer.going;
-                let mut t = f32::INFINITY;
+            let vx: Lanes = std::array::from_fn(|i| dx[i] * pace - peer.going.x);
+            let vy: Lanes = std::array::from_fn(|i| dy[i] * pace - peer.going.y);
+            let mut first = [f32::INFINITY; LANES];
+            for theirs in [peer.half, -peer.half].into_iter().take(if peer.man { 1 } else { 2 }) {
+                let disc = to + peer.axis * theirs;
                 for mine in [me.half, -me.half].into_iter().take(if me.man { 1 } else { 2 }) {
-                    for theirs in [peer.half, -peer.half].into_iter().take(if peer.man { 1 } else { 2 }) {
-                        t = t.min(touch(to + peer.axis * theirs - dir * mine, v, reach));
-                    }
+                    let px: Lanes = std::array::from_fn(|i| disc.x - dx[i] * mine);
+                    let py: Lanes = std::array::from_fn(|i| disc.y - dy[i] * mine);
+                    touch(&mut first, &px, &py, &vx, &vy, reach);
                 }
+            }
+            for i in 0..LANES {
+                let t = first[i];
                 // Own men get out from under the bow while the hull creeps on.
                 let way = if soft { (t * pace).max(0.2 * pace) } else { t * pace };
                 if way < patience { free[i] = free[i].min(way); }

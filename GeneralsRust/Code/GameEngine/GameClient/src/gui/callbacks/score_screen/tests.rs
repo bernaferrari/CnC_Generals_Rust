@@ -46,19 +46,17 @@ mod tests {
         let campaign = campaign_with_final_movie(true, "USACampaignVictory");
 
         assert_eq!(
-            final_victory_movie_to_queue(&campaign, false),
+            final_victory_movie_to_queue(&campaign),
             Some("USACampaignVictory".to_string())
         );
     }
 
     #[test]
-    fn final_victory_movie_respects_empty_and_low_res_cases() {
+    fn no_final_victory_movie_is_queued_without_one() {
         crate::test_support::ensure_ambient_host();
         let empty = campaign_with_final_movie(true, "");
-        let normal = campaign_with_final_movie(false, "ChinaCampaignVictory");
 
-        assert_eq!(final_victory_movie_to_queue(&empty, false), None);
-        assert_eq!(final_victory_movie_to_queue(&normal, true), None);
+        assert_eq!(final_victory_movie_to_queue(&empty), None);
     }
 
     #[test]

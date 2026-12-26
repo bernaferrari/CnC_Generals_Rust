@@ -1,7 +1,8 @@
 //! INI parsing for GameLOD definitions
 //!
-//! This module handles parsing StaticGameLOD, DynamicGameLOD, LODPreset, and BenchProfile
-//! blocks from INI files (GameLOD.ini and GameLODPresets.ini).
+//! This module handles the StaticGameLOD and DynamicGameLOD blocks of GameLOD.ini.
+//! The hardware tables of 2003 (LODPreset, BenchProfile, ReallyLowMHz) are not
+//! kept: `common::game_lod` asks the graphics chip itself.
 //!
 //! C++ Reference: GeneralsMD/Code/GameEngine/Source/Common/GameLOD.cpp
 //! C++ Header: GeneralsMD/Code/GameEngine/Include/Common/GameLOD.h
@@ -15,8 +16,7 @@ use crate::common::ini::{INI, INIError, INIResult};
 
 mod definitions;
 pub use definitions::{
-    BenchProfile, ChipsetType, CpuType, DynamicGameLODInfo, DynamicGameLODLevel, LODPresetInfo,
-    MAX_BENCH_PROFILES, MAX_LOD_PRESETS_PER_LEVEL, ParticlePriorityType, StaticGameLODInfo,
+    DynamicGameLODInfo, DynamicGameLODLevel, ParticlePriorityType, StaticGameLODInfo,
     StaticGameLODLevel,
 };
 
@@ -76,16 +76,6 @@ pub struct GameLODManager {
     pub static_game_lod_info: [StaticGameLODInfo; 4],
     /// Dynamic LOD info for each level
     pub dynamic_game_lod_info: [DynamicGameLODInfo; 4],
-    /// LOD presets for hardware detection (indexed by StaticGameLODLevel, excluding Custom)
-    pub lod_presets: [[Option<LODPresetInfo>; MAX_LOD_PRESETS_PER_LEVEL]; 3],
-    /// Benchmark profiles for hardware classification
-    pub bench_profiles: [Option<BenchProfile>; MAX_BENCH_PROFILES],
-    /// Number of presets per level
-    num_level_presets: [usize; 3],
-    /// Number of benchmark profiles
-    num_bench_profiles: usize,
-    /// Really low MHz threshold for disabling shell map
-    pub really_low_mhz: i32,
 
     /// C++ GameLOD.cpp186–208: no static level has been applied at construction.
     current_static_lod: StaticGameLODLevel,
@@ -107,15 +97,6 @@ pub struct GameLODManager {
     min_dynamic_particle_priority: ParticlePriorityType,
     /// Priorities at/above this never skip. C++ `m_minDynamicParticleSkipPriority`.
     min_dynamic_particle_skip_priority: ParticlePriorityType,
-
-    /// Test/probe overrides (owned on the manager; not process TLS).
-    pub(crate) mem_passed_override: Option<bool>,
-    pub(crate) cpu_freq_mhz_override: Option<i32>,
-    pub(crate) cpu_type_override: Option<CpuType>,
-    pub(crate) video_chip_override: Option<ChipsetType>,
-    pub(crate) ram_mb_override: Option<i32>,
-    /// When true, recommended LOD is not written to Options.ini (tests).
-    pub(crate) skip_options_persist: bool,
 }
 
 impl Default for GameLODManager {
@@ -139,11 +120,6 @@ impl GameLODManager {
                 DynamicGameLODInfo::default(),
                 DynamicGameLODInfo::default(),
             ],
-            lod_presets: Default::default(),
-            bench_profiles: Default::default(),
-            num_level_presets: [0; 3],
-            num_bench_profiles: 0,
-            really_low_mhz: 400,
             current_static_lod: StaticGameLODLevel::Unknown,
             ideal_static_lod: StaticGameLODLevel::Unknown,
             current_dynamic_lod: DynamicGameLODLevel::High,
@@ -154,12 +130,6 @@ impl GameLODManager {
             slow_death_scale: 1.0,
             min_dynamic_particle_priority: ParticlePriorityType::WeaponExplosion,
             min_dynamic_particle_skip_priority: ParticlePriorityType::WeaponExplosion,
-            mem_passed_override: None,
-            cpu_freq_mhz_override: None,
-            cpu_type_override: None,
-            video_chip_override: None,
-            ram_mb_override: None,
-            skip_options_persist: false,
         }
     }
 
@@ -177,11 +147,6 @@ impl GameLODManager {
             DynamicGameLODInfo::default(),
             DynamicGameLODInfo::default(),
         ];
-        self.lod_presets = Default::default();
-        self.bench_profiles = Default::default();
-        self.num_level_presets = [0; 3];
-        self.num_bench_profiles = 0;
-        self.really_low_mhz = 400;
         self.current_dynamic_lod = DynamicGameLODLevel::High;
         self.num_particle_generations = 0;
         self.dynamic_particle_skip_mask = 0;
@@ -190,12 +155,6 @@ impl GameLODManager {
         self.slow_death_scale = 1.0;
         self.min_dynamic_particle_priority = ParticlePriorityType::WeaponExplosion;
         self.min_dynamic_particle_skip_priority = ParticlePriorityType::WeaponExplosion;
-        self.mem_passed_override = None;
-        self.cpu_freq_mhz_override = None;
-        self.cpu_type_override = None;
-        self.video_chip_override = None;
-        self.ram_mb_override = None;
-        self.skip_options_persist = false;
     }
 
     pub fn get_static_lod_level(&self) -> StaticGameLODLevel {
@@ -221,71 +180,6 @@ impl GameLODManager {
     /// Matches C++ GameLODManager::getDynamicGameLODIndex
     pub fn get_dynamic_game_lod_index(&self, name: &str) -> Option<usize> {
         DynamicGameLODLevel::from_str(name).and_then(|level| level.to_index())
-    }
-
-    /// Walk `m_lodPresets[HIGH..LOW]` against CPU/MHz/video/RAM.
-    /// Matches C++ `GameLODManager::findStaticLODLevel` hardware compare.
-    pub fn match_static_lod_presets(
-        &self,
-        cpu_type: CpuType,
-        cpu_mhz: i32,
-        video: ChipsetType,
-        ram_mb: i32,
-    ) -> StaticGameLODLevel {
-        const PROFILE_ERROR_LIMIT: f32 = 0.94;
-        for level_index in (0..=2).rev() {
-            let count = self.num_level_presets[level_index];
-            for j in 0..count {
-                let Some(preset) = self.lod_presets[level_index][j].as_ref() else {
-                    continue;
-                };
-                let mhz_ok =
-                    preset.mhz > 0 && (cpu_mhz as f32) / (preset.mhz as f32) >= PROFILE_ERROR_LIMIT;
-                let ram_ok = preset.memory > 0
-                    && (ram_mb as f32) / (preset.memory as f32) >= PROFILE_ERROR_LIMIT;
-                let video_ok = (video as i32) >= (preset.video_type as i32);
-                if cpu_type == preset.cpu_type && mhz_ok && video_ok && ram_ok {
-                    return match level_index {
-                        2 => StaticGameLODLevel::High,
-                        1 => StaticGameLODLevel::Medium,
-                        _ => StaticGameLODLevel::Low,
-                    };
-                }
-            }
-        }
-        StaticGameLODLevel::Low
-    }
-
-    /// Add a new LOD preset
-    /// Matches C++ GameLODManager::newLODPreset
-    pub fn new_lod_preset(&mut self, level_index: usize) -> Option<&mut LODPresetInfo> {
-        if level_index >= 3 {
-            return None;
-        }
-        let count = self.num_level_presets[level_index];
-        if count >= MAX_LOD_PRESETS_PER_LEVEL {
-            return None;
-        }
-        self.num_level_presets[level_index] += 1;
-        self.lod_presets[level_index][count] = Some(LODPresetInfo::default());
-        self.lod_presets[level_index][count].as_mut()
-    }
-
-    /// Add a new benchmark profile
-    /// Matches C++ GameLODManager::newBenchProfile
-    pub fn new_bench_profile(&mut self) -> Option<&mut BenchProfile> {
-        if self.num_bench_profiles >= MAX_BENCH_PROFILES {
-            return None;
-        }
-        let count = self.num_bench_profiles;
-        self.num_bench_profiles += 1;
-        self.bench_profiles[count] = Some(BenchProfile::default());
-        self.bench_profiles[count].as_mut()
-    }
-
-    /// Set the really low MHz threshold
-    pub fn set_really_low_mhz(&mut self, mhz: i32) {
-        self.really_low_mhz = mhz;
     }
 
     /// Current dynamic LOD level.
@@ -521,61 +415,6 @@ impl GameLODManager {
         Ok(())
     }
 
-    /// Parse LOD preset definition
-    /// Matches C++ INI::parseLODPreset
-    pub fn parse_lod_preset(&mut self, ini: &mut INI) -> INIResult<()> {
-        // Format: LODPreset = LEVEL CPU_TYPE MHZ VIDEO_TYPE MEMORY
-        // Example: LODPreset = MEDIUM P4 1500 GF4 256
-
-        // Read the level name
-        let level_name = ini.get_next_value_token().ok_or(INIError::InvalidData)?;
-        let level_index = self
-            .get_static_game_lod_index(&level_name)
-            .ok_or(INIError::InvalidData)?;
-
-        // Get or create the preset
-        let preset = self
-            .new_lod_preset(level_index)
-            .ok_or(INIError::InvalidData)?;
-
-        // Read the remaining values
-        let cpu_type_str = ini.get_next_value_token().ok_or(INIError::InvalidData)?;
-        let mhz_str = ini.get_next_value_token().ok_or(INIError::InvalidData)?;
-        let video_type_str = ini.get_next_value_token().ok_or(INIError::InvalidData)?;
-        let memory_str = ini.get_next_value_token().ok_or(INIError::InvalidData)?;
-
-        preset.cpu_type = CpuType::from_str(&cpu_type_str).ok_or(INIError::InvalidData)?;
-        preset.mhz = INI::parse_int(&mhz_str)?;
-        preset.video_type = ChipsetType::from_str(&video_type_str).ok_or(INIError::InvalidData)?;
-        preset.memory = INI::parse_int(&memory_str)?;
-
-        Ok(())
-    }
-
-    /// Parse benchmark profile definition
-    /// Matches C++ INI::parseBenchProfile
-    pub fn parse_bench_profile(&mut self, ini: &mut INI) -> INIResult<()> {
-        // Format: BenchProfile = CPU_TYPE MHZ INT_BENCH FLOAT_BENCH MEM_BENCH
-        // Example: BenchProfile = P4 2189 6.108187 15.113676 9.402223
-
-        // Get or create the profile
-        let profile = self.new_bench_profile().ok_or(INIError::InvalidData)?;
-
-        // Read the values
-        let cpu_type_str = ini.get_next_value_token().ok_or(INIError::InvalidData)?;
-        let mhz_str = ini.get_next_value_token().ok_or(INIError::InvalidData)?;
-        let int_bench_str = ini.get_next_value_token().ok_or(INIError::InvalidData)?;
-        let float_bench_str = ini.get_next_value_token().ok_or(INIError::InvalidData)?;
-        let mem_bench_str = ini.get_next_value_token().ok_or(INIError::InvalidData)?;
-
-        profile.cpu_type = CpuType::from_str(&cpu_type_str).ok_or(INIError::InvalidData)?;
-        profile.mhz = INI::parse_int(&mhz_str)?;
-        profile.int_bench_index = INI::parse_real(&int_bench_str)?;
-        profile.float_bench_index = INI::parse_real(&float_bench_str)?;
-        profile.mem_bench_index = INI::parse_real(&mem_bench_str)?;
-
-        Ok(())
-    }
 }
 
 // ============================================================================
@@ -647,38 +486,6 @@ pub fn parse_dynamic_game_lod_definition(ini: &mut INI) -> Result<(), String> {
     manager
         .parse_dynamic_game_lod_definition(ini)
         .map_err(|e| format!("DynamicGameLOD parse error: {:?}", e))
-}
-
-/// Parse LODPreset line from INI
-/// This is the main entry point for the INI parser
-/// Matches C++ INI::parseLODPreset
-pub fn parse_lod_preset(ini: &mut INI) -> Result<(), String> {
-    let mut manager = get_game_lod_manager_mut();
-    manager
-        .parse_lod_preset(ini)
-        .map_err(|e| format!("LODPreset parse error: {:?}", e))
-}
-
-/// Parse BenchProfile line from INI
-/// This is the main entry point for the INI parser
-/// Matches C++ INI::parseBenchProfile
-pub fn parse_bench_profile(ini: &mut INI) -> Result<(), String> {
-    let mut manager = get_game_lod_manager_mut();
-    manager
-        .parse_bench_profile(ini)
-        .map_err(|e| format!("BenchProfile parse error: {:?}", e))
-}
-
-/// Parse ReallyLowMHz line from INI
-/// Matches C++ parseReallyLowMHz
-pub fn parse_really_low_mhz(ini: &mut INI) -> Result<(), String> {
-    let mhz_str = ini.get_next_value_token().ok_or("Missing MHz value")?;
-    let mhz: i32 = INI::parse_int(&mhz_str).map_err(|e| format!("Invalid MHz: {:?}", e))?;
-
-    let mut manager = get_game_lod_manager_mut();
-    manager.set_really_low_mhz(mhz);
-
-    Ok(())
 }
 
 // ============================================================================

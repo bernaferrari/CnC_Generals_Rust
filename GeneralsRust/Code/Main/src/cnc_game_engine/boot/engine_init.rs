@@ -147,13 +147,13 @@ impl CnCGameEngine {
         };
 
         // C++ GameEngine::init (GameEngine.cpp:360-361): TheGameLODManager
-        // after parseCommandLine, before Water/Weather INI. init() loads
-        // GameLOD.ini + GameLODPresets.ini, applies Options.ini, then
-        // setStaticLODLevel. Live execute cap reads the resulting
+        // after parseCommandLine, before Water/Weather INI. It loads
+        // GameLOD.ini and applies the player's detail, or without a choice
+        // the one that suits this machine's graphics chip. Live execute cap reads the resulting
         // GlobalData.writable.frames_per_second_limit / use_fps_limit
         // (GameEngine.cpp:535 setFramesPerSecondLimit).
-        let game_lod_timer = BootStageTimer::start("boot.game_lod_presets_options");
-        game_engine::common::game_lod::load_game_lod_ini_presets_and_options();
+        let game_lod_timer = BootStageTimer::start("boot.game_lod_options");
+        game_engine::common::game_lod::load_game_lod_ini_and_options(super::graphics_chip);
         game_lod_timer.finish();
         // GameEngine::init sets m_maxFPS from the now-admitted application
         // defaults. Capture them as this engine's immutable baseline before
@@ -1488,7 +1488,6 @@ impl CnCGameEngine {
         // is visible. The load-screen pump already submitted its first frame.
         #[cfg(all(target_arch = "wasm32", feature = "game_client"))]
         if engine.active_load_screen == Some(game_client::gui::load_screen::LoadScreenKind::ShellGame)
-            && game_engine::common::game_lod::did_mem_pass()
         {
             gloo_timers::future::TimeoutFuture::new(
                 game_client::gui::load_screen::SHELL_GAME_LEGAL_HOLD_MILLIS,

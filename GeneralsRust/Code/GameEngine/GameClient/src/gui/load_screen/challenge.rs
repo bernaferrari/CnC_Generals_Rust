@@ -2,7 +2,6 @@
 
 fn initialize_challenge_windows(
     wm: &mut WindowManager,
-    did_mem_pass: bool,
     runtime: &mut LoadScreenOperation<'_>,
 ) {
     with_challenge_load_screen_state(
@@ -44,7 +43,6 @@ fn initialize_challenge_windows(
         return;
     };
     let movie_label = current_challenge_movie_label(runtime.campaign());
-    let voice_length = current_challenge_voice_length(runtime.campaign());
     with_challenge_load_screen_state(
         |state| {
             state.player = Some(player.clone());
@@ -84,29 +82,14 @@ fn initialize_challenge_windows(
         return;
     }
 
-    let delay = campaign_voice_delay_duration(voice_length);
-    let deadline = Instant::now().checked_add(delay);
     with_challenge_load_screen_state(
         |state| {
             state.background_movie_label = movie_label;
-            state.high_spec_prelude_active = did_mem_pass;
-            state.prelude_state = if did_mem_pass {
-                LoadScreenPreludeState::Movie
-            } else {
-                LoadScreenPreludeState::VoiceDelay
-            };
-            state.prelude_duration = delay;
-            state.prelude_deadline = deadline;
+            state.high_spec_prelude_active = true;
+            state.prelude_state = LoadScreenPreludeState::Movie;
         },
         runtime,
     );
-
-    if !did_mem_pass {
-        // C++ seeks/renders the final background frame, then reveals the
-        // min-spec portrait composition while its authored VoiceLength delay
-        // continues to pump WindowManager/display.
-        activate_challenge_pieces_min_spec_windows(wm, runtime);
-    }
 }
 
 fn with_challenge_load_screen_state<R>(
@@ -122,7 +105,7 @@ fn challenge_prelude_outcome(state: LoadScreenPreludeState) -> LoadScreenPrelude
         LoadScreenPreludeState::Complete => LoadScreenPreludeOutcome::Complete,
         LoadScreenPreludeState::Failed => LoadScreenPreludeOutcome::Failed,
         LoadScreenPreludeState::Skipped => LoadScreenPreludeOutcome::Skipped,
-        LoadScreenPreludeState::Movie | LoadScreenPreludeState::VoiceDelay => {
+        LoadScreenPreludeState::Movie => {
             LoadScreenPreludeOutcome::Complete
         }
     }
@@ -145,7 +128,6 @@ fn complete_challenge_load_screen_prelude(
             };
             state.high_spec_prelude_active = false;
             state.background_movie_label.clear();
-            state.prelude_deadline = None;
             matches!(
                 outcome,
                 LoadScreenPreludeOutcome::Complete | LoadScreenPreludeOutcome::Skipped
@@ -176,15 +158,13 @@ fn advance_challenge_load_screen_prelude(
     wm: &mut WindowManager,
     runtime: &mut LoadScreenOperation<'_>,
 ) -> LoadScreenPreludeStep {
-    let (prelude_state, movie_label, current_frame, deadline, duration) =
+    let (prelude_state, movie_label, current_frame) =
         with_challenge_load_screen_state(
             |state| {
                 (
                     state.prelude_state,
                     state.background_movie_label.clone(),
                     state.current_frame,
-                    state.prelude_deadline,
-                    state.prelude_duration,
                 )
             },
             runtime,
@@ -217,30 +197,6 @@ fn advance_challenge_load_screen_prelude(
                 LoadScreenPreludeStep::Finished(LoadScreenPreludeOutcome::Complete)
             } else {
                 LoadScreenPreludeStep::Pending(LOAD_SCREEN_PRELUDE_MOVIE_IDLE_INTERVAL)
-            }
-        }
-        LoadScreenPreludeState::VoiceDelay => {
-            let now = Instant::now();
-            let completed = deadline.map(|deadline| now >= deadline).unwrap_or(true);
-            if !duration.is_zero() {
-                let start = deadline
-                    .and_then(|deadline| deadline.checked_sub(duration))
-                    .unwrap_or(now);
-                let elapsed = now.saturating_duration_since(start);
-                let progress =
-                    (30.0 * elapsed.as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 30.0);
-                set_progress_window(
-                    wm,
-                    "ChallengeLoadScreen.wnd:ProgressLoad",
-                    progress,
-                    &mut runtime.effects,
-                );
-            }
-            if completed {
-                complete_challenge_load_screen_prelude(LoadScreenPreludeOutcome::Complete, runtime);
-                LoadScreenPreludeStep::Finished(LoadScreenPreludeOutcome::Complete)
-            } else {
-                LoadScreenPreludeStep::Pending(LOAD_SCREEN_PRELUDE_MIN_SPEC_UPDATE_INTERVAL)
             }
         }
     }
@@ -290,8 +246,6 @@ fn reset_challenge_load_screen_audio_state(runtime: &mut LoadScreenOperation<'_>
         |state| {
             let handle = state.ambient_loop_handle.take();
             state.prelude_state = LoadScreenPreludeState::NotRequired;
-            state.prelude_deadline = None;
-            state.prelude_duration = Duration::ZERO;
             state.background_movie_label.clear();
             state.high_spec_prelude_active = false;
             state.current_frame = 0;
@@ -444,47 +398,6 @@ fn activate_challenge_pieces_frame_windows(
             runtime,
         );
     }
-}
-
-fn activate_challenge_pieces_min_spec_windows(
-    wm: &mut WindowManager,
-    runtime: &mut LoadScreenOperation<'_>,
-) {
-    let personas = with_challenge_load_screen_state(
-        |state| {
-            let player = state.player.clone()?;
-            let opponent = state.opponent.clone()?;
-            Some((player, opponent))
-        },
-        runtime,
-    );
-    let Some((player, opponent)) = personas else {
-        return;
-    };
-
-    for name in CHALLENGE_BIO_LABEL_WINDOWS
-        .iter()
-        .chain(CHALLENGE_BIO_ENTRY_WINDOWS.iter())
-    {
-        hide_window(wm, name, false);
-    }
-
-    set_challenge_bio_entry_text(wm, "Left", &player);
-    set_challenge_bio_entry_text(wm, "Right", &opponent);
-
-    if let Some(image) = player.portrait_large.as_deref() {
-        set_window_image(wm, "ChallengeLoadScreen.wnd:PortraitLeft", 0, image, true);
-    }
-    if let Some(image) = opponent.portrait_large.as_deref() {
-        set_window_image(wm, "ChallengeLoadScreen.wnd:PortraitRight", 0, image, true);
-    }
-    hide_window(wm, "ChallengeLoadScreen.wnd:PortraitLeft", false);
-    hide_window(wm, "ChallengeLoadScreen.wnd:PortraitRight", false);
-    hide_window(wm, "ChallengeLoadScreen.wnd:CircleAlphaOuter", false);
-    hide_window(wm, "ChallengeLoadScreen.wnd:CircleAlphaInner", false);
-    hide_window(wm, "ChallengeLoadScreen.wnd:VersusBackdrop", false);
-    hide_window(wm, "ChallengeLoadScreen.wnd:OverlayVs", false);
-    let _ = play_challenge_movie(wm, "ChallengeLoadScreen.wnd:OverlayVs", "VSSmall", runtime);
 }
 
 fn set_challenge_bio_entry_text(

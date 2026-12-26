@@ -229,6 +229,7 @@ impl GameLogic {
                     }
                 },
             );
+            let before_sync = self.combat_particles.active_system_count();
             self.combat_particles.sync_particle_sys_bones_with_owned(
                 frame,
                 id,
@@ -240,11 +241,11 @@ impl GameLogic {
                 owned,
             );
             if can_cache_bones {
-                // Re-read live count after sync so a freshly spawned bone count
-                // matches the next frame's `owned_count`.
-                let post_count = self
-                    .combat_particles
-                    .active_bone_system_count_for_owner(id);
+                // A freshly spawned bone must match the next frame's
+                // `owned_count`. The sync touches this owner's bones only, so
+                // what the registry gained or lost was his.
+                let post_count = (owned_count + self.combat_particles.active_system_count())
+                    .saturating_sub(before_sync);
                 let mut stored_key = sync_key;
                 stored_key.6 = post_count;
                 self.particle_bone_sync_cache.insert(id, stored_key);

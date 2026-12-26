@@ -25,12 +25,56 @@ impl Gap {
     fn before(&self, side: f32, out: f32, off: f32) -> Vec2 { self.at - self.axis * side * out + self.axis.perp() * off }
 }
 
-impl GameLogic {
-    fn open_to_hulls(&self, p: Vec2) -> bool {
-        let grid = &self.pathfinding_system.grid;
-        let cell = grid.world_to_grid(Vec3::new(p.x, 0., p.y));
-        grid.is_valid_pos(cell) && grid.cell_passable_for(cell, SURFACE_GROUND, false)
+/// Corners of a driver's way.
+type Look = Vec<Vec2>;
+
+fn open_to_hulls(grid: &PathfindingGrid, p: Vec2) -> bool {
+    let cell = grid.world_to_grid(Vec3::new(p.x, 0., p.y));
+    grid.is_valid_pos(cell) && grid.cell_passable_for(cell, SURFACE_GROUND, false)
+}
+
+/// The narrowest way across `p` if there is no room for two of `need`.
+fn narrows(grid: &PathfindingGrid, p: Vec2, dir: Vec2, need: f32) -> Option<(Vec2, f32, f32)> {
+    const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    if !open_to_hulls(grid, p) { return None; }
+    [Vec2::X, Vec2::Y, Vec2::new(D, D), Vec2::new(D, -D)].into_iter()
+        .filter(|across| across.dot(dir).abs() < 0.8)
+        .filter_map(|across| {
+            let reach = |side: f32| (1..=(need / 4.) as i32).take_while(|&k| open_to_hulls(grid, p + across * side * k as f32 * 4.)).count() as f32 * 4.;
+            let (a, b) = (reach(1.), reach(-1.));
+            (a + b + 4. < need).then_some((across, a + b + 4., (a - b) / 2.))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+/// The first gap on his way, how far it is, and which way he goes through.
+fn door_ahead(grid: &PathfindingGrid, route: &[Vec2], me: &Body, now: u32) -> Option<(Gap, f32, Vec2)> {
+    let need = 4. * me.radius + 4.;
+    let mut gone = 0.;
+    for pair in route.windows(2) {
+        let (from, leg) = (pair[0], pair[1] - pair[0]);
+        let long = leg.length();
+        if let Some(dir) = leg.try_normalize() {
+            let mut s = 0.;
+            while s <= long && gone + s <= SIGHT {
+                if let Some((across, width, off)) = narrows(grid, from + dir * s, dir, need) {
+                    let mid = from + dir * s + across * off;
+                    let axis = across.perp();
+                    let run = |side: f32| (1..=20).take_while(|&k| narrows(grid, mid + axis * side * k as f32 * STEP, axis, need).is_some()).count() as f32 * STEP;
+                    let (a, b) = (run(1.), run(-1.));
+                    let door = Gap { at: mid + axis * (a - b) / 2., axis, half: (a + b) / 2. + STEP / 2., width, flow: 0., seen: now };
+                    return Some((door, gone + s, dir));
+                }
+                s += STEP;
+            }
+        }
+        gone += long;
     }
+    None
+}
+
+impl GameLogic {
+    fn open_to_hulls(&self, p: Vec2) -> bool { open_to_hulls(&self.pathfinding_system.grid, p) }
 
     fn clear_run(&self, b: &Body, to: Vec2) -> bool {
         let Some(way) = (to - b.at).try_normalize() else { return true };
@@ -38,19 +82,7 @@ impl GameLogic {
             Vec2::new(b.half + b.radius, b.radius), false).is_none()
     }
 
-    /// The narrowest way across `p` if there is no room for two of `need`.
-    fn narrows(&self, p: Vec2, dir: Vec2, need: f32) -> Option<(Vec2, f32, f32)> {
-        const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
-        if !self.open_to_hulls(p) { return None; }
-        [Vec2::X, Vec2::Y, Vec2::new(D, D), Vec2::new(D, -D)].into_iter()
-            .filter(|across| across.dot(dir).abs() < 0.8)
-            .filter_map(|across| {
-                let reach = |side: f32| (1..=(need / 4.) as i32).take_while(|&k| self.open_to_hulls(p + across * side * k as f32 * 4.)).count() as f32 * 4.;
-                let (a, b) = (reach(1.), reach(-1.));
-                (a + b + 4. < need).then_some((across, a + b + 4., (a - b) / 2.))
-            })
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-    }
+    fn narrows(&self, p: Vec2, dir: Vec2, need: f32) -> Option<(Vec2, f32, f32)> { narrows(&self.pathfinding_system.grid, p, dir, need) }
 
     /// Off his line, his way still leads through a gap others know of.
     fn crosses(o: &Object, me: &Body, gap: &Gap) -> Option<f32> {
@@ -68,36 +100,20 @@ impl GameLogic {
         None
     }
 
-    fn door_ahead(&self, o: &Object, me: &Body) -> Option<(Gap, f32, Vec2)> {
-        let need = 4. * me.radius + 4.;
-        let mut from = me.at;
+    /// The corners of his way as far as he looks, himself first.
+    fn route_ahead(&self, o: &Object, at: Vec2) -> Look {
+        let mut route = vec![at];
         let mut gone = 0.;
         let mut ahead = o.movement.path_cursor;
         let mut next = o.movement.current_path_position().or(o.movement.target_position);
         while let Some(to) = next.map(|n| n.xz()) {
-            let leg = to - from;
-            let long = leg.length();
-            if let Some(dir) = leg.try_normalize() {
-                let mut s = 0.;
-                while s <= long && gone + s <= SIGHT {
-                    if let Some((across, width, off)) = self.narrows(from + dir * s, dir, need) {
-                        let mid = from + dir * s + across * off;
-                        let axis = across.perp();
-                        let run = |side: f32| (1..=20).take_while(|&k| self.narrows(mid + axis * side * k as f32 * STEP, axis, need).is_some()).count() as f32 * STEP;
-                        let (a, b) = (run(1.), run(-1.));
-                        let door = Gap { at: mid + axis * (a - b) / 2., axis, half: (a + b) / 2. + STEP / 2., width, flow: 0., seen: self.frame };
-                        return Some((door, gone + s, dir));
-                    }
-                    s += STEP;
-                }
-            }
-            gone += long;
-            if gone > SIGHT { return None; }
-            from = to;
+            gone += route[route.len() - 1].distance(to);
+            route.push(to);
+            if gone > SIGHT { break; }
             ahead.advance(&o.movement.path);
             next = ahead.current().and_then(|i| o.movement.path.node(i)).map(|n| n.position);
         }
-        None
+        route
     }
 
     /// Who waits this tick, and where.
@@ -114,14 +130,33 @@ impl GameLogic {
             (m.current_path_position().or(m.target_position)?.xz() - b.at).try_normalize()
         };
         let ways: Vec<Option<Vec2>> = crowd.bodies.iter().map(bound).collect();
+        // Looking ahead only reads the ground, so all drivers look at once.
+        // Settling who goes first is done in order below.
+        let looks: Vec<Option<Look>> = {
+            let look = |(i, me): (usize, &Body)| {
+                let way = ways[i]?;
+                // Alone there is nothing to settle: it takes somebody to queue
+                // with, or somebody coming the other way.
+                let met = crowd.near(me.at, 2. * SIGHT).any(|p| p.id != me.id && p.owner == me.owner && !p.man && p.moving
+                    && crowd.places.get(&p.id).and_then(|&k| ways[k as usize])
+                        .is_some_and(|theirs| theirs.dot(way) < -0.3 || p.at.distance_squared(me.at) < 80. * 80.));
+                if !met { return None; }
+                let route = self.route_ahead(self.objects.get(&me.id)?, me.at);
+                Some(route)
+            };
+            crowd.bodies.iter().enumerate().map(look).collect()
+        };
+        let grid = &self.pathfinding_system.grid;
+        let now_seen = self.frame;
+        let ahead = |(me, route): (&Body, &Option<Look>)| route.as_ref().and_then(|r| door_ahead(grid, r, me, now_seen));
+        let found: Vec<Option<(Gap, f32, Vec2)>> = if looks.iter().flatten().count() >= 48 {
+            use rayon::prelude::*;
+            crowd.bodies.par_iter().zip(&looks).map(ahead).collect()
+        } else {
+            crowd.bodies.iter().zip(&looks).map(ahead).collect()
+        };
         for (i, me) in crowd.bodies.iter().enumerate() {
-            let Some(way) = ways[i] else { continue };
-            // Alone there is nothing to settle: it takes somebody to queue
-            // with, or somebody coming the other way.
-            let met = crowd.near(me.at, 2. * SIGHT).any(|p| p.id != me.id && p.owner == me.owner && !p.man && p.moving
-                && crowd.places.get(&p.id).and_then(|&k| ways[k as usize])
-                    .is_some_and(|theirs| theirs.dot(way) < -0.3 || p.at.distance_squared(me.at) < 80. * 80.));
-            if !met { continue; }
+            if looks[i].is_none() { continue; }
             let Some(o) = self.objects.get(&me.id) else { continue };
             if let Some((k, side)) = doors.iter().enumerate().filter(|(_, d)| d.0.at.distance(me.at) < SIGHT)
                 .find_map(|(k, d)| Self::crosses(o, me, &d.0).map(|side| (k, side)))
@@ -131,7 +166,7 @@ impl GameLogic {
                 doors[k].1.push((me.id, side, left));
                 continue;
             }
-            let Some((gap, left, dir)) = self.door_ahead(o, me) else { continue };
+            let Some((gap, left, dir)) = found[i].clone() else { continue };
             let k = doors.iter().position(|d| d.0.at.distance(gap.at) < 30. && d.0.axis.dot(gap.axis).abs() > 0.7)
                 .unwrap_or_else(|| { doors.push((gap, Vec::new())); doors.len() - 1 });
             let side = if dir.dot(doors[k].0.axis) >= 0. { 1. } else { -1. };

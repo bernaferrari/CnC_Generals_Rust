@@ -143,7 +143,7 @@ pub use ini_eva_event::{
 pub use ini_fx_list::{DispatchedFxNugget, FXList, FXListError, FXListResult, FXListStore, FXNugget, FxListObjRuntime, fx_obj_is_visible, get_fx_list_store, get_fx_list_store_mut, register_fx_list_obj_runtime};
 #[cfg(test)]
 pub use ini_fx_list::take_dispatched_fx_nuggets;
-pub use ini_game_lod::{BenchProfile, ChipsetType, CpuType, DynamicGameLODInfo, DynamicGameLODLevel, GameLODManager, LODPresetInfo, MAX_BENCH_PROFILES, MAX_LOD_PRESETS_PER_LEVEL, ParticlePriorityType, StaticGameLODInfo, StaticGameLODLevel, get_dynamic_lod_level, get_game_lod_manager, get_game_lod_manager_mut, init_game_lod_manager, is_debris_skipped, is_particle_skipped, parse_bench_profile, parse_dynamic_game_lod_definition, parse_lod_preset, parse_really_low_mhz, parse_static_game_lod_definition, set_dynamic_lod_level};
+pub use ini_game_lod::{DynamicGameLODInfo, DynamicGameLODLevel, GameLODManager, ParticlePriorityType, StaticGameLODInfo, StaticGameLODLevel, get_dynamic_lod_level, get_game_lod_manager, get_game_lod_manager_mut, init_game_lod_manager, is_debris_skipped, is_particle_skipped, parse_dynamic_game_lod_definition, parse_static_game_lod_definition, set_dynamic_lod_level};
 pub use ini_language::{FontDesc, GlobalLanguage, LANGUAGE_FIELD_PARSE_TABLE, get_global_language_read, get_global_language_write, init_global_language, parse_language_definition};
 pub use ini_locomotor::{LocomotorAppearance, LocomotorBehaviorZ, LocomotorError, LocomotorPriority, LocomotorResult, LocomotorStore, LocomotorSurfaceTypeMask, LocomotorTemplate, parse_locomotor_template_definition};
 pub use ini_rank::{

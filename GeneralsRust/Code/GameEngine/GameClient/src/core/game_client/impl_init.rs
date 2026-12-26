@@ -1150,9 +1150,6 @@ impl GameClient {
         if let Some(value) = prefs.get_string("StaticGameLOD") {
             game_engine::common::game_lod::set_static_lod_from_string(value);
         }
-        if let Some(value) = prefs.get_string("IdealStaticGameLOD") {
-            game_engine::common::game_lod::set_ideal_static_lod_from_string(value);
-        }
         // C++ W3DDisplay::init: if getStaticLODLevel()==UNKNOWN, find+set.
         game_engine::common::game_lod::ensure_static_lod_applied();
 

@@ -195,8 +195,7 @@ pub fn advance_load_screen_prelude_with_pump(
                 LoadScreenKind::Challenge => advance_challenge_load_screen_prelude(wm, runtime),
                 _ => unreachable!(),
             });
-            // The low-memory/voice-delay loop has its own clock-driven progress.
-            let presentation_needed = state == LoadScreenPreludeState::VoiceDelay;
+            let presentation_needed = false;
             return Ok(match step {
                 LoadScreenPreludeStep::Pending(retry_after) => {
                     LoadScreenPreludeStepResult::Pending {

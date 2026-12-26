@@ -606,16 +606,10 @@ fn parse_dynamic_game_lod_block(ini: &mut INI) -> INIResult<()> {
     parse_block_result(super::super::ini_game_lod::parse_dynamic_game_lod_definition(ini))
 }
 
-fn parse_lod_preset_block(ini: &mut INI) -> INIResult<()> {
-    parse_block_result(super::super::ini_game_lod::parse_lod_preset(ini))
-}
-
-fn parse_bench_profile_block(ini: &mut INI) -> INIResult<()> {
-    parse_block_result(super::super::ini_game_lod::parse_bench_profile(ini))
-}
-
-fn parse_really_low_mhz_block(ini: &mut INI) -> INIResult<()> {
-    parse_block_result(super::super::ini_game_lod::parse_really_low_mhz(ini))
+/// Hardware tables of 2003 that a mod's files may still carry: one line each,
+/// read past.
+fn skip_retired_hardware_line(_ini: &mut INI) -> INIResult<()> {
+    Ok(())
 }
 
 pub(super) const BLOCK_PARSE_TABLE: &[BlockParse] = &[
@@ -871,15 +865,15 @@ pub(super) const BLOCK_PARSE_TABLE: &[BlockParse] = &[
     },
     BlockParse {
         token: "LODPreset",
-        parse: parse_lod_preset_block,
+        parse: skip_retired_hardware_line,
     },
     BlockParse {
         token: "BenchProfile",
-        parse: parse_bench_profile_block,
+        parse: skip_retired_hardware_line,
     },
     BlockParse {
         token: "ReallyLowMHz",
-        parse: parse_really_low_mhz_block,
+        parse: skip_retired_hardware_line,
     },
     // Script parsers
     BlockParse {

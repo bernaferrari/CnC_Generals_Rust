@@ -2,7 +2,6 @@
 
 fn initialize_single_player_windows(
     wm: &mut WindowManager,
-    did_mem_pass: bool,
     runtime: &mut LoadScreenOperation<'_>,
 ) {
     with_single_player_load_screen_state(
@@ -31,9 +30,8 @@ fn initialize_single_player_windows(
         );
     }
 
-    let (movie_label, voice_length) = {
+    let movie_label = {
         let mut movie_label = None;
-        let mut voice_length = 0;
         if let Some(mission) = runtime.campaign().get_current_mission().cloned() {
             let text = single_player_mission_text(&mission);
             with_single_player_load_screen_state(
@@ -60,9 +58,8 @@ fn initialize_single_player_windows(
             );
             movie_label = (!mission.movie_label.trim().is_empty())
                 .then(|| mission.movie_label.trim().to_string());
-            voice_length = mission.voice_length;
         }
-        (movie_label, voice_length)
+        movie_label
     };
 
     // C++ returns before the authored image/audio setup when its movie stream
@@ -88,38 +85,14 @@ fn initialize_single_player_windows(
     }
 
     apply_single_player_campaign_images(wm, runtime.campaign());
-    let delay = campaign_voice_delay_duration(voice_length);
-    let deadline = Instant::now().checked_add(delay);
     with_single_player_load_screen_state(
         |state| {
             state.movie_label = movie_label;
-            state.movie_prelude_active = did_mem_pass;
-            state.prelude_state = if did_mem_pass {
-                LoadScreenPreludeState::Movie
-            } else {
-                LoadScreenPreludeState::VoiceDelay
-            };
-            state.prelude_duration = delay;
-            state.prelude_deadline = deadline;
+            state.movie_prelude_active = true;
+            state.prelude_state = LoadScreenPreludeState::Movie;
         },
         runtime,
     );
-}
-
-fn campaign_voice_delay_duration(voice_length: i32) -> Duration {
-    let duration = Duration::from_secs(voice_length.max(0) as u64);
-    // Tests drive the transition through deterministic movie hooks.  A
-    // zero-length min-spec gate keeps those tests fast while preserving the
-    // production path's authored VoiceLength delay.
-    #[cfg(test)]
-    {
-        let _ = duration;
-        Duration::ZERO
-    }
-    #[cfg(not(test))]
-    {
-        duration
-    }
 }
 
 fn apply_single_player_campaign_images(
@@ -177,7 +150,7 @@ fn single_player_prelude_outcome(state: LoadScreenPreludeState) -> LoadScreenPre
         LoadScreenPreludeState::Complete => LoadScreenPreludeOutcome::Complete,
         LoadScreenPreludeState::Failed => LoadScreenPreludeOutcome::Failed,
         LoadScreenPreludeState::Skipped => LoadScreenPreludeOutcome::Skipped,
-        LoadScreenPreludeState::Movie | LoadScreenPreludeState::VoiceDelay => {
+        LoadScreenPreludeState::Movie => {
             LoadScreenPreludeOutcome::Complete
         }
     }
@@ -201,7 +174,6 @@ fn complete_single_player_load_screen_prelude(
             };
             state.movie_prelude_active = false;
             state.movie_label.clear();
-            state.prelude_deadline = None;
             matches!(
                 outcome,
                 LoadScreenPreludeOutcome::Complete | LoadScreenPreludeOutcome::Skipped
@@ -220,13 +192,11 @@ fn advance_single_player_load_screen_prelude(
     wm: &mut WindowManager,
     runtime: &mut LoadScreenOperation<'_>,
 ) -> LoadScreenPreludeStep {
-    let (prelude_state, movie_label, deadline, duration) = with_single_player_load_screen_state(
+    let (prelude_state, movie_label) = with_single_player_load_screen_state(
         |state| {
             (
                 state.prelude_state,
                 state.movie_label.clone(),
-                state.prelude_deadline,
-                state.prelude_duration,
             )
         },
         runtime,
@@ -250,34 +220,6 @@ fn advance_single_player_load_screen_prelude(
                     runtime,
                 );
                 LoadScreenPreludeStep::Finished(LoadScreenPreludeOutcome::Complete)
-            }
-        }
-        LoadScreenPreludeState::VoiceDelay => {
-            let now = Instant::now();
-            let completed = deadline.map(|deadline| now >= deadline).unwrap_or(true);
-            if !duration.is_zero() {
-                let start = deadline
-                    .and_then(|deadline| deadline.checked_sub(duration))
-                    .unwrap_or(now);
-                let elapsed = now.saturating_duration_since(start);
-                let progress =
-                    (30.0 * elapsed.as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 30.0);
-                set_progress_window(
-                    wm,
-                    "SinglePlayerLoadScreen.wnd:ProgressLoad",
-                    progress,
-                    &mut runtime.effects,
-                );
-            }
-            if completed {
-                complete_single_player_load_screen_prelude(
-                    wm,
-                    LoadScreenPreludeOutcome::Complete,
-                    runtime,
-                );
-                LoadScreenPreludeStep::Finished(LoadScreenPreludeOutcome::Complete)
-            } else {
-                LoadScreenPreludeStep::Pending(LOAD_SCREEN_PRELUDE_MIN_SPEC_UPDATE_INTERVAL)
             }
         }
     }

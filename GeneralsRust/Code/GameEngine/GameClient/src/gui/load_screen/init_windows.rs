@@ -30,14 +30,14 @@ fn initialize_kind_windows(
 ) -> bool {
     match kind {
         LoadScreenKind::ShellGame => {
-            prepare_shell_game_windows(wm, context.shell_game_did_mem_pass, runtime.first_load)
+            prepare_shell_game_windows(wm, context.show_legal_page, runtime.first_load)
         }
         LoadScreenKind::SinglePlayer => {
-            initialize_single_player_windows(wm, context.shell_game_did_mem_pass, runtime);
+            initialize_single_player_windows(wm, runtime);
             false
         }
         LoadScreenKind::Challenge => {
-            initialize_challenge_windows(wm, context.shell_game_did_mem_pass, runtime);
+            initialize_challenge_windows(wm, runtime);
             false
         }
         LoadScreenKind::Multiplayer => {
@@ -57,10 +57,10 @@ fn initialize_kind_windows(
 
 fn prepare_shell_game_windows(
     wm: &mut WindowManager,
-    did_mem_pass: bool,
+    show_legal_page: bool,
     first_load: &bool,
 ) -> bool {
-    if !*first_load || !did_mem_pass {
+    if !*first_load || !show_legal_page {
         return false;
     }
     set_window_image(
@@ -108,8 +108,6 @@ fn reset_single_player_load_screen_audio_state(runtime: &mut LoadScreenOperation
         |state| {
             let handle = state.ambient_loop_handle.take();
             state.prelude_state = LoadScreenPreludeState::NotRequired;
-            state.prelude_deadline = None;
-            state.prelude_duration = Duration::ZERO;
             state.movie_prelude_active = false;
             state.movie_label.clear();
             state.briefing_voice_played = false;

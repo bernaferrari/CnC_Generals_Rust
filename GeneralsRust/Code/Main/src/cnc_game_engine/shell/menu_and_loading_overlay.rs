@@ -278,7 +278,7 @@ impl CnCGameEngine {
             {
                 // Headless hosts have no visible window; never sleep 3s on an
                 // invisible legal splash screen.
-                context.shell_game_did_mem_pass = false;
+                context.show_legal_page = false;
             }
             self.initialize_shell_loading_overlay(kind, &context)?;
         }

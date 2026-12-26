@@ -95,9 +95,9 @@ fn maybe_start_final_victory_movie(effects: &mut WindowEventEffects<'_>) -> bool
     false
 }
 
-fn final_victory_movie_to_queue(campaign: &Campaign, use_low_res_movies: bool) -> Option<String> {
+fn final_victory_movie_to_queue(campaign: &Campaign) -> Option<String> {
     let final_movie = campaign.get_final_victory_movie().trim();
-    if final_movie.is_empty() || use_low_res_movies {
+    if final_movie.is_empty() {
         return None;
     }
 
@@ -415,7 +415,7 @@ fn finish_single_player_init(
                 .and_then(|manager| manager.get_current_campaign())
             {
                 {
-                    let value = final_victory_movie_to_queue(campaign, prefers_low_res_movies());
+                    let value = final_victory_movie_to_queue(campaign);
                     effects.score_screen_mut().pending_final_victory_movie = value
                 };
             }

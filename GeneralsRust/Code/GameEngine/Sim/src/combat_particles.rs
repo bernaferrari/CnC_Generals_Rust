@@ -1168,6 +1168,10 @@ impl CombatParticleRegistry {
         });
     }
 
+    pub fn active_system_count(&self) -> usize {
+        self.active_systems.len()
+    }
+
     /// Count active ParticleSysBone systems owned by `owner` without allocating.
     pub fn active_bone_system_count_for_owner(&self, owner: ObjectId) -> usize {
         if self.active_systems.is_empty() {

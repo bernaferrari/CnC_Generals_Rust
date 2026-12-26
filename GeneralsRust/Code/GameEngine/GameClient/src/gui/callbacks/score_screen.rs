@@ -26,7 +26,6 @@ use crate::gui::{
     write_input_focus_response,
 };
 use crate::message_stream::{GameMessage, GameMessageType};
-use game_engine::common::game_lod::prefers_low_res_movies;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::random_value::init_random_with_seed;
 use game_engine::common::recorder::{RecorderMode, get_recorder};

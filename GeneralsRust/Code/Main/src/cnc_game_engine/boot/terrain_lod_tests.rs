@@ -1,6 +1,6 @@
 use super::*;
 use game_engine::common::common_services::{CommonServices, with_common_services};
-use game_engine::common::game_lod::load_game_lod_ini_presets_and_options;
+use game_engine::common::game_lod::load_game_lod_ini_and_options;
 use game_engine::common::ini::ini_game_data::{TerrainTrackRules, ensure_global_data};
 
 #[test]
@@ -25,7 +25,7 @@ fn actual_startup_terrain_lod_admits_the_selected_owner_across_boot_phases() {
         let user_data = tempfile::tempdir().unwrap();
         std::fs::write(
             user_data.path().join("Options.ini"),
-            format!("StaticGameLOD = {option}\nIdealStaticGameLOD = High\n"),
+            format!("StaticGameLOD = {option}\n"),
         )
         .unwrap();
         let (terrain_lod, authored, use_trees) = with_common_services(&startup, || {
@@ -38,7 +38,7 @@ fn actual_startup_terrain_lod_admits_the_selected_owner_across_boot_phases() {
                 global.max_tank_track_opaque_edges = 11;
                 global.max_tank_track_fade_delay = 173;
             }
-            load_game_lod_ini_presets_and_options();
+            load_game_lod_ini_and_options(|| None);
             let lod = startup.ini.game_lod.read();
             assert_eq!(lod.get_static_lod_level(), level, "{option}");
             let authored = TerrainTrackRules::from_global_data(&global.read());

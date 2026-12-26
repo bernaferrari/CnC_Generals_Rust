@@ -407,7 +407,7 @@ impl GameEngine {
 
         self.bootstrap_global_data_from_ini();
         self.parse_command_line()?;
-        crate::common::game_lod::load_game_lod_ini_presets_and_options();
+        crate::common::game_lod::load_game_lod_ini_and_options(|| None);
 
         // Initialize asset system
         info!("Initializing asset system");
