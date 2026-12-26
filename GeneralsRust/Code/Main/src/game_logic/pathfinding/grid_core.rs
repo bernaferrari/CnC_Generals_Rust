@@ -1429,7 +1429,10 @@ impl PathfindingGrid {
         self.reclassify_ground();
         for (idx, &tag) in cells.iter().enumerate() {
             let ty = Self::decode_cell(tag);
-            if ty != PathfindCellType::Clear {
+            // Collapse footprints are reapplied after rebuilding the roster.
+            // Restoring their rubble before the pinch pass makes the gaps
+            // between fragments look like isolated, impassable terrain.
+            if !matches!(ty, PathfindCellType::Clear | PathfindCellType::Rubble) {
                 let pos = GridPos::new(idx as i32 % self.width, idx as i32 / self.width);
                 self.set_cell_type(pos, ty);
             }
