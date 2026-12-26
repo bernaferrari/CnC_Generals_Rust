@@ -2,6 +2,54 @@
 use super::*;
 
 impl GameLogic {
+    /// A collector keeps its booked approach and its unloading berth even if
+    /// another carrier fills the waiting line. Recheck ownership each tick so
+    /// a captured or sold center cannot collect a delivery already in flight.
+    pub(super) fn select_supply_center_or_regroup(
+        &mut self,
+        object_id: ObjectId,
+        team: Team,
+        owner_player_id: Option<u32>,
+        position: glam::Vec3,
+    ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
+        let Some(collector) = self.objects.get(&object_id) else {
+            return Ok(None);
+        };
+        let uses_boxes = collector.thing().template.supply_truck_metadata.is_some();
+        let target = collector.target;
+        if uses_boxes
+            && collector.ai_state() == AIState::ReturningResources
+            && let Some(id) = target
+            && (self.host_dock_approach_queues.owns_approach(id, object_id)
+                || self
+                    .objects
+                    .get(&id)
+                    .is_some_and(|dock| dock.dock_active_docker == Some(object_id)))
+        {
+            if self.supply_center_accepts_deposit(id, team, owner_player_id) {
+                return Ok(Some(id));
+            }
+            self.release_dock_if_holder(id, object_id);
+            if let Some(unit) = self.objects.get_mut(&object_id) {
+                unit.supply_truck_state = SupplyTruckState::Wanting;
+            }
+        }
+        let Some(center_id) =
+            self.preferred_or_allied_supply_center(object_id, team, owner_player_id, position)
+        else {
+            if uses_boxes {
+                self.begin_supply_regroup(object_id, team, owner_player_id, position)?;
+            }
+            return Ok(None);
+        };
+        // The generic harvest command needs its original source after payout.
+        // Box collectors remember player preferences separately from this leg.
+        if uses_boxes && target != Some(center_id) {
+            self.unit_command_set_order_target(object_id, Some(center_id));
+        }
+        Ok(Some(center_id))
+    }
+
     /// C++ `aiDock(bestCenter)` — reserve a DockUpdate approach point.
     /// Do not path at the building center and do not ignore the structure.
     pub(in super::super) fn begin_return_to_supply_center(
@@ -10,15 +58,18 @@ impl GameLogic {
         team: Team,
         owner_player_id: Option<u32>,
         position: glam::Vec3,
+        can_move: bool,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(center_id) =
-            self.preferred_or_allied_supply_center(object_id, team, owner_player_id, position)
+            self.select_supply_center_or_regroup(object_id, team, owner_player_id, position)?
         else {
             return Ok(());
         };
         self.set_ai_state_decision_aware_for_ai(object_id, AIState::ReturningResources)?;
-        let _claimed = self.try_claim_dock(center_id, object_id, effects.pristine_bones)?;
+        if can_move {
+            self.try_claim_dock(center_id, object_id, effects.pristine_bones)?;
+        }
         Ok(())
     }
 

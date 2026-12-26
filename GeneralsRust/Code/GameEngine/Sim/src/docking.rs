@@ -350,7 +350,7 @@ impl DockApproachQueues {
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum DockApproachArrival {
-    /// A solid hull next to a solid dock: his middle this close to the dock's.
+    /// Enhanced supply docks accept the reserved spot or a nearby hull in the ground plane.
     Alongside(f32),
     AtPosition,
     AtCruiseHeight,
@@ -404,7 +404,9 @@ fn tick_dock_approach(
             .unwrap_or(false),
         DockApproachArrival::AtPosition => docker_pos.distance(goal) <= DOCK_APPROACH_ARRIVAL_SLOP,
         DockApproachArrival::Alongside(reach) => {
-            docker_pos.distance(goal) <= DOCK_APPROACH_ARRIVAL_SLOP
+            // Supply centers can place DockWaiting outside the footprint,
+            // at ground level. A hovering carrier reaches it from above.
+            docker_pos.xz().distance(goal.xz()) <= DOCK_APPROACH_ARRIVAL_SLOP
                 || docker_pos.xz().distance(dock_pos.xz()) <= reach
         }
         // AIUpdateInterface::getLocomotorDistanceToGoal uses a planar

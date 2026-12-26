@@ -601,3 +601,162 @@ fn supply_center_deposits_credit_center_owner_and_reject_allies() {
         )
     );
 }
+
+#[test]
+fn chinook_unloads_over_offset_waiting_point_and_flies_another_trip() {
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "chinook_unloads_over_offset_waiting_point_and_flies_another_trip",
+        || {
+            use generals_sim::docking::DockApproachQueue;
+            let mut world = GameLogic::new();
+            world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+            let mut locos = game_engine::common::ini::ini_locomotor::LocomotorStore::new_owned();
+            locos
+                .apply_source(
+                    "Locomotor SupplyFlight
+                   Surfaces = AIR
+                   Speed = 150
+                   TurnRate = 180
+                   Acceleration = 60
+                   Braking = 100
+                   Lift = 120
+                   PreferredHeight = 100
+                   AllowAirborneMotiveForce = Yes
+                   ZAxisBehavior = SURFACE_RELATIVE_HEIGHT
+                   Appearance = HOVER
+                 End",
+                )
+                .unwrap();
+            world.admit_locomotor_definitions(locos).unwrap();
+            let ini = supply_deposit_fixture_ini(
+                "AmericaVehicleChinook",
+                "AirCenter",
+                100,
+                Some("AirWarehouse"),
+            )
+            .replacen(
+                "KindOf = HARVESTER",
+                "KindOf = HARVESTER VEHICLE AIRCRAFT TRANSPORT
+              Locomotor = SET_NORMAL SupplyFlight
+              Geometry = BOX
+              GeometryMajorRadius = 20
+              GeometryMinorRadius = 6
+              GeometryHeight = 12",
+                1,
+            )
+            .replace("SupplyTruckAIUpdate", "ChinookAIUpdate")
+            .replace("GeometryMajorRadius = 25.0", "GeometryMajorRadius = 63.0")
+            .replace(
+                "KindOf = SUPPLY_SOURCE",
+                "KindOf = SUPPLY_SOURCE
+              Geometry = CYLINDER
+              GeometryMajorRadius = 32",
+            )
+            .replace(
+                "SupplyCenterActionDelay = 0",
+                "SupplyCenterActionDelay = 2900",
+            )
+            .replace(
+                "SupplyWarehouseActionDelay = 0",
+                "SupplyWarehouseActionDelay = 1200",
+            );
+            world
+                .admit_object_ini_sources([("supply-flight.ini".into(), ini)])
+                .unwrap();
+            world.add_player(Player::new(0, Team::USA, "Owner", true));
+            let pad = Vec3::new(100., 0., 200.);
+            let pile = Vec3::new(370., 0., 183.);
+            let center = world.create_object_for_player("AirCenter", 0, pad).unwrap();
+            let warehouse = world
+                .create_object("AirWarehouse", Team::Neutral, pile)
+                .unwrap();
+            world
+                .host_object_mut(warehouse)
+                .unwrap()
+                .set_warehouse_boxes(20);
+            let chinook = world
+                .create_object_for_player("AmericaVehicleChinook", 0, pile + Vec3::Y * 100.)
+                .unwrap();
+            // Native renders provide the model's DockWaiting01, outside the
+            // building footprint. Use the same cached world-space pose here.
+            let mut queue = DockApproachQueue::new(9);
+            queue.set_waiting_bones(vec![pad + Vec3::new(68., 0.6, -17.)]);
+            world.restore_host_dock_approach_queues(vec![(center, queue)]);
+            world
+                .update_owned_partition_with_effects(&mut Default::default())
+                .unwrap();
+            assert!(world.unit_command_dock_at_supply_warehouse(chinook, warehouse));
+            let mut trips = 0;
+            for _ in 0..1800 {
+                world.update_with_dt(1.0 / 30.0);
+                for payment in world.take_supply_dropoff_events() {
+                    let unit = world.host_object(chinook).unwrap();
+                    assert_eq!(payment.carrier_id, chinook);
+                    assert_eq!(payment.carried_amount, 4 * world.supply_box_value() as u32);
+                    assert!(unit.get_position().y > 75.);
+                    assert_eq!(unit.carried_supply_boxes(), 0);
+                    assert_eq!(unit.drawable_supply_boxes, 0);
+                    trips += 1;
+                }
+                if trips == 2 {
+                    break;
+                }
+            }
+            let unit = world.host_object(chinook).unwrap();
+            assert_eq!(
+                trips,
+                2,
+                "at {:?}, {:?}/{:?}, cargo {}, goal {:?}",
+                unit.get_position(),
+                unit.ai_state(),
+                unit.supply_truck_state,
+                unit.carried_supply_boxes(),
+                unit.requested_destination
+            );
+            assert_eq!(world.host_object(warehouse).unwrap().warehouse_boxes(), 12);
+        },
+    );
+}
+
+#[test]
+fn loss_of_a_warehouse_mid_load_still_delivers_the_partial_cargo() {
+    let mut world = GameLogic::new();
+    let fixture = supply_deposit_fixture_ini("Carrier", "Depot", 100, Some("Pile"));
+    world
+        .admit_object_ini_sources([("lost-pile.ini".into(), fixture)])
+        .unwrap();
+    world.add_player(Player::new(0, Team::USA, "Collector", true));
+    let center = world
+        .create_object_for_player("Depot", 0, Vec3::ZERO)
+        .unwrap();
+    let site = Vec3::X * 12.5;
+    let source = world.create_object("Pile", Team::Neutral, site).unwrap();
+    world
+        .host_object_mut(source)
+        .unwrap()
+        .set_warehouse_boxes(20);
+    let carrier = world.create_object_for_player("Carrier", 0, site).unwrap();
+    assert!(world.unit_command_dock_at_supply_warehouse(carrier, source));
+    for _ in 0..2 {
+        world.update_support_states(&[carrier], 1. / 30.).unwrap();
+    }
+    assert_eq!(
+        world.host_object(carrier).unwrap().carried_supply_boxes(),
+        1
+    );
+    world.finish_direct_object_removal(source);
+    assert_eq!(world.host_object(carrier).unwrap().target, None);
+    for _ in 0..3 {
+        world
+            .update_support_states(&[carrier, center], 1. / 30.)
+            .unwrap();
+    }
+    let payments = world.take_supply_dropoff_events();
+    assert_eq!(payments.len(), 1);
+    assert_eq!(payments[0].carried_amount, world.supply_box_value() as u32);
+    assert_eq!(
+        world.host_object(carrier).unwrap().carried_supply_boxes(),
+        0
+    );
+}

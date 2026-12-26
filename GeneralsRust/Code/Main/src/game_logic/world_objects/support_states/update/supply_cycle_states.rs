@@ -114,6 +114,15 @@ impl GameLogic {
         }
 
         let Some(source_id) = target_id else {
+            // Physical removal clears every order aimed at the warehouse.
+            // Keep the collector on its route, including any partial load.
+            if self.objects.get(&object_id).is_some_and(|unit| {
+                unit.thing().template.supply_truck_metadata.is_some()
+            }) {
+                return self.route_supply_wanting(
+                    object_id, team, owner_player_id, position, can_move, effects,
+                );
+            }
             self.set_ai_state_decision_aware_with_effects(object_id, AIState::Idle, effects)?;
             return Ok(());
         };
@@ -327,7 +336,9 @@ impl GameLogic {
         }
 
         if is_full && !source_is_warehouse {
-            self.begin_return_to_supply_center(object_id, team, owner_player_id, position, effects)?;
+            self.begin_return_to_supply_center(
+                object_id, team, owner_player_id, position, can_move, effects,
+            )?;
         } else if session_failed_same_tick {
             // The last successful action ends a DeleteWhenEmpty dock session
             // immediately. Its destruction can clear the old target before
@@ -372,7 +383,7 @@ impl GameLogic {
         }
         // Deposit resources when close to a supply center.
         let refinery_id =
-            self.preferred_or_allied_supply_center(object_id, team, owner_player_id, position);
+            self.select_supply_center_or_regroup(object_id, team, owner_player_id, position)?;
 
         if let Some(rid) = refinery_id {
             if !(self.try_claim_dock(rid, object_id, effects.pristine_bones)?) {
@@ -406,11 +417,7 @@ impl GameLogic {
                     return Ok(());
                 }
             }
-            // Deposit.
-            // C++ SupplyCenterDockUpdate::action always returns FALSE
-            // (AIDock SUCCESS) even at 0 boxes, then banks
-            // getUpgradedSupplyBoost (Supply Lines / Worker Shoes).
-            // Never leave the exclusive dock claimed.
+            // Even an empty carrier ends its exclusive docking session.
             let value_per_box = self.supply_box_value() as u32;
             let deposit_amount = if collector_metadata.is_some() {
                 // SupplyCenterDockUpdate.cpp:79–81 invokes the Drawable
@@ -425,15 +432,17 @@ impl GameLogic {
                 })
             };
 
-            // Snapshot carrier for C++ getUpgradedSupplyBoost identity.
+            // Pay Supply Lines and Worker Shoes only on a real delivery.
+            // Repeating the return order with an empty carrier earns nothing.
             let (
-                                carrier_worker_boost,
+                carrier_worker_boost,
                 carrier_is_chinook,
                 carrier_authored_boost,
                 carrier_has_supply_lines,
             ) = self
                 .objects
                 .get(&object_id)
+                .filter(|_| deposit_amount > 0)
                 .map(|o| {
                     // C++ WorkerAIUpdate::getUpgradedSupplyBoost
                     // (WorkerAIUpdate.cpp:1376-1384): controlling
@@ -663,8 +672,6 @@ impl GameLogic {
                 // C++ action() FALSE → AIDock SUCCESS → WANTING.
                 self.route_supply_wanting(object_id, team, owner_player_id, position, can_move, effects)?;
             }
-        } else if can_move {
-            let _ = can_move;
         }
         Ok(())
     }

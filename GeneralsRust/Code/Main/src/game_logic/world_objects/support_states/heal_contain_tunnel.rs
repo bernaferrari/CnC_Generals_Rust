@@ -647,19 +647,9 @@ impl GameLogic {
         }
         match wanting_dock_target(number_boxes) {
             WantingDockTarget::Center => {
-                let has_center = self
-                    .preferred_or_allied_supply_center(object_id, team, owner_player_id, position)
-                    .is_some();
-                if has_center && can_move {
-                    self.begin_return_to_supply_center(object_id, team, owner_player_id, position, effects)?;
-                } else if has_center {
-                    self.set_ai_state_decision_aware_for_ai(
-                        object_id,
-                        AIState::ReturningResources,
-                    )?;
-                } else {
-                    self.begin_supply_regroup(object_id, team, owner_player_id, position)?;
-                }
+                self.begin_return_to_supply_center(
+                    object_id, team, owner_player_id, position, can_move, effects,
+                )?;
             }
             WantingDockTarget::Warehouse => {
                 let scan = self.collector_warehouse_scan(object_id, owner_player_id);
@@ -766,14 +756,22 @@ impl GameLogic {
         use crate::game_logic::host_repair::{DozerFindPositionQuery, find_position_around_dozer};
         use crate::game_logic::host_supply_gather::REGROUP_SUCCESS_DISTANCE_SQUARED;
         use generals_sim::pathfinding::PathfindCellType;
-        // C++ RegroupingState::onEnter clears the ignore before the search.
+        // End the old leg even when the collector is already home or has no
+        // building left. An idle collector can retry when a new center opens.
         if let Some(obj) = self.objects.get_mut(&object_id) {
             obj.ignored_obstacle_id = None;
+            obj.supply_truck_state = SupplyTruckState::Regrouping;
+            obj.supply_truck_force_pending = true;
+            obj.supply_truck_next_dock_action_frame = 0;
+            if matches!(obj.ai_state(), AIState::ReturningResources | AIState::Gathering) {
+                let mut audio = crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events);
+                obj.stop_moving(&mut audio);
+                obj.clear_target(&mut audio);
+            }
         }
+        self.set_ai_state_decision_aware_for_ai(object_id, AIState::Idle)?;
         let Some((dest_pos, radius)) = self.find_supply_regroup_target(team, owner_player_id, from)
         else {
-            self.stop_attack_decision_aware(object_id);
-            self.set_ai_state_decision_aware_for_ai(object_id, AIState::Idle)?;
             return Ok(());
         };
         let truck_r = self
@@ -832,11 +830,6 @@ impl GameLogic {
         if let Some(approach) = goal {
             self.path_approach_with_state(object_id, approach, AIState::Moving);
         }
-        if let Some(object) = self.objects.get_mut(&object_id) {
-            object.supply_truck_state = SupplyTruckState::Regrouping;
-            object.supply_truck_force_pending = true;
-            object.supply_truck_next_dock_action_frame = 0;
-        }
         Ok(())
     }
 
@@ -858,7 +851,7 @@ impl GameLogic {
             {
                 continue;
             }
-            if !obj.is_constructed() {
+            if !obj.is_constructed() || obj.status.sold {
                 continue;
             }
             let pos = obj.get_position();

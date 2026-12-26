@@ -1404,6 +1404,15 @@ fn supply_lines_drop_off_yields_more_cash_than_without() {
         );
         assert_eq!(bonus, expected_boost);
 
+        // A repeated return command must not turn an empty aircraft into a
+        // second payment just because the owner researched Supply Lines.
+        assert!(game_logic.unit_command_return_supplies(chinook_id, sc_id));
+        game_logic.update();
+        game_logic.update();
+        assert_eq!(game_logic.get_player(0).unwrap().resources.supplies, cash_after);
+        assert_eq!(game_logic.supply_lines_bonus_cash_total(), bonus);
+        assert!(game_logic.take_supply_dropoff_events().is_empty());
+
         let pure_deposit = cargo.saturating_add(bonus);
         (gained, pure_deposit, bonus, upgrade_complete)
     }

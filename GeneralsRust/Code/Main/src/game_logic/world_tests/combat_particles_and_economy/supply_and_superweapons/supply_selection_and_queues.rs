@@ -772,3 +772,66 @@ fn supply_center_deposit_reselects_preference_instead_of_reusing_enemy_source() 
     );
     assert_eq!(logic.get_player(0).unwrap().resources.supplies, 10_100);
 }
+
+#[test]
+fn active_supply_delivery_finishes_when_another_carrier_fills_the_waiting_line() {
+    let mut logic = one_slot_center_world();
+    let center = logic
+        .create_object_for_player(CENTER_QUEUE_CENTER, 0, Vec3::ZERO)
+        .unwrap();
+    complete_one_slot_center(&mut logic, center);
+    let active = spawn_loaded_center_collector(&mut logic, Vec3::X * 20., Some(center));
+    for _ in 0..2 {
+        logic.update_support_states(&[active], 1. / 30.).unwrap();
+    }
+    assert_eq!(
+        logic.host_object(center).unwrap().dock_active_docker,
+        Some(active)
+    );
+    let waiting = fill_one_slot_center(&mut logic, center);
+    logic.update_support_states(&[active], 1. / 30.).unwrap();
+    assert_eq!(logic.host_object(active).unwrap().carried_supply_boxes(), 0);
+    assert_eq!(logic.host_object(center).unwrap().dock_active_docker, None);
+    assert!(center_queue_owner(&logic, center, waiting));
+    assert_eq!(logic.take_supply_dropoff_events().len(), 1);
+}
+
+#[test]
+fn selling_the_only_center_releases_the_dock_and_keeps_cargo_for_its_replacement() {
+    let mut logic = one_slot_center_world();
+    let center = logic
+        .create_object_for_player(CENTER_QUEUE_CENTER, 0, Vec3::ZERO)
+        .unwrap();
+    complete_one_slot_center(&mut logic, center);
+    let carrier = spawn_loaded_center_collector(&mut logic, Vec3::X * 20., Some(center));
+    for _ in 0..2 {
+        logic.update_support_states(&[carrier], 1. / 30.).unwrap();
+    }
+    assert_eq!(
+        logic.host_object(center).unwrap().dock_active_docker,
+        Some(carrier)
+    );
+    logic.host_object_mut(center).unwrap().set_status_sold(true);
+    logic.update_support_states(&[carrier], 1. / 30.).unwrap();
+    assert_eq!(logic.host_object(center).unwrap().dock_active_docker, None);
+    assert_eq!(
+        logic.host_object(carrier).unwrap().carried_supply_boxes(),
+        1
+    );
+    assert!(logic.take_supply_dropoff_events().is_empty());
+
+    let replacement = logic
+        .create_object_for_player(CENTER_QUEUE_CENTER, 0, Vec3::X * 40.)
+        .unwrap();
+    complete_one_slot_center(&mut logic, replacement);
+    for _ in 0..4 {
+        logic.update_support_states(&[carrier], 1. / 30.).unwrap();
+    }
+    assert_eq!(
+        logic.host_object(carrier).unwrap().carried_supply_boxes(),
+        0
+    );
+    let payments = logic.take_supply_dropoff_events();
+    assert_eq!(payments.len(), 1);
+    assert_eq!(payments[0].carried_amount, logic.supply_box_value() as u32);
+}
