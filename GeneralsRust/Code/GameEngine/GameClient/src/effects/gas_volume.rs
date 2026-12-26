@@ -17,20 +17,19 @@ use std::collections::HashMap;
 use super::volumetric_pass::VolumeCoverage;
 use super::{FieldShader, ParticleShaderType, ParticleUniforms, ParticleVertex};
 
-pub(super) const MAX_BODIES: usize = 256;
+pub(super) const MAX_BODIES: usize = 1024;
 const WORDS: usize = MAX_BODIES / 32;
 const TILES: usize = 32 * 32;
-// One summary per tile followed by its view and shadow masks. Bits 0..7
-// select nonempty view words, 8..15 select nonempty shadow words.
-const TILE_WORDS: usize = 1 + 2 * WORDS;
+// Two summaries per tile, naming the nonempty view and shadow words, followed
+// by those words.
+const TILE_WORDS: usize = 2 + 2 * WORDS;
 
 fn index_gas_tiles(tiles: &mut [u32]) {
     for tile in tiles.chunks_exact_mut(TILE_WORDS) {
-        let mut summary = 0;
-        for (i, word) in tile[1..].iter().enumerate() {
-            summary |= u32::from(*word != 0) << i;
+        let (summaries, words) = tile.split_at_mut(2);
+        for (summary, words) in summaries.iter_mut().zip(words.chunks_exact(WORDS)) {
+            *summary = words.iter().enumerate().fold(0, |sum, (i, word)| sum | u32::from(*word != 0) << i);
         }
-        tile[0] = summary;
     }
 }
 const NOISE: u32 = 64;
@@ -243,6 +242,18 @@ impl GasBody {
         Vec3::from(v.position).is_finite().then_some(body)
     }
 
+    /// How much of the picture changes if these two become one body.
+    fn change_if_joined(&self, other: &Self, eye: Vec3) -> f32 {
+        let (a, b) = (Vec3::from(self.center), Vec3::from(other.center));
+        let thin = (self.density * self.radius).min(other.density * other.radius).min(2.);
+        let size = self.radius + other.radius;
+        let moved = (a.distance(b) / size).powi(2);
+        let resized = ((self.radius - other.radius) / size).powi(2);
+        let recolored = 0.2 * (self.heat - other.heat).powi(2)
+            + 0.2 * Vec3::from(self.tint).distance_squared(Vec3::from(other.tint));
+        thin * (moved + resized + recolored + 1e-4) * size * size / a.distance_squared(eye).max(1.)
+    }
+
     fn join(&mut self, other: &Self) {
         let (a, b) = (self.mass(), other.mass());
         let t = b / (a + b).max(1e-6);
@@ -370,17 +381,53 @@ pub(super) fn join_cells(bodies: &[GasBody], cell: f32, small: impl Fn(&GasBody)
     joined
 }
 
-/// Join the smallest bodies until the frame fits. Large and rolling bodies
-/// always keep their shape.
-fn fit(bodies: &mut Vec<GasBody>) {
-    let mut cell = 10.;
-    while bodies.len() > MAX_BODIES {
-        *bodies = join_cells(bodies, cell, |b| b.ring == 0. && !b.is_tube() && b.bound() <= cell * 2.5);
-        cell *= 1.6;
-        if cell > 400. {
-            bodies.sort_by(|a, b| b.mass().total_cmp(&a.mass()));
-            bodies.truncate(MAX_BODIES);
+/// Join bodies until the frame fits, always the two whose union shows least.
+/// Two puffs that nearly coincide look the same as one, so a crowd thins out
+/// without a jump when it grows or drifts. Large and rolling bodies always
+/// keep their shape.
+fn fit(bodies: &mut Vec<GasBody>, eye: Vec3) {
+    let mut cell = 12.;
+    while bodies.len() > MAX_BODIES && cell < 2_000. {
+        let small = |b: &GasBody| b.ring == 0. && !b.is_tube() && b.bound() <= cell * 2.5;
+        let key = |b: &GasBody| (Vec3::from(b.center) / cell).floor().as_ivec3();
+        let mut slots: HashMap<glam::IVec3, Vec<usize>> = HashMap::new();
+        for (i, b) in bodies.iter().enumerate().filter(|(_, b)| small(b)) {
+            slots.entry(key(b)).or_default().push(i);
         }
+        let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
+        for (i, a) in bodies.iter().enumerate().filter(|(_, b)| small(b)) {
+            let home = key(a);
+            for step in 0..27 {
+                let next = home + glam::IVec3::new(step % 3 - 1, step / 3 % 3 - 1, step / 9 - 1);
+                for &j in slots.get(&next).into_iter().flatten().filter(|j| **j > i) {
+                    let cost = a.change_if_joined(&bodies[j], eye);
+                    if cost.is_finite() { pairs.push((cost, i, j)); }
+                }
+            }
+        }
+        // Ties break by input order, never by hash order.
+        pairs.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+        // A few at a time, so a tight knot joins again before anything
+        // further apart has to.
+        let mut spare = (bodies.len() - MAX_BODIES).min(bodies.len() / 8);
+        let before = bodies.len();
+        let mut taken = vec![false; bodies.len()];
+        let mut gone = taken.clone();
+        for (_, i, j) in pairs {
+            if spare == 0 { break; }
+            if taken[i] || taken[j] { continue; }
+            let other = bodies[j];
+            bodies[i].join(&other);
+            (taken[i], taken[j], gone[j]) = (true, true, true);
+            spare -= 1;
+        }
+        let mut index = 0;
+        bodies.retain(|_| { index += 1; !gone[index - 1] });
+        if before - bodies.len() < 8 { cell *= 1.5; }
+    }
+    if bodies.len() > MAX_BODIES {
+        bodies.sort_by(|a, b| b.mass().total_cmp(&a.mass()));
+        bodies.truncate(MAX_BODIES);
     }
 }
 
@@ -514,7 +561,9 @@ impl GasPlan {
             view_rows(b, &mut coverage) != [0; 32] || shadow(b, &mut coverage) != [0; 32]
         });
         if bodies.is_empty() { return None; }
-        fit(&mut bodies);
+        let view = Mat4::from_cols_array_2d(&camera.view_matrix);
+        let eye = view.inverse().w_axis.truncate();
+        fit(&mut bodies, eye);
         let mut tiles = vec![0_u32; TILES * TILE_WORDS];
         let mut rows = [0_u32; 32];
         let glowing = fires(&bodies, frame.light.night);
@@ -531,13 +580,11 @@ impl GasPlan {
             let shade = shadow(b, &mut coverage);
             for (half, mask) in [gas, shade].into_iter().enumerate() {
                 for (row, bits) in rows.iter_mut().zip(mask) { *row |= bits; }
-                mark_tiles(&mut tiles[1 + half * WORDS..], TILE_WORDS, id, mask);
+                mark_tiles(&mut tiles[2 + half * WORDS..], TILE_WORDS, id, mask);
             }
         }
         index_gas_tiles(&mut tiles);
-        let view = Mat4::from_cols_array_2d(&camera.view_matrix);
         let clip = Mat4::from_cols_array_2d(&camera.projection_matrix) * view;
-        let eye = view.inverse().w_axis.truncate();
         let uniforms = GasUniforms {
             clip_to_world: clip.inverse().to_cols_array_2d(),
             eye: eye.extend(frame.light.time).to_array(),
@@ -779,14 +826,14 @@ mod tests {
         let mut tiles = vec![0; TILE_WORDS * TILES];
         let mut rows = [0; 32];
         rows[31] = 1 << 31;
-        for (offset, id) in [(1, 0), (1, 255), (1 + WORDS, 64), (1 + WORDS, 254)] {
+        for (offset, id) in [(2, 0), (2, 1023), (2 + WORDS, 64), (2 + WORDS, 254)] {
             mark_tiles(&mut tiles[offset..], TILE_WORDS, id, rows);
         }
         index_gas_tiles(&mut tiles);
         let (rest, last) = tiles.split_at((TILES - 1) * TILE_WORDS);
         assert!(rest.iter().all(|&word| word == 0));
-        assert_eq!(last[0], 0x8481);
-        assert_eq!((last[1], last[8], last[11], last[16]), (1, 1 << 31, 1, 1 << 30));
+        assert_eq!((last[0], last[1]), (1 << 31 | 1, 1 << 7 | 1 << 2));
+        assert_eq!((last[2], last[33], last[36], last[41]), (1, 1 << 31, 1, 1 << 30));
     }
 
     #[test]
@@ -856,6 +903,56 @@ mod tests {
         assert!((mean(&texels) - mean(&half)).abs() < 1.);
     }
 
+    /// `fires` columns, each a rising, widening, fading column of puffs.
+    fn burning_base(fires: usize, time: f32) -> Vec<GasBody> {
+        let mut bodies = Vec::new();
+        for fire in 0..fires {
+            let foot = Vec3::new((fire % 8) as f32 * 45., (fire / 8) as f32 * 45., 0.);
+            for puff in 0..14 {
+                let age = (time / 60. + puff as f32 / 14. + fire as f32 * 0.137).fract();
+                let sway = ((puff * 7 + fire * 3) as f32).sin() * 6.;
+                bodies.push(GasBody {
+                    density: 0.09 * smooth(0., 0.1, age) * (1. - smooth(0.6, 1., age)),
+                    tint: [0.3; 3],
+                    ..GasBody::ball(foot + Vec3::new(sway + age * 20., sway, 4. + age * 70.), 5. + age * 9., 5. + age * 9.)
+                });
+            }
+        }
+        bodies.retain(GasBody::visible);
+        bodies
+    }
+
+    #[test]
+    fn crowded_smoke_does_not_flicker() {
+        let eye = Vec3::new(150., -260., 300.);
+        let sight = |bodies: &[GasBody]| -> Vec<f32> {
+            (0..900).map(|i| {
+                let ground = Vec3::new((i % 30) as f32 * 12., (i / 30) as f32 * 8., 0.);
+                (-bodies.iter().map(|b| b.depth_before(eye, ground)).sum::<f32>()).exp()
+            }).collect()
+        };
+        let worst = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| (a - b).abs()).fold(0_f32, f32::max);
+        // A burning base, and then more fires than the frame has room for.
+        for (fires, slack) in [(40, 0.01), (84, 0.08)] {
+            let (mut truth, mut shown): (Vec<f32>, Vec<f32>) = Default::default();
+            let (mut honest, mut flicker, mut most) = (0_f32, 0_f32, 0);
+            for frame in 0..60 {
+                let all = burning_base(fires, frame as f32 * 0.5);
+                let mut fitted = all.clone();
+                most = most.max(all.len());
+                fit(&mut fitted, eye);
+                let (now, drawn) = (sight(&all), sight(&fitted));
+                if frame > 0 {
+                    honest = honest.max(worst(&truth, &now));
+                    flicker = flicker.max(worst(&shown, &drawn));
+                }
+                (truth, shown) = (now, drawn);
+            }
+            println!("{fires} fires, {most} puffs: changes {honest} a frame, drawn {flicker}");
+            assert!(flicker < honest + slack, "{fires}: {flicker} against {honest}");
+        }
+    }
+
     #[test]
     fn crowded_gas_joins_without_losing_optical_mass() {
         let mut bodies: Vec<_> = (0..1500)
@@ -869,8 +966,9 @@ mod tests {
         bodies.push(rolling);
         let before: f32 = bodies.iter().map(GasBody::mass).sum();
         let mut again = bodies.clone();
-        fit(&mut bodies);
-        fit(&mut again);
+        let eye = Vec3::new(0., 0., 300.);
+        fit(&mut bodies, eye);
+        fit(&mut again, eye);
         assert!(bodies.len() <= MAX_BODIES);
         assert!(bodies.contains(&rolling));
         let after: f32 = bodies.iter().map(GasBody::mass).sum();

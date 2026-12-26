@@ -381,7 +381,13 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
     let has_relief = local_effects && relief_enabled();
     var worn = 0.;
     if has_relief {
-        dent = relief_sample_with_grad(ground);
+        dent = relief_smooth(ground);
+        // No blast draws a circle. Bend its outline with the ground's own
+        // detail, and leave worn tracks exactly where they were driven.
+        let dug = smoothstep(0.03, 0.4, abs(dent.x + dent.y)) * (1. - saturate(2. * dent.y));
+        if dug > 0. {
+            dent = relief_smooth(ground + dug * (4.5 * vec2f(pocket, -pocket) + 2.0 * vec2f(mottle, mottle)));
+        }
         worn = smoothstep(0.1, 0.9, dent.y + 0.15 * mottle);
     }
     var contact = 0.;
@@ -513,7 +519,7 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
         // Char follows the blast but breaks up at its rim.
         if memory.a > 0.0 {
             let soot = smoothstep(0.08, 0.55, memory.a + 0.3 * mottle + 0.12 * grain) * memory.a;
-            stone = mix(stone, stone * vec3f(0.2, 0.19, 0.18), 0.85 * soot);
+            stone = mix(stone, stone * vec3f(0.2, 0.19, 0.18), (0.85 - 0.30 * sand) * soot);
             // Dry ash gathers on cool burned surfaces and washes out in rain.
             let ash = smoothstep(0.02, 0.42, grain * 0.68 + mottle + 0.45 * pocket)
                 * soot * (1. - saturate(memory.r + memory.g)) * (1. - hard);
@@ -524,6 +530,16 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
                 glow = vec3f(1.0, 0.34, 0.07) * 0.3 * embers * soot;
             }
         }
+    }
+    // A blast opens the ground: fresh earth in the bowl, pale crumbs on the rim.
+    let level_change = dent.x + dent.y;
+    if abs(level_change) > 0.05 && hard < 1. {
+        let open = smoothstep(0.35, 1.7, -level_change + 0.35 * mottle) * (1. - hard);
+        let thrown = smoothstep(0.08, 0.5, level_change + 0.12 * mottle + 0.1 * grain) * (1. - hard);
+        let tone = dot(stone, vec3f(0.3, 0.55, 0.15));
+        let earth_tone = mix(vec3f(0.62, 0.47, 0.33), vec3f(0.95, 0.76, 0.55), sand) * (0.10 + 0.72 * tone);
+        stone = mix(stone, earth_tone * (1. + 0.16 * mottle + 0.12 * grain), 0.62 * open);
+        stone = mix(stone, earth_tone * (1.28 + 0.30 * grain), 0.55 * thrown * (1. - 0.6 * snow));
     }
     if worn > 0. {
         // Worn lanes rub the turf down to packed soil along the ruts.
@@ -554,7 +570,7 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
         lit_color = vec4f(ground_light(in.world_position, in.normal, final_color.rgb, lit_color.rgb), lit_color.a);
     }
     if (local_effects && relief_enabled()) {
-        lit_color = vec4f(lit_color.rgb * relief_shade(in.normal, footprint, dent), lit_color.a);
+        lit_color = vec4f(lit_color.rgb * relief_shade(ground, in.normal, footprint, dent), lit_color.a);
     }
     if ((mode & 16) != 0) {
         // Cool the dim slopes without shifting warm pools of local light.

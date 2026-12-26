@@ -62,6 +62,13 @@ pub fn bowl_depth(radius: f32, energy: f32) -> f32 {
     ((0.05 * radius + 0.8) * energy.clamp(0., 2.)).min(3.5)
 }
 
+/// Radius and depth of the hole one blast leaves to look at. A big bomb
+/// scorches far more ground than it digs, and its hole is steep, not a dish.
+pub fn visible_bowl(radius: f32, energy: f32) -> (f32, f32) {
+    let bowl = (0.8 * radius).min(9. + 0.28 * radius);
+    (bowl, bowl_depth(radius, energy).max(0.24 * bowl * energy.clamp(0., 1.4)).min(MAX_BOWL))
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct GroundRelief {
     origin: Vec2,
@@ -170,8 +177,7 @@ impl GroundRelief {
         &mut self, center: Vec2, radius: f32, energy: f32,
         mut ground: impl FnMut(Vec2) -> Option<Material>,
     ) {
-        let depth = bowl_depth(radius, energy);
-        let radius = 0.8 * radius;
+        let (radius, depth) = visible_bowl(radius, energy);
         if depth <= 0. || depth.is_nan() || radius <= 1. || radius.is_nan() {
             return;
         }
@@ -339,7 +345,7 @@ impl GroundRelief {
 
 /// Deepest the terrain mesh itself sinks into a bowl or rut, world units.
 /// Rims never raise it. Mirrors `RELIEF_MAX_SINK` in `ground_relief.wgsl`.
-pub const RELIEF_MAX_SINK: f32 = 2.;
+pub const RELIEF_MAX_SINK: f32 = 3.5;
 
 /// WGSL `unpack2x16snorm`.
 pub fn unpack2x16snorm(word: u32) -> (f32, f32) {

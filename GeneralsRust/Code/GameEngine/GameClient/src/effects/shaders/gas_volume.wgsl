@@ -40,7 +40,7 @@ struct Body {
 
 @group(0) @binding(0) var<uniform> gas: Gas;
 @group(0) @binding(1) var<storage, read> bodies: array<Body>;
-// Nonempty word bits, then two 256-bit masks per tile (view, shadow).
+// Two words naming the nonempty ones, then two 1024-bit masks per tile (view, shadow).
 @group(0) @binding(2) var<storage, read> tiles: array<u32>;
 @group(0) @binding(3) var depth_map: texture_depth_2d;
 @group(0) @binding(4) var noise_map: texture_3d<f32>;
@@ -353,11 +353,11 @@ fn dither(p: vec2f) -> f32 {
 // has a closed form, so neither needs a ray of its own.
 fn cast_light(p: vec3f, n: vec3f, ray: vec3f, tile: u32) -> vec4f {
     var depth = 0.;
-    var words = tiles[tile * 17u] >> 8u;
+    var words = tiles[tile * 66u + 1u];
     while words != 0u {
         let word = countTrailingZeros(words);
         words &= words - 1u;
-        var bits = tiles[tile * 17u + 9u + word];
+        var bits = tiles[tile * 66u + 34u + word];
         while bits != 0u {
             let b = bodies[word * 32u + countTrailingZeros(bits)];
             bits &= bits - 1u;
@@ -425,11 +425,11 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     var veil_t = 0.;
     // Where thick gas starts, to put the veil on the right side of it.
     var hit_t = 1e6;
-    var words = tiles[tile * 17u] & 255u;
+    var words = tiles[tile * 66u];
     while words != 0u {
         let word = countTrailingZeros(words);
         words &= words - 1u;
-        var bits = tiles[tile * 17u + 1u + word];
+        var bits = tiles[tile * 66u + 2u + word];
         while bits != 0u {
             let id = word * 32u + countTrailingZeros(bits);
             bits &= bits - 1u;
@@ -454,7 +454,10 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
             // Bodies cross over between the two as they thin out.
             let solid = max(smoothstep(0.45, 1.1, b.shape.z * (t1 - t0)) * (1. - smoothstep(0.86, 0.93, b.tint.w)),
                 smoothstep(0.01, 0.03, b.shape.w));
-            if solid < 1. {
+            // A crowded ray veils what it has no room to march, or that gas
+            // would come and go with the order of the list.
+            let share = select(1. - solid, 1., active_count == MAX_ACTIVE);
+            if share > 0. {
                 let mid = 0.5 * (t0 + t1);
                 let q = eye + ray * mid - b.center.xyz;
                 var open: f32;
@@ -466,7 +469,7 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
                     open = max(0., 1. - dot(e, e));
                 }
                 let n = main_lobe(eye + ray * mid - vec3f(0., 0., gas.eye.w * 2.), 0., min(b.shape.x, b.shape.y));
-                let tau = (1. - solid) * b.shape.z * open * (t1 - t0) * 0.67 * smoothstep(0.10, 0.85, n + 0.35 * open);
+                let tau = share * b.shape.z * open * (t1 - t0) * 0.67 * smoothstep(0.10, 0.85, n + 0.35 * open);
                 veil += tau;
                 veil_tint += tau * b.tint.rgb;
                 veil_t += tau * mid;

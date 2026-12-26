@@ -12,6 +12,8 @@ pub const BLAST_TICKS: u32 = 130;
 /// Blasts drawn at once. The newest ones win.
 const MAX_BLASTS: usize = 20;
 const GRAVITY: f32 = 62.;
+/// Thrown streaks fall a little slower than stones, or none would be seen.
+const STREAK_GRAVITY: f32 = 46.;
 
 /// One completed contact with a surface, Z up.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -134,6 +136,51 @@ pub(super) fn add(
         let share = 1. / (1. + 0.55 * shared);
         let thin = share * (1. - t / ground.linger).powi(2) * (0.4 + 0.6 * smooth(0., 0.07, t));
         let drift = wind.clamp_length_max(12.).extend(0.) * (0.5 * t);
+        let wet = surface == PickupSurface::Water;
+        // Streaks: clods thrown straight out, each drawing a thin trail of its
+        // own dust. The fastest matter leads and the slowest is still near the
+        // hole, so a streak is one line that stretches, bends and rains down.
+        let streaks = if wet { 0 } else if crowded { 4 } else { ((12. + size * 0.24) / (blasts.len() as f32).sqrt()) as usize };
+        let pieces = if crowded { 1 } else { 3 };
+        // Air stops dust sooner than it stops stones.
+        let travel = (1. - (-1.5 * t).exp()) / 1.5;
+        let fall = 0.5 * STREAK_GRAVITY * t * t;
+        for i in 0..streaks {
+            let turn = (i as f32 + 0.85 * scatter(blast, i, 9)) / streaks as f32 * std::f32::consts::TAU;
+            let lift = 0.16 + 1.05 * scatter(blast, i, 10).powi(2);
+            let heading = Vec2::from_angle(turn).extend(lift).normalize();
+            let speed = size * (3.4 + 3.6 * scatter(blast, i, 11));
+            let life = 0.9 + 0.8 * scatter(blast, i, 12);
+            let fade = (1. - smooth(0.45 * life, life, t)) * smooth(0., 0.04, t);
+            if fade <= 0. { continue; }
+            let place = |share: f32| {
+                origin + heading * (speed * share * travel) + drift * 0.5 - Vec3::Z * (fall * share.max(0.4))
+            };
+            let shade = 0.72 + 0.35 * scatter(blast, i, 13);
+            for piece in 0..pieces {
+                let at = |k: usize| 0.16 + 0.84 * k as f32 / pieces as f32;
+                let (mut from, mut to) = (place(at(piece)), place(at(piece + 1)));
+                // What has come down is on the ground, not under it.
+                if from.z < origin.z && to.z < origin.z { continue; }
+                let level = |low: Vec3, high: Vec3| {
+                    if low.z >= origin.z { return low; }
+                    low.lerp(high, (origin.z - low.z) / (high.z - low.z).max(0.01))
+                };
+                (from, to) = (level(from, to), level(to, from));
+                // Broad and dusty at the root, a few clods at the tip.
+                let taper = 1. - 0.36 * piece as f32;
+                let width = size * taper * (0.050 * (0.6 + 0.8 * scatter(blast, i, 14)) + 0.055 * (1. - (-t / 0.7).exp()));
+                if from.distance_squared(to) < 0.5 { continue; }
+                gas.bodies.push(GasBody {
+                    density: 1.1 * ground.load * share.sqrt() * fade / width.max(0.9),
+                    tint: (ground.core * (0.95 - 0.12 * piece as f32) * shade).to_array(),
+                    torn: 0.55 + 0.35 * (t / life).min(1.),
+                    carry: 0.8,
+                    ..GasBody::tube(from, to, width.max(0.9))
+                });
+            }
+        }
+
         let mut put = |at: Vec3, radius: f32, height: f32, tau: f32, tint: Vec3, torn: f32, heat: f32| {
             if tau > 0.03 {
                 gas.bodies.push(GasBody {
@@ -147,7 +194,6 @@ pub(super) fn add(
             }
         };
         // The same moment of fire on every ground. Deep water swallows most of it.
-        let wet = surface == PickupSurface::Water;
         let fire = if wet { 0.35 } else { 1. } * smooth(0.12, 0.45, blast.energy);
         let glow = fire * (1.25 * (-t / 0.21).exp() + 0.20 * (-t / 0.8).exp()).min(1.);
 
@@ -183,7 +229,7 @@ pub(super) fn add(
                 };
                 put(
                     origin + offset + Vec3::Z * (height + grown * 0.4),
-                    width, length, ground.load * thin * (1. - 0.9 * landed),
+                    width, length, ground.load * if wet { 1. } else { 0.62 } * thin * (1. - 0.9 * landed),
                     ground.tint.lerp(ground.core, 0.24 * back) * shade, ground.torn, glow * 0.45 * back,
                 );
             }
@@ -203,6 +249,16 @@ pub(super) fn add(
             plume, plume * 1.35, 3.4 * share * smooth(0.1, 0.5, t) * (1. - t / ground.linger),
             ground.core.lerp(Vec3::splat(if wet { 0.95 } else { 0.16 }), 0.5), 0.35, glow * 0.6,
         );
+
+        // Loose ground swept outward as one thin, torn sheet behind the ring.
+        if !wet && !crowded && ground.ring > 0.6 {
+            let reach = size * (0.5 + 1.7 * (1. - (-t / 0.45).exp()));
+            put(
+                origin + drift + Vec3::Z * 0.8, reach, 1.6 + 0.05 * size,
+                0.9 * ground.ring * share * smooth(0.03, 0.2, t) * (1. - smooth(0.2, 0.9, t / ground.linger)),
+                ground.tint * 1.06, 0.86, 0.,
+            );
+        }
 
         // The ring along the ground. Walls cut it. Two rings pile up where they meet.
         let radius = wave(blast);
@@ -265,8 +321,9 @@ mod tests {
 
     #[test]
     fn each_ground_answers_in_its_own_way() {
+        // The cloud itself, not the single clods that outrun it.
         let top = |s, tick| draw(&[blast(0., 0)], tick, s, |_, _| 1.)
-            .iter().map(|b| b.center[2]).fold(0., f32::max);
+            .iter().filter(|b| b.axis[3] == 0.).map(|b| b.center[2]).fold(0., f32::max);
         let sand = PickupSurface::Ground(ImpactSurface::Sand);
         let turf = PickupSurface::Ground(ImpactSurface::Turf);
         assert!(top(PickupSurface::Water, 14) > 1.3 * top(sand, 14), "water leaps higher than sand");
@@ -300,6 +357,25 @@ mod tests {
             .collect();
         assert!(!rim.is_empty() && rim.len() < 15);
         assert!(rim.iter().all(|p| p.height < 3.5 && p.radius > p.height));
+    }
+
+    #[test]
+    fn thrown_earth_flies_out_in_streaks_and_comes_down() {
+        let sand = PickupSurface::Ground(ImpactSurface::Sand);
+        let streaks = |tick| -> Vec<GasBody> {
+            draw(&[blast(0., 0)], tick, sand, |_, _| 1.).into_iter().filter(|b| b.axis[3] > 0.).collect()
+        };
+        let reach = |tick| streaks(tick).iter().map(|b| Vec3::from(b.center).truncate().length()).fold(0., f32::max);
+        assert!(streaks(6).len() >= 20 && reach(15) > 1.5 * reach(5), "{} streaks, {} then {}", streaks(6).len(), reach(5), reach(15));
+        // Three such pieces, end to end, make one streak.
+        assert!(streaks(6).iter().all(|b| b.axis[3] > 1.25 * b.radius), "long and thin: {:?}", streaks(6).iter().map(|b| b.axis[3] / b.radius).fold(9., f32::min));
+        for tick in 0..60 {
+            assert!(streaks(tick).iter().all(|b| b.center[2] - b.axis[2].abs() * b.axis[3] > -0.1));
+        }
+        assert!(streaks(60).is_empty());
+        // A barrage shares one budget.
+        let many: Vec<_> = (0..20).map(|i| blast(i as f32 * 60., 0)).collect();
+        assert!(draw(&many, 8, sand, |_, _| 1.).iter().filter(|b| b.axis[3] > 0.).count() <= 80);
     }
 
     #[test]

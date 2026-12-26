@@ -10,7 +10,7 @@ const CRATER_RANGE: f32 = 8.0;
 const RUT_RANGE: f32 = 2.0;
 // Deepest the mesh itself sinks. Coplanar overlays drawn with LessEqual stay
 // visible above a downward dent, so rims are shading only.
-const RELIEF_MAX_SINK: f32 = 2.0;
+const RELIEF_MAX_SINK: f32 = 3.5;
 
 fn relief_enabled() -> bool {
     return ground_memory_params.relief_size.x > 0.0;
@@ -61,6 +61,30 @@ fn relief_sample_with_grad(ground: vec2<f32>) -> vec4<f32> {
     return vec4<f32>(hr.x, hr.y, dh_dx, dh_dz);
 }
 
+// The same ground rounded over nine cells, so neither its height nor its slope
+// shows the grid. For shading only: the mesh and the units stand on the exact one.
+fn relief_smooth(ground: vec2f) -> vec4f {
+    if all(relief_sample_with_grad(ground) == vec4f(0.)) { return vec4f(0.); }
+    let g = (ground - ground_memory_params.relief_origin) / RELIEF_CELL - 0.5;
+    let base = floor(g + 0.5);
+    let f = g - base;
+    let c = vec2i(base);
+    let wx = vec3f(0.5 * (0.5 - f.x) * (0.5 - f.x), 0.75 - f.x * f.x, 0.5 * (0.5 + f.x) * (0.5 + f.x));
+    let wz = vec3f(0.5 * (0.5 - f.y) * (0.5 - f.y), 0.75 - f.y * f.y, 0.5 * (0.5 + f.y) * (0.5 + f.y));
+    let dx = vec3f(f.x - 0.5, -2. * f.x, f.x + 0.5);
+    let dz = vec3f(f.y - 0.5, -2. * f.y, f.y + 0.5);
+    var sum = vec4f(0.);
+    for (var j = 0; j < 3; j++) {
+        let a = relief_cell(c + vec2i(-1, j - 1));
+        let b = relief_cell(c + vec2i(0, j - 1));
+        let d = relief_cell(c + vec2i(1, j - 1));
+        let row = a * wx.x + b * wx.y + d * wx.z;
+        let slope = a.x * dx.x + b.x * dx.y + d.x * dx.z;
+        sum += vec4f(row * wz[j], slope * wz[j], row.x * dz[j]);
+    }
+    return vec4f(sum.xy, sum.zw / RELIEF_CELL);
+}
+
 // Bilinear between cell centres, matching `GroundRelief::height_at` in x.
 fn relief_sample(ground: vec2<f32>) -> vec2<f32> {
     return relief_sample_with_grad(ground).xy;
@@ -90,22 +114,34 @@ fn relief_sink(ground: vec2<f32>) -> f32 {
 }
 
 // Relight the baked vertex lighting with the dent's normal: the sun-facing
-// flank brightens, the far flank and the deepest bowl darken. Returns 1 on
-// flat or unmarked ground, so undisturbed terrain is unchanged.
-fn relief_shade(normal: vec3<f32>, footprint: f32, dent_and_grad: vec4f) -> f32 {
+// flank brightens, the far flank and the deepest bowl darken. The grid rounds
+// a bowl off, so its walls are lit steeper than they are stored. The near wall
+// throws a shadow of its own. Returns 1 on flat or unmarked ground, so
+// undisturbed terrain is unchanged.
+fn relief_shade(ground: vec2f, normal: vec3<f32>, footprint: f32, dent_and_grad: vec4f) -> f32 {
     // Use the same four cells and analytic gradient that supplied the surface compression.
     if (all(dent_and_grad.xy == vec2<f32>(0.0))) {
         return 1.0;
     }
+    // Sub-pixel dents average out rather than sparkle in the distance.
+    let resolve = 1.0 - smoothstep(1.5, 4.0, footprint);
+    if resolve <= 0. { return 1.0; }
     let h = dent_and_grad.x;
-    let slope = dent_and_grad.zw;
+    let dug = smoothstep(0.15, 0.9, abs(h + dent_and_grad.y));
+    let slope = dent_and_grad.zw * (1. + 2.6 * dug);
     let n0 = normalize(normal);
     let n1 = normalize(n0 + vec3<f32>(-slope.x, 0.0, -slope.y));
     let l = ground_memory_params.light.xyz;
     let base = 0.4 + 0.6 * max(dot(n0, l), 0.0);
-    let bent = 0.4 + 0.6 * max(dot(n1, l), 0.0);
-    let cavity = 1.0 - 0.08 * saturate(-h / 2.5);
-    // Sub-pixel dents average out rather than sparkle in the distance.
-    let resolve = 1.0 - smoothstep(1.5, 4.0, footprint);
-    return mix(1.0, clamp(bent / max(base, 0.05), 0.55, 1.45) * cavity, resolve);
+    var bent = 0.4 + 0.6 * max(dot(n1, l), 0.0);
+    if h < -0.35 && l.y > 0.05 {
+        // How far the rim toward the sun stands above the ray to it.
+        let flat_sun = l.xz / max(length(l.xz), 0.01);
+        let climb = min(l.y / max(length(l.xz), 0.01), 1.2) * 0.42;
+        let near = relief_height(ground + flat_sun * 5.0) - h - 5.0 * climb;
+        let far = relief_height(ground + flat_sun * 11.0) - h - 11.0 * climb;
+        bent = mix(bent, 0.4, 0.75 * smoothstep(-0.3, 0.7, max(near, far)));
+    }
+    let cavity = 1.0 - 0.24 * smoothstep(0.3, 3.2, -h);
+    return mix(1.0, clamp(bent / max(base, 0.05), 0.42, 1.5) * cavity, resolve);
 }
