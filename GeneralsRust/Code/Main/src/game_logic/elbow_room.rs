@@ -2,37 +2,37 @@
 //! other, and nobody stands before an obstacle for good: whoever has got
 //! nowhere for a while walks around it, or stops if he is as good as there.
 //!
-//! Enhanced rules only. Passing state, never saved.
+//! Enhanced rules only.
 use super::{AIState, GameLogic, KindOf, Object, ObjectId};
 use generals_game_domain::math::PortableMath as _;
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use std::collections::BTreeMap;
 
 /// On the way to a place of its own, or done with that for now.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Shuffle { to: Option<Vec2>, since: u32, tries: u32 }
 
 /// Someone under way, and where he was when he last made progress.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Stall { at: Vec2, since: u32, bound: Vec2, tries: u32 }
 
 /// Stepped aside for somebody, and where he came from.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Errand { post: Vec2, pub(super) since: u32, back: bool, tries: u8 }
 
 /// His place in a group that was sent somewhere together.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Berth { order: u32, at: Vec2, slow: u8 }
 
 /// A one-lane gap in use: its middle, the way through, half its length, its
 /// width, and whose turn it is, going along the axis or against it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Gap {
     pub(super) at: Vec2, pub(super) axis: Vec2, pub(super) half: f32, pub(super) width: f32,
     pub(super) flow: f32, pub(super) seen: u32,
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct ElbowRoom {
     berths: BTreeMap<ObjectId, Berth>,
     orders: u32,

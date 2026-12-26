@@ -309,7 +309,7 @@ pub struct GameLogic {
     /// People in and out of damaged buildings. Passing state, never saved.
     pub(in crate::game_logic) crews: crate::game_logic::crew::Crews,
     /// What each soldier in a fight is up to. Passing state, never saved.
-    pub(in crate::game_logic) fieldcraft: crate::game_logic::fieldcraft::Fieldcraft,
+    pub(crate) fieldcraft: crate::game_logic::fieldcraft::Fieldcraft,
     pub(in crate::game_logic) hazard_hum: crate::game_logic::hazard_hum::HazardHum,
     /// Bullets still in the air or in the dust. Shown, never saved.
     pub(crate) rounds: Vec<crate::game_logic::gunnery::Round>,

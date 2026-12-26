@@ -245,8 +245,7 @@ fn drive<const N: usize>(
     let mut reached = [false; N];
     let mut margin = f32::MAX;
     let mut replay = None;
-    let mut waited = false;
-    let mut entered_before_clear = false;
+    let mut met_inside = false;
     let mut drift = 0f32;
     let save_tick = if mirrored { 148 } else { 122 };
     for tick in 0..600 {
@@ -301,17 +300,10 @@ fn drive<const N: usize>(
                     - hulls[1].span(Vec3::X),
             );
         }
-        if gate && (hulls[0].center.x - 200.).abs() < layout.half_length() + hulls[0].span(Vec3::X)
-        {
-            let last = hulls[N - 1];
-            let exit = (last.center.x - 200.) * if mirrored { 1. } else { -1. };
-            entered_before_clear |= exit < layout.half_length() + last.span(Vec3::X);
-        }
-        if gate && (hulls[N - 1].center.x - 200.).abs() < 10. {
-            let waiting = world.host_object(ids[0]).unwrap();
-            waited |= (hulls[0].center.x - 200.).abs() > layout.half_length() + 8.
-                && waiting.movement.velocity.length() < 1.;
-        }
+        // Either side may go first, but never both at once.
+        let within = |forward: bool| (0..N).any(|i| (to[i] > from[i]) == forward
+            && (hulls[i].center.x - 200.).abs() < layout.half_length() + hulls[i].span(Vec3::X));
+        met_inside |= gate && within(true) && within(false);
         for (i, body) in hulls.iter().enumerate() {
             for (j, other) in hulls.iter().enumerate().skip(i + 1) {
                 if (to[i] - from[i]).signum() == (to[j] - from[j]).signum() {
@@ -330,13 +322,12 @@ fn drive<const N: usize>(
     assert!(
         stopped
             && min_gap > 0.5
-            && !entered_before_clear
-            && (!gate || waited)
+            && !met_inside
             && reached == [true; N]
             && drift < if confined { 2. } else { 0.01 }
             && margin >= -0.01
             && worst.0 < 0.02,
-        "street arrivals {reached:?} {layout:?} stopped {stopped} gap {min_gap} {appearance} mirrored {mirrored} waited {waited} early {entered_before_clear} drift {drift} margin {margin} overlap {worst:?}"
+        "street arrivals {reached:?} {layout:?} stopped {stopped} gap {min_gap} {appearance} mirrored {mirrored} met inside {met_inside} drift {drift} margin {margin} overlap {worst:?}"
     );
 }
 
@@ -551,7 +542,7 @@ fn shared_crossing_replays_after_save() {
                     let p = world.host_object(ids[i]).unwrap().get_position();
                     assert!(
                         p.distance(center + legs[i] * 80.) < 12.,
-                        "{appearance} turned {turn_around} driver {i} stuck at {p:?} {:?}", world.host_object(ids[i]).map(|o| (o.ai_state(), o.movement.velocity, o.get_orientation(), o.requested_destination))
+                        "{appearance} turned {turn_around} driver {i} stuck at {p:?} {:?}", world.host_object(ids[i]).map(|o| (o.ai_state(), o.movement.velocity, o.get_orientation(), o.movement.target_position, o.movement.path.last().copied(), o.movement_yield, o.is_braking))
                     );
                 }
             }

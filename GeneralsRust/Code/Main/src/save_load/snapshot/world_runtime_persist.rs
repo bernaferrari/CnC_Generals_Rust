@@ -189,6 +189,9 @@ pub struct WorldRuntimeSnapshot {
     /// Active parcels and surface losses continue on the next simulation tick.
     landscape: generals_sim::environment::landscape::Landscape,
     atmosphere: generals_sim::environment::atmosphere::Atmosphere,
+    /// Who makes way for whom, and what soldiers under fire have in mind.
+    #[serde(default)]
+    fieldcraft: crate::game_logic::fieldcraft::Fieldcraft,
 }
 
 impl Default for WorldRuntimeSnapshot {
@@ -197,6 +200,7 @@ impl Default for WorldRuntimeSnapshot {
             rank_level_limit: 1000,
             landscape: Default::default(),
             atmosphere: Default::default(),
+            fieldcraft: Default::default(),
             buildable_overrides: Vec::new(),
             show_behind_building_markers: true,
             draw_icon_ui: true,
@@ -365,6 +369,7 @@ fn capture_world_runtime_impl(
     persist.rank_level_limit = game_logic.rank_level_limit();
     persist.landscape = game_logic.landscape.clone();
     persist.atmosphere = game_logic.atmosphere.clone();
+    persist.fieldcraft = game_logic.fieldcraft.clone();
     persist.show_behind_building_markers = game_logic.show_behind_building_markers();
     persist.draw_icon_ui = game_logic.get_draw_icon_ui();
     persist.show_dynamic_lod = game_logic.show_dynamic_lod();
@@ -677,6 +682,7 @@ pub(super) fn apply_world_runtime(
     game_logic.set_rank_level_limit(persist.rank_level_limit);
     game_logic.landscape.clone_from(&persist.landscape);
     game_logic.atmosphere.clone_from(&persist.atmosphere);
+    game_logic.fieldcraft.clone_from(&persist.fieldcraft);
     game_logic.set_draw_icon_ui(persist.draw_icon_ui);
     game_logic.set_show_behind_building_markers(persist.show_behind_building_markers);
     game_logic.set_show_dynamic_lod(persist.show_dynamic_lod);

@@ -8,7 +8,7 @@
 //! second, a few of them per tick, and looks up his neighbours in a coarse
 //! count of who stands where instead of asking every other man.
 //!
-//! Enhanced rules only. Passing state, never saved.
+//! Enhanced rules only.
 use generals_game_domain::math::PortableMath as _;
 use super::{AIState, GameLogic, KindOf, Object, ObjectId, ScriptPresentationEffects};
 use super::gunnery::noise;
@@ -25,7 +25,7 @@ const ROUTES: u32 = 7;
 const CALM: u32 = 130;
 const COOLS: f32 = 80.;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 enum Order {
     /// He was standing here.
     Hold(Vec3),
@@ -35,7 +35,7 @@ enum Order {
     Attack(ObjectId),
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Man {
     fear: f32,
     felt: u32,
@@ -66,7 +66,7 @@ impl Man {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Fieldcraft {
     men: BTreeMap<ObjectId, Man>,
     pub(super) room: super::elbow_room::ElbowRoom,
@@ -77,7 +77,7 @@ pub(crate) struct Fieldcraft {
     /// Enemies somebody on each side is shooting at.
     contacts: Vec<(u32, ObjectId, Vec3)>,
     /// Men of each side per patch of ground, standing there or bound for it.
-    crowd: FxHashMap<(u32, i32, i32), u16>,
+    crowd: BTreeMap<(u32, i32, i32), u16>,
 }
 
 fn patch(owner: u32, at: Vec2) -> (u32, i32, i32) {
