@@ -284,8 +284,6 @@ impl TerrainData {
             Some(DetachedHeights::Map(map)) => Some(map),
             _ => None,
         });
-        let minimum = f32::from(*raw.iter().min().expect("positive grid"));
-        let maximum = f32::from(*raw.iter().max().expect("positive grid"));
         let mut map = HeightMap {
             width: width as u32,
             height: height as u32,
@@ -297,8 +295,11 @@ impl TerrainData {
             // never an observed map maximum which would rescale live heights.
             max_height: 255.0 * MAP_HEIGHT_SCALE,
             scale: MAP_XY_FACTOR,
-            min_height: minimum * MAP_HEIGHT_SCALE,
-            height_range: (maximum - minimum) * MAP_HEIGHT_SCALE,
+            // The same for lookups: whatever lies on the ground has to agree
+            // with the mesh and with the simulation.
+            min_height: 0.,
+            height_range: 255.0 * MAP_HEIGHT_SCALE,
+            lowest_ground: f32::from(raw.iter().copied().min().unwrap_or(0)) * MAP_HEIGHT_SCALE,
             border_size: border,
             tile_ndxes: detached_map.map_or_else(|| vec![0; count], |map| map.tile_ndxes.clone()),
             blend_tile_ndxes: detached_map
@@ -518,6 +519,18 @@ mod tests {
         // cell spans 16 steps (10 world units) because of its lower far corner.
         assert!(!terrain.is_cliff_at_world(Vec3::new(5.0, 0.0, 5.0)));
         assert!(terrain.is_cliff_at_world(Vec3::new(15.0, 0.0, 5.0)));
+    }
+
+    /// A map that uses few of the 256 heights was drawn right, but water,
+    /// roads and tracks looked the ground up at half its height.
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn a_low_map_is_looked_up_at_the_height_it_is_drawn() {
+        let mut raw = vec![16u8; 64];
+        (raw[0], raw[63]) = (8, 90);
+        let map = TerrainData::heightmap_from_logic_samples(None, 8, 8, 0, &raw).unwrap();
+        assert!((map.get_height_at(35., 35.) - 16. * MAP_HEIGHT_SCALE).abs() < 1e-3);
+        assert!((map.lowest_ground - 8. * MAP_HEIGHT_SCALE).abs() < 1e-3);
     }
 
     #[test]

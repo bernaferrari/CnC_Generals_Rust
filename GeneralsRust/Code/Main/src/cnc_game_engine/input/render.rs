@@ -637,7 +637,7 @@ impl CnCGameEngine {
                 .last_presentation_frame
                 .as_ref()
                 .and_then(|scene| scene.world_env.runtime_heightmap.as_ref())
-                .map_or(0., |map| map.min_height);
+                .map_or(0., |map| map.lowest_ground);
             let mut cached = self.last_prepared_particles.clone();
             if let Some(frame) = cached.as_mut() {
                 frame.refresh_camera(
@@ -691,7 +691,7 @@ impl CnCGameEngine {
         {
             let min_height = self.last_presentation_frame.as_ref()
                 .and_then(|scene| scene.world_env.runtime_heightmap.as_ref())
-                .map_or(0., |map| map.min_height);
+                .map_or(0., |map| map.lowest_ground);
             prepared_particles = crate::graphics::render_pipeline::NativeParticleFrame::for_environment(
                 view_matrix, projection_matrix, camera_position, render_time_delta, min_height,
             );

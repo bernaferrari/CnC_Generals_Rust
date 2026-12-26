@@ -109,10 +109,13 @@ pub struct HeightMap {
     /// Scale factor for converting heightmap coordinates to world coordinates
     pub scale: f32,
 
-    /// Minimum height value
+    /// World height of a zero sample
     pub min_height: f32,
 
-    /// Height range (max - min)
+    /// Lowest ground anywhere on the map, where haze settles and snow ends
+    pub lowest_ground: f32,
+
+    /// World height a full sample adds to that
     pub height_range: f32,
 
     pub border_size: i32,

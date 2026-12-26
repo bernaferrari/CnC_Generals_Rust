@@ -415,7 +415,7 @@ impl RenderPipeline {
             .presentation_frame
             .as_ref()
             .and_then(|frame| frame.world_env.runtime_heightmap.as_ref())
-            .map_or(0., |heightmap| heightmap.min_height);
+            .map_or(0., |heightmap| heightmap.lowest_ground);
         let terrain_pass_started = Instant::now();
         if let Some(terrain_visual) = self.native_terrain.as_mut() {
             let client_view_matrix = Mat4::from_cols_array_2d(&view_matrix.to_cols_array_2d());

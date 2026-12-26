@@ -11,6 +11,7 @@ fn runtime_heightmap_roundtrip_preserves_samples() {
         scale: 10.0,
         min_height: 0.0,
         height_range: 100.0,
+        lowest_ground: 0.0,
         border_size: 0,
         tile_ndxes: vec![],
         blend_tile_ndxes: vec![],
@@ -69,6 +70,7 @@ fn runtime_heightmap_extra_blend_positions_pack_i_or_j_shift_16() {
         scale: 10.0,
         min_height: 0.0,
         height_range: 100.0,
+        lowest_ground: 0.0,
         border_size: 0,
         tile_ndxes: vec![0; 9],
         blend_tile_ndxes: vec![0; 9],
@@ -104,6 +106,7 @@ fn runtime_heightmap_old_serialized_frames_default_new_blend_metadata() {
         max_height: 100.0,
         scale: 1.0,
         height_range: 100.0,
+        lowest_ground: 0.0,
         ..Default::default()
     })
     .expect("serialize heightmap frame");
@@ -134,6 +137,7 @@ fn runtime_heightmap_arc_world_env_json_roundtrip_keeps_full_payload() {
         scale: 10.0,
         min_height: -5.0,
         height_range: 105.0,
+        lowest_ground: 0.0,
         border_size: 1,
         tile_ndxes: vec![1, 2, 3, 4],
         blend_tile_ndxes: vec![5, 6, 7, 8],

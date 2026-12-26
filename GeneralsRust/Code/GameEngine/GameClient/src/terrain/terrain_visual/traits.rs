@@ -253,7 +253,7 @@ impl TerrainVisualImpl {
     fn snow_min_height(&self) -> f32 {
         self.height_map
             .as_ref()
-            .map(|map| map.min_height)
+            .map(|map| map.lowest_ground)
             .unwrap_or(0.)
     }
 

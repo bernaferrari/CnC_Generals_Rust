@@ -222,7 +222,7 @@ impl RenderPipeline {
             self.presentation_frame
                 .as_ref()
                 .and_then(|frame| frame.world_env.runtime_heightmap.as_ref())
-                .map_or(0., |heightmap| heightmap.min_height),
+                .map_or(0., |heightmap| heightmap.lowest_ground),
             native_radius_items,
             prepared_particles,
         );
@@ -515,7 +515,7 @@ impl RenderPipeline {
             if reuse_scene {
                 let min_height = self.presentation_frame.as_ref()
                     .and_then(|frame| frame.world_env.runtime_heightmap.as_ref())
-                    .map_or(0., |map| map.min_height);
+                    .map_or(0., |map| map.lowest_ground);
                 if let Some(terrain) = self.native_terrain.as_mut() {
                     terrain.render_retained_native_view(
                         view_matrix, projection_matrix, min_height, snow, motion,
@@ -881,7 +881,7 @@ impl RenderPipeline {
             .presentation_frame
             .as_ref()
             .and_then(|frame| frame.world_env.runtime_heightmap.as_ref())
-            .map_or(0., |heightmap| heightmap.min_height);
+            .map_or(0., |heightmap| heightmap.lowest_ground);
         let level = self
             .native_terrain
             .as_ref()

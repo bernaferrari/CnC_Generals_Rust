@@ -14,6 +14,7 @@ impl HeightMap {
             scale,
             min_height: 0.0,
             height_range: max_height,
+            lowest_ground: 0.0,
             border_size: 0,
             tile_ndxes: vec![0i16; sample_count],
             blend_tile_ndxes: vec![0i16; sample_count],
@@ -98,6 +99,7 @@ impl HeightMap {
             scale: 1.0,
             min_height: world_min_height,
             height_range: world_height_range,
+            lowest_ground: world_min_height,
             border_size: 0,
             tile_ndxes: vec![0i16; sample_count],
             blend_tile_ndxes: vec![0i16; sample_count],
@@ -128,20 +130,14 @@ impl HeightMap {
         let mut heights = Vec::with_capacity((width * height) as usize);
 
         // C++ terrain uses raw 8-bit samples scaled by MAP_HEIGHT_SCALE.
-        let mut min_sample = f32::MAX;
-        let mut max_sample = f32::MIN;
-
         // Convert 8-bit grayscale values to normalized heights
         for pixel in gray_img.pixels() {
-            let sample = pixel[0] as f32;
-            min_sample = min_sample.min(sample);
-            max_sample = max_sample.max(sample);
-            heights.push(sample / 255.0);
+            heights.push(pixel[0] as f32 / 255.0);
         }
 
-        let world_min_height = min_sample * MAP_HEIGHT_SCALE;
-        let world_height_range = (max_sample - min_sample) * MAP_HEIGHT_SCALE;
-        let world_max_height = max_sample * MAP_HEIGHT_SCALE;
+        let world_min_height = 0.0;
+        let world_height_range = 255.0 * MAP_HEIGHT_SCALE;
+        let world_max_height = world_height_range;
         let sample_count = (width * height) as usize;
 
         Ok(Self {
@@ -152,6 +148,7 @@ impl HeightMap {
             scale: 1.0,
             min_height: world_min_height,
             height_range: world_height_range,
+            lowest_ground: world_min_height,
             border_size: 0,
             tile_ndxes: vec![0i16; sample_count],
             blend_tile_ndxes: vec![0i16; sample_count],
@@ -227,6 +224,7 @@ impl HeightMap {
             scale: 1.0,
             min_height: world_min_height,
             height_range: world_height_range,
+            lowest_ground: world_min_height,
             border_size: 0,
             tile_ndxes: vec![0i16; sample_count],
             blend_tile_ndxes: vec![0i16; sample_count],

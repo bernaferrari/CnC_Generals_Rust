@@ -17,7 +17,7 @@ impl TerrainVisualImpl {
     /// Reduced motion holds the clock still.
     pub fn sky_state(&self) -> (Vec3, f32, f32) {
         let time = if self.still { 0. } else { self.time };
-        let floor = self.height_map.as_ref().map_or(0., |map| map.min_height);
+        let floor = self.height_map.as_ref().map_or(0., |map| map.lowest_ground);
         (-self.sun_direction, time, floor)
     }
 
