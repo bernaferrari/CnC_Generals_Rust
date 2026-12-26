@@ -334,9 +334,11 @@ impl GameLogic {
         }
         let headway = if me.man { 0.3 } else { 0.5 };
         let limit = if free[best] >= look * 0.98 { f32::INFINITY } else { free[best] / headway };
-        // A pedestrian limits speed, not available space. Even slow
-        // vehicles can keep rolling unless a real obstacle blocks them.
-        let limit = if crossing[best] { limit.min(0.4 * pace) } else { limit };
+        // Brake for pedestrians in a one-lane approach. In open terrain
+        // soldiers already steer around the predicted path of the hull.
+        // Braking there lets them catch the vehicle they just avoided.
+        let in_traffic = crossing[best] && self.fieldcraft.room.gaps.iter().any(|gap| gap.within_approach(at));
+        let limit = if in_traffic { limit.min(0.4 * pace) } else { limit };
         (best != 0 || limit.is_finite() || waits || led.is_some()).then(|| Course { heading: Vec3::new(dir.x, 0., dir.y), speed_limit: limit })
     }
 

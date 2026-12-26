@@ -19,6 +19,10 @@ const STEP: f32 = 8.;
 type Coming = Vec<(ObjectId, f32, f32)>;
 
 impl Gap {
+    pub(super) fn within_approach(&self, at: Vec2) -> bool {
+        self.at.distance_squared(at) < SIGHT * SIGHT
+    }
+
     fn along(&self, p: Vec2) -> f32 { (p - self.at).dot(self.axis) }
     fn aside(&self, p: Vec2) -> f32 { (p - self.at).dot(self.axis.perp()) }
     /// `out` before it as seen by those going its `side` way, `off` its middle.
@@ -168,7 +172,7 @@ impl GameLogic {
         for (i, me) in crowd.bodies.iter().enumerate() {
             if looks[i].is_none() { continue; }
             let Some(o) = self.objects.get(&me.id) else { continue };
-            if let Some((k, side)) = doors.iter().enumerate().filter(|(_, d)| d.0.at.distance(me.at) < SIGHT)
+            if let Some((k, side)) = doors.iter().enumerate().filter(|(_, d)| d.0.within_approach(me.at))
                 .find_map(|(k, d)| Self::crosses(o, me, &d.0).map(|side| (k, side)))
             {
                 let gap = &doors[k].0;
