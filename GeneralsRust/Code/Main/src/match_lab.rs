@@ -3,11 +3,14 @@
 //!
 //! It answers what a spectator would ask: do both sides grow, spend their
 //! money, meet and finish, and what does a tick of a real match cost.
-//! `match_lab [minutes] [seeds]` plays every pairing at once.
+//! `match_lab [minutes] [seeds] [map]` plays every pairing, a few at once, and
+//! ends with a tally. Every other seed swaps the two starting places.
+//! `LAB_PAIR=AG` plays only one pairing.
 
 use crate::game_logic::{GameLogic, KindOf};
 use crate::parallel_harness::{HARNESS_THREAD_STACK, RetailWorldDefinitions, panic_message};
 use crate::skirmish_config::{SkirmishPlayerTemplateSelection, apply_skirmish_config};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::time::Instant;
 
@@ -15,6 +18,42 @@ const PAIRS: &[(&str, &str)] =
     &[("America", "GLA"), ("China", "America"), ("GLA", "China")];
 const MAP: &str = "Maps/TournamentA/TournamentA.map";
 const TICKS_PER_MINUTE: u32 = 30 * 60;
+
+/// How one match went, for the tally.
+struct Outcome { pair: (&'static str, &'static str), winner: Option<String>, minutes: f64, report: String }
+
+/// What a side raised over the whole match, by name.
+#[derive(Default)]
+struct Raised { seen: BTreeSet<u32>, units: BTreeMap<String, (u32, u32)>, alive: BTreeMap<u32, Last> }
+
+/// How a unit was last seen, so its loss can be told.
+struct Last { name: String, at: glam::Vec3, state: String }
+
+impl Raised {
+    fn look(&mut self, world: &GameLogic, player: u32, tag: &str, report: &mut String) {
+        let mut alive = BTreeMap::new();
+        for o in world.host_objects().registered_values() {
+            if o.owner_player_id == Some(player) && o.is_alive() && !o.is_kind_of(KindOf::Projectile) && (o.is_mobile() || o.is_kind_of(KindOf::Structure)) {
+                alive.insert(o.id.0, Last { name: o.template_name.clone(), at: o.get_position(), state: format!("{:?}{}", o.ai_state(), if o.is_contained() { " inside" } else { "" }) });
+            }
+        }
+        for (id, last) in &self.alive {
+            if alive.contains_key(id) { continue; }
+            let mut near: Vec<_> = world.host_objects().registered_values()
+                .filter(|o| o.owner_player_id.is_some_and(|p| p != player && p != 0) && o.is_alive() && o.can_attack())
+                .map(|o| (o.get_position().distance(last.at) as u32, o.template_name.as_str())).filter(|(far, _)| *far < 400).collect();
+            near.sort_unstable();
+            let _ = writeln!(report, "{tag} lost at {}s: {} #{id} {} at {:.0},{:.0} near {:?}", world.frame / 30, last.name, last.state, last.at.x, last.at.z, &near[..near.len().min(3)]);
+        }
+        self.alive = alive;
+        for o in world.host_objects().registered_values() {
+            if o.owner_player_id != Some(player) || o.is_kind_of(KindOf::Projectile) || !(o.is_mobile() || o.is_kind_of(KindOf::Structure)) || !self.seen.insert(o.id.0) { continue; }
+            let entry = self.units.entry(o.template_name.clone()).or_default();
+            entry.0 += 1;
+            entry.1 = o.thing().template.build_cost.supplies;
+        }
+    }
+}
 
 /// What one side owns at one moment.
 #[derive(Default)]
@@ -34,7 +73,8 @@ fn side(world: &GameLogic, player: u32) -> Side {
     side
 }
 
-fn play(definitions: &RetailWorldDefinitions, map: &str, pair: (&str, &str), seed: u32, minutes: u32) -> Result<String, String> {
+fn play(definitions: &RetailWorldDefinitions, map: &str, kind: (&'static str, &'static str), seed: u32, minutes: u32) -> Result<Outcome, String> {
+    let pair = if seed.is_multiple_of(2) { (kind.1, kind.0) } else { kind };
     let mut config = definitions.skirmish_config(map);
     config.random_seed = seed;
     for (slot, faction) in config.slots.iter_mut().zip([pair.0, pair.1]) {
@@ -53,7 +93,7 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, pair: (&str, &str), see
     let mut players: Vec<_> = world.get_players().values()
         .filter(|p| pair.0 == p.name || pair.1 == p.name).map(|p| (p.id, p.name.clone())).collect();
     players.sort();
-    let tag = format!("{}{}{seed}", &pair.0[..1], &pair.1[..1]);
+    let tag = format!("{}{}{seed}", &kind.0[..1], &kind.1[..1]);
     let plans = std::env::var("LAB_PLANS").is_ok();
     // `LAB_WATCH=id,from,to` follows one unit tick by tick.
     let watch = std::env::var("LAB_WATCH").ok().and_then(|w| {
@@ -63,6 +103,9 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, pair: (&str, &str), see
     let mut report = format!("{} against {}, seed {seed}\n min side       cash earned bldg dozr  men  veh  air moving  built(b/u) lost(b/u) killed | ms/tick worst objects\n", pair.0, pair.1);
     let (mut spent, mut worst) = (0f64, 0f64);
     let mut purse = [u32::MAX; 2];
+    let mut quiet = String::new();
+    let mut raised = [Raised::default(), Raised::default()];
+    let mut outcome = Outcome { pair: kind, winner: None, minutes: f64::from(minutes), report: String::new() };
     for tick in 1..=minutes * TICKS_PER_MINUTE {
         let before = Instant::now();
         world.with_own_services_mut(GameLogic::update);
@@ -82,6 +125,9 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, pair: (&str, &str), see
             let _ = writeln!(report, "{tag} watch {tick} {:?} {:?} at {:.1?} to {:.0?} path {} cur {:?} waits {} queued {} stamp {} blocked {} {} {} max {:.1} yields {:?}", o.ai_state(), o.supply_truck_state, o.get_position(), o.requested_destination,
                 o.movement.path.len(), o.movement.path_cursor.current(), o.waiting_for_path, o.queue_for_path_frame, o.path_timestamp, o.is_blocked, o.is_blocked_and_stuck, o.num_frames_blocked, o.cur_max_blocked_speed, o.movement_yield.is_moving_away());
         }
+        if tick % 15 == 0 {
+            for ((id, _), raised) in players.iter().zip(&mut raised) { raised.look(&world, *id, if plans { &tag } else { "" }, if plans { &mut report } else { &mut quiet }); quiet.clear(); }
+        }
         let over = world.current_victory_observation();
         if tick % TICKS_PER_MINUTE != 0 && !over.match_over { continue; }
         for (id, name) in &players {
@@ -94,25 +140,69 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, pair: (&str, &str), see
         }
         if plans { for (id, name) in &players { let _ = writeln!(report, "{tag} {name} {}", world.ai_plan_summary(*id)); } }
         (spent, worst) = (0., 0.);
-        if over.match_over { let _ = writeln!(report, "over: {:?}", over.outcome); }
+        if over.match_over {
+            let left: Vec<_> = players.iter().filter(|(id, _)| world.get_player(*id).is_some_and(|p| p.is_alive)).collect();
+            if let [(_, name)] = left[..] { outcome.winner = Some(name.clone()); }
+            outcome.minutes = f64::from(tick) / f64::from(TICKS_PER_MINUTE);
+            let _ = writeln!(report, "{tag} over: {:?} {:?}", outcome.winner, over.outcome);
+        }
         // Rows appear as the match goes, so a slow one can be stopped early.
         print!("{}", std::mem::take(&mut report));
         if over.match_over { break; }
     }
-    Ok(report)
+    for ((_, name), raised) in players.iter().zip(raised) {
+        let mut units: Vec<_> = raised.units.into_iter().collect();
+        units.sort_by_key(|(name, (count, price))| (std::cmp::Reverse(count * price), name.clone()));
+        let list: Vec<_> = units.iter().take(24).map(|(unit, (count, price))| format!("{count} {} ({})", unit.trim_start_matches(name.as_str()), count * price)).collect();
+        let _ = writeln!(outcome.report, "{tag} {name} raised: {}", list.join(", "));
+    }
+    Ok(outcome)
 }
 
 pub fn run(minutes: u32, seeds: u32, map: Option<&str>) -> Result<String, String> {
     let definitions = RetailWorldDefinitions::load().map_err(|e| format!("{e:?}"))?;
     let map = map.unwrap_or(MAP);
-    std::thread::scope(|scope| {
-        let games: Vec<_> = (0..seeds).flat_map(|seed| PAIRS.iter().map(move |&pair| (seed + 1, pair)))
-            .map(|(seed, pair)| {
-                let definitions = &definitions;
-                std::thread::Builder::new().stack_size(HARNESS_THREAD_STACK)
-                    .spawn_scoped(scope, move || play(definitions, map, pair, seed, minutes)).map_err(|e| e.to_string())
-            }).collect();
-        games.into_iter().map(|game| game?.join().unwrap_or_else(|p| Err(format!("the match crashed: {}", panic_message(&*p))))
-            .or_else(|e| Ok(format!("{e}\n")))).collect()
-    })
+    let only = std::env::var("LAB_PAIR").ok();
+    let games: Vec<_> = (1..=seeds).flat_map(|seed| PAIRS.iter().map(move |&pair| (seed, pair)))
+        .filter(|(_, pair)| only.as_ref().is_none_or(|only| *only == format!("{}{}", &pair.0[..1], &pair.1[..1]))).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let hands = std::thread::available_parallelism().map_or(4, |n| n.get().saturating_sub(2).max(1)).min(games.len());
+    let mut played: Vec<(usize, Result<Outcome, String>)> = std::thread::scope(|scope| {
+        let hands: Vec<_> = (0..hands).map(|_| {
+            let (definitions, games, next) = (&definitions, &games, &next);
+            std::thread::Builder::new().stack_size(HARNESS_THREAD_STACK).spawn_scoped(scope, move || {
+                let mut played = Vec::new();
+                loop {
+                    let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(&(seed, pair)) = games.get(index) else { return played };
+                    let game = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| play(definitions, map, pair, seed, minutes)))
+                        .unwrap_or_else(|p| Err(format!("the match crashed: {}", panic_message(&*p))));
+                    played.push((index, game));
+                }
+            }).map_err(|e| e.to_string())
+        }).collect();
+        hands.into_iter().filter_map(|hand| hand.ok()?.join().ok()).flatten().collect()
+    });
+    played.sort_by_key(|(index, _)| *index);
+    let mut report = String::new();
+    let mut tally: BTreeMap<(&str, &str), (u32, u32, u32, f64)> = BTreeMap::new();
+    for (_, game) in played {
+        match game {
+            Ok(game) => {
+                report.push_str(&game.report);
+                let t = tally.entry(game.pair).or_default();
+                match game.winner.as_deref() {
+                    Some(name) if name == game.pair.0 => t.0 += 1,
+                    Some(_) => t.1 += 1,
+                    None => t.2 += 1,
+                }
+                t.3 += game.minutes;
+            }
+            Err(error) => { let _ = writeln!(report, "{error}"); }
+        }
+    }
+    for ((a, b), (first, second, open, minutes)) in tally {
+        let _ = writeln!(report, "tally: {a} {first}, {b} {second}, undecided {open}, {:.0} minutes on average", minutes / f64::from(first + second + open));
+    }
+    Ok(report)
 }

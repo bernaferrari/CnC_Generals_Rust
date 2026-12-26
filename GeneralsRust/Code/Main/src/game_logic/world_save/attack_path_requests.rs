@@ -158,8 +158,14 @@ impl GameLogic {
                 // The nearest spot may be the foot of the cliff the dock stands
                 // on. If a road leads up, take the road.
                 let falls_short = self.motion_rules.enhanced()
-                    && last.is_none_or(|end| (end.x - req.destination.x).hypot(end.z - req.destination.z) > 60.);
-                let beside = falls_short.then(|| self.ground_beside(start, req.destination, surfaces)).flatten();
+                    && last.is_none_or(|end| {
+                        let ground = |at| self.terrain_height_at(at).unwrap_or(0.);
+                        (end.x - req.destination.x).hypot(end.z - req.destination.z) > 60.
+                            || (ground(end) - ground(req.destination)).abs() > 15.
+                    });
+                // The dock names a point at the height of whoever asks.
+                let dock = req.destination.with_y(self.terrain_ground_height_at(req.destination).unwrap_or(req.destination.y));
+                let beside = falls_short.then(|| self.ground_beside(start, dock, surfaces)).flatten();
                 let path = beside.and_then(|goal| self.compute_assigned_unit_path(
                     req.unit_id, start, goal, &[], false, surfaces, is_crusher, Some(true),
                 )).map_or(path, |(road, _)| road);

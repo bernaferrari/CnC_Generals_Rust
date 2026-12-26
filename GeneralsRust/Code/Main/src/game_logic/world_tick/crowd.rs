@@ -228,6 +228,10 @@ impl GameLogic {
             // Men walk between their own. Nobody needs a wide berth.
             let reach = me.radius + peer.radius + if fed_up { 0.2 } else if me.man && peer.man { 0.5 } else if peer.moving { 2.5 } else { 1.5 };
             if wedged && peer.man && peer.moving && peer.owner == me.owner { continue; }
+            // Colleagues at a dock squeeze by when they cannot get around.
+            if peer.owner == me.owner
+                && (self.fieldcraft.room.stalled(me.id, self.frame) || to.length() < me.radius + peer.radius)
+                && self.objects.get(&peer.id).is_some_and(|other| o.works_beside(other)) { continue; }
             let mut patience = look;
             let soft = !me.man && peer.man && peer.owner == me.owner;
             if soft && peer.obliging {

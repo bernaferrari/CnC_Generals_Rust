@@ -205,15 +205,22 @@ impl PlacementShape {
     }
 }
 
-/// C++ `xy_collideTest_Rect_Rect` (PartitionManager.cpp:930-955): rotated
-/// boxes collide when any corner of one lies inside the other.
+/// Whether two turned boxes overlap. The original only asked whether a corner
+/// of one lies inside the other (PartitionManager.cpp:930-955), so a building
+/// turned by 45 degrees could be put right on top of another one.
+/// Two boxes are apart exactly if they are apart along one of their sides.
 fn xy_rect_rect_collide(a: &PlacementShape, b: &PlacementShape) -> bool {
-    a.to_four_points()
-        .iter()
-        .any(|&(x, z)| b.contains_rotated_point(x, z))
-        || b.to_four_points()
-            .iter()
-            .any(|&(x, z)| a.contains_rotated_point(x, z))
+    let (ours, theirs) = (a.to_four_points(), b.to_four_points());
+    let span = |points: &[(f32, f32); 4], (ax, az): (f32, f32)| {
+        points.iter().map(|&(x, z)| x * ax + z * az).fold((f32::MAX, f32::MIN), |(low, high), at| (low.min(at), high.max(at)))
+    };
+    [a, b].into_iter().flat_map(|shape| {
+        let (s, c) = placement_plane_angle(shape.angle).p_sin_cos();
+        [(c, s), (-s, c)]
+    }).all(|side| {
+        let (ours, theirs) = (span(&ours, side), span(&theirs, side));
+        ours.1 >= theirs.0 && theirs.1 >= ours.0
+    })
 }
 
 /// C++ `xy_collideTest_Circle_Rect` (PartitionManager.cpp:817-824) squares
@@ -360,5 +367,29 @@ fn placement_corners_and_factory_clearance_follow_the_rendered_yaw() {
         let back = transform.transform_point3(Vec3::NEG_X * 40.0);
         assert!(exit.contains_rotated_point(front.x, front.z));
         assert!(!exit.contains_rotated_point(back.x, back.z));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn block(x: f32, z: f32, angle: f32) -> PlacementShape {
+        PlacementShape {
+            x, z, y: 10., height: 30., angle, geom_type: crate::game_logic::HostGeometryType::Box, major: 52., minor: 47.,
+        }
+    }
+
+    #[test]
+    fn a_turned_building_does_not_fit_on_top_of_another() {
+        let quarter = std::f32::consts::FRAC_PI_4;
+        let stands = block(785., 2227., quarter);
+        // No corner of either lies inside the other here.
+        assert!(xy_shapes_collide(&block(785., 2227., 0.), &stands));
+        assert!(xy_shapes_collide(&block(792., 2229., 0.), &stands));
+        assert!(xy_shapes_collide(&block(860., 2227., quarter), &stands));
+        // Side by side, turned alike and turned differently.
+        assert!(!xy_shapes_collide(&block(785. + 80., 2227. + 80., quarter), &stands));
+        assert!(!xy_shapes_collide(&block(785. + 125., 2227., 0.), &stands));
     }
 }

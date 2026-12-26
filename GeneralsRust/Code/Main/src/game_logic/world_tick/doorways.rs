@@ -126,7 +126,10 @@ impl GameLogic {
         let ground = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
         let bound = |b: &Body| {
             if b.man || !b.moving || b.layer != ground || b.owner.is_none() { return None; }
-            let m = &self.objects.get(&b.id)?.movement;
+            let o = self.objects.get(&b.id)?;
+            // Collectors pass each other anyhow, see `Object::works_beside`.
+            if o.on_supply_run { return None; }
+            let m = &o.movement;
             (m.current_path_position().or(m.target_position)?.xz() - b.at).try_normalize()
         };
         let ways: Vec<Option<Vec2>> = crowd.bodies.iter().map(bound).collect();

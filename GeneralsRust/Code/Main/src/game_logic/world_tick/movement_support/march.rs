@@ -922,6 +922,11 @@ impl MarchAim {
                     current_pos.z - (flat_target.z - current_pos.z),
                 ));
             }
+            // Nose against a wall there is no room to roll through the turn, and
+            // without rolling wheels do not turn: come round on the spot.
+            if rules.enhanced() && allow_2d_motive && delta.abs() > 0.2 && obj.standstill.1 > 60 {
+                return Steering::Pivot;
+            }
             // C++ Locomotor.cpp:1316-1323 SMALL_TURN cap on
             // desiredSpeed BEFORE approach-brake (:1393-1430).
             // Once IS_BRAKING latches, goalSpeed is actual-braking

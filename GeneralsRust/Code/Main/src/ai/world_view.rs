@@ -107,6 +107,9 @@ impl<'a> AiWorldView<'a> {
     pub(super) fn road_leads_to(&self, from: Vec3, to: Vec3) -> bool {
         self.world.road_leads_to(from, to, generals_sim::pathfinding::SURFACE_GROUND)
     }
+    pub(super) fn motion_rules(&self) -> generals_sim::world_rules::MotionRules {
+        self.world.motion_rules
+    }
     pub(super) fn supply_box_value(&self) -> i32 {
         self.world.supply_box_value()
     }

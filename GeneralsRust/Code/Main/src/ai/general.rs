@@ -54,6 +54,22 @@ pub(crate) struct General {
     next_strike: u32,
     /// The supplies near the base are running out: a new center comes first.
     pub(super) wants_supplies: bool,
+    /// The most he has seen of the enemy's army at one time, slowly forgotten.
+    #[serde(default)]
+    feared: f32,
+    /// The other army is clearly the stronger one, as far as he has seen it.
+    #[serde(default)]
+    outgunned: bool,
+    /// Piles that are no use to him until that frame: the enemy stands there,
+    /// or there is no place for a center beside them.
+    #[serde(default)]
+    pub(super) left_alone: BTreeMap<ObjectId, u32>,
+    /// New teams wait until that center is paid for.
+    #[serde(default)]
+    pub(super) saves: bool,
+    /// Where those who comb the map for the last buildings go next.
+    #[serde(default)]
+    combed: u32,
 }
 
 /// How well he plays. None of it is money or sight he should not have.
@@ -102,6 +118,25 @@ impl General {
         self.sightings.values().filter(|s| (s.stands || now < s.seen + STALE) && flat(s.at, at) < reach).map(|s| s.power).sum()
     }
 
+    /// With the enemy at the gates and little money, whatever neither fights nor
+    /// earns nor feeds those that do has to wait.
+    pub(super) fn can_wait(&self, template: &crate::game_logic::ThingTemplate, cash: u32) -> bool {
+        self.outgunned && cash < template.build_cost.supplies + 2_500
+            && ![KindOf::CommandCenter, KindOf::SupplyCenter, KindOf::FSSupplyCenter, KindOf::PowerPlant, KindOf::FSPower,
+                KindOf::FSBarracks, KindOf::FSWarFactory, KindOf::FSBaseDefense].iter().any(|&kind| template.is_kind_of(kind))
+    }
+
+    /// Where armed enemies stand, as far as he knows.
+    pub(super) fn threats(&self, now: u32) -> impl Iterator<Item = Vec3> + '_ {
+        self.sightings.values().filter(move |s| s.power > 0. && (s.stands || now < s.seen + STALE)).map(|s| s.at)
+    }
+
+    /// Armed enemies are at our supplies right now.
+    pub(super) fn under_attack(&self, now: u32, centers: &[(Vec3, String)]) -> bool {
+        self.sightings.values().any(|s| s.power > 0. && !s.stands && now < s.seen + 10 * 30
+            && centers.iter().any(|c| flat(c.0, s.at) < 500.))
+    }
+
     /// One line for the match lab.
     pub(super) fn summary(&self, now: u32) -> String {
         let plan = match self.plan {
@@ -130,6 +165,10 @@ impl AIPlayer {
         let army = self.muster(world);
         let homes = self.look_around(world);
         let skill = skill(self.difficulty);
+        let seen: f32 = self.general.sightings.values().filter(|s| !s.stands).map(|s| s.power).sum();
+        self.general.feared = (self.general.feared * 0.996).max(seen);
+        let ours: f32 = army.iter().map(|f| f.power).sum();
+        self.general.outgunned = world.motion_rules.enhanced() && self.general.feared > 1.2 * ours + 1_000.;
         self.general.force.retain(|id| army.iter().any(|f| f.id == *id));
         self.general.halted.retain(|id| army.iter().any(|f| f.id == *id));
         self.general.posted.retain(|id| army.iter().any(|f| f.id == *id && f.free));
@@ -139,6 +178,7 @@ impl AIPlayer {
         if skill.scouts { self.send_scout(world, &army); }
         self.defend(world, &army, &homes);
         self.advance(world, &army, &skill);
+        self.comb_the_map(world, &army);
         self.fly(world, &army, &skill);
     }
 
@@ -293,7 +333,10 @@ impl AIPlayer {
                 let force = &waiting[..waiting.len() - HOME_GUARD];
                 let strength: f32 = force.iter().map(|f| f.power).sum();
                 let (to, target) = self.choose_target(world, area, strength);
-                if strength < skill.odds * self.general.threat(to, FIGHT, now) && waiting.len() < RESTLESS { return; }
+                // Nor does he walk into an army he knows to be the stronger one:
+                // at home the guns, the garrison and the next tanks fight along.
+                let needed = self.general.threat(to, FIGHT, now).max(0.7 * self.general.feared);
+                if strength < skill.odds * needed && waiting.len() < RESTLESS { return; }
                 self.general.force = force.iter().map(|f| f.id).collect();
                 self.general.marches += 1;
                 self.march(world, to, target);
@@ -305,6 +348,18 @@ impl AIPlayer {
                 let mut ways: Vec<_> = force.iter().map(left).collect();
                 ways.sort_by(f32::total_cmp);
                 let middle = ways[ways.len() / 2];
+                // Those raised since then follow as soon as they are a full wave,
+                // or a handful out there would keep a whole army at home.
+                let since_raised: Vec<_> = army.iter().filter(|f| f.free && f.idle && !f.flies && !self.general.force.contains(&f.id)
+                    && self.general.scout.is_none_or(|s| s.0 != f.id)
+                    && (flat(f.at, area) < 350. || flat(f.at, self.base_center) < 400.)).map(|f| f.id).collect();
+                if since_raised.len() >= skill.last_wave + HOME_GUARD {
+                    let wave = &since_raised[..since_raised.len() - HOME_GUARD];
+                    self.general.force.extend(wave.iter().copied());
+                    self.general.marches += 1;
+                    self.order_attack_move(world, wave, to);
+                    return;
+                }
                 let front = force.iter().filter(|f| f.fighting).min_by(|a, b| left(a).total_cmp(&left(b))).map(|f| f.at);
                 if let Some(front) = front {
                     let theirs = self.general.in_sight(front, FIGHT, now).0;
@@ -395,6 +450,35 @@ impl AIPlayer {
         self.general.scout = Some((scout.id, to));
         self.general.scout_since = now;
         self.order_move(world, &[scout.id], to);
+    }
+
+    /// A beaten enemy hides his last buildings somewhere. When none is known,
+    /// the men who wait at home spread out in pairs and look everywhere.
+    fn comb_the_map(&mut self, world: &mut GameLogic, army: &[Fighter]) {
+        const EVERY: u32 = 10 * 30;
+        let now = world.frame;
+        if now < 10 * 60 * 30 || now / EVERY == now.saturating_sub(REVIEW) / EVERY
+            || self.general.sightings.values().any(|s| s.stands || s.power > 0.) { return; }
+        let idle: Vec<_> = army.iter().filter(|f| f.idle && f.free && !f.flies && self.general.scout.is_none_or(|s| s.0 != f.id)).collect();
+        if idle.len() <= HOME_GUARD { return; }
+        // Places not in sight already, as an even net over the whole map.
+        let view = AiWorldView::new(world);
+        let (low, high) = view.world_bounds();
+        const NET: usize = 7;
+        let net: Vec<_> = (0..NET * NET).map(|i| {
+            let part = |k: usize| (k as f32 + 0.5) / NET as f32;
+            let at = Vec3::new(low.x + (high.x - low.x) * part(i % NET), 0., low.z + (high.z - low.z) * part(i / NET));
+            at.with_y(world.terrain_ground_height_at(at).unwrap_or(0.))
+        }).filter(|&at| !world.is_build_location_shroud_clear(self.player_id, at) && view.road_leads_to(self.base_center, at)).collect();
+        if net.is_empty() { return; }
+        let pairs: Vec<Vec<ObjectId>> = idle[..idle.len() - HOME_GUARD].chunks(2).take(8).map(|two| two.iter().map(|f| f.id).collect()).collect();
+        for pair in pairs {
+            // A stride with no common factor visits all of them in turn.
+            self.general.combed = self.general.combed.wrapping_add(1);
+            let to = net[self.general.combed as usize * 11 % net.len()];
+            for id in &pair { self.general.force.remove(id); self.general.posted.remove(id); }
+            self.order_attack_move(world, &pair, to);
+        }
     }
 
     /// The enemy's corner first, then the supplies he would expand to.

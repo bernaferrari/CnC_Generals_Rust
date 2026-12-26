@@ -571,6 +571,7 @@ impl Object {
             last_damage_source_player_mask: 0,
             section_damage: [0.0; 4],
             slipping: false,
+            on_supply_run: false,
             crash_skid: None,
             deferred_destruction_credit: None,
             kill_score_phase: Default::default(),

@@ -29,6 +29,9 @@ fn world(savings: u32) -> (GameLogic, ObjectId) {
                 .field("CommandSet = ChestCommands")
                 .module("Behavior = ProductionUpdate Factory\nEnd")
                 .module("Behavior = DefaultProductionExitUpdate Exit\nEnd"),
+            FixtureObject::new("ChestCenter").kind_of("STRUCTURE FS_SUPPLY_CENTER").health(500.0).build_cost(2_000),
+            FixtureObject::new("ChestPile").kind_of("STRUCTURE SUPPLY_SOURCE").health(500.0)
+                .module("Behavior = SupplyWarehouseDockUpdate Dock\n StartingBoxes = 50\nEnd"),
             FixtureObject::new("ChestPad").kind_of("STRUCTURE").health(500.0).build_cost(100),
         ],
         &[FixtureWeapon::new("ChestGun").damage(10.0).range(100.0)],
@@ -173,4 +176,34 @@ fn a_site_with_no_room_steps_aside_and_is_tried_again() {
     assert!(ai.prepare_scaffold_at(&world, 0, dozer, 10.0).is_none());
     assert_eq!(ai.select_priority_or_power_build(&world, 10.1, false), Some(1));
     assert_eq!(ai.select_priority_or_power_build(&world, 15.1, false), Some(0));
+}
+
+#[test]
+fn an_unpaid_supply_center_comes_before_more_soldiers() {
+    let spends = |savings: u32| {
+        let (mut world, barracks) = world(savings);
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.create_object_for_player("ChestCenter", AI, Vec3::new(90.0, 0.0, 90.0)).unwrap();
+        let mut ai = opponent(&world);
+        // Nothing left to gather at home, and the next center is planned.
+        ai.add_building("ChestCenter", Vec3::new(200.0, 0.0, 200.0), 1);
+        on_review_frame(&mut world);
+        ai.spend_surplus(&mut world);
+        (ai.general.saves, queue(&world, barracks).len())
+    };
+    assert_eq!(spends(2_100), (true, 0), "not enough for the center yet");
+    assert_eq!(spends(9_000), (false, 1), "enough for both");
+}
+
+#[test]
+fn a_heap_of_small_piles_is_judged_as_one() {
+    let (mut world, _) = world(5_000);
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    let mut pile = |x, z| world.create_object_for_player("ChestPile", ENEMY, Vec3::new(x, 0.0, z)).unwrap();
+    let [one, next, elsewhere] = [pile(600.0, 600.0), pile(650.0, 620.0), pile(1_200.0, 600.0)];
+    let mut ai = opponent(&world);
+    ai.leave_piles_alone(&world, Vec3::new(625.0, 0.0, 600.0), 900);
+    ai.leave_piles_alone(&world, Vec3::new(625.0, 0.0, 600.0), 300);
+    let alone = &ai.general.left_alone;
+    assert_eq!((alone.get(&one), alone.get(&next), alone.get(&elsewhere)), (Some(&900), Some(&900), None));
 }

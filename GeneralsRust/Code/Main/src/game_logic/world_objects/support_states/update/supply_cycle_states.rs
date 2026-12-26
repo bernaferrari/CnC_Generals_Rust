@@ -177,11 +177,11 @@ impl GameLogic {
                 })
                 .unwrap_or((SupplyTruckState::Idle, 0));
             if state != SupplyTruckState::DockingWarehouse {
+                let ready = self.frame.saturating_add(self.box_loading_frames(&metadata));
                 if let Some(object) = self.objects.get_mut(&object_id) {
                     object.supply_truck_force_pending = false;
                     object.supply_truck_state = SupplyTruckState::DockingWarehouse;
-                    object.supply_truck_next_dock_action_frame =
-                        self.frame.saturating_add(metadata.warehouse_delay_frames);
+                    object.supply_truck_next_dock_action_frame  = ready;
                 }
                 return Ok(());
             }
@@ -238,10 +238,10 @@ impl GameLogic {
                 warehouse.set_warehouse_boxes(remaining);
                 warehouse.get_template().dock_starting_boxes.unwrap_or(0)
             });
+            let ready = self.frame.saturating_add(self.box_loading_frames(&metadata));
             if let Some(collector) = self.objects.get_mut(&object_id) {
                 collector.set_carried_supply_boxes(next_carried);
-                collector.supply_truck_next_dock_action_frame =
-                    self.frame.saturating_add(metadata.warehouse_delay_frames);
+                collector.supply_truck_next_dock_action_frame  = ready;
             }
             self.update_receiving_drawable_supply_status(
                 object_id, metadata.max_boxes, next_carried, effects,
@@ -335,6 +335,22 @@ impl GameLogic {
             self.route_supply_wanting(object_id, team, owner_player_id, position, can_move, effects)?;
         }
         Ok(())
+    }
+
+    /// How long a collector takes over one box at a warehouse.
+    ///
+    /// One collector loads at a time, so this sets what a warehouse yields.
+    /// The original gave workers almost no time here, as walking into the dock
+    /// and out again held them up. Now everybody loads from the edge, and
+    /// nobody may empty a warehouse faster than the quickest aircraft.
+    fn box_loading_frames(&self, metadata: &crate::game_logic::SupplyTruckMetadata) -> u32 {
+        const FRAMES_PER_BOX: u32 = 36;
+        if !self.motion_rules.enhanced() || metadata.warehouse_delay_frames == 0 {
+            return metadata.warehouse_delay_frames;
+        }
+        // A visit lasts one step longer than there are boxes to load.
+        let boxes = metadata.max_boxes.max(1) as u32;
+        metadata.warehouse_delay_frames.max(FRAMES_PER_BOX * boxes / (boxes + 1))
     }
 
     #[allow(clippy::too_many_arguments)]

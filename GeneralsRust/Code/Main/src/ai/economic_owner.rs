@@ -160,10 +160,19 @@ impl GameLogic {
         use std::fmt::Write;
         let Some(ai) = self.ai_manager.ai_players.get(&player) else { return "no controller".into() };
         let mut out = ai.general.summary(self.frame);
+        let next = |cash| ai.find_supply_center(self, cash).and_then(|id| self.host_object(id))
+            .map(|o| (o.id.0, o.get_position().round(), o.warehouse_boxes()));
+        let _ = write!(out, "\n   supplies: wants {} saves {} left alone {:?} next {:?}", ai.general.wants_supplies, ai.general.saves,
+            ai.general.left_alone.iter().map(|(id, until)| (id.0, until / 30)).collect::<Vec<_>>(), next(3_000));
         out.push_str("\n   wants:");
         for b in &ai.building_queue {
             let state = b.object_id.and_then(|id| self.host_object(id)).map_or("", |o| if o.status.under_construction { "(rising)" } else { "(up)" });
             let _ = write!(out, " {}{state}{}{}", b.template_name, if b.is_priority { "!" } else { "" }, if b.retry_at > 0. { "?" } else { "" });
+        }
+        for b in ai.building_queue.iter().filter(|b| b.is_priority && b.object_id.is_none()) {
+            let foe = self.host_objects().registered_values().filter(|o| o.is_alive() && o.owner_player_id.is_some_and(|p| p != player && Some(p) == ai.enemy_player_id))
+                .map(|o| (o.get_position().distance(b.position), &o.template_name, o.is_mobile())).min_by(|a, b| a.0.total_cmp(&b.0));
+            let _ = write!(out, "\n   open: {} at {:.0?}, retry {:.0}, lost {:.0?}, rebuilds {}, nearest enemy {:.0?}", b.template_name, b.position, b.retry_at, b.destroyed_at_time, b.max_rebuilds, foe);
         }
         for site in ai.building_queue.iter().filter_map(|b| self.host_object(b.object_id?)).filter(|o| o.status.under_construction) {
             let builder = site.builder_id.and_then(|id| self.host_object(id));

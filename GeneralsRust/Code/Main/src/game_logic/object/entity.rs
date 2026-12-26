@@ -1364,6 +1364,8 @@ pub struct Object {
     pub section_damage: [f32; 4],
     /// Running to a firing spot: squeezes past friends on foot. Never saved.
     pub slipping: bool,
+    /// Between a supply pile and home, see [`Object::works_beside`]. Never saved.
+    pub(crate) on_supply_run: bool,
     /// Enhanced crash skid of a wreck that touched down at speed.
     #[serde(default)]
     pub crash_skid: Option<Box<crate::game_logic::crash_skid::CrashSkid>>,

@@ -311,6 +311,7 @@ impl Object {
     /// Watch real progress along a route. Every other jam counter resets as
     /// soon as a driver politely stops, so a ring of them could wait forever.
     pub(crate) fn note_progress(&mut self) {
+        self.on_supply_run = matches!(self.ai_state(), AIState::Gathering | AIState::ReturningResources);
         let here = self.get_position();
         let going = self.status.moving
             && self.movement.path.len() >= 2
@@ -323,9 +324,23 @@ impl Object {
         self.standstill.1 = self.standstill.1.saturating_add(1);
     }
 
-    /// One of two friends on foot is running for his life. Neither stops the other.
+    /// Two of the same side who build or gather, one of them on a supply run.
+    /// Docks are narrow and busy: if these blocked each other, a full lorry,
+    /// the queue behind it and a dozer could stand there for good. Anybody
+    /// else of his side a collector passes only after waiting a while.
+    pub(in crate::game_logic) fn works_beside(&self, other: &Object) -> bool {
+        let hand = |o: &Object| o.is_kind_of(KindOf::Harvester) || o.is_kind_of(KindOf::Dozer);
+        (self.on_supply_run || other.on_supply_run)
+            && self.owner_player_id.is_some() && self.owner_player_id == other.owner_player_id
+            && (hand(self) && hand(other)
+                || self.on_supply_run && self.standstill.1 > Self::SQUEEZE
+                || other.on_supply_run && other.standstill.1 > Self::SQUEEZE)
+    }
+
+    /// One of two friends on foot is running for his life, or both are at work.
+    /// Neither stops the other.
     pub(in crate::game_logic) fn slips_past(&self, other: &Object) -> bool {
-        (self.slipping || other.slipping
+        self.works_beside(other) || (self.slipping || other.slipping
             || self.standstill.1 > Self::SQUEEZE || other.standstill.1 > Self::SQUEEZE)
             && self.owner_player_id == other.owner_player_id
             && self.is_kind_of(KindOf::Infantry) && other.is_kind_of(KindOf::Infantry)

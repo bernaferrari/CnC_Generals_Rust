@@ -38,6 +38,10 @@ impl SiteSurvey<'_> {
         let Some(player) = self.world.players.get(&player_id) else {
             return false;
         };
+        // The building will stand on the ground there, whatever height the
+        // plan was drawn at. Otherwise a plan made for a plateau would find
+        // nothing in its way down in the valley.
+        let position = position.with_y(self.world.terrain_ground_height_at(position).unwrap_or(position.y));
         let orientation = self
             .world
             .templates

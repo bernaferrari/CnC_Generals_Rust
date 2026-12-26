@@ -434,7 +434,8 @@ impl GameLogic {
             .ai_players
             .get(&player)
             .filter(|ai| {
-                ai.ordinary_timing
+                // Supplies first: without them there are no further teams at all.
+                !ai.general.saves && ai.ordinary_timing
                     .is_some_and(|timing| timing.ready_to_build_team)
             })
             .map(AIPlayer::player_team_prototype_candidates);

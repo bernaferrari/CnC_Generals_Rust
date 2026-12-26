@@ -14,6 +14,20 @@ const MOST_PLANES: usize = 8;
 /// Cash worth of supplies near a center below which it is time for the next.
 const RUNNING_OUT: i32 = 14_000;
 
+/// A pile with less than this is as good as gone by the time a new center stands.
+const WELL_FILLED: i32 = 8_000;
+
+/// So many piles worth working a player wants by now. Whoever waits until the
+/// first runs dry has nothing left to pay for the second.
+fn piles_wanted(difficulty: AIDifficulty, frame: u32) -> usize {
+    let minutes = frame / (60 * 30);
+    match difficulty {
+        AIDifficulty::Hard => (1 + minutes / 4).min(3) as usize,
+        AIDifficulty::Medium => (1 + minutes / 8).min(2) as usize,
+        AIDifficulty::Easy => 1,
+    }
+}
+
 /// Money the map scripts can count on. Easier opponents sit on more of it.
 fn reserve(difficulty: AIDifficulty) -> u32 {
     match difficulty {
@@ -31,13 +45,15 @@ impl AIPlayer {
         if world.motion_rules.enhanced() {
             self.expand(world);
             self.put_to_work(world);
+            self.invest(world);
+            self.move_sites_to_safety(world);
         }
         let waiting = world.host_objects().registered_values()
             .filter(|unit| world.object_owned_by_player(unit, self.player_id)
                 && unit.ai_state() == AIState::Idle && unit.is_mobile() && unit.can_attack()
                 && !Self::has_other_duties(|kind| unit.is_kind_of(kind)))
             .count();
-        if waiting < MOST_WAITING {
+        if waiting < MOST_WAITING && !self.general.saves {
             self.buy_soldiers(world);
         }
     }
@@ -70,21 +86,43 @@ impl AIPlayer {
         let Some(name) = centers.first().map(|c| c.1.clone())
             .or_else(|| self.building_queue.iter().find(|pad| pad.supply_building).map(|pad| pad.template_name.clone()))
         else { return };
-        let near: i32 = world.host_objects().registered_values()
-            .filter(|o| o.is_alive() && centers.iter().any(|c| c.0.distance(o.get_position()) < 400.))
-            .map(|o| o.warehouse_boxes()).sum();
-        self.general.wants_supplies = near * world.supply_box_value() < RUNNING_OUT;
+        let piles: Vec<i32> = world.host_objects().registered_values()
+            // What lies up on a plateau is not worked from down here.
+            .filter(|o| o.is_alive() && o.warehouse_boxes() > 0 && centers.iter().any(|c|
+                c.0.distance(o.get_position()) < 400. && (c.0.y - o.get_position().y).abs() < AIPlayer::LEVEL))
+            .map(|o| o.warehouse_boxes() * world.supply_box_value()).collect();
+        let near: i32 = piles.iter().sum();
+        let worked = piles.iter().filter(|&&cash| cash >= WELL_FILLED).count();
+        self.general.saves = false;
+        self.general.wants_supplies = near < RUNNING_OUT || worked < piles_wanted(self.difficulty, world.frame);
         if !self.general.wants_supplies { return; }
+        self.give_up_contested_piles(world, &name);
         let planned = self.building_queue.iter().any(|pad| pad.template_name == name && pad.is_priority
             && pad.object_id.is_none_or(|id| world.host_object(id).is_none_or(|o| o.status.under_construction)));
-        if !planned && !self.build_by_supplies(world, 3_000, &name) {
+        // A few boxes are not worth a building.
+        const WORTH_IT: i32 = 3_000;
+        let worth_it = |ai: &Self| ai.find_supply_center(world, WORTH_IT).and_then(|id| world.host_object(id))
+            .is_some_and(|pile| pile.warehouse_boxes() * world.supply_box_value() >= WORTH_IT);
+        if !planned && !(worth_it(self) && self.build_by_supplies(world, WORTH_IT, &name)) {
             self.general.wants_supplies = false;
             return;
         }
         // Nothing comes in any more and the new center is out of reach:
         // something that can be spared pays for it.
+        if let Some(index) = self.building_queue.iter().position(|pad| pad.template_name == name && pad.is_priority && pad.object_id.is_none()) {
+            self.vet_supply_site(world, index);
+        }
         let price = world.templates.get(&name).map_or(0, |t| t.build_cost.supplies);
-        let broke = world.get_player(self.player_id).is_some_and(|p| p.resources.supplies < price);
+        let cash = world.get_player(self.player_id).map_or(0, |p| p.resources.supplies);
+        let broke = cash < price;
+        let unpaid = self.building_queue.iter().any(|pad| pad.template_name == name && pad.is_priority && pad.object_id.is_none());
+        // Under attack soldiers and savings take turns, or a side that is
+        // pressed all the time would never get to its next pile. With little
+        // left to gather there is no choice.
+        const TURN: u32 = 40 * 30;
+        const LAST_BOXES: i32 = 6_000;
+        self.general.saves = unpaid && cash < price + 200
+            && (near < LAST_BOXES || world.frame / TURN % 2 == 0 || !self.general.under_attack(world.frame, &centers));
         if near > 0 || !broke || world.frame % 600 >= REVIEW_FRAMES { return; }
         let spare = world.host_objects().registered_values()
             .filter(|o| world.object_owned_by_player(o, self.player_id) && o.is_alive() && o.is_constructed() && !o.status.sold
@@ -94,6 +132,63 @@ impl AIPlayer {
             .max_by_key(|o| (o.thing().template.build_cost.supplies, std::cmp::Reverse(o.id))).map(|o| o.id);
         if let Some(id) = spare && let Err(error) = world.start_sell_object_with_effects(id, &mut Default::default()) {
             log::warn!("computer player {} could not sell {id:?}: {error}", self.player_id);
+        }
+    }
+
+    /// Nobody builds a center beside enemy guns. He takes another pile and
+    /// has a second look at this one later.
+    fn give_up_contested_piles(&mut self, world: &GameLogic, name: &str) {
+        const LATER: u32 = 3 * 60 * 30;
+        self.general.left_alone.retain(|_, until| *until > world.frame);
+        let Some(template) = world.templates.get(name) else { return };
+        let Some(index) = self.building_queue.iter().position(|pad| pad.template_name == name && pad.is_priority
+            && pad.object_id.is_none() && !self.is_location_safe(world, pad.position, Some(template))) else { return };
+        let at = self.building_queue[index].position;
+        self.leave_piles_alone(world, at, world.frame + LATER);
+        self.building_queue.remove(index);
+    }
+
+    /// The map draws some factories at the edge of the base. With the enemy
+    /// standing there they would never be built, so they move further in.
+    fn move_sites_to_safety(&mut self, world: &GameLogic) {
+        let safe = |ai: &Self, at: Vec3, template: &crate::game_logic::ThingTemplate| ai.is_location_safe(world, at, Some(template));
+        let factory = |t: &crate::game_logic::ThingTemplate| [KindOf::CommandCenter, KindOf::FSBarracks, KindOf::FSWarFactory, KindOf::FSAirfield,
+            KindOf::PowerPlant, KindOf::FSPower].iter().any(|&kind| t.is_kind_of(kind));
+        let Some((index, template)) = self.building_queue.iter().enumerate()
+            .filter(|(_, pad)| pad.is_priority && pad.object_id.is_none())
+            .filter_map(|(i, pad)| Some((i, world.templates.get(&pad.template_name)?)))
+            .find(|(i, t)| factory(t) && !safe(self, self.building_queue[*i].position, t)) else { return };
+        let threats: Vec<_> = self.general.threats(world.frame).collect();
+        let room = |at: Vec3| threats.iter().map(|t| t.distance(at)).fold(1_000., f32::min);
+        let homes: Vec<_> = world.host_objects().registered_values()
+            .filter(|o| world.object_owned_by_player(o, self.player_id) && o.is_alive() && o.is_kind_of(KindOf::Structure))
+            .map(|o| o.get_position()).filter(|at| at.distance(self.base_center) < self.base_radius.max(300.) + 100.).collect();
+        // Beside one of our own buildings, whichever is farthest from the enemy.
+        let best = homes.into_iter().filter(|&at| safe(self, at, template))
+            .max_by(|a, b| room(*a).total_cmp(&room(*b)).then(a.x.total_cmp(&b.x)).then(a.z.total_cmp(&b.z)));
+        if let Some(at) = best { self.building_queue[index].position = at; }
+    }
+
+    /// More money than the factories can turn into an army: build another.
+    /// An airfield comes first, or the savings would never see the air.
+    fn invest(&mut self, world: &GameLogic) {
+        const PLENTY: u32 = 4_000;
+        let cash = world.get_player(self.player_id).map_or(0, |p| p.resources.supplies);
+        if cash < reserve(self.difficulty) + PLENTY || self.general.wants_supplies && self.general.saves { return; }
+        let mine = |o: &&Object| world.object_owned_by_player(o, self.player_id) && o.is_alive() && !o.status.sold;
+        let Some(builder) = world.host_objects().registered_values().filter(mine)
+            .filter(|o| o.is_kind_of(KindOf::Dozer) && o.can_construct()).min_by_key(|o| o.id) else { return };
+        let makes: Vec<String> = world.build_command_targets(builder).unwrap_or_default().into_iter()
+            .filter(|(command, _)| command == "DOZER_CONSTRUCT").map(|(_, name)| name).collect();
+        for (kind, most) in [(KindOf::FSAirfield, 1), (KindOf::FSWarFactory, 3), (KindOf::FSAirfield, 2)] {
+            let has = world.host_objects().registered_values().filter(mine).filter(|o| o.is_kind_of(kind)).count();
+            let named = |name: &str| world.templates.get(name).is_some_and(|t| t.is_kind_of(kind));
+            // One at a time, and only what this side can build by now.
+            if self.building_queue.iter().any(|pad| pad.is_priority && pad.object_id.is_none() && named(&pad.template_name)) { return; }
+            if has >= most { continue; }
+            let Some(name) = makes.iter().find(|name| named(name) && world.can_make_unit_ok(builder.id, name)).cloned() else { continue };
+            self.add_building(&name, self.base_center, 1);
+            return;
         }
     }
 

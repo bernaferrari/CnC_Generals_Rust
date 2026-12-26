@@ -14,7 +14,25 @@ struct Shuffle { to: Option<Vec2>, since: u32, tries: u32 }
 
 /// Someone under way, and where he was when he last made progress.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-struct Stall { at: Vec2, since: u32, bound: Vec2, tries: u32 }
+struct Stall {
+    /// What was left of the way then, along the route of that time.
+    left: f32,
+    route: u32,
+    since: u32,
+    bound: Vec2,
+    tries: u32,
+}
+
+/// How far he still has to go. A route that ends short of the goal is no way
+/// there, so the gap counts several times.
+fn way_left(o: &Object, bound: Vec2) -> f32 {
+    let (mut from, mut left) = (o.get_position().xz(), 0.);
+    for (_, node) in o.movement.path.iter_from_raw(o.movement.path_cursor.current()) {
+        left += from.distance(node.position.xz());
+        from = node.position.xz();
+    }
+    left + 4. * from.distance(bound)
+}
 
 /// Stepped aside for somebody, and where he came from.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -301,14 +319,16 @@ impl GameLogic {
                 continue;
             }
             let Some(bound) = o.requested_destination.or(o.movement.path.last().copied()).map(|p| p.xz()) else { continue };
-            let at = o.get_position().xz();
+            let left = way_left(o, bound);
             // A dock names a new spot for every side one comes from.
             let same = if hauling(o) { 80. } else { 0. };
             let mut stall = last.get(&o.id).copied().filter(|s| s.bound.distance(bound) <= same)
                 .map(|s| Stall { bound, ..s })
-                .unwrap_or(Stall { at, since: now, bound, tries: 0 });
-            // Progress counts towards the goal, not in circles.
-            if at.distance(bound) + 5. < stall.at.distance(bound) { (stall.at, stall.since) = (at, now); }
+                .unwrap_or(Stall { left, route: o.path_timestamp, since: now, bound, tries: 0 });
+            // Progress counts along the way, not in circles. The way itself may
+            // well lead away from the goal first.
+            if stall.route != o.path_timestamp { (stall.left, stall.route) = (left, o.path_timestamp); }
+            else if left + 5. < stall.left { (stall.left, stall.since) = (left, now); }
             if now >= stall.since + 75 { stuck.push((o.id, stall, o.get_position())); }
             stalls.insert(o.id, stall);
         }
@@ -320,8 +340,9 @@ impl GameLogic {
                 self.fieldcraft.halt.push(id);
                 continue;
             }
-            self.assign_unit_path(id, Vec3::new(stall.bound.x, at.y, stall.bound.y), &[]);
-            stalls.insert(id, Stall { at: at.xz(), since: now + 20 * stall.tries.min(8), tries: stall.tries + 1, ..stall });
+            let to = Vec3::new(stall.bound.x, at.y, stall.bound.y);
+            if hauls { self.assign_unit_approach_path(id, to); } else { self.assign_unit_path(id, to, &[]); }
+            stalls.insert(id, Stall { since: now + 20 * stall.tries.min(8), tries: stall.tries + 1, ..stall });
         }
         self.fieldcraft.room.stalls = stalls;
     }
@@ -356,5 +377,61 @@ mod tests {
         let sent = ids.iter().filter(|id| logic.objects.get(id).unwrap().ai_state() == AIState::Moving).count();
         assert!(sent >= 3,
             "{sent} sent, {} across", logic.objects.get(&ids[0]).unwrap().geometry_info().bounding_circle_radius());
+    }
+
+    fn hands(kinds: [KindOf; 2]) -> (GameLogic, [ObjectId; 2]) {
+        let mut logic = GameLogic::new();
+        logic.motion_rules = MotionRules::Enhanced;
+        let ids = [0, 1].map(|i| {
+            let mut hand = ThingTemplate::new(&format!("Hand{i}"));
+            hand.add_kind_of(KindOf::Vehicle).add_kind_of(kinds[i]).set_health(100.);
+            logic.templates.insert(format!("Hand{i}"), hand);
+            let id = logic.create_object(&format!("Hand{i}"), Team::USA, Vec3::new(400. + 10. * i as f32, 0., 400.)).unwrap();
+            logic.objects.get_mut(&id).unwrap().owner_player_id = Some(1);
+            id
+        });
+        (logic, ids)
+    }
+
+    #[test]
+    fn a_lorry_on_its_run_is_not_held_up_by_colleagues() {
+        let (mut logic, [lorry, dozer]) = hands([KindOf::Harvester, KindOf::Dozer]);
+        let passes = |logic: &GameLogic| logic.objects.get(&dozer).unwrap().slips_past(logic.objects.get(&lorry).unwrap());
+        assert!(!passes(&logic), "parked, each keeps his place");
+        logic.set_ai_state_decision_aware_for_test(lorry, AIState::Gathering);
+        logic.objects.get_mut(&lorry).unwrap().note_progress();
+        assert!(passes(&logic));
+        logic.objects.get_mut(&dozer).unwrap().owner_player_id = Some(2);
+        assert!(!passes(&logic), "another side's are an obstacle");
+    }
+
+    #[test]
+    fn a_lorry_passes_a_tank_only_after_waiting() {
+        let (mut logic, [lorry, tank]) = hands([KindOf::Harvester, KindOf::Selectable]);
+        logic.set_ai_state_decision_aware_for_test(lorry, AIState::ReturningResources);
+        logic.objects.get_mut(&lorry).unwrap().note_progress();
+        let passes = |logic: &GameLogic| logic.objects.get(&lorry).unwrap().slips_past(logic.objects.get(&tank).unwrap());
+        assert!(!passes(&logic));
+        logic.objects.get_mut(&lorry).unwrap().standstill.1 = 200;
+        assert!(passes(&logic));
+    }
+
+    #[test]
+    fn a_detour_counts_as_progress_and_a_dead_end_does_not() {
+        let (logic, [lorry, _]) = hands([KindOf::Harvester, KindOf::Dozer]);
+        let bound = Vec2::new(400., 600.);
+        let route = |to: Vec3| crate::game_logic::PathRoute::from_coords(vec![Vec3::new(400., 0., 400.), Vec3::new(400., 0., 200.), Vec3::new(700., 0., 200.), to]);
+        let left = |path, at| {
+            let mut o = logic.objects.get(&lorry).unwrap().clone();
+            o.movement.path = path;
+            o.movement.path_cursor = o.movement.path.cursor_at_ordinal(1);
+            o.set_position(at);
+            way_left(&o, bound)
+        };
+        let whole = route(Vec3::new(400., 0., 600.));
+        // Away from the goal, but on along the way.
+        assert!(left(whole.clone(), Vec3::new(400., 0., 300.)) + 50. < left(whole.clone(), Vec3::new(400., 0., 400.)));
+        let short = route(Vec3::new(700., 0., 500.));
+        assert!(left(short, Vec3::new(400., 0., 400.)) > left(whole, Vec3::new(400., 0., 400.)));
     }
 }

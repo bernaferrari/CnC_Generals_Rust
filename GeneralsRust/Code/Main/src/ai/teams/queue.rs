@@ -157,6 +157,9 @@ impl AIPlayer {
     ) {
         let team = &self.team_queue[team_index];
         let order = &team.work_orders[order_index];
+        if self.general.saves && !order.is_resource_gatherer {
+            return;
+        }
         let template = order.template_name.clone();
         let producer = if order.is_resource_gatherer {
             order.supply_center_id.and_then(|center| {

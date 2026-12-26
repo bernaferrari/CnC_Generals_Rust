@@ -503,6 +503,9 @@ impl AIPlayer {
         } else {
             Self::wiggle_find_legal_build_position(position, legal)
         };
+        if !self.serves_its_pile(game_logic, index, found) {
+            return None;
+        }
         let Some(position) = found else {
             // Nothing fits here now. Let the rest of the base go ahead and
             // look again later, when units have moved or a wreck is gone.
@@ -527,6 +530,64 @@ impl AIPlayer {
             dozer,
             cost,
         })
+    }
+
+    /// Places that differ more than this in height are not on the same level.
+    pub(super) const LEVEL: f32 = 30.0;
+
+    /// A supply center far from its pile, or down in the valley while the pile
+    /// is up on a plateau, is money thrown away. Such a plan is dropped and
+    /// the pile left alone. Anything else is fine as it is.
+    fn serves_its_pile(&mut self, game_logic: &GameLogic, index: usize, site: Option<Vec3>) -> bool {
+        const NEAR_THE_PILE: f32 = 300.0;
+        let pad = &self.building_queue[index];
+        if !game_logic.motion_rules.enhanced() || !pad.is_priority
+            || !game_logic.templates.get(&pad.template_name)
+                .is_some_and(|t| t.is_kind_of(KindOf::SupplyCenter) || t.is_kind_of(KindOf::FSSupplyCenter))
+        {
+            return true;
+        }
+        let planned = pad.position;
+        let near = |at: Vec3| (at.x - planned.x).hypot(at.z - planned.z) < NEAR_THE_PILE;
+        let ground = |at: Vec3| game_logic.terrain_ground_height_at(at).unwrap_or(at.y);
+        let pile = game_logic.host_objects().registered_values()
+            .filter(|o| o.is_alive() && o.thing().template.dock_kind == DockKind::SupplyWarehouse && near(o.get_position()))
+            .map(|o| (o.get_position().with_y(planned.y).distance_squared(planned), o.id, o.get_position()))
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let Some((_, _, pile_at)) = pile else { return true };
+        if site.is_some_and(|at| near(at) && (ground(at) - ground(pile_at)).abs() < Self::LEVEL) {
+            return true;
+        }
+        self.leave_piles_alone(game_logic, planned, u32::MAX);
+        self.building_queue.remove(index);
+        false
+    }
+
+    /// Small piles lie in heaps. What is true of one is true of its neighbors.
+    pub(super) fn leave_piles_alone(&mut self, game_logic: &GameLogic, around: Vec3, until: u32) {
+        const HEAP: f32 = 150.0;
+        for pile in game_logic.host_objects().registered_values().filter(|o| o.is_alive()
+            && o.thing().template.dock_kind == DockKind::SupplyWarehouse
+            && o.get_position().with_y(around.y).distance(around) < HEAP)
+        {
+            let old = self.general.left_alone.entry(pile.id).or_insert(until);
+            *old = until.max(*old);
+        }
+    }
+
+    /// Look for the place of a planned supply center before saving up for it.
+    pub(super) fn vet_supply_site(&mut self, game_logic: &GameLogic, index: usize) {
+        let pad = &self.building_queue[index];
+        let (planned, name, player) = (pad.position, pad.template_name.clone(), self.player_id);
+        let survey = game_logic.survey_building_site(planned, Self::SITE_SEARCH_REACH);
+        let legal = |at| survey.legal_for_ai(player, at, &name, None);
+        if legal(planned) {
+            return;
+        }
+        let site = Self::wiggle_find_legal_build_position(planned, legal);
+        if self.serves_its_pile(game_logic, index, site) && let Some(site) = site {
+            self.building_queue[index].position = site;
+        }
     }
 
     pub(super) fn finish_scaffold_attempt(
@@ -662,9 +723,9 @@ impl AIPlayer {
     ) -> BaseBuildingPlans {
         let game_logic = &AiWorldView::new(game_logic);
         let mut plans = BaseBuildingPlans::default();
-        if game_logic.get_player(self.player_id).is_none() {
+        let Some(cash) = game_logic.get_player(self.player_id).map(|p| p.resources.supplies) else {
             return plans;
-        }
+        };
         let mut power_idx: Option<usize> = None;
         let mut power_under_construction = false;
 
@@ -691,6 +752,11 @@ impl AIPlayer {
             };
             let supplies = |name: &str| game_logic.template(name)
                 .is_some_and(|t| t.is_kind_of(KindOf::SupplyCenter) || t.is_kind_of(KindOf::FSSupplyCenter));
+            if self.general.can_wait(template, cash) || self.general.saves && !supplies(&building.template_name)
+                && !Self::template_is_power_plan(game_logic, &building.template_name)
+            {
+                continue;
+            }
             let priority_candidate = building.is_priority && plans.selected.is_none_or(|other: usize| {
                 self.general.wants_supplies && supplies(&building.template_name)
                     && !supplies(&self.building_queue[other].template_name)
@@ -903,8 +969,11 @@ impl AIPlayer {
         minimum_cash: i32,
     ) -> Option<ObjectId> {
         let game_logic = &AiWorldView::new(game_logic);
-        let enemy_center = self
-            .enemy_structure_bounds_midpoint(game_logic)
+        // The middle of everything the enemy owns moves towards us with every
+        // outpost of his, until no pile is left to us. A pile is his when he
+        // stands there, which the look at the site finds out.
+        let enemy_center = (!game_logic.motion_rules().enhanced())
+            .then(|| self.enemy_structure_bounds_midpoint(game_logic)).flatten()
             .map(|p| (p.x, p.z));
         let value_per_box = game_logic.supply_box_value();
         let mut candidates: Vec<ai_placement::SupplyCenterCandidate> =
@@ -912,7 +981,7 @@ impl AIPlayer {
         let mut own_cash_gens: Vec<ai_placement::OwnedCashGenerator> =
             Vec::new();
         for (&id, source) in game_logic.host_objects().registered() {
-            if !source.is_alive() {
+            if !source.is_alive() || self.general.left_alone.contains_key(&id) {
                 continue;
             }
             if Self::is_host_cash_generator(source) && self.host_owned_by_us(game_logic, source) {
