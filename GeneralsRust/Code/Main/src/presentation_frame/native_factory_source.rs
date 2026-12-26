@@ -132,6 +132,7 @@ impl GameLogic {
                     crate::game_logic::object::PhysicsTurningType::TurnNone => 0.0,
                     crate::game_logic::object::PhysicsTurningType::TurnPositive => 1.0,
                 },
+                ..Default::default()
             },
             draw_velocity_magnitude_squared: speed_squared,
             draw_logic_frame: frame,

@@ -343,6 +343,12 @@ impl GameLogic {
                 }
                 return Ok(true);
             }
+            // Enhanced: run_over.rs decides what a hull does to a man.
+            if self.motion_rules.enhanced() && self.objects.get(&a_id).zip(self.objects.get(&b_id)).is_some_and(|(a, b)| {
+                (a.rams() && b.is_kind_of(KindOf::Infantry) && self.may_ram(a, b)) || (b.rams() && a.is_kind_of(KindOf::Infantry) && self.may_ram(b, a))
+            }) {
+                return Ok(true);
+            }
             // Overlap crush (may handle the pair).
             if self.apply_overlap_crush_check_with_effects(
                 a_id,

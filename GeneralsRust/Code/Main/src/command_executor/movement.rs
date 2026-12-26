@@ -396,7 +396,10 @@ impl<'a> CommandExecutor<'a> {
         }
         if from_player {
             self.apply_player_stealth_mood_delay(&moved);
-            if self.game_logic.motion_rules.enhanced() { self.game_logic.share_berths(&moved); }
+            if self.game_logic.motion_rules.enhanced() {
+                self.game_logic.share_berths(&moved);
+                self.game_logic.ripple_start(&moved);
+            }
         }
         Ok(CommandResult::Success)
     }

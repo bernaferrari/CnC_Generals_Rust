@@ -368,7 +368,9 @@ impl GameLogic {
             // same entry delta (Locomotor.cpp:1102-1135).
             let posed = obj.get_position();
             let entry_target = posed + (target_pos - current_pos);
-            let cheated = obj.braking_cheat_step(posed, entry_target, dt);
+            let cheated = if self.motion_rules.enhanced() && obj.pathfind_layer == PathfindLayerEnum::Ground as u8 && !obj.is_kind_of(KindOf::Projectile) {
+                creep_step(posed, entry_target, obj.forward_speed_2d().abs(), dt)
+            } else { obj.braking_cheat_step(posed, entry_target, dt) };
             let _ = obj;
             let cheated = self.sweep_locomotor_step(id, cheated, true, travel_pass);
             if !self.publish_travel_position(id, cheated, pose_frame, effects) {
@@ -393,7 +395,9 @@ impl GameLogic {
             // vertical velocity is integrated only by the
             // actual Physics contact owner below.
             let mut stepped = posed;
-            if !obj.is_braking || !allow_2d_motive || (rolling_drive && !was_braking) {
+            // Enhanced: the brakes come on while the machine moves. The original
+            // skips a whole step then, and it stands still for one tick.
+            if !obj.is_braking || !allow_2d_motive || (self.motion_rules.enhanced() && !was_braking) {
                 obj.horizontal_stepped_frame = Some(pose_frame);
                 let v = obj.movement.velocity;
                 let travel = Vec3::new(v.x * dt, 0., v.z * dt);
@@ -618,7 +622,7 @@ impl GameLogic {
                 } else {
                     let bearing = (-(rotate_goal.z - current_pos.z)).p_atan2(rotate_goal.x - current_pos.x);
                     let left = (bearing - current_angle + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-                    dt * obj.swing(self.motion_rules, left)
+                    dt * obj.swing(self.motion_rules, left) * obj.wind_up(self.motion_rules, left, self.frame, dt)
                 };
                 let _ = obj;
                 if self
@@ -639,7 +643,12 @@ impl GameLogic {
                     None => return Ok(Step::Interrupted),
                 };
 
-                obj.get_orientation()
+                let now = obj.get_orientation();
+                if dt > 0. {
+                    let turned = (now - current_angle + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+                    obj.spin = (self.frame, turned / dt);
+                }
+                now
             };
 
             let signed_speed = if move_backwards { -speed } else { speed };
@@ -1027,6 +1036,15 @@ fn backing_reach(obj: &Object, rules: generals_sim::world_rules::MotionRules, de
     (BACKING / (1. - BACKING) * obj.effective_max_speed() * delta.abs() / turn).min(60.)
 }
 
+/// The last few steps onto the goal: slower and slower instead of at a steady
+/// crawl that ends in a jolt.
+fn creep_step(at: Vec3, goal: Vec3, speed: f32, dt: f32) -> Vec3 {
+    let left = (goal - at).with_y(0.);
+    let dist = left.length();
+    if dist <= 0.001 { return Vec3::new(goal.x, at.y, goal.z); }
+    at + left * (speed.max((5. * dist).clamp(2.5, 10.)) * dt / dist).min(1.)
+}
+
 /// A tracked hull takes a bend in an arc: it slows with the angle, and never
 /// goes so fast that its turning circle leaves the goal inside.
 fn curve_speed(speed: f32, delta: f32, dist: f32, turn: f32) -> f32 {
@@ -1157,6 +1175,8 @@ impl GameLogic {
         let pace = if self.motion_rules.enhanced() && obj.loco_appearance == LocomotorAppearance::LegsTwo {
             dash * (0.95 + 0.1 * crate::game_logic::gunnery::noise(id.0, 32))
         } else { 1. };
+        // Not everybody in a group is off on the same beat.
+        let pace = if self.fieldcraft.room.lingers(id, self.frame) { 0. } else { pace };
         let speed = goal.requested_speed(obj, outcome) * footing * pace;
         if outcome.blocked {
             return self.hold_blocked(id, &goal, flat_target, speed, outcome, effects);

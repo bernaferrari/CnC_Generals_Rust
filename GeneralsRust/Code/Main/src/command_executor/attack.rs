@@ -321,6 +321,7 @@ impl<'a> CommandExecutor<'a> {
             };
             if ok {
                 any_attacker = true;
+                self.game_logic.order_to_ram(unit_id, target_id);
                 if specialty {
                     self.game_logic
                         .drop_worker_supply_after_mine_attack(unit_id, &mut self.ui);

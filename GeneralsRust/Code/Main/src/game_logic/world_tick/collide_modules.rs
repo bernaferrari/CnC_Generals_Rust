@@ -421,6 +421,8 @@ impl super::super::GameLogic {
         crusher_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        // See run_over.rs.
+        if self.motion_rules.enhanced() && self.objects.get(&crusher_id).is_some_and(|o| o.rams()) { return Ok(()); }
         use crate::game_logic::host_squish_collide::{
             SQUISH_HUGE_DAMAGE, authored_crusher_geometry, should_skip_squish_for_goal_ability,
             squish_geom_collides_with, template_has_hijacker_update, velocity_toward_victim,

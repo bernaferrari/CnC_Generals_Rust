@@ -1187,6 +1187,7 @@ if let Ok(mut list) = __arc_bind.write() {
     /// Re-apply structure footprints onto the static path/LOS grid.
     /// Call after map object spawn bulk and when a structure dies.
     pub fn sync_structure_path_blocks(&mut self) {
+        self.pathfinding_system.grid.courtesy = self.motion_rules.enhanced();
         let owner = self.world_services.terrain().clone();
         let terrain = read_or_recover(&owner);
         if self.terrain.is_some() {

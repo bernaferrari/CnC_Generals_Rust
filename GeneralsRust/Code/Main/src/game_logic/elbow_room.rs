@@ -63,12 +63,22 @@ pub(crate) struct ElbowRoom {
     pub(super) gaps: Vec<Gap>,
     #[serde(default)]
     pub(super) dodges: BTreeMap<ObjectId, super::evasion::Dodge>,
+    /// Drivers told to go for a man, and whom.
+    #[serde(default)]
+    pub(super) rams: BTreeMap<ObjectId, ObjectId>,
+    /// Until when somebody of a group waits for those ahead of him to be off.
+    #[serde(default)]
+    lingers: BTreeMap<ObjectId, u32>,
     /// Builders at work on a site.
     #[serde(default)]
     pub(super) shifts: BTreeMap<ObjectId, super::site_work::Shift>,
 }
 
 impl ElbowRoom {
+    pub(super) fn lingers(&self, id: ObjectId, now: u32) -> bool {
+        !self.lingers.is_empty() && self.lingers.get(&id).is_some_and(|until| now < *until)
+    }
+
     /// A group sets out, everyone for his own place.
     pub(super) fn assign(&mut self, places: impl Iterator<Item = (ObjectId, Vec2)>) {
         self.orders += 1;
@@ -105,6 +115,25 @@ fn surfaces(o: &Object) -> u32 {
 }
 
 impl GameLogic {
+    /// A group sets off from the front to the back, within a third of a second.
+    pub(crate) fn ripple_start(&mut self, group: &[ObjectId]) {
+        let now = self.frame;
+        self.fieldcraft.room.lingers.retain(|_, until| now < *until);
+        if group.len() < 4 || !self.motion_rules.enhanced() { return; }
+        let mut ways: Vec<(f32, ObjectId)> = group.iter().filter_map(|id| {
+            let o = self.objects.get(id)?;
+            let to = *o.movement.path.last()?;
+            // Whoever is already rolling just goes on.
+            (o.movement.velocity.xz().length() < 1.).then(|| (o.get_position().xz().distance(to.xz()), *id))
+        }).collect();
+        ways.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.0.cmp(&b.1.0)));
+        let count = ways.len() as f32;
+        for (rank, (_, id)) in ways.into_iter().enumerate() {
+            let wait = 8. * rank as f32 / count + 2. * super::gunnery::noise(id.0, 33);
+            if wait >= 1. { self.fieldcraft.room.lingers.insert(id, now + wait as u32); }
+        }
+    }
+
     /// Vehicles left standing against each other make room, all in one go: a
     /// single look gives every hull of the crowd its final place, and the ones
     /// with the longest way, on the outside, leave first. Whoever cannot get

@@ -93,7 +93,7 @@ impl Cell {
         (self.water + self.damp).min(1.)
     }
     pub fn traction(self) -> (f32, f32) {
-        let loose = (self.rubble * 0.08 + self.relief.abs() * 0.09).min(0.58);
+        let loose = (self.relief.abs() * 0.09).min(0.58);
         let wet = self.saturation();
         (
             (1. - loose
@@ -105,11 +105,8 @@ impl Cell {
             1. + loose + self.water.min(2.) * 0.34,
         )
     }
-    /// A pile high enough to stop a chassis also shelters units behind it.
-    /// Smaller pieces still affect traction and route cost.
-    pub fn blocks_road(self) -> bool {
-        self.rubble + self.relief.min(0.) >= 6.
-    }
+    /// Craters and what fills them slow people down. Rubble does not: it
+    /// crumbles soon, and nobody has to find a way around it.
     pub fn crossing_cost(self, foot: bool) -> u16 {
         let harm = (self.heat - 0.38).max(0.) * 2.
             + self.gas
@@ -118,12 +115,12 @@ impl Cell {
             + self.pressure
             + self.charge * if foot { 0.12 } else { 0.55 };
         let drag =
-            self.water * 0.38 + self.rubble * 0.13 + self.ice * 0.25 + self.relief.abs() * 0.06;
+            self.water * 0.38 + self.ice * 0.25 + self.relief.abs() * 0.06;
         let exposure = harm * if foot { 1.5 } else { 1. };
         ((exposure + drag - 0.1).max(0.) * 45.).min(300.) as u16
     }
     pub fn cover(self) -> f32 {
-        self.rubble - self.relief.min(0.)
+        -self.relief.min(0.)
     }
     pub fn concentration(self) -> f32 {
         self.dissolved / (0.5 + self.water)

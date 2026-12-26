@@ -380,10 +380,9 @@ impl GameLogic {
         }
         let floor = bed(&terrain, hit);
         let ground = &mut self.landscape.ground;
-        let mass = (radius * 0.22 + height * 0.16).clamp(1.5, 18.);
         let impact = Vec3::new(hit.x, ground.level(hit, floor).height, hit.y);
-        ground.land_debris(p, base, event.material, mass * 0.4);
-        ground.land_debris(hit, floor, event.material, mass * 0.6);
+        ground.land_debris(p, base, event.material, 0.4);
+        ground.land_debris(hit, floor, event.material, 0.8);
         event.at = impact;
         let level = ground.level(hit, floor);
         self.landscape.transport.collapse(event, level, speed);

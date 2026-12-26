@@ -110,7 +110,7 @@ impl Fieldcraft {
     }
 }
 
-struct Shield { at: Vec2, radius: f32, worth: f32, rubble: bool }
+struct Shield { at: Vec2, radius: f32, worth: f32 }
 
 impl GameLogic {
     /// A foot soldier who decides for himself.
@@ -384,23 +384,20 @@ impl GameLogic {
         let e = foe.xz();
         let out = (me - e).try_normalize().unwrap_or(Vec2::X);
         let ground = |p: Vec2| self.terrain_ground_height_at(Vec3::new(p.x, at.y, p.y)).unwrap_or(at.y);
-        let mut shields: Vec<Shield> = self.partition_manager.ids_in_radius(me.x, me.y, 75.).into_iter().filter_map(|raw| {
+        let shields: Vec<Shield> = self.partition_manager.ids_in_radius(me.x, me.y, 75.).into_iter().filter_map(|raw| {
             let o = self.objects.get(&ObjectId(raw))?;
             let radius = o.geometry_info().bounding_circle_radius();
             let worth = if o.is_kind_of(KindOf::Structure) { 0.85 }
                 else if o.is_kind_of(KindOf::Vehicle) && o.movement.velocity.length_squared() < 1. { 0.7 }
                 else if o.is_kind_of(KindOf::Shrubbery) { 0.4 } else { return None };
-            (o.contained_by.is_none() && radius < 60.).then(|| Shield { at: o.get_position().xz(), radius: radius.max(2.), worth, rubble: false })
+            (o.contained_by.is_none() && radius < 60.).then(|| Shield { at: o.get_position().xz(), radius: radius.max(2.), worth })
         }).collect();
-        shields.extend(self.falls.iter().filter(|f| f.at.xz().distance(me) < 110.)
-            .map(|f| Shield { at: f.at.xz(), radius: f.radius * 0.8, worth: 0.65, rubble: true }));
         let shielded = |p: Vec2| {
             let to = (e - p).normalize_or_zero();
             let mut best = 0f32;
             for s in &shields {
                 let d = s.at - p;
-                let hit = if s.rubble { d.length() < s.radius }
-                    else { d.dot(to) > 0. && d.length() < s.radius + 9. && d.perp_dot(to).abs() < s.radius + 1.5 };
+                let hit = d.dot(to) > 0. && d.length() < s.radius + 9. && d.perp_dot(to).abs() < s.radius + 1.5;
                 if hit { best = best.max(s.worth); }
             }
             best.max(((ground(p + to * 9.) - ground(p)) * 0.2).clamp(0., 0.6)).max(0.4 * self.grass_at(p))
@@ -424,8 +421,7 @@ impl GameLogic {
         for s in &shields {
             let away = (s.at - e).normalize_or_zero();
             for side in [-1., 0., 1.] {
-                let p = if s.rubble { s.at - away * s.radius * 0.6 + away.perp() * side * s.radius * 0.6 }
-                    else { s.at + away * (s.radius + 5.) + away.perp() * side * (s.radius * 0.8).min(16.) };
+                let p = s.at + away * (s.radius + 5.) + away.perp() * side * (s.radius * 0.8).min(16.);
                 let d = p.distance(e);
                 if d < range * 0.95 && d > range * 0.3 { spots.push((p, 0.)); }
             }

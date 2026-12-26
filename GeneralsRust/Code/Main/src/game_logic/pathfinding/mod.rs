@@ -363,8 +363,6 @@ struct WallCells {
 pub struct PathfindingGrid {
     // Derived from the surface at frame boundaries and after restore.
     // Keep temporary road closures out of authored terrain and saved masks.
-    rubble_bits: Vec<u64>,
-    blocked_piles: Vec<glam::Vec2>,
     exposure: grid_core::ExposureMap,
     exposure_bounds: Option<(glam::Vec2, glam::Vec2)>,
     width: i32,

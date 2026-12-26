@@ -275,15 +275,15 @@ fn collapse_saved_mid_sink() -> (GameLogic, GameLogic, ObjectId) {
     (live, restored, hall)
 }
 
-fn rubble_cells(world: &GameLogic) -> usize {
-    nav_cells(world, CENTER, 15.).iter().filter(|c| c.ends_with("=Rubble")).count()
+fn closed_cells(world: &GameLogic) -> usize {
+    nav_cells(world, CENTER, 15.).iter().filter(|c| c.ends_with("=Rubble") || c.ends_with("=Obstacle")).count()
 }
 
 #[test]
 fn world_scenarios_collapse_saved_mid_sink_finishes_identically() {
     let (mut live, mut restored, hall) = collapse_saved_mid_sink();
     assert_same(&fingerprint(&restored), &fingerprint(&live), "on reload");
-    assert!(rubble_cells(&live) > 0, "the falling hall left rubble on the grid");
+    assert_eq!(closed_cells(&live), 0, "nothing of the falling hall is in the way");
     continue_together(&mut live, &mut restored, 240);
     for w in [&live, &restored] {
         let done = w.host_object(hall).and_then(|o| o.structure_collapse_data.as_ref()).map(|c| c.state);
@@ -294,11 +294,11 @@ fn world_scenarios_collapse_saved_mid_sink_finishes_identically() {
     }
 }
 
-/// The Enhanced rubble stamp (`release_collapsing_footprint`) lives only in
-/// the transient pathfinder grid; the restore stamps it again for every
-/// collapse whose `nav_released` is set (`restamp_collapse_rubble_after_load`).
+/// The footprint that a collapse opened (`release_collapsing_footprint`) lives
+/// only in the transient pathfinder grid; the restore opens it again for every
+/// collapse whose `nav_released` is set (`reopen_collapses_after_load`).
 #[test]
-fn world_scenarios_collapse_rubble_cells_survive_reload() {
+fn world_scenarios_collapse_footprint_stays_open_after_reload() {
     let (mut live, mut restored, _) = collapse_saved_mid_sink();
     assert_eq!(nav_cells(&restored, CENTER, 15.), nav_cells(&live, CENTER, 15.), "on reload");
     continue_together(&mut live, &mut restored, 240);
@@ -685,5 +685,5 @@ fn world_scenarios_vertical_collapse_emits_once_and_resumes_moving_debris_after_
     }
     assert!(live.landscape.transport.patches().is_empty());
     assert!(live.atmosphere.fronts().is_empty());
-    assert!(live.landscape.ground.iter().any(|(_, c)| c.blocks_road()));
+    assert_eq!(closed_cells(&live), 0);
 }

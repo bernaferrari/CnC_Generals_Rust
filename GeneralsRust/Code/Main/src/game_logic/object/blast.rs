@@ -191,7 +191,12 @@ impl Object {
         }
         let speed = self.shock.resisted_force(lateral.with_y(1.) * pressure);
         if speed.y > 0. {
-            self.movement.velocity = (speed * 0.55).with_y(speed.y * 0.85);
+            // Units per second: a shell lifts him to his knees or his head, and
+            // even a bomb no higher than two men.
+            let least = |v: f32, most: f32| v / (1. + (v / most) * (v / most)).sqrt();
+            let (up, side) = (speed.y * 30. * 0.85, speed.with_y(0.).length() * 30. * 0.55);
+            let keep = if side > 0. { least(side, 46.) / side } else { 0. };
+            self.movement.velocity = (speed * 0.55 * keep).with_y(least(up, 42.) / 30.);
             self.invalidate_velocity_magnitude();
             self.physics_motion.allow_to_fall = true;
             // A soft landing absorbs the impact. Do not inherit the generic

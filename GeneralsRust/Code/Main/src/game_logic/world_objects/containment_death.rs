@@ -131,7 +131,24 @@ pub(in crate::game_logic) fn is_specific_rider_free_to_exit(
 }
 
 impl GameLogic {
+    /// Whoever lives through it stands beside the ruin afterwards, not in it.
     pub(in crate::game_logic) fn complete_installed_containment_death_with_effects(
+        &mut self,
+        id: ObjectId,
+        killer: Option<Team>,
+        input: Option<crate::game_logic::object::OnDieInput>,
+        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let inside = if self.motion_rules.enhanced() {
+            self.objects.get(&id).filter(|o| o.is_kind_of(crate::game_logic::KindOf::Structure))
+                .map(|o| (crate::game_logic::survivors::Walls::of(o), o.contained_unit_ids().to_vec()))
+        } else { None };
+        self.finish_installed_containment_death_with_effects(id, killer, input, presentation_effects)?;
+        if let Some((walls, men)) = inside { self.step_clear(&walls, &men, presentation_effects); }
+        Ok(())
+    }
+
+    fn finish_installed_containment_death_with_effects(
         &mut self,
         id: ObjectId,
         killer: Option<Team>,

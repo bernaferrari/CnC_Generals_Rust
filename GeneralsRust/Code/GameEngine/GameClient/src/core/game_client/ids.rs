@@ -130,6 +130,10 @@ pub struct PresentationDrawPhysics {
     pub is_motive: bool,
     pub airborne: bool,
     pub turning: f32,
+    /// Enhanced: top speed, with which each track scrolls at the authored
+    /// rate, and half the distance between the two. Zero keeps the fixed rate.
+    pub tread_pace: f32,
+    pub tread_half: f32,
 }
 
 /// Provenance of this visual's Draw and ClientUpdate definitions.

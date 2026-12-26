@@ -8,6 +8,7 @@
 //! are ordinary men to everything else: blasts throw them, tanks scare them
 //! and fire burns them. Enhanced rules only, never saved.
 use super::gunnery::noise;
+use super::survivors::Walls;
 use super::{GameLogic, KindOf, Object, ObjectId, ScriptPresentationEffects, Team};
 use generals_sim::GameLogicResult;
 use glam::{Vec2, Vec3, Vec3Swizzles};
@@ -25,7 +26,7 @@ struct Home { inside: u8, leaving: u8, next: u32, from: Vec2, lost: bool }
 
 /// Someone about to appear where a building was.
 #[derive(Clone, Debug)]
-struct Find { tick: u32, at: Vec3, away: Vec2, who: &'static str, side: Option<u32>, fate: Fate }
+struct Find { tick: u32, walls: Walls, at: Vec3, away: Vec2, who: &'static str, side: Option<u32>, fate: Fate }
 
 /// A store of fuel or ammunition about to go up inside a dying building.
 #[derive(Clone, Copy, Debug)]
@@ -55,10 +56,15 @@ pub(crate) struct Crews {
     /// Buildings whose walls are on their way down.
     masonry: Vec<Masonry>,
     out: Vec<Runner>,
+    /// Got out just in time: no wall comes down on them.
+    spared: Vec<(ObjectId, u32)>,
+    pub(super) bystanders: super::bystanders::Bystanders,
 }
 
 impl Crews {
     pub(super) fn clear(&mut self) { *self = Self::default(); }
+
+    pub(super) fn spare(&mut self, id: ObjectId, until: u32) { self.spared.push((id, until)); }
 }
 
 /// Side it was built by, and how many work in it.
@@ -86,6 +92,12 @@ fn worker(o: &Object, i: u32) -> &'static str {
     } else {
         pick(&["AmericanFarmer01", "MogadishuMaleCivilian02", "MogadishuFemaleCivilian01"])
     }
+}
+
+/// Where somebody coming from `at` reaches the walls of `o`.
+fn door(o: &Object, at: Vec3) -> Vec2 {
+    let p = o.get_position().xz();
+    p + (at.xz() - p).normalize_or(Vec2::X) * (o.geometry_info().bounding_circle_radius() + 6.)
 }
 
 impl GameLogic {
@@ -126,7 +138,7 @@ impl GameLogic {
                 (now + 150 + (420. * r(74)) as u32, Vec2::from_angle(r(72) * std::f32::consts::TAU), 0.55 + 0.4 * r(75), Fate::Digs)
             } else { continue };
             let flat = root.xz() + away * radius * out;
-            finds.push(Find { tick, at: Vec3::new(flat.x, root.y, flat.y), away, who: worker(o, i), side, fate });
+            finds.push(Find { tick, walls: Walls::of(o), at: Vec3::new(flat.x, root.y, flat.y), away, who: worker(o, i), side, fate });
         }
         // The fire finds the stores, starting where the building was hit.
         let stores = if !army || !whole { 0 } else if o.is_kind_of(KindOf::CommandCenter) { 6 } else { ((radius / 15.) as u32).clamp(1, 4) };
@@ -146,14 +158,14 @@ impl GameLogic {
         let Some(o) = self.objects.get(&id) else { return };
         let (root, radius, side) = (o.get_position(), o.geometry_info().bounding_circle_radius(), o.owner_player_id);
         let Some(side) = side.filter(|id| self.get_player(*id).is_some_and(|p| p.is_alive)) else { return };
-        let turn = noise(id.0, 85) * std::f32::consts::TAU;
+        let (walls, turn) = (Walls::of(o), noise(id.0, 85) * std::f32::consts::TAU);
         for i in 0..count.min(12) {
             let r = |lane| noise(id.0 ^ i.wrapping_mul(0xC2B2_AE35), lane);
             // In twos and threes, wherever there is a way through.
             let away = Vec2::from_angle(turn + (i % 3) as f32 * 2.1 + 0.5 * r(86));
             let flat = root.xz() + away * radius * 0.92;
             self.crews.finds.push(Find {
-                tick: self.frame + 80 + i * 13 + (20. * r(87)) as u32, at: Vec3::new(flat.x, root.y, flat.y), away, who, side: Some(side), fate: Fate::Serves,
+                tick: self.frame + 80 + i * 13 + (20. * r(87)) as u32, walls, at: Vec3::new(flat.x, root.y, flat.y), away, who, side: Some(side), fate: Fate::Serves,
             });
         }
     }
@@ -192,7 +204,7 @@ impl GameLogic {
                 let hurt = if o.is_kind_of(KindOf::Infantry) { 1.9 } else if o.is_kind_of(KindOf::Vehicle) { 3.4 } else { return None };
                 let away = (o.get_position() - at).xz().length();
                 if other == id || !o.is_alive() || o.status.destroyed || o.contained_by.is_some() || o.status.airborne_target
-                    || away > reach || self.crews.out.iter().any(|r| r.id == other) { return None; }
+                    || away > reach || self.crews.spared.iter().any(|(id, until)| *id == other && now < *until) || self.crews.out.iter().any(|r| r.id == other) { return None; }
                 // Not every spot gets a slab.
                 let luck = 0.35 + 0.95 * noise(other.0 ^ id.0, 91);
                 Some((other, (o.get_position() - at), hurt * high * luck * (1. - 0.6 * away / reach)))
@@ -220,29 +232,38 @@ impl GameLogic {
         Ok(())
     }
 
-    /// The nearest sound building of his own side, or just away from here.
+    /// The nearest sound building of his own side, if the way there leads away
+    /// from the shooting, or else any place that is farther from it.
     fn send_to_safety(&mut self, id: ObjectId, side: Option<u32>, away: Vec2, not: Option<ObjectId>) {
         let Some(at) = self.objects.get(&id).map(Object::get_position) else { return };
+        let mut dangers = self.dangers_near(at.xz());
+        // What hit the building came from the other side of it.
+        dangers.push(super::bystanders::Danger { at: at.xz() - away * 90., tick: self.frame });
         let roof = self.objects.registered().map(|(_, o)| o).filter(|o| {
             Some(o.id) != not && o.owner_player_id == side && o.is_alive() && staff(o).is_some()
                 && o.health.current > 0.6 * o.health.maximum
+                && super::bystanders::leads_away(&dangers, at.xz(), door(o, at))
         }).map(|o| (o.get_position().distance(at), o)).filter(|(d, _)| *d < 700.)
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.0.cmp(&b.1.id.0)))
-            .map(|(_, o)| (o.id, o.get_position(), o.geometry_info().bounding_circle_radius()));
+            .map(|(_, o)| (o.id, door(o, at)));
         let to = match roof {
-            Some((_, p, r)) => p.xz() + (at - p).xz().normalize_or(Vec2::X) * (r + 6.),
-            None => at.xz() + away * (130. + 90. * noise(id.0, 77)),
+            Some((_, to)) => to,
+            None => self.safe_spot(id, &dangers).unwrap_or_else(|| at.xz() + away * (130. + 90. * noise(id.0, 77))),
         };
         let mut goal = Vec3::new(to.x, at.y, to.y);
         goal.y = self.terrain_ground_height_at(goal).unwrap_or(at.y);
         if let Some(o) = self.objects.get_mut(&id) { o.is_panicking = noise(id.0, 78) < 0.35; }
         let _ = self.unit_command_script_move_to(id, goal);
+        self.escort(id, to);
         let until = self.frame + if roof.is_some() { 1500 } else { 900 };
         self.crews.out.push(Runner { id, until, roof: roof.map(|r| r.0) });
     }
 
     pub(super) fn tick_crews(&mut self, effects: &mut ScriptPresentationEffects<'_>) -> GameLogicResult<()> {
         if !self.motion_rules.enhanced() { return Ok(()); }
+        let now = self.frame;
+        self.crews.spared.retain(|(_, until)| now < *until);
+        self.mind_bystanders(effects);
         self.blow_stores(effects)?;
         self.land_masonry(effects)?;
         let now = self.frame;
@@ -258,7 +279,8 @@ impl GameLogic {
                 // Away from whoever is shooting.
                 let turn = 1.5 * (noise(id.0 ^ u32::from(home.leaving), 79) - 0.5) + 0.35;
                 let away = Vec2::from_angle(turn).rotate(-home.from);
-                let door = root.xz() + away * radius * 0.92;
+                let ways = self.ways_out(&Walls::of(o), away, 1);
+                let door = ways.first().map_or(root.xz() + away * radius * 0.92, |w| w.0);
                 if self.crews.out.len() < MOST && let Some(man) = self.place_staff(who, Vec3::new(door.x, root.y, door.y), None, effects) {
                     self.send_to_safety(man, side, away, Some(id));
                 }
@@ -276,7 +298,14 @@ impl GameLogic {
         }
         let (due, later) = std::mem::take(&mut self.crews.finds).into_iter().partition::<Vec<_>, _>(|f| f.tick <= now);
         self.crews.finds = later;
-        for find in due {
+        for mut find in due {
+            // At the edge, where nobody else just came out.
+            let ways = self.ways_out(&find.walls, find.away, 5);
+            let men = &self.crews.out;
+            let free = |at: Vec2| men.iter().filter_map(|r| self.objects.get(&r.id)).all(|o| o.get_position().xz().distance(at) > 5.);
+            if let Some((at, away)) = ways.iter().copied().find(|(at, _)| free(*at)).or(ways.first().copied()) {
+                (find.at.x, find.at.z, find.away) = (at.x, at.y, away);
+            }
             let serves = find.fate == Fate::Serves;
             if !serves && self.crews.out.len() >= MOST { continue; }
             let Some(man) = self.place_staff(find.who, find.at, find.side.filter(|_| serves), effects) else { continue };

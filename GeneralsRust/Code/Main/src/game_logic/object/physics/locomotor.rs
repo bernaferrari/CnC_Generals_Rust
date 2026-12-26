@@ -58,6 +58,18 @@ impl Object {
         (2.5f32.min(rate).min((9. * left.abs()).max(0.6)) / rate).min(1.)
     }
 
+    /// Tracks need a moment to bring a hull round: share of the turn rate
+    /// for the next tick, from how fast it turned in the last one.
+    pub(in crate::game_logic) fn wind_up(&self, rules: MotionRules, left: f32, frame: u32, dt: f32) -> f32 {
+        const GAIN: f32 = 7.;
+        let rate = self.effective_turn_rate() * self.swing(rules, left);
+        if !rules.enhanced() || self.ultra_accurate || rate <= 0. || self.loco_appearance != LocomotorAppearance::Treads {
+            return 1.;
+        }
+        let was = if frame <= self.spin.0 + 1 { self.spin.1 * left.signum() } else { 0. };
+        ((was + GAIN * dt).max(0.3) / rate).min(1.)
+    }
+
     /// C++ `Locomotor::setUltraAccurate` + `setPhysicsOptions`.
     pub fn set_ultra_accurate(&mut self, ultra: bool) {
         if self.ultra_accurate == ultra {

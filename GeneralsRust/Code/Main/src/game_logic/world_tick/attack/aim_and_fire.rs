@@ -361,7 +361,10 @@ impl GameLogic {
                 self.frame,
                 &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
-            let entered_attack = !matches!(
+            // Enhanced: a hull under orders drives on while its turret fires.
+            let under_way = self.motion_rules.enhanced() && u.ai_state() == AIState::Moving
+                && !u.movement.path.is_empty() && u.weapon_slot_has_turning_turret(u.active_weapon_slot);
+            let entered_attack = !under_way && !matches!(
                 u.ai_state(),
                 AIState::Patrolling | AIState::AttackMoving | AIState::Attacking
             );

@@ -815,7 +815,7 @@ impl GameLogic {
                             .unwrap_or_default();
                         completed
                     };
-                    // Enhanced: release the footprint as rubble once the
+                    // Enhanced: open the footprint to everybody once the
                     // building starts to come down, not when it is removed.
                     if self.motion_rules.enhanced()
                         && let Some(data) = obj.structure_collapse_data.as_mut()

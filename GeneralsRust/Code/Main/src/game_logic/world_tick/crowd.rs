@@ -233,6 +233,9 @@ impl GameLogic {
             if peer.owner == me.owner
                 && (self.fieldcraft.room.stalled(me.id, self.frame) || to.length() < me.radius + peer.radius)
                 && self.objects.get(&peer.id).is_some_and(|other| o.works_beside(other)) { continue; }
+            // Nobody drives around men he can run over, or waits for them.
+            if !me.man && peer.man && peer.owner != me.owner && o.rams()
+                && self.objects.get(&peer.id).is_some_and(|man| self.may_ram(o, man)) { continue; }
             let mut patience = look;
             let soft = !me.man && peer.man && peer.owner == me.owner;
             if soft && peer.obliging {

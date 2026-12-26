@@ -1814,6 +1814,10 @@ impl PathfindingSystem {
             if !obj.is_alive() && !rubble && !blast_crater {
                 continue;
             }
+            // Enhanced: a ruin is open ground.
+            if rubble && self.grid.courtesy && obj.is_kind_of(KindOf::Structure) && !obj.is_kind_of(KindOf::Bridge) && !blast_crater {
+                continue;
+            }
             if rubble && obj.is_kind_of(KindOf::Structure) && !blast_crater {
                 if let Some((a, b)) = self
                     .grid

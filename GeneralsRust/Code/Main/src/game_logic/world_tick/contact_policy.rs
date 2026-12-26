@@ -243,6 +243,9 @@ impl TravelRules {
         if o.pathfind_layer != other.pathfind_layer {
             return Response::Pass;
         }
+        if self.overrun && GroundRole::of(other) == Some(GroundRole::Walker) && world.may_ram(o, other) {
+            return Response::Pass;
+        }
         if self.overrun {
             let topple = crusher_can_topple(o.crusher_level)
                 && other.topple_data.as_ref().map_or_else(

@@ -171,6 +171,11 @@ impl GameLogic {
             None
         };
 
+        // A hull under orders drives on while its turret fires at what it passes.
+        let under_way = self.motion_rules.enhanced() && self.objects.get(&attacker_id).is_some_and(|o| {
+            o.ai_state() == AIState::Moving && o.weapon_slot_has_turning_turret(selected_slot.unwrap_or(o.active_weapon_slot))
+        });
+        if under_way && selected_slot.is_none() { return shot; }
         if let Some(slot) = selected_slot {
             // Hold the order while the sightline is obscured. Do not spend
             // ammunition, start wind-up or ask pathfinding to route around air.
@@ -185,7 +190,7 @@ impl GameLogic {
                 let flying = attacker.is_above_terrain()
                     && (attacker.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR)
                         != 0;
-                if attacker.has_max_shots_remaining()
+                if attacker.has_max_shots_remaining() && !under_way
                     && attacker.ai_state() != AIState::AttackMoving
                     && (!attacker.movement.path.is_empty()
                         || attacker.movement.velocity.x != 0.0
@@ -220,6 +225,7 @@ impl GameLogic {
                 target_id,
                 &self.solo_weapon_bonus_set,
             ) {
+                if under_way { return CombatShotResult::NoShot; }
                 // Ready but LOS blocked → findAttackPath residual (firing cell).
                 let combat_chase_ok = self
                     .objects
@@ -327,7 +333,7 @@ impl GameLogic {
                         self.frame,
                         &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                     );
-                    if !matches!(
+                    if !under_way && !matches!(
                         attacker.ai_state(),
                         AIState::Patrolling | AIState::AttackMoving | AIState::Attacking | AIState::GuardRetaliating
                     ) {
@@ -428,7 +434,7 @@ impl GameLogic {
                             self.frame,
                             &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                         );
-                        if !matches!(
+                        if !under_way && !matches!(
                             attacker.ai_state(),
                             AIState::Patrolling | AIState::AttackMoving | AIState::Attacking | AIState::GuardRetaliating
                         ) {
@@ -505,7 +511,7 @@ impl GameLogic {
                                 self.frame,
                                 &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                             );
-                            let entered_attack = !matches!(
+                            let entered_attack = !under_way && !matches!(
                                 attacker.ai_state(),
                                 AIState::Patrolling | AIState::AttackMoving | AIState::Attacking | AIState::GuardRetaliating
                             );

@@ -96,6 +96,7 @@ impl GameLogic {
     // Only the former checks containment and DONT_AUTO_CRUSH_INFANTRY.
     fn computer_can_squish(&self, obj: &Object, victim: &Object) -> bool {
         use game_engine::common::game_common::Relationship;
+        if self.out_to_ram(obj, victim.id) { return true; }
         self.ai_definitions.data().ai_crushes_infantry
             && obj
                 .owner_player_id
@@ -115,7 +116,7 @@ impl GameLogic {
         let Some(victim) = self.objects.get(&victim_id) else {
             return false;
         };
-        victim.contained_by.is_none()
+        self.out_to_ram(obj, victim_id) || victim.contained_by.is_none()
             && obj
                 .selected_weapon_slot()
                 .is_some_and(|slot| obj.is_weapon_slot_on_turret(slot))

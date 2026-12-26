@@ -1208,7 +1208,7 @@ impl SnapshotBuilder {
         game_logic.rewind_object_id_counter_after_load();
         // The rubble an Enhanced collapse stamped lives only in the transient
         // grid; the restored footprints classify as standing buildings.
-        game_logic.restamp_collapse_rubble_after_load();
+        game_logic.reopen_collapses_after_load();
         game_logic
             .pathfinding_system
             .grid

@@ -174,7 +174,7 @@ impl GameLogic {
             .filter(|&id| id != site && id != o.id).filter_map(|id| self.objects.get(&id))
             .any(|wall| wall.is_kind_of(KindOf::Structure) && wall.is_alive() && wall.contained_by.is_none()
                 && !wall.status.no_collisions && !wall.is_kind_of(KindOf::NoCollide) && wall.geometry_info().authored
-                && super::world_scripts::rebuild_dozer::dozer_tasks::vehicle_overlaps_wall(Vec3::new(p.x, at.y, p.y), shape, wall.get_position(), wall.get_orientation(), wall.geometry_info()))
+                && super::game_logic::world_scripts::rebuild_dozer::dozer_tasks::vehicle_overlaps_wall(Vec3::new(p.x, at.y, p.y), shape, wall.get_position(), wall.get_orientation(), wall.geometry_info()))
     }
 
     /// Under way to his place at the site and in no need of another route.
@@ -239,7 +239,7 @@ impl GameLogic {
     /// pass calls this where others hold their place. False if he is none.
     pub(super) fn work_the_site(
         &mut self, id: ObjectId, dt: f32,
-        pass: &mut super::world_tick::motion_sweep::TravelPass,
+        pass: &mut super::game_logic::world_tick::motion_sweep::TravelPass,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> bool {
         if !self.motion_rules.enhanced() { return false; }
@@ -362,5 +362,95 @@ impl GameLogic {
         } else {
             (-out, 0.)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game_logic::{HostGeometryInfo, LocomotorAppearance, Player, Team, ThingTemplate};
+    use generals_sim::world_rules::MotionRules;
+
+    /// A builder next to a site of 80 by 60, already at work on it.
+    fn site(rules: MotionRules, worker: bool) -> (GameLogic, ObjectId, ObjectId) {
+        let mut world = GameLogic::new();
+        world.motion_rules = rules;
+        world.pathfinding_system.grid = crate::game_logic::PathfindingGrid::new(640., 640., 10.);
+        world.add_player(Player::new(0, Team::USA, "USA", true));
+        let shape = |geom_type, major_radius, minor_radius| HostGeometryInfo { geom_type, major_radius, minor_radius, height: 20., is_small: false, authored: true };
+        let mut house = ThingTemplate::new("House");
+        house.add_kind_of(KindOf::Structure).add_kind_of(KindOf::Immobile).set_health(1000.);
+        house.geometry_info = shape(HostGeometryType::Box, 40., 30.);
+        world.templates.insert("House".into(), house);
+        let mut builder = ThingTemplate::new("Builder");
+        builder.add_kind_of(KindOf::Dozer).add_kind_of(if worker { KindOf::Infantry } else { KindOf::Vehicle }).set_health(100.);
+        builder.geometry_info = if worker { shape(HostGeometryType::Cylinder, 3., 3.) } else { shape(HostGeometryType::Box, 13., 9.) };
+        world.templates.insert("Builder".into(), builder);
+        let house = world.create_object_for_player("House", 0, Vec3::new(300., 0., 300.)).unwrap();
+        let id = world.create_object_for_player("Builder", 0, Vec3::new(300., 0., 300. + if worker { 38. } else { 62. })).unwrap();
+        let o = world.objects.get_mut(&id).unwrap();
+        o.worker_ai_update = worker;
+        o.loco_appearance = if worker { LocomotorAppearance::LegsTwo } else { LocomotorAppearance::Treads };
+        (o.movement.max_speed, o.movement.acceleration, o.braking, o.turn_rate) = (30., 60., 60., 2.);
+        o.dozer_tasks.current = DozerTask::Build;
+        o.dozer_tasks.build_sub_task = DozerBuildSubTask::DoBuildAtDock;
+        o.dozer_tasks.primary.actions[0].state = ActionState::DoAction { enter_frame: 0 };
+        o.dozer_tasks.primary.actions[0].control.goal_object = house.0;
+        (world, id, house)
+    }
+
+    #[test]
+    fn a_dozer_pushes_backs_off_and_never_enters_the_walls() {
+        let (mut world, id, _) = site(MotionRules::Enhanced, false);
+        let (mut near, mut far, mut turns, mut wide) = (f32::INFINITY, 0f32, 0, (f32::INFINITY, f32::NEG_INFINITY));
+        let mut last = Step::Push;
+        for tick in 1..900 {
+            world.frame = tick;
+            world.update_movement_for_test(&[id], 1. / 30.);
+            let o = &world.objects[&id];
+            let at = o.get_position().xz() - Vec2::splat(300.);
+            let nose = at + o.unit_direction_vector_2d() * 13.;
+            assert!(nose.y > 30. || nose.x.abs() > 40., "nose in the wall at {nose}, tick {tick}");
+            let v = o.movement.velocity.xz();
+            assert!(v.dot(o.unit_direction_vector_2d().perp()).abs() < 0.5, "slides at tick {tick}");
+            (near, far) = (near.min(at.y), far.max(at.y));
+            wide = (wide.0.min(at.x), wide.1.max(at.x));
+            let step = world.fieldcraft.room.shifts[&id].step;
+            if step != last { turns += 1; }
+            last = step;
+        }
+        assert!(near < 48. && far > 58. && turns >= 8, "{near} {far} {turns}");
+        assert!(wide.1 - wide.0 > 20., "stays on one strip: {wide:?}");
+    }
+
+    #[test]
+    fn a_worker_walks_round_and_hammers_facing_the_wall() {
+        let (mut world, id, _) = site(MotionRules::Enhanced, true);
+        let (mut hammered, mut places) = (0, Vec::<Vec2>::new());
+        for tick in 1..1500 {
+            world.frame = tick;
+            world.update_movement_for_test(&[id], 1. / 30.);
+            let o = &world.objects[&id];
+            let at = o.get_position().xz();
+            let from = (at - Vec2::splat(300.)).abs() - Vec2::new(40., 30.);
+            assert!(from.max_element() > 1., "inside at {at}, tick {tick}");
+            if matches!(world.fieldcraft.room.shifts[&id].step, Step::Hammer(_)) {
+                hammered += 1;
+                if places.last().is_none_or(|p| p.distance(at) > 4.) { places.push(at); }
+            }
+        }
+        assert!(hammered > 700 && places.len() >= 6, "{hammered} {places:?}");
+    }
+
+    #[test]
+    fn classic_builders_stand_still() {
+        let (mut world, id, _) = site(MotionRules::Classic, false);
+        let start = world.objects[&id].get_position();
+        for tick in 1..200 {
+            world.frame = tick;
+            world.update_movement_for_test(&[id], 1. / 30.);
+        }
+        assert_eq!(world.objects[&id].get_position().xz(), start.xz());
+        assert!(world.fieldcraft.room.shifts.is_empty());
     }
 }

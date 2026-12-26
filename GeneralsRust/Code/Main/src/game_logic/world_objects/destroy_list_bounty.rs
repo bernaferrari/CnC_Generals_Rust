@@ -233,7 +233,8 @@ impl GameLogic {
                 let is_fence = obj.thing().template.fence_width > 0.0;
                 if is_bridge {
                     destroyed_bridge = true;
-                } else if is_structure {
+                } else if is_structure && !self.motion_rules.enhanced() {
+                    // Enhanced: nobody has to walk around a ruin.
                     let gs = self.pathfinding_system.grid.grid_size();
                     let r = ((obj.selection_radius / gs.max(1.0)).ceil() as i32)
                         .max(1)
@@ -1480,7 +1481,7 @@ impl GameLogic {
 
     /// Re-release every footprint an Enhanced collapse already opened, in id
     /// order, after a load has rebuilt the grid from standing footprints.
-    pub(crate) fn restamp_collapse_rubble_after_load(&mut self) {
+    pub(crate) fn reopen_collapses_after_load(&mut self) {
         let mut fallen: Vec<ObjectId> = self
             .objects
             .registered()
@@ -1495,14 +1496,6 @@ impl GameLogic {
 
     pub(in crate::game_logic) fn release_collapsing_footprint(&mut self, id: ObjectId) {
         let Some(obj) = self.objects.get(&id) else { return };
-        let gs = self.pathfinding_system.grid.grid_size();
-        let cells = ((obj.selection_radius / gs.max(1.0)).ceil() as i32).clamp(1, 4);
-        let mut at = obj.get_position();
-        if let Some([x, z]) = obj.structure_collapse_data.as_ref().and_then(|d| d.fall_dir) {
-            // The rubble spills toward the side the building falls to.
-            at.x += x * obj.selection_radius * 0.5;
-            at.z += z * obj.selection_radius * 0.5;
-        }
         let ground_owner = self.world_services.terrain();
         let ground_loan = read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
@@ -1512,7 +1505,5 @@ impl GameLogic {
             &self.pathfinding_system.grid,
         );
         self.pathfinding_system.unclassify_and_pinch_object(obj, &ground_source);
-        drop(ground_loan);
-        self.pathfinding_system.stamp_rubble_at_world(at, cells);
     }
 }

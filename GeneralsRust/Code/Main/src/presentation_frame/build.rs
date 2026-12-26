@@ -2608,6 +2608,9 @@ impl PresentationFrame {
                 draw_physics: {
                     let velocity = obj.movement.velocity;
                     let acceleration = obj.previous_acceleration();
+                    let tread_pace = if enhanced && obj.loco_appearance == crate::game_logic::LocomotorAppearance::Treads {
+                        obj.movement.max_speed.max(0.)
+                    } else { 0. };
                     game_client::core::game_client::PresentationDrawPhysics {
                         // Original Coord3D accumulation is X/Y/Z, with Main's
                         // corresponding horizontal X/Z and vertical Y.
@@ -2626,6 +2629,8 @@ impl PresentationFrame {
                             crate::game_logic::object::PhysicsTurningType::TurnNone => 0.0,
                             crate::game_logic::object::PhysicsTurningType::TurnPositive => 1.0,
                         },
+                        tread_pace,
+                        tread_half: obj.geometry_info().minor_radius,
                     }
                 },
                 draw_velocity_magnitude_squared: {

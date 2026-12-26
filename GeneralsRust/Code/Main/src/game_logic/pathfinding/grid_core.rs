@@ -185,8 +185,6 @@ impl PathfindingGrid {
             height,
             grid_size,
             origin,
-            rubble_bits: Vec::new(),
-            blocked_piles: Vec::new(),
             exposure: Default::default(),
             exposure_bounds: None,
             blocked_bits: vec![0u64; words],
@@ -515,7 +513,7 @@ impl PathfindingGrid {
         let Some(idx) = self.bit_index(pos) else {
             return true;
         };
-        self.base_blocked(idx) || self.pile_blocks(idx)
+        self.base_blocked(idx)
     }
 
     fn base_blocked(&self, idx: usize) -> bool {
@@ -528,21 +526,9 @@ impl PathfindingGrid {
             )
     }
 
-    fn pile_blocks(&self, idx: usize) -> bool {
-        Self::bit_test(&self.rubble_bits, idx)
-            && matches!(
-                self.base_cell_type(idx),
-                PathfindCellType::Clear | PathfindCellType::Rubble
-            )
-    }
-
     #[inline]
     pub(super) fn cell_type_at_index(&self, idx: usize) -> PathfindCellType {
-        if self.pile_blocks(idx) {
-            PathfindCellType::Impassable
-        } else {
-            self.base_cell_type(idx)
-        }
+        self.base_cell_type(idx)
     }
 
     #[inline]
@@ -1626,9 +1612,8 @@ impl PathfindingGrid {
         &self, from: Vec3, to: Vec3, forward: glam::Vec2, radii: glam::Vec2, crush: bool,
     ) -> Option<(Vec3, glam::Vec2)> {
         self.sweep_chassis(from, to, forward, radii, true, |cell| {
-            (self.cell_type(cell) == PathfindCellType::Obstacle
-                && !(crush && self.is_obstacle_fence(cell)))
-                || self.bit_index(cell).is_some_and(|i| self.pile_blocks(i))
+            self.cell_type(cell) == PathfindCellType::Obstacle
+                && !(crush && self.is_obstacle_fence(cell))
         })
     }
 
@@ -1788,19 +1773,13 @@ impl PathfindingGrid {
 
 impl PathfindingGrid {
     /// Route cost, cover and hazard checks share the same local changes.
-    /// Rebuild packed obstacle bits only on a possible topology change.
     pub(crate) fn refresh_landscape(
         &mut self,
         ground: &mut generals_sim::environment::landscape::Ground,
     ) {
         use generals_sim::environment::landscape::SPAN;
         let observer = self.exposure.observer.0.clone();
-        let mut rebuild = false;
         let incremental = ground.changes_since_observation(&observer, |p, c| {
-            if c.blocks_road() || self.blocked_piles.contains(&p) {
-                rebuild = true;
-                return;
-            }
             let k = (p / SPAN).floor().as_ivec2();
             let costs = Self::surface_costs(c);
             if self.exposure.get(k.x, k.y) == costs { return; }
@@ -1811,7 +1790,7 @@ impl PathfindingGrid {
                 *hi = hi.max(p);
             }
         });
-        if !incremental || rebuild || self.exposure.index.len() > 1536 {
+        if !incremental || self.exposure.index.len() > 1536 {
             self.observe_landscape(ground);
         } else if self.exposure.hazardous == 0 {
             self.exposure_bounds = None;
@@ -1829,21 +1808,7 @@ impl PathfindingGrid {
         use generals_sim::environment::landscape::SPAN;
         self.exposure.clear();
         self.exposure_bounds = None;
-        let mut n = 0;
-        let mut changed = false;
         for (p, c) in ground.iter() {
-            if c.blocks_road() {
-                // The ground iterator has stable spatial order. Compare in
-                // place so a sleeping ruin never invalidates the route cache.
-                if let Some(old) = self.blocked_piles.get_mut(n) {
-                    changed |= *old != p;
-                    *old = p;
-                } else {
-                    self.blocked_piles.push(p);
-                    changed = true;
-                }
-                n += 1;
-            }
             let costs = Self::surface_costs(c);
             if costs != [0; 3] {
                 let k = (p / SPAN).floor();
@@ -1854,32 +1819,6 @@ impl PathfindingGrid {
                     *hi = hi.max(p);
                 }
             }
-        }
-        if changed || self.blocked_piles.len() != n {
-            self.blocked_piles.truncate(n);
-            self.rubble_bits.clear();
-            if n > 0 {
-                self.rubble_bits.resize(self.blocked_bits.len(), 0);
-            }
-            // Same cell-center convention as local_exposure. A bridge
-            // above the deposit retains its own independent layer.
-            let half = glam::Vec2::splat(0.5 * SPAN);
-            for &p in &self.blocked_piles {
-                let limit = |q: glam::Vec2| {
-                    ((q - glam::Vec2::new(self.origin.x, self.origin.z)) / self.grid_size
-                        - glam::Vec2::splat(0.5))
-                    .ceil()
-                    .as_ivec2()
-                };
-                let lo = limit(p - half);
-                let hi = limit(p + half);
-                for y in lo.y.max(0)..hi.y.min(self.height) {
-                    for x in lo.x.max(0)..hi.x.min(self.width) {
-                        Self::bit_set(&mut self.rubble_bits, (y * self.width + x) as usize, true);
-                    }
-                }
-            }
-            self.terrain_gen = self.terrain_gen.wrapping_add(1);
         }
     }
     pub(in crate::game_logic) fn has_hazards(&self) -> bool {

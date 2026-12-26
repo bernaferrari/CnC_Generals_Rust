@@ -126,7 +126,7 @@ impl TravelStep {
 // their midpoints so a crossing can be found even after both actors leave
 // the shared partition cell. No persistent state or replay ordering changes.
 #[derive(Default)]
-pub(super) struct TravelPass {
+pub(in crate::game_logic) struct TravelPass {
     pub(super) crowd: super::crowd::Crowd,
     walker_cells: WalkerCells,
     // Consecutive ranks with identical remaining displacement share the

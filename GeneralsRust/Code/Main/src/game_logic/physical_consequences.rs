@@ -612,7 +612,7 @@ End
     }
 
     #[test]
-    fn falling_facade_strikes_the_broken_side_and_leaves_cover() {
+    fn falling_facade_strikes_the_broken_side_and_leaves_gravel() {
         let mut w = world(MotionRules::Enhanced);
         let wall = spawn(&mut w, "Shelter", Vec3::ZERO);
         let front = spawn(&mut w, "Rifleman", Vec3::X * 10.);
@@ -622,29 +622,6 @@ End
         assert!(health(&w, front) < 100.);
         assert_eq!(health(&w, back), 100.);
         assert!(w.landscape.ground.iter().any(|(p, c)| p.x > CENTER.x && c.rubble > 0.));
-    }
-
-    #[test]
-    fn collapse_pile_shadows_low_pressure_but_a_high_pass_clears_it() {
-        use generals_sim::environment::transport::Release;
-        let mut w = world(MotionRules::Enhanced);
-        let from = CENTER - Vec3::X * 60.;
-        let to = CENTER + Vec3::X * 60.;
-        let before = w.terrain_transmission(from + Vec3::Y, to + Vec3::Y);
-        w.release_structure(
-            ObjectId(901),
-            Release {
-                at: CENTER,
-                radius: 28.,
-                direction: glam::Vec2::ZERO,
-                fuel: 0.,
-                material: generals_sim::material::Material::Concrete,
-            },
-            60.,
-            false,
-        );
-        assert!(w.terrain_transmission(from + Vec3::Y, to + Vec3::Y) < 0.5 * before);
-        assert_eq!(w.terrain_transmission(from.with_y(80.), to.with_y(80.)), 1.);
     }
 
     #[test]

@@ -239,6 +239,9 @@ pub struct Object {
     /// wanted to move on since. See [`Object::standstill`].
     #[serde(default)]
     pub(crate) standstill: (Vec3, u16),
+    /// Frame and rate in radians a second of the last turn while driving.
+    #[serde(skip)]
+    pub(crate) spin: (u32, f32),
     /// C++ AIUpdate m_bumpSpeedLimit (FAST_AS_POSSIBLE = 999999).
     #[serde(default = "default_fast_as_possible")]
     pub bump_speed_limit: f32,

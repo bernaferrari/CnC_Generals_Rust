@@ -27,8 +27,6 @@ fn surface_warning(c: generals_sim::environment::landscape::Cell) -> Option<(&'s
         Some(("Toxic gas", 0xb6eb84ff))
     } else if c.blaze > 0. {
         Some(("Fire", 0xffaa68ff))
-    } else if c.blocks_road() {
-        Some(("Road blocked", 0xffba83ff))
     } else if c.crossing_cost(false) > 0 && c.ice > 0.04 {
         Some(("Ice", 0xaee8ffff))
     } else {

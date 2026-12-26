@@ -377,6 +377,7 @@ struct PresentationSpecializedDrawModule {
     object_id: u32,
     last_pos: [f32; 3],
     last_orientation: f32,
+    last_logic_frame: u32,
     has_last_pose: bool,
     tread_uv: f32,
     tread_uv_right: f32,
@@ -402,6 +403,7 @@ impl PresentationSpecializedDrawModule {
             object_id,
             last_pos: [0.0; 3],
             last_orientation: 0.0,
+            last_logic_frame: 0,
             has_last_pose: false,
             tread_uv: 0.0,
             tread_uv_right: 0.0,
@@ -453,7 +455,19 @@ impl PresentationSpecializedDrawModule {
                 // - Drive mode: EVERY tread gets -m_treadAnimationRate.
                 let tread_rate =
                     leftover_tread_animation_rate(visual).unwrap_or(DEFAULT_TREAD_SCROLL);
-                if turning > 0.00001 && ground_speed < 0.35 {
+                let physics = &e.draw_physics;
+                if physics.tread_pace > 0. {
+                    // Each track by the ground it covers, backwards as well.
+                    let ticks = e.draw_logic_frame.saturating_sub(self.last_logic_frame).min(10) as f32;
+                    let (sin, cos) = e.orientation.sin_cos();
+                    let forward = physics.vel_x * cos - physics.vel_y * sin;
+                    let turned = (e.orientation - self.last_orientation + std::f32::consts::PI)
+                        .rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+                    let swing = turned * 30. * physics.tread_half;
+                    let scroll = tread_rate / physics.tread_pace;
+                    self.tread_uv = wrap_uv(self.tread_uv - scroll * (forward * ticks - swing));
+                    self.tread_uv_right = wrap_uv(self.tread_uv_right - scroll * (forward * ticks + swing));
+                } else if turning > 0.00001 && ground_speed < 0.35 {
                     let uv_delta = if e.orientation >= self.last_orientation {
                         tread_rate
                     } else {
@@ -475,6 +489,7 @@ impl PresentationSpecializedDrawModule {
         }
         self.last_pos = pos;
         self.last_orientation = e.orientation;
+        self.last_logic_frame = e.draw_logic_frame;
         self.has_last_pose = true;
 
         if self.kind == PresentationSpecializedDrawKind::Debris {

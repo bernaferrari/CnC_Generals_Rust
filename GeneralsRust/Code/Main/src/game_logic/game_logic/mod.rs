@@ -83,10 +83,10 @@ pub(crate) mod world_objects;
 #[path = "../world_save.rs"]
 mod world_save;
 #[path = "../world_scripts/mod.rs"]
-mod world_scripts;
+pub(super) mod world_scripts;
 pub(crate) use world_scripts::StickyBombInitPosition;
 #[path = "../world_tick/mod.rs"]
-mod world_tick;
+pub(super) mod world_tick;
 pub(crate) use world_tick::FlightTerrainView;
 #[cfg(feature = "game_client")]
 pub(crate) use world_tick::VisibleShelterHulls;
