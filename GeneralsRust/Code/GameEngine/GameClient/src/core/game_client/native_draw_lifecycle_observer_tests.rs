@@ -52,16 +52,34 @@ fn native_mirror_observer_admits_creation_and_both_transform_phases_before_first
         .unwrap();
     assert_eq!(result, (1, 0, 0));
     assert_eq!(phases, ["create", "transform", "transform", "conditions"]);
-    phases.clear();
     entry.position = [11., 13., 17.];
-    client
-        .sync_presentation_drawables_observed([entry], 999, |event| match event {
-            PresentationDrawableMutation::TransformInstalled { .. } => phases.push("transform"),
-            PresentationDrawableMutation::ConditionsMarked { .. } => phases.push("conditions"),
-            _ => panic!("ordinary sync must not recreate/retire the receiving binding"),
-        })
-        .unwrap();
-    assert_eq!(phases, ["transform", "transform", "conditions"]);
+    // After creation, publish just the setter that changes the installed pose.
+    // Conditions must still reach the renderer on a stationary frame.
+    for (sync_ms, yaw, changed) in [(900, 0.25, true), (933, 0.75, true), (966, 0.75, false)] {
+        phases.clear();
+        entry.orientation = yaw;
+        let expected = Matrix4::translation(Vector3::new(11., 13., 17.))
+            .mul(&Matrix4::rotation_y(yaw));
+        let result = client
+            .sync_presentation_drawables_observed([entry.clone()], sync_ms, |event| match event {
+                PresentationDrawableMutation::TransformInstalled { transform, .. } => {
+                    assert_eq!(transform, expected);
+                    phases.push("transform");
+                }
+                PresentationDrawableMutation::ConditionsMarked { bits, .. } => {
+                    assert_ne!(bits & entry.model_condition_bits, 0);
+                    phases.push("conditions");
+                }
+                _ => panic!("ordinary sync must not recreate/retire the receiving binding"),
+            })
+            .unwrap();
+        assert_eq!(result, (0, 1, 0));
+        if changed {
+            assert_eq!(phases, ["transform", "conditions"]);
+        } else {
+            assert_eq!(phases, ["conditions"]);
+        }
+    }
     phases.clear();
     client
         .sync_presentation_drawables_observed(

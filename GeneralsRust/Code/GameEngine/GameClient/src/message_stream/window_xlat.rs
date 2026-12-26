@@ -439,28 +439,64 @@ mod tests {
 
     #[test]
     fn live_os_dispatch_uses_window_xlat_mouse_lock_pass_through() {
+        use crate::gui::game_window::WindowMsgHandled;
+        use crate::gui::window_manager::{
+            ControlBarInputContext, WindowManagerOwner, WindowMouseFacts,
+            dispatch_os_mouse_to_window_manager_with_control_bar_for_owner,
+        };
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        struct Viewport;
+        impl crate::gui::callbacks::control_bar_callbacks::ControlBarViewport for Viewport {
+            fn display_size(&self) -> (u32, u32) { (800, 600) }
+            fn set_height_px(&mut self, _: i32) {}
+        }
+
         crate::test_support::ensure_ambient_host();
-        let dispatch = include_str!("../gui/window_manager/reentry.rs");
-        let start = dispatch
-            .find("pub fn dispatch_os_mouse_to_window_manager_for_owner")
-            .expect("live OS mouse dispatch for owner");
-        let body = &dispatch[start..];
-        let end = body
-            .find("pub fn dispatch_translated_window_input_for_owner")
-            .unwrap_or(body.len());
-        let body = &body[..end];
-        assert!(body.contains("dispatch_mouse_with_facts("));
-        assert!(!body.contains("with_tactical_view"));
-        let gate_start = dispatch
-            .find("fn dispatch_mouse_with_facts(")
-            .expect("shared mouse facts gate");
-        let gate = &dispatch[gate_start..];
-        assert!(gate.contains("facts.mouse_locked") && gate.contains("facts.scrolling"));
-        assert!(
-            gate.find("should_skip_os_window_manager_while_mouse_locked")
-                .expect("source lock gate")
-                < gate.find("dispatch(").expect("actual callback dispatch"),
-            "receiving lock gate must precede callback dispatch"
-        );
+        let owner = WindowManagerOwner::new();
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        owner.with_manager(|manager| {
+            let window = manager.test_create_window(None, 0, 0, 100, 100).unwrap();
+            let calls = Rc::clone(&calls);
+            window.borrow_mut().set_input_callback(move |_, msg, _, _| {
+                if msg != WindowMessage::MouseEntering {
+                    calls.borrow_mut().push(msg);
+                }
+                WindowMsgHandled::Handled
+            });
+            manager.capture_mouse(&window).unwrap();
+        });
+        let mut ui = crate::core::subsystems::InGameUISubsystem::default();
+        let mut emitted = Vec::new();
+        let mut context = ControlBarInputContext {
+            control_bar: &mut crate::gui::control_bar::ControlBar::new(),
+            viewport: &mut Viewport,
+            ui: Some(&mut ui),
+            emitted_messages: Some(&mut emitted),
+            window_manager_owner: Some(&owner),
+            input_provenance: crate::gui::control_bar::HostControlBarInputProvenance::InjectedOrUnknown,
+            upgrade_tooltip: crate::gui::gui_callbacks::control_bar_popup_description::UpgradeTooltipSource::Standalone,
+            replay: false, game_ending: false, tooltips_disabled: false,
+            control_bar_observation: None, diplomacy_world: None, menu_audio: None,
+            menus: None, ime: None, in_game_movies: None, script_display: None, window_videos: None,
+            replay_menu: None, replay_version: None, observer_roster: None, camera_options: None,
+            cursor_mouse: None, campaign_manager: None, client_frame: None, logic_frame: None,
+            menu_world: None, menu_host: None, main_menu: None,
+        };
+        let mut dispatch = |msg, mouse_locked, scrolling| {
+            dispatch_os_mouse_to_window_manager_with_control_bar_for_owner(
+                &owner, msg, 12, 34, WindowMouseFacts { mouse_locked, scrolling }, &mut context,
+            )
+        };
+        use WindowInputReturnCode::{NotUsed, Used};
+        use WindowMessage::{LeftDown, LeftUp, RightDown};
+        assert_eq!(dispatch(LeftDown, true, false), NotUsed);
+        assert_eq!(dispatch(RightDown, true, true), NotUsed);
+        assert!(calls.borrow().is_empty());
+        assert_eq!(dispatch(LeftDown, true, true), Used);
+        assert_eq!(dispatch(LeftUp, true, true), Used);
+        assert_eq!(dispatch(RightDown, false, false), Used);
+        assert_eq!(*calls.borrow(), [LeftDown, LeftUp, RightDown]);
     }
 }

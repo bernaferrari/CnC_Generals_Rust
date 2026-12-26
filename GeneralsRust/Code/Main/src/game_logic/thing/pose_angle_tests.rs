@@ -1,5 +1,6 @@
 //! CPP Thing145–215 keeps caller-normalized yaw across position updates.
 use super::*;
+use generals_game_domain::math::PortableMath as _;
 use std::f32::consts::{PI, TAU};
 
 fn thing() -> Thing {
@@ -55,7 +56,7 @@ fn thing_position_preserves_matrix_basis_and_transform_setter_derives_yaw() {
         glam::Quat::from_euler(glam::EulerRot::YXZ, 0.7, 0.2, -0.3),
         Vec3::new(1.0, 2.0, 3.0),
     );
-    let derived = (-matrix.x_axis.z).atan2(matrix.x_axis.x);
+    let derived = (-matrix.x_axis.z).p_atan2(matrix.x_axis.x);
     thing.set_transform_matrix(matrix);
     assert_eq!(thing.get_orientation().to_bits(), derived.to_bits());
     thing.set_position(Vec3::splat(8.0));
@@ -72,25 +73,27 @@ fn matrix_yaw_reuse_respects_restored_orientation_and_signed_zero() {
     let mut matrix = Mat4::IDENTITY;
     matrix.x_axis.x = -1.0;
     matrix.x_axis.z = 0.0;
-    let expected = |matrix: Mat4| (-matrix.x_axis.z).atan2(matrix.x_axis.x).to_bits();
+    // Negating +0 points below the negative X axis. The portable simulation
+    // returns the nearest f32 to -pi here. System atan2 can differ by one ULP.
+    let below = (-PI).to_bits();
     thing.set_transform_matrix(matrix);
-    assert_eq!(thing.get_orientation().to_bits(), expected(matrix));
+    assert_eq!(thing.get_orientation().to_bits(), below);
 
     matrix.w_axis.x = 10.0;
     thing.set_transform_matrix(matrix);
     assert_eq!(thing.get_position().x, 10.0);
-    assert_eq!(thing.get_orientation().to_bits(), expected(matrix));
+    assert_eq!(thing.get_orientation().to_bits(), below);
 
     thing.restore_transform_and_orientation(matrix, 0.125);
     thing.set_position(Vec3::splat(2.0));
     assert_eq!(thing.get_orientation(), 0.125);
     thing.set_transform_matrix(matrix);
-    assert_eq!(thing.get_orientation().to_bits(), expected(matrix));
+    assert_eq!(thing.get_orientation().to_bits(), below);
 
     matrix.x_axis.z = -0.0;
     thing.set_transform_matrix(matrix);
-    assert_eq!(thing.get_orientation().to_bits(), expected(matrix));
-    assert_eq!(thing.geometry.rotation.to_bits(), expected(matrix));
+    assert_eq!(thing.get_orientation().to_bits(), PI.to_bits());
+    assert_eq!(thing.geometry.rotation.to_bits(), PI.to_bits());
 }
 
 #[test]
@@ -123,7 +126,7 @@ fn thing_raw_pose_decode_still_derives_cache_from_matrix() {
     thing.cache_valid = false;
     let bytes = generals_save::codec::encode(&thing).unwrap();
     let restored: Thing = generals_save::codec::decode_exact(&bytes).unwrap();
-    let derived = (-matrix.x_axis.z).atan2(matrix.x_axis.x);
+    let derived = (-matrix.x_axis.z).p_atan2(matrix.x_axis.x);
     assert_eq!(restored.get_transform_matrix(), matrix);
     assert_eq!(restored.get_orientation().to_bits(), derived.to_bits());
     assert_eq!(restored.get_position(), matrix.w_axis.truncate());

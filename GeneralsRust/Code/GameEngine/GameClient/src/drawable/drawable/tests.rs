@@ -632,12 +632,14 @@ fn construction_chrome_projects_owned_world_anchors_with_the_receiving_camera() 
         Some(IRegion2D::new(ICoord2D::new(121, 46), ICoord2D::new(153, 49)))
     );
     assert_eq!(site.overlay_data.construct_center, Some(ICoord2D::new(123, 60)));
-    assert!(site.overlay_data.construct_text.as_deref().is_some_and(|text| text.ends_with("0%")));
+    assert_eq!(site.overlay_data.construct_text, None, "planned sites have no countdown");
 
+    site.presentation_construction_percent = 0.42;
     site.set_presentation_icon_geometry([2.0, 0.5, 0.5], 0.25);
     site.draw_icon_ui_with_group_and_camera(true, None, Some(&camera));
     assert_eq!(site.overlay_data.health_region, None);
     assert_eq!(site.overlay_data.construct_center, Some(ICoord2D::new(123, 60)));
+    assert!(site.overlay_data.construct_text.as_deref().is_some_and(|text| text.contains("42%")));
     assert!(site.overlay_data.visible);
 
     let tilted_camera = DrawableIconCamera::new(projection, 2.0, -0.01);

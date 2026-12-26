@@ -368,7 +368,7 @@ mod tests {
             set_graphics_details(&owner, stock);
             assert_eq!(
                 dispatch("TOGGLE_LOWER_DETAILS", &mut show_markers, &mut client),
-                (false, "GUI:DetailsSetToLowest".into()),
+                (false, "GUI:DetailsSetToLowest x2".into()),
             );
             assert_eq!(graphics_details(&owner), (low, low));
             assert_eq!(graphics_details(&peer), (stock, stock));
@@ -400,7 +400,7 @@ mod tests {
             apply_toggle_lower_details(&mut ui);
             assert!(!TheGameLogic::get_show_behind_building_markers());
             assert_eq!(graphics_details(&owner), (low, low));
-            assert_eq!(ui.drain_hud_messages(), ["GUI:DetailsSetToLowest"; 2]);
+            assert_eq!(ui.drain_hud_messages(), ["GUI:DetailsSetToLowest x2"]);
         });
         assert!(with_world_services(&peer, TheGameLogic::get_show_behind_building_markers));
         assert_eq!(graphics_details(&peer), (stock, stock));
