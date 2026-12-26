@@ -1118,10 +1118,18 @@ impl GameLogic {
                 ignore_producer,
             );
         }
-        for &wp in path.iter().skip(1) {
+        let gate = ignore_producer.filter(|_| ground_exit).and_then(|p| self.objects.get(&p)).and_then(|p| self.factory_gate(p));
+        for (i, &wp) in path.iter().enumerate().skip(1) {
+            // Straight out through his own yard. The search would refuse to
+            // begin inside the walls.
+            if i == 1 && gate == Some(wp) {
+                if let Some(unit) = self.objects.get_mut(&unit_id) { unit.movement.path.push(wp); }
+                continue;
+            }
             // The A*-installed end and the authored snapped point can differ
             // only in ground Y; C++ path cells live on the 2D ground grid
             // (AIUpdateInterface::aiFollowExitProductionPath), so compare X/Z.
+            if ground_exit && i + 1 == path.len() && self.walk_the_line(unit_id, path[i - 1], wp) { continue; }
             let already_at = self.objects.get(&unit_id).is_some_and(|unit| {
                 let same_cell = |a: Vec3, b: Vec3| {
                     let dx = a.x - b.x;
@@ -1164,6 +1172,10 @@ impl GameLogic {
             } else {
                 let _ = self.append_unit_waypoint(unit_id, wp);
             }
+        }
+        // Both must name the flag, or he plans anew from inside the walls.
+        if let Some(unit) = self.objects.get_mut(&unit_id).filter(|_| ground_exit && self.motion_rules.enhanced()) {
+            unit.path_goal_position = unit.requested_destination;
         }
         self.resolve_installed_path_layers(unit_id);
         // After the path is installed — move_object_with_pathfinding
@@ -1419,8 +1431,10 @@ impl GameLogic {
                     natural = self.snap_factory_exit_position(natural, unit_radius);
                 }
                 let mut exit_path = vec![natural];
+                let gate = self.objects.get(&producer_id).filter(|_| ground_move && rally.is_some()).and_then(|p| self.factory_gate(p));
+                exit_path.extend(gate);
                 if let Some(rally_point) = rally {
-                    if self.send_inside(new_id, producer_id, rally_point, natural) {
+                    if self.send_inside(new_id, producer_id, rally_point, gate.unwrap_or(natural)) {
                         // He goes on from the door.
                     } else if producer_exit_metadata.is_some_and(|exit| exit.is_supply_center()) {
                         exit_path.push(rally_point);

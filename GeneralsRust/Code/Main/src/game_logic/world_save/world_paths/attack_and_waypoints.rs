@@ -633,7 +633,11 @@ impl GameLogic {
             );
         }
         unit.movement.path = appended;
-        if self.motion_rules.enhanced() { unit.requested_destination = Some(waypoint); }
+        if self.motion_rules.enhanced() {
+            // Both name the last stop, or he plans anew and skips the others.
+            unit.requested_destination = Some(waypoint);
+            unit.path_goal_position = Some(waypoint);
+        }
         if had_no_path {
             unit.movement.path_cursor = unit
                 .movement

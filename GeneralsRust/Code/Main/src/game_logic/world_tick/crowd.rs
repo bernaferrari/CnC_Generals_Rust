@@ -168,6 +168,8 @@ impl GameLogic {
             if near > if man { 40. } else { 60. } { continue; }
             let next = next.position;
             let grid = &self.pathfinding_system.grid;
+            // Whoever is still in the yard of his factory leaves by the door.
+            if grid.is_static_blocked(grid.world_to_grid(at)) { continue; }
             let clear = if man { grid.solid_contact(at, next, false).is_none() } else {
                 let shape = o.geometry_info();
                 let Some(way) = (next - at).xz().try_normalize() else { continue };

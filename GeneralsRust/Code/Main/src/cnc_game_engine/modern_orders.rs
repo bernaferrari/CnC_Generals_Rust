@@ -15,7 +15,7 @@ pub(super) struct PlannedOrders {
     pub(super) editing: bool,
     /// Last route drawn from each selected factory.
     #[cfg(feature = "game_client")]
-    rallies: std::cell::RefCell<std::collections::HashMap<ObjectId, super::rally_route::Route>>,
+    rallies: std::cell::RefCell<std::collections::HashMap<ObjectId, crate::game_logic::rally_route::Route>>,
 }
 
 impl PlannedOrders {
@@ -633,7 +633,7 @@ fn rally_bends(exit: glam::Vec2, goal: glam::Vec2, half: glam::Vec2) -> Vec<glam
 #[cfg(feature = "game_client")]
 fn factory_rally_preview(
     world: &GameLogic, actor: &Object, rally: Vec3,
-    known: &mut std::collections::HashMap<ObjectId, super::rally_route::Route>,
+    known: &mut std::collections::HashMap<ObjectId, crate::game_logic::rally_route::Route>,
 ) -> crate::presentation_frame::waypoint_overlay::WaypointOverlayPath {
     use crate::presentation_frame::waypoint_overlay::{WaypointOverlayPath, WaypointPathStyle};
     use glam::Vec2;
@@ -654,39 +654,29 @@ fn factory_rally_preview(
         };
         let (major, minor, _) = world.structure_place_footprint(&actor.template_name);
         let half = Vec2::new(major, minor) + Vec2::splat(cell * 0.5);
-        let mut door = Vec2::new(u, v);
         let local = |p: Vec2| thing.transform_point(Vec3::new(p.x, 0., p.y)) + Vec3::Y;
-        // Some authored natural points sit just inside the padded footprint.
-        let ratio = (door / half).abs().max_element();
-        if ratio > 0. && ratio < 1. {
-            door /= ratio;
-            if (door.x / half.x).abs() >= (door.y / half.y).abs() {
-                door.x = door.x.signum() * half.x;
-            } else {
-                door.y = door.y.signum() * half.y;
-            }
-        }
-        if ratio > 0. {
+        let door = Vec2::new(u, v);
+        if door != Vec2::ZERO {
             path.goals.push(local(door));
+            // The same way out that the soldiers take.
+            let outside = world.factory_gate(actor);
+            path.goals.extend(outside.map(|p| p + Vec3::Y));
             let flat = |p: Vec3| Vec2::new(p.x, p.z);
-            let (gate, flag) = (flat(local(Vec2::new(u, v))), flat(rally));
-            let yard = super::rally_route::Yard {
-                at: flat(actor.get_position()), half,
-                ahead: flat(local(Vec2::X) - local(Vec2::ZERO)).normalize_or(Vec2::X),
-            };
+            let (gate, flag) = (outside.map_or(flat(local(door)), flat), flat(rally));
             let grid = &world.pathfinding_system.grid;
-            if !known.get(&actor.id).is_some_and(|route| route.valid(grid, gate, flag, yard)) {
-                let wide = if actor.is_kind_of(crate::game_logic::KindOf::FSBarracks) { 3. } else { 8. };
-                match super::rally_route::Route::find(grid, gate, flag, wide, yard) {
+            if !known.get(&actor.id).is_some_and(|route| route.valid(grid, gate, flag)) {
+                let wide = if actor.is_kind_of(crate::game_logic::KindOf::FSBarracks) { crate::game_logic::rally_route::SOLDIER } else { 8. };
+                match crate::game_logic::rally_route::Route::find(grid, gate, flag, wide) {
                     Some(route) => { known.insert(actor.id, route); }
                     None => { known.remove(&actor.id); }
                 }
             }
             if let Some(found) = known.get(&actor.id) {
-                let mut route = vec![flat(path.origin), gate];
+                let mut route = vec![flat(path.origin), flat(local(door))];
+                route.extend(outside.map(flat));
                 route.extend(&found.bends);
                 route.push(flag);
-                path.goals = super::rally_route::rounded(&route)[1..].iter().map(|p| Vec3::new(p.x, rally.y + 1., p.y)).collect();
+                path.goals = crate::game_logic::rally_route::rounded(&route)[1..].iter().map(|p| Vec3::new(p.x, rally.y + 1., p.y)).collect();
                 return path;
             }
             let delta = rally - actor.get_position();

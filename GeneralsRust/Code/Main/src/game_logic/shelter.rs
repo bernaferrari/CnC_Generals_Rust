@@ -4,8 +4,8 @@
 //! one, so an army can gather underground and come up anywhere.
 //!
 //! Enhanced rules only.
-use super::{AIState, GameLogic, KindOf, ObjectId};
-use glam::{Vec3, Vec3Swizzles};
+use super::{AIState, GameLogic, KindOf, Object, ObjectId};
+use glam::{Vec2, Vec3, Vec3Swizzles};
 
 /// Somebody still on his way out of the factory door.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -18,7 +18,69 @@ pub(super) struct Bound {
     waits: bool,
 }
 
+/// Whether `building` covers this point.
+fn stands_on(building: &Object, point: Vec3) -> bool {
+    let (to, ahead) = ((point - building.get_position()).xz(), building.thing().get_direction_vector().xz());
+    let shape = building.geometry_info();
+    to.dot(ahead).abs() <= shape.major_radius && to.perp_dot(ahead).abs() <= shape.minor_radius.max(1.)
+}
+
 impl GameLogic {
+    /// The open ground in front of a factory whose door is still within its own
+    /// walls. Whoever leaves goes out this way and then round the building,
+    /// never through it.
+    pub(crate) fn factory_gate(&self, factory: &Object) -> Option<Vec3> {
+        let exit = factory.get_template().production_exit_metadata.filter(|e| !e.is_supply_center())?;
+        let cell = generals_sim::pathfinding::PATHFIND_CELL_SIZE_F;
+        let [u, v, _] = exit.natural_rally_point_with_path_offset(cell);
+        let (door, [x, y, _]) = (Vec2::new(u, v), exit.unit_create_point);
+        let (major, minor, _) = self.structure_place_footprint(&factory.template_name);
+        let half = Vec2::new(major, minor) + Vec2::splat(cell);
+        if !self.motion_rules.enhanced() || door == Vec2::ZERO || (door.abs() / half).max_element() >= 1. { return None; }
+        let ahead = (door - Vec2::new(x, y)).try_normalize().unwrap_or(door.normalize());
+        let reach = |at: f32, dir: f32, half: f32| if dir.abs() < 0.01 { f32::MAX } else { (half * dir.signum() - at) / dir };
+        let gate = door + ahead * reach(door.x, ahead.x, half.x).min(reach(door.y, ahead.y, half.y));
+        Some(factory.thing().transform_point(Vec3::new(gate.x, 0., gate.y)))
+    }
+
+    /// Lay the rest of a soldier's route along the line that is drawn on the
+    /// ground. False if there is none, as when it leads over a bridge.
+    pub(super) fn walk_the_line(&mut self, who: ObjectId, from: Vec3, flag: Vec3) -> bool {
+        use super::rally_route::{rounded, Route, SOLDIER};
+        if !self.motion_rules.enhanced() || !self.objects.get(&who).is_some_and(|o| o.is_kind_of(KindOf::Infantry)) { return false; }
+        let Some(found) = Route::find(&self.pathfinding_system.grid, from.xz(), flag.xz(), SOLDIER).filter(|r| r.sound) else { return false };
+        let mut line = vec![from.xz()];
+        line.extend(found.bends);
+        line.push(flag.xz());
+        let points = rounded(&line).into_iter().map(|p| Vec3::new(p.x, flag.y, p.y)).collect();
+        let leg = self.route_for_points(points);
+        if let Some(unit) = self.objects.get_mut(&who) { unit.movement.path.append_route(leg); }
+        true
+    }
+
+    /// The building whose walls do not count when `unit` looks ahead along his
+    /// route. On the way round his own factory they do, or he would cut
+    /// straight through it.
+    pub(super) fn walls_to_ignore(&self, unit: &Object) -> Option<u32> {
+        let id = unit.ignored_obstacle_id?;
+        let round = self.motion_rules.enhanced() && unit.movement.path.len() > 2
+            && self.objects.get(&id).zip(unit.movement.path.last()).is_some_and(|(factory, end)| {
+                factory.get_template().production_exit_metadata.is_some() && !stands_on(factory, *end)
+            });
+        (!round).then_some(id.0)
+    }
+
+    /// Once out in the open, a unit goes round his factory like round any
+    /// other building, however often his route is planned anew.
+    pub(super) fn leave_factories_behind(&mut self, ids: &[ObjectId]) {
+        for id in ids {
+            let Some(unit) = self.objects.get(id).filter(|u| u.ignored_obstacle_id.is_some()) else { continue };
+            let grid = &self.pathfinding_system.grid;
+            if self.walls_to_ignore(unit).is_some() || grid.is_static_blocked(grid.world_to_grid(unit.get_position())) { continue; }
+            if let Some(unit) = self.objects.get_mut(id) { unit.ignored_obstacle_id = None; }
+        }
+    }
+
     /// Whether what comes out of the buildings of `player` may gather inside,
     /// now or once it is finished.
     pub(crate) fn shelters(&self, player: u32, id: ObjectId) -> bool {
@@ -36,11 +98,7 @@ impl GameLogic {
         let away = |id: &ObjectId| self.objects.get(id).map_or(f32::MAX, |o| o.get_position().xz().distance(point.xz()));
         self.partition_manager.ids_in_radius(point.x, point.z, 120.).into_iter().map(ObjectId)
             .filter(|id| *id != factory && self.shelters(player, *id))
-            .filter(|id| self.objects.get(id).is_some_and(|o| {
-                let (to, ahead) = ((point - o.get_position()).xz(), o.thing().get_direction_vector().xz());
-                let shape = o.geometry_info();
-                to.dot(ahead).abs() <= shape.major_radius && to.perp_dot(ahead).abs() <= shape.minor_radius.max(1.)
-            }))
+            .filter(|id| self.objects.get(id).is_some_and(|o| stands_on(o, point)))
             .min_by(|a, b| away(a).total_cmp(&away(b)).then(a.0.cmp(&b.0)))
     }
 

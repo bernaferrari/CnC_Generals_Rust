@@ -1,7 +1,6 @@
-//! The way a unit will walk from a factory door to its rally point, for the
-//! line on the ground. It only reads the map of blocked cells: the real
-//! route is found by the simulation once the unit exists, and nothing drawn
-//! may touch that search.
+//! The way from a factory door to its rally point. The line on the ground
+//! shows it before anybody is made, and soldiers then walk that very line.
+//! It only reads the map of blocked cells.
 use crate::game_logic::pathfinding::{GridPos, PathfindingGrid};
 use generals_sim::pathfinding::SURFACE_GROUND;
 use glam::{IVec2, Vec2};
@@ -9,52 +8,44 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 /// A route from a factory door to its flag, kept while it can be walked.
-pub(super) struct Route {
+pub(crate) struct Route {
     from: Vec2,
     to: Vec2,
-    pub(super) bends: Vec<Vec2>,
-    /// It never crossed anything solid, so doing so now means it is outdated.
-    sound: bool,
+    pub(crate) bends: Vec<Vec2>,
+    /// It crossed nothing solid when it was found. Crossing something now means
+    /// it is outdated, and only a sound route may be walked.
+    pub(crate) sound: bool,
 }
 
 impl Route {
-    pub(super) fn find(grid: &PathfindingGrid, from: Vec2, to: Vec2, half: f32, yard: Yard) -> Option<Self> {
-        let bends = find(grid, from, to, half, yard)?;
-        let sound = holds(grid, from, &bends, to, yard);
+    pub(crate) fn find(grid: &PathfindingGrid, from: Vec2, to: Vec2, half: f32) -> Option<Self> {
+        let bends = find(grid, from, to, half)?;
+        let sound = holds(grid, from, &bends, to);
         Some(Self { from, to, bends, sound })
     }
 
-    pub(super) fn valid(&self, grid: &PathfindingGrid, from: Vec2, to: Vec2, yard: Yard) -> bool {
+    pub(crate) fn valid(&self, grid: &PathfindingGrid, from: Vec2, to: Vec2) -> bool {
         self.from.distance_squared(from) < 1. && self.to.distance_squared(to) < 1.
-            && (!self.sound || holds(grid, from, &self.bends, to, yard))
+            && (!self.sound || holds(grid, from, &self.bends, to))
     }
 }
 
+/// Half the width of a man with some room to spare.
+pub(crate) const SOLDIER: f32 = 3.;
 /// Give up beyond this many cells and let the caller draw something simple.
 const PATIENCE: usize = 60_000;
 /// Walking through something solid. Never worth it unless boxed in, as the
 /// doorstep of some factories is.
 const SOLID: u32 = 600;
 
-struct Ground<'a> { grid: &'a PathfindingGrid, origin: Vec2, size: f32, yard: Yard }
-
-/// The factory itself. Whoever is made in it walks across its own yard.
-#[derive(Clone, Copy)]
-pub(super) struct Yard { pub(super) at: Vec2, pub(super) ahead: Vec2, pub(super) half: Vec2 }
-
-impl Yard {
-    fn holds(&self, p: Vec2) -> bool {
-        let to = p - self.at;
-        to.dot(self.ahead).abs() <= self.half.x && to.perp_dot(self.ahead).abs() <= self.half.y
-    }
-}
+struct Ground<'a> { grid: &'a PathfindingGrid, origin: Vec2, size: f32 }
 
 impl Ground<'_> {
     fn cell(&self, p: Vec2) -> IVec2 { ((p - self.origin) / self.size).floor().as_ivec2() }
     fn center(&self, c: IVec2) -> Vec2 { self.origin + (c.as_vec2() + 0.5) * self.size }
     fn inside(&self, c: IVec2) -> bool { self.grid.is_valid_pos(GridPos { x: c.x, y: c.y }) }
     fn open(&self, c: IVec2) -> bool {
-        self.yard.holds(self.center(c)) || self.grid.cell_passable_for(GridPos { x: c.x, y: c.y }, SURFACE_GROUND, false)
+        self.grid.cell_passable_for(GridPos { x: c.x, y: c.y }, SURFACE_GROUND, false)
     }
 
     /// A body of some width can go straight from `a` to `b`.
@@ -70,9 +61,9 @@ impl Ground<'_> {
 }
 
 /// Bends between `from` and `to`, both left out.
-fn find(grid: &PathfindingGrid, from: Vec2, to: Vec2, half: f32, yard: Yard) -> Option<Vec<Vec2>> {
+fn find(grid: &PathfindingGrid, from: Vec2, to: Vec2, half: f32) -> Option<Vec<Vec2>> {
     let origin = grid.origin();
-    let ground = Ground { grid, origin: Vec2::new(origin.x, origin.z), size: grid.grid_size(), yard };
+    let ground = Ground { grid, origin: Vec2::new(origin.x, origin.z), size: grid.grid_size() };
     if ground.clear(from, to, half) { return Some(Vec::new()); }
     let (start, goal) = (ground.cell(from), ground.cell(to));
     if !ground.inside(start) || !ground.inside(goal) { return None; }
@@ -134,15 +125,15 @@ fn find(grid: &PathfindingGrid, from: Vec2, to: Vec2, half: f32, yard: Yard) -> 
 }
 
 /// Whether a route found earlier can still be walked.
-fn holds(grid: &PathfindingGrid, from: Vec2, bends: &[Vec2], to: Vec2, yard: Yard) -> bool {
+fn holds(grid: &PathfindingGrid, from: Vec2, bends: &[Vec2], to: Vec2) -> bool {
     let origin = grid.origin();
-    let ground = Ground { grid, origin: Vec2::new(origin.x, origin.z), size: grid.grid_size(), yard };
+    let ground = Ground { grid, origin: Vec2::new(origin.x, origin.z), size: grid.grid_size() };
     let mut last = from;
     bends.iter().chain([&to]).all(|&next| ground.clear(std::mem::replace(&mut last, next), next, 0.))
 }
 
 /// Nobody turns on the spot: round every bend a little.
-pub(super) fn rounded(points: &[Vec2]) -> Vec<Vec2> {
+pub(crate) fn rounded(points: &[Vec2]) -> Vec<Vec2> {
     let mut out = Vec::with_capacity(points.len() * 4);
     out.extend(points.first());
     for leg in points.windows(3) {

@@ -237,6 +237,7 @@ impl GameLogic {
             super::street_traffic::steering_role(o).is_some()
                 && (o.movement.target_position.is_some() || !o.movement.path.is_empty())
         })) {
+            self.leave_factories_behind(object_ids);
             self.cut_corners(object_ids);
             travel_pass.crowd = super::crowd::Crowd::survey(self);
             self.mind_doorways(&mut travel_pass.crowd);
@@ -490,7 +491,7 @@ impl GameLogic {
                                     Some(&self.pathfinding_system.grid),
                                     surfaces,
                                     mover.crusher_level > 0,
-                                    mover.ignored_obstacle_id.map(|obstacle| obstacle.0),
+                                    self.walls_to_ignore(mover),
                                     Some(crate::game_logic::pathfinding::LineReceiver {
                                         mover,
                                         objects,

@@ -118,7 +118,6 @@ mod modern_builders;
 mod construction_grid;
 mod modern_orders;
 #[cfg(feature = "game_client")]
-mod rally_route;
 mod modern_production;
 mod mouse;
 mod startup_definition_source;
