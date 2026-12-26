@@ -1053,7 +1053,7 @@ mod tests {
         assert!(normal_color[0] > 0.8);
         assert!((0.0..1.0).contains(&normal_alpha));
         assert_eq!(art_color, [1.0, 1.0, 1.0]);
-        assert!((art_alpha - 1.0).abs() < 1.0e-6);
+        assert!((0.2..0.6).contains(&art_alpha));
     }
 
     /// C++ W3DWater.cpp:2242-2343: the wave grid exists only over actual

@@ -301,7 +301,7 @@ impl GeneralsGpuiHostView {
         // All explicit commands share one barrier, including crowd probes.
         // Synthetic pointer events enter the regular input queue instead.
         if commands.iter().any(|command| {
-            !cfg!(debug_assertions) || !command.starts_with("gpui_pointer|")
+            !command.starts_with("gpui_pointer|") && !command.starts_with("gpui_key|")
         }) && !self.acquire_command_world()
         {
             cx.notify();
@@ -387,36 +387,15 @@ impl GeneralsGpuiHostView {
                         engine.with_build_plans(|plans, engine| plans.probe_queue(engine));
                         continue;
                     }
-                    #[cfg(debug_assertions)]
                     if let Some(args) = command.strip_prefix("gpui_pointer|") {
-                        if let Some((position, click)) = host_input::probe_pointer(args, window.viewport_size()) {
-                            let modifiers = gpui::Modifiers {
-                                shift: args.starts_with("shift_"),
-                                ..Default::default()
-                            };
-                            let button = if args.starts_with("right_") || args.starts_with("shift_right_click|") { gpui::MouseButton::Right } else { gpui::MouseButton::Left };
-                            let down = click || args.starts_with("shift_down|") || args.starts_with("right_down|");
-                            let up = click || args.starts_with("shift_up|") || args.starts_with("right_up|");
-                            let drag = args.starts_with("shift_drag|") || args.starts_with("right_drag|") || (up && !click);
-                            window.defer(cx, move |window, cx| {
-                                use gpui::PlatformInput;
-                                window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent {
-                                    position, pressed_button: drag.then_some(button), modifiers,
-                                }), cx);
-                                if down {
-                                    window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent {
-                                        position, button, click_count: 1,
-                                        first_mouse: false, modifiers,
-                                    }), cx);
-                                }
-                                if up {
-                                    window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent {
-                                        position, button, click_count: 1,
-                                        modifiers,
-                                    }), cx);
-                                }
-                            });
+                        if let Some(pointer) = host_input::probe_pointer(args, window.viewport_size()) {
+                            window.defer(cx, move |window, cx| pointer.dispatch(window, cx));
                         }
+                        continue;
+                    }
+                    if let Some(key) = command.strip_prefix("gpui_key|") {
+                        let key = host_input::probe_key(key);
+                        window.defer(cx, move |window, cx| { window.dispatch_keystroke(key, cx); });
                         continue;
                     }
                     if let Err(error) = engine.apply_runtime_host_command(&command) {

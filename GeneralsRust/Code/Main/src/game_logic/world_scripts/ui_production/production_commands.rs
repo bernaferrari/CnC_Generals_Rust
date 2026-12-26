@@ -479,9 +479,11 @@ impl GameLogic {
             });
         let team = producer.team;
         let owner_player_id = producer.owner_player_id;
-        // C++ ControlBarCommand.cpp:1139-1141 — pending BUILD greys every construct cameo.
-        let factory_disabled =
-            producer.is_disabled() || producer.dozer_tasks.requests[0].target.is_some();
+        // C++ ControlBarCommand.cpp:1139-1141 greys every construct cameo while
+        // a build is pending. A modern builder takes the next site as well and
+        // starts on it when the present one is done.
+        let factory_disabled = producer.is_disabled()
+            || (producer.dozer_tasks.requests[0].target.is_some() && !self.motion_rules.enhanced());
         let has_prereq = match owner_player_id {
             Some(player_id) => {
                 self.prereqs_satisfied(template_name, Some(player_id), None, batch)

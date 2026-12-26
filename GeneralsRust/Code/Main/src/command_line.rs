@@ -344,6 +344,16 @@ impl CommandLineArgs {
             }
         }
 
+        // A person starting a desktop build gets the modern interface. Programs
+        // that drive the game, and servers, ask for the interface they need.
+        if cfg!(gpui_menu_native)
+            && !parsed.server_mode
+            && !["menu_backend", "runtime_host", "buildmapcache", "updateimages"]
+                .iter().any(|key| parsed.options.contains_key(*key))
+        {
+            Self::store_option_aliases(&mut parsed.options, &["menu_backend"], &Some("gpui".into()));
+        }
+
         // Validate arguments
         parsed.validate()?;
 
@@ -718,7 +728,8 @@ impl CommandLineArgs {
         #[cfg(gpui_menu_native)]
         println!("    --ui <wnd|gpui>           Select both menus and HUD");
         println!("    -hud_backend <wnd|gpui>   Select the match HUD (Ctrl+Shift+H toggles in GPUI)");
-        println!("    -menu_backend <wnd|gpui>  Select the menu renderer");
+        println!("    -menu_backend <wnd|gpui>  Select the menu renderer (gpui unless built without it)");
+        println!("    --ui <wnd|gpui>           Original 2003 interface, or the modern one");
         println!("    -config <FILE>         Use specific config file");
         println!("    -loglevel <LEVEL>      Set log level (error, warn, info, debug, trace)");
         println!("    -noaudio               Disable audio system");
@@ -812,6 +823,11 @@ mod tests {
         let parse = |args: &str| {
             CommandLineArgs::parse_from_args(args.split_whitespace().map(String::from).collect())
         };
+        assert_eq!(
+            parse("generals -win").unwrap().get_option_value("menu_backend").map(String::as_str),
+            cfg!(gpui_menu_native).then_some("gpui")
+        );
+        assert!(parse("generals -runtime_host=windowed").unwrap().get_option_value("menu_backend").is_none());
         let args = parse("generals --hud-backend wnd -win").unwrap();
         assert!(args.positional_args.is_empty());
         assert_eq!(args.get_option_value("hud_backend").unwrap(), "wnd");

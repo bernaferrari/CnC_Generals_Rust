@@ -797,18 +797,24 @@ pub(super) fn render_bar_chrome(
             [id] => engine
                 .presentation_ro(*id)
                 .map(|o| engine.hud_template_label(&o.template_name)),
-            many => Some(format!("{} selected", many.len())),
+            many => {
+                let kind = |id: &crate::game_logic::ObjectId| engine.presentation_ro(*id).map(|o| o.template_name.clone());
+                let first = kind(&many[0]);
+                Some(match first.filter(|name| many.iter().all(|id| kind(id).as_ref() == Some(name))) {
+                    Some(name) => format!("{} × {}", engine.hud_template_label(&name), many.len()),
+                    None => format!("{} units", many.len()),
+                })
+            }
         };
         let [nx, ny, nw, nh] = dock.name_slot();
         let plaque = div()
             .absolute()
-            .left(px(nx + 6.))
+            .left(px(nx + 8.))
             .top(px(RAIL_H + ny))
-            .w(px(nw - 12.))
+            .w(px(nw - 14.))
             .h(px(nh))
             .flex()
             .items_center()
-            .justify_center()
             .child(
                 div()
                     .min_w_0()

@@ -312,6 +312,15 @@ impl RenderPipeline {
         // C++ constructor-prepended Drawable visitation; render depth sorting
         // remains a later stage and never chooses callback execution priority.
         let enhanced = presentation.as_deref().is_some_and(|f| f.host_physics_visuals.enhanced);
+        // Ground taken by buildings, for the machines that need some of it.
+        let plots: Vec<_> = presentation.as_deref()
+            .filter(|f| enhanced && f.objects.iter().any(|o| o.under_construction && !o.destroyed))
+            .map(|f| f.objects.iter().filter(|o| (o.is_structure || o.is_mobile) && !o.destroyed).map(|o| {
+                let half = o.pick_box_half_extents.map_or(glam::Vec2::splat(o.selection_radius * 0.8), Into::into);
+                (o.id, field_model::crane::Plot { at: o.position, yaw: o.orientation, half, height: o.max_height_above_position }, o.is_structure)
+            }).collect())
+            .unwrap_or_default();
+        self.cranes.retain(|id, _| plots.iter().any(|p| p.0 == *id));
         let mut taking: Option<(ObjectID, usize, super::super::ruins::remains::Kind, usize)> = None;
         for candidate in candidates {
             if let Some(dead) = taking.take() { self.take_remains(dead, &unit_inputs); }
@@ -493,6 +502,10 @@ impl RenderPipeline {
             // BURNED / AFLAME / SPECIAL_CHEERING / CARRYING bits included in stamp helper.
             // JAMMED / DYING / RELOADING / PACKING / UNPACKING bits included in stamp helper.
             // RAISING_FLAG (surrendered) bit included in stamp helper.
+            // Until the first spade goes in there is only the plan: the same
+            // see-through building the player put down.
+            let planned = u.under_construction && u.enhanced_models && u.construction_percent <= 0.;
+            if planned { u.presentation_opacity *= 0.42; }
             let u = &*u;
             let template_name = u.template_name.as_str();
             let selection_radius = u.selection_radius;
@@ -593,6 +606,7 @@ impl RenderPipeline {
                 // Follow the existing synchronized construction fraction, even
                 // while the model itself rises out of the ground.
                 let construction_front = (u.under_construction
+                    && !planned
                     && (0.0..1.0).contains(&u.construction_percent)
                     && u.max_height_above_position > 0.0)
                     .then(|| {
@@ -600,12 +614,13 @@ impl RenderPipeline {
                             .w_axis
                             .y
                             + if framed {
-                                u.construction_percent * (u.max_height_above_position + 23.) - 9.
+                                u.construction_percent * (u.max_height_above_position + 37.) - 9.
                             } else {
                                 u.construction_percent * u.max_height_above_position
                             }
                     })
-                    .map(|front| (front, u32::from(framed)))
+                    // The upper bits tell sites apart: build order, panels, steel.
+                    .map(|front| (front, if framed { 1 | (object_id.0.wrapping_mul(0x9E37_79B9) >> 8) << 8 } else { 0 }))
                     .or_else(|| (u.ash > 0. && u.object_type == crate::presentation_frame::PresentationObjectType::Infantry)
                         .then_some((u.ash, 3)));
                 if construction_front.is_some_and(|(ash, mode)| mode == 3 && ash > 0.85) { continue; }
@@ -1197,13 +1212,22 @@ impl RenderPipeline {
 
                                 render_item.apply_status_tint(death_tint);
                                 render_item.construction_front = construction_front;
-                                if framed && !std::mem::replace(&mut crane, true) {
-                                    let root = drawable_world_matrix.w_axis.truncate();
-                                    let ahead = drawable_world_matrix.x_axis.truncate();
-                                    for (part, at) in field_model::crane::pose(&field_model::crane::Site {
-                                        at: root, yaw: (-ahead.z).atan2(ahead.x), radius: selection_radius,
-                                        height: u.max_height_above_position, done: u.construction_percent, seed: object_id.0 as u32,
-                                    }) {
+                                if framed && !planned && !std::mem::replace(&mut crane, true)
+                                    && let Some(plot) = plots.iter().find(|p| p.0 == object_id).map(|p| p.1)
+                                {
+                                    let near = |solid: bool| plots.iter().filter(|p| p.0 != object_id && (p.2 || !solid)
+                                        && p.1.at.distance_squared(plot.at) < 260. * 260.).map(|p| p.1).collect::<Vec<_>>();
+                                    let seed = object_id.0.wrapping_mul(0x9E37_79B9);
+                                    if !matches!(self.cranes.get(&object_id), Some(spot) if spot.is_none_or(|s| !s.blocked(&near(true)))) {
+                                        let spot = field_model::crane::stand(&plot, seed, &near(false), |at| {
+                                            self.native_terrain.as_ref().and_then(|t| t.rendered_ground_height(at.x, at.z, None))
+                                        });
+                                        self.cranes.insert(object_id, spot);
+                                    }
+                                    let stand = self.cranes.get(&object_id).copied().flatten();
+                                    let (parts, solid) = stand.map_or_else(Default::default, |stand|
+                                        field_model::crane::pose(&plot, &stand, u.construction_percent, seed));
+                                    for (part, at) in parts {
                                         let mut item = render_item.clone();
                                         item.model_name = field_model::crane::MODEL.into();
                                         item.mesh_index = part;
@@ -1214,6 +1238,7 @@ impl RenderPipeline {
                                         item.world_matrix = at;
                                         item.world_position = at.w_axis.truncate();
                                         item.set_mesh_local_transform(Mat4::IDENTITY);
+                                        item.set_presentation_opacity(solid);
                                         self.render_items.push(item);
                                     }
                                 }

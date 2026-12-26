@@ -140,8 +140,8 @@ impl Dock {
     pub(super) fn detail(self) -> [f32; 4] {
         // Compact like the Red Alert 3 card: a portrait and its readouts,
         // not a slab of glass.
-        let w = (self.well_h() * 1.35)
-            .clamp(190., 280.)
+        let w = (self.well_h() * 1.6)
+            .clamp(200., 330.)
             .min(self.width * 0.24)
             .round();
         [self.width - INSET - w, INSET, w, self.well_h()]

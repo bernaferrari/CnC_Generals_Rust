@@ -79,6 +79,8 @@ CARGO_TARGET_DIR = { value = "target", relative = true }
 # Prefer narrow crates. `--workspace --all-features` multiplies artifacts
 # (features × bins × tests × examples) and is how this tree hit ~70 GB.
 [alias]
+# Play the game: the modern interface, with networking, at full speed.
+play = ["run", "--locked", "--profile", "play", "-p", "generals_main", "--features", "gpui-menu,network", "--bin", "generals", "--"]
 check-main = "check -p generals_main --all-targets"
 check-logic = "check -p gamelogic --all-targets"
 check-all = "check --workspace --all-targets"

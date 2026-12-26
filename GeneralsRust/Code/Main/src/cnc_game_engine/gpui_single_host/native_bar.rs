@@ -1,6 +1,7 @@
 //! The match HUD reads the same frozen selection and economy as the command
 //! bridge. Layout and pointer ownership are entirely local to the GPUI view.
 mod chrome;
+mod card;
 mod damage;
 mod groups;
 mod production;
@@ -305,39 +306,18 @@ impl GeneralsGpuiHostView {
                 portrait,
                 show_queue,
             } => {
-                if let Some(site) =
-                    production::prepare_builder_site(engine, side, &mut self.cancelled_site)
-                {
-                    production::render_builder_site(
-                        engine,
-                        &detail_layout,
-                        detail,
-                        id,
-                        name,
-                        site,
-                        window,
-                        cx,
-                    )
-                } else if !show_queue {
-                    selection::render_single_unit(
-                        engine,
-                        &detail_layout,
-                        detail,
-                        id,
-                        name,
-                        portrait,
-                    )
-                } else {
-                    production::render_production_queue(
-                        engine,
-                        &detail_layout,
-                        detail,
-                        id,
-                        name,
-                        portrait,
-                        show_queue,
-                        cx,
-                    )
+                let site = production::prepare_builder_site(engine, &mut self.cancelled_site);
+                match site {
+                    Some(site) if side.is_none() => card::site(engine, &detail_layout, detail, id, site, window, cx),
+                    Some(site) => production::render_builder_site(
+                        engine, &detail_layout, detail, id, name, site, window, cx,
+                    ),
+                    None if side.is_none() && show_queue => card::production(engine, &detail_layout, detail, id, cx),
+                    None if side.is_none() => card::unit(engine, &detail_layout, detail, id, &name, portrait),
+                    None if show_queue => production::render_production_queue(
+                        engine, &detail_layout, detail, id, name, portrait, show_queue, cx,
+                    ),
+                    None => selection::render_single_unit(engine, &detail_layout, detail, id, name, portrait),
                 }
             }
         };

@@ -416,7 +416,7 @@ fn impact_material(in: ScorchOutput) -> vec4f {
         // walls and loose rim pale even on a blue, shaded snow bank.
         let cut = excavation * (1. - smoothstep(0.062, 0.132, r));
         result = mix(result, snow_earth * 0.66, cut);
-        opacity += (1. - opacity) * max(0.45 * snow_exposure, cut);
+        opacity += (1. - opacity) * max(0.45 * snow_exposure * edge, cut);
     }
     opacity *= 1. - 0.58 * wide;
     if concrete_crack > 0.001 {

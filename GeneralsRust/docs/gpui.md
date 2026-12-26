@@ -6,6 +6,8 @@ From `GeneralsRust`, build the debug binary with your retail assets configured. 
 cargo +1.100.0 build --locked -p generals_main --bin generals --features gpui-menu,network
 ```
 
+To play, run `cargo play`.
+
 Use `--ui gpui` or `--ui wnd` to switch the entire interface at launch. Both use the same binary and save format. An explicit `-menu_backend` or `-hud_backend` takes precedence over the preset in either order.
 
 | Menus | Match HUD | Launch command |
@@ -172,7 +174,7 @@ For a live comparison, load a skirmish, open the roster and switch between a sma
 
 During a match with GPUI menus, press **Control + Shift + H** to switch the HUD in place. Close any menus first. The shortcut affects only the current session. To compare, select the Command Center, hover over a production command, and switch while the description is visible. The price, selection and queue should stay the same.
 
-WND is the default menu backend. With GPUI menus, the HUD follows the menu style unless explicitly selected. Set `GENERALS_GPUI_STYLE=classic` for the classic GPUI style. The GPUI HUD requires the single-window GPUI host.
+GPUI is the default for a build that includes it. Pass `--ui wnd` for the original interface. With GPUI menus, the HUD follows the menu style unless explicitly selected. Set `GENERALS_GPUI_STYLE=classic` for the classic GPUI style. The GPUI HUD requires the single-window GPUI host.
 
 ## Local multiplayer
 

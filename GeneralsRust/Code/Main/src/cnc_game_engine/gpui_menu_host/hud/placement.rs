@@ -66,7 +66,7 @@ impl Hud {
         if let Some(view) = self.tactical_view {
             let (min, max) = view.normalized_bounds();
             let width = (max.x - min.x) * w;
-            return (min.x * w + width * 0.1, width * 0.8, h * (1. - max.y));
+            return (min.x * w + width * 0.1, width * 0.8, h * (1. - max.y).max(self.panel_share));
         }
         let bottom = self.cash.as_ref().map_or(h * 0.28, |(bounds, _, _)| {
             h * (1. - bounds.1 as f32 / self.size.1.max(1) as f32)
@@ -92,7 +92,7 @@ impl Hud {
                 .absolute()
                 .left(px(left))
                 .w(px(width))
-                .bottom(px(bottom + 12. * unit))
+                .bottom(px(bottom + 44. * unit))
                 .flex()
                 .justify_center()
                 .child(

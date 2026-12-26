@@ -3460,6 +3460,7 @@ impl PresentationFrame {
             superweapon_timers,
             can_make_cameos,
             can_make_producer_id,
+            builders_queue: enhanced,
             restrict_a: PresentationRestrictA::default(),
             selected_restrict_a: Default::default(),
             control_bar_overrides: logic.control_bar_overrides().clone(),

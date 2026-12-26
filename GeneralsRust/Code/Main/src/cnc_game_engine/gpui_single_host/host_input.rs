@@ -94,16 +94,86 @@ pub(super) fn inside_game_window(position: gpui::Point<gpui::Pixels>, size: gpui
         && position.x < size.width && position.y < size.height
 }
 
-#[cfg(debug_assertions)]
-pub(super) fn probe_pointer(args: &str, size: gpui::Size<gpui::Pixels>) -> Option<(gpui::Point<gpui::Pixels>, bool)> {
+/// A pointer event from the opt-in test channel, such as `click|400|300` or
+/// `right_alt_drag|400|300`. Buttons and held keys come before the gesture.
+pub(super) struct ProbePointer {
+    pub position: gpui::Point<gpui::Pixels>,
+    pub button: gpui::MouseButton,
+    pub modifiers: gpui::Modifiers,
+    pub gesture: ProbeGesture,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum ProbeGesture { Move, Down, Drag, Up, Click, DoubleClick }
+
+pub(super) fn probe_pointer(args: &str, size: gpui::Size<gpui::Pixels>) -> Option<ProbePointer> {
     let mut fields = args.split('|');
-    let click = match fields.next()? {
-        "move" | "right_down" | "right_drag" | "right_up" | "shift_down" | "shift_drag" | "shift_up" => false,
-        "click" | "shift_click" | "right_click" | "shift_right_click" => true,
-        _ => return None,
-    };
-    let point = gpui::point(px(fields.next()?.parse().ok()?), px(fields.next()?.parse().ok()?));
-    (fields.next().is_none() && inside_game_window(point, size)).then_some((point, click))
+    let (mut button, mut modifiers, mut gesture) = (gpui::MouseButton::Left, gpui::Modifiers::default(), None);
+    for word in fields.next()?.split('_') {
+        match word {
+            "right" => button = gpui::MouseButton::Right,
+            "middle" => button = gpui::MouseButton::Middle,
+            "shift" => modifiers.shift = true,
+            "alt" => modifiers.alt = true,
+            "ctrl" => modifiers.control = true,
+            "move" => gesture = Some(ProbeGesture::Move),
+            "down" => gesture = Some(ProbeGesture::Down),
+            "drag" => gesture = Some(ProbeGesture::Drag),
+            "up" => gesture = Some(ProbeGesture::Up),
+            "click" => gesture = Some(ProbeGesture::Click),
+            "doubleclick" => gesture = Some(ProbeGesture::DoubleClick),
+            _ => return None,
+        }
+    }
+    let position = gpui::point(px(fields.next()?.parse().ok()?), px(fields.next()?.parse().ok()?));
+    (fields.next().is_none() && inside_game_window(position, size))
+        .then_some(ProbePointer { position, button, modifiers, gesture: gesture? })
+}
+
+/// `q`, `ctrl-1` or `alt-shift-2` from the same channel.
+pub(super) fn probe_key(text: &str) -> gpui::Keystroke {
+    let mut words = text.split('-').rev();
+    let key = words.next().unwrap_or_default().to_owned();
+    let mut modifiers = gpui::Modifiers::default();
+    for word in words {
+        match word {
+            "ctrl" => modifiers.control = true,
+            "alt" => modifiers.alt = true,
+            "shift" => modifiers.shift = true,
+            "cmd" => modifiers.platform = true,
+            _ => {}
+        }
+    }
+    let key_char = (key.chars().count() == 1 && !modifiers.control && !modifiers.platform).then(|| key.clone());
+    gpui::Keystroke { modifiers, key, key_char }
+}
+
+impl ProbePointer {
+    pub(super) fn dispatch(self, window: &mut gpui::Window, cx: &mut gpui::App) {
+        use gpui::PlatformInput;
+        use ProbeGesture::*;
+        let Self { position, button, modifiers, gesture } = self;
+        window.dispatch_event(PlatformInput::ModifiersChanged(gpui::ModifiersChangedEvent {
+            modifiers, capslock: Default::default(),
+        }), cx);
+        let pressed_button = matches!(gesture, Drag | Up).then_some(button);
+        window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent {
+            position, pressed_button, modifiers,
+        }), cx);
+        let presses = match gesture { Move | Drag => 0, Down | Up | Click => 1, DoubleClick => 2 };
+        for click_count in 1..=presses {
+            if gesture != Up {
+                window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent {
+                    position, button, click_count, first_mouse: false, modifiers,
+                }), cx);
+            }
+            if gesture != Down {
+                window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent {
+                    position, button, click_count, modifiers,
+                }), cx);
+            }
+        }
+    }
 }
 
 fn side_scroll_edge((x, y): (f32, f32), (width, height): (u32, u32), left: bool) -> bool {
@@ -888,16 +958,15 @@ fn map_gpui_keystroke(keystroke: &gpui::Keystroke) -> Option<(PhysicalKey, Key)>
 mod tests {
     use super::*;
 
-    #[cfg(debug_assertions)]
     #[test]
     fn probe_pointer_stays_inside_the_receiving_window() {
         let size = gpui::size(px(960.), px(600.));
-        assert_eq!(probe_pointer("move|0|0", size), Some((gpui::point(px(0.), px(0.)), false)));
-        assert!(probe_pointer("click|870|442", size).unwrap().1);
-        assert!(probe_pointer("shift_click|220|310", size).unwrap().1);
+        let held = probe_pointer("right_alt_drag|870|442", size).unwrap();
+        assert_eq!((held.button, held.modifiers.alt, held.gesture), (gpui::MouseButton::Right, true, ProbeGesture::Drag));
+        assert_eq!(probe_pointer("shift_click|220|310", size).unwrap().gesture, ProbeGesture::Click);
         for bad in ["click|960|2", "click|0|600", "click|-1|0", "move|NaN|1",
-                    "move|1|inf", "move|2|3|4", "other|1|1"] {
-            assert_eq!(probe_pointer(bad, size), None);
+                    "move|1|inf", "move|2|3|4", "other|1|1", "shift|1|1"] {
+            assert!(probe_pointer(bad, size).is_none());
         }
     }
 

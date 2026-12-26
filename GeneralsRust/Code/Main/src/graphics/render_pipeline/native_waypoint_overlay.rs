@@ -271,7 +271,7 @@ fn append_ribbon(
     if points.len() < 2 || points.iter().any(|point| !point.is_finite()) {
         return;
     }
-    let modern = matches!(path.style, WaypointPathStyle::ModernRoute | WaypointPathStyle::GroupRoute);
+    let modern = matches!(path.style, WaypointPathStyle::ModernRoute | WaypointPathStyle::GroupRoute | WaypointPathStyle::Rally);
     let half_width = path.style.width() * 0.5;
     let color = path.style.rgb();
     let edge = |index: usize| {

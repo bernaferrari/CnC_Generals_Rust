@@ -822,8 +822,9 @@ impl GeneralsGpuiHostView {
             } else {
                 let width = width.max(220.).min(screen_w - 12.);
                 (
-                    screen_w - width - 6.,
-                    (screen_h - engine.control_bar.native_panel_height(screen_w) - rows_h - 6.)
+                    // Clear of the special powers in the corner.
+                    (screen_w - width - 96.).max(6.),
+                    (screen_h - engine.control_bar.native_panel_height(screen_w) - native_dock::RAIL_H - rows_h - 6.)
                         .max(0.),
                     width,
                 )
@@ -1211,8 +1212,9 @@ impl GeneralsGpuiHostView {
             let (right, bottom) = match engine.side_layout(window) {
                 Some(side) if !side.left => (side.x, screen_h),
                 Some(_) => (screen_w, screen_h),
+                // Clear of the special powers, which hang on the right edge.
                 None => (
-                    screen_w,
+                    screen_w - 96.,
                     screen_h - engine.control_bar.native_panel_height(screen_w) - 34.,
                 ),
             };

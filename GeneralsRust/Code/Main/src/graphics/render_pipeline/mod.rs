@@ -770,6 +770,8 @@ pub struct RenderPipeline {
     reuse_collected_items: bool,
     /// Enhanced sinking-wreck clocks and air sites owned by this renderer.
     sinking_hulls: crate::presentation_frame::SinkingHulls,
+    /// Where the machine of each building site stands, once decided.
+    cranes: std::collections::HashMap<crate::game_logic::ObjectId, Option<field_model::crane::Stand>>,
     debug_last_alive_objects: usize,
     pub(crate) debug_last_terrain_chunks: usize,
     pub(crate) debug_last_terrain_visible_chunks: usize,

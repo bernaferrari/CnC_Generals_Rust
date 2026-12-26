@@ -299,7 +299,7 @@ impl PresentationFrame {
             || (ro.disabled_subdued && matches!(operation, Sell | Evacuate | Exit))
             || (opts.contains(CommandOptions::NOT_QUEUEABLE) && !ro.production_queue.is_empty())
             || (queue_full && matches!(operation, QueueUnitCreate | QueueUpgrade))
-            || (operation == DozerConstruct && ro.is_dozer_task_pending)
+            || (operation == DozerConstruct && ro.is_dozer_task_pending && !self.builders_queue)
         {
             return Restricted;
         }
@@ -571,7 +571,7 @@ impl PresentationFrame {
             if target.is_none() && !cn.contains("construct") {
                 continue;
             }
-            if ro.is_dozer_task_pending {
+            if ro.is_dozer_task_pending && !self.builders_queue {
                 cmd.enabled = false;
                 continue;
             }

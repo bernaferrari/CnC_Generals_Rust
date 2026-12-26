@@ -13,11 +13,23 @@ pub(super) struct PlannedOrders {
     entries: Vec<PlannedOrder>,
     move_feedback: Option<(Vec3, crate::platform::MonotonicInstant)>,
     pub(super) editing: bool,
+    /// Last route drawn from each selected factory.
+    #[cfg(feature = "game_client")]
+    rallies: std::cell::RefCell<std::collections::HashMap<ObjectId, super::rally_route::Route>>,
 }
 
 impl PlannedOrders {
     pub(super) fn needs_tick(&self) -> bool {
         !self.entries.is_empty()
+    }
+
+    /// Buildings waiting for a builder: template, place and facing.
+    pub(super) fn sites(&self) -> impl Iterator<Item = (&str, Vec3, f32)> {
+        self.entries.iter().filter_map(|order| match &order.command.command_type {
+            CommandType::DozerConstruct { template_name, location, orientation } =>
+                Some((template_name.as_str(), *location, *orientation)),
+            _ => None,
+        })
     }
 }
 
@@ -452,6 +464,17 @@ impl CnCGameEngine {
             )
     }
 
+    /// Under construction, waiting its turn, or ordered this very moment.
+    pub(super) fn builder_has_a_site(&self, builder: ObjectId) -> bool {
+        self.modern_production_enabled()
+            && (self.game_logic.host_object(builder).is_some_and(|o| o.dozer_task_build_target().is_some())
+                || self.planned_orders.points(builder).next().is_some()
+                || self.game_logic.command_queue.iter().any(|order| {
+                    order.selected_units.contains(&builder)
+                        && matches!(order.command_type, CommandType::DozerConstruct { .. } | CommandType::DozerConstructLineFacing { .. })
+                }))
+    }
+
     pub(super) fn mark_move_destination(&mut self, mut point: Vec3) {
         if self.modern_camera_enabled() && point.is_finite() {
             point.y = point.y.max(self.game_logic.raw_terrain_ground_height_at(point));
@@ -608,7 +631,10 @@ fn rally_bends(exit: glam::Vec2, goal: glam::Vec2, half: glam::Vec2) -> Vec<glam
 }
 
 #[cfg(feature = "game_client")]
-fn factory_rally_preview(world: &GameLogic, actor: &Object, rally: Vec3) -> crate::presentation_frame::waypoint_overlay::WaypointOverlayPath {
+fn factory_rally_preview(
+    world: &GameLogic, actor: &Object, rally: Vec3,
+    known: &mut std::collections::HashMap<ObjectId, super::rally_route::Route>,
+) -> crate::presentation_frame::waypoint_overlay::WaypointOverlayPath {
     use crate::presentation_frame::waypoint_overlay::{WaypointOverlayPath, WaypointPathStyle};
     use glam::Vec2;
     let mut path = WaypointOverlayPath {
@@ -642,6 +668,23 @@ fn factory_rally_preview(world: &GameLogic, actor: &Object, rally: Vec3) -> crat
         }
         if ratio > 0. {
             path.goals.push(local(door));
+            let flat = |p: Vec3| Vec2::new(p.x, p.z);
+            let (gate, flag) = (flat(local(door)), flat(rally));
+            let grid = &world.pathfinding_system.grid;
+            if !known.get(&actor.id).is_some_and(|route| route.valid(grid, gate, flag)) {
+                let wide = if actor.is_kind_of(crate::game_logic::KindOf::FSBarracks) { 3. } else { 8. };
+                match super::rally_route::Route::find(grid, gate, flag, wide) {
+                    Some(route) => { known.insert(actor.id, route); }
+                    None => { known.remove(&actor.id); }
+                }
+            }
+            if let Some(found) = known.get(&actor.id) {
+                let mut route = vec![flat(path.origin), gate];
+                route.extend(&found.bends);
+                route.push(flag);
+                path.goals = super::rally_route::rounded(&route)[1..].iter().map(|p| Vec3::new(p.x, rally.y + 1., p.y)).collect();
+                return path;
+            }
             let delta = rally - actor.get_position();
             let goal = Vec2::new(delta.dot(local(Vec2::X) - local(Vec2::ZERO)),
                 delta.dot(local(Vec2::Y) - local(Vec2::ZERO)));
@@ -717,6 +760,21 @@ impl CnCGameEngine {
         let mut paths = self.planned_orders.paths(
             &self.game_logic, hovered, self.modern_route_cursor(hovered),
         );
+        // Lie on the ground instead of cutting through hills.
+        for path in &mut paths {
+            if path.style != WaypointPathStyle::Rally { continue; }
+            let mut last = path.origin;
+            let mut draped = Vec::with_capacity(path.goals.len() * 2);
+            for goal in std::mem::take(&mut path.goals) {
+                let steps = (last.with_y(0.).distance(goal.with_y(0.)) / 25.).ceil().clamp(1., 40.);
+                draped.extend((1..=steps as usize).map(|i| {
+                    let p = last.lerp(goal, i as f32 / steps);
+                    p.with_y(self.sample_presentation_height_under(p.with_y(0.)) + 1.)
+                }));
+                last = goal;
+            }
+            path.goals = draped;
+        }
         if let Some((origin, start)) = self.planned_orders.move_feedback
             && let Some(marker) = WaypointOverlayPath::move_marker(origin, start.elapsed())
         {
@@ -785,6 +843,8 @@ impl PlannedOrders {
         let mut preview_sum = Vec3::ZERO;
         let mut preview_count = 0usize;
         let group_size = world.selected_objects.len();
+        let mut rallies = self.rallies.borrow_mut();
+        rallies.retain(|id, _| world.selected_objects.contains(id));
         for (index, &id) in world.selected_objects.iter().enumerate() {
             let Some(actor) = world.host_object(id) else {
                 continue;
@@ -796,7 +856,7 @@ impl PlannedOrders {
                 continue;
             }
             if let Some(rally) = actor.rally_point_for_exit().filter(|p| p.is_finite()) {
-                paths.push(factory_rally_preview(world, actor, rally));
+                paths.push(factory_rally_preview(world, actor, rally, &mut rallies));
             }
             let mut goals = waypoint_overlay::active_goals(actor)
                 .unwrap_or_default()
@@ -861,6 +921,8 @@ impl PlannedOrders {
                 });
             }
         }
+        // With the modern interface a waiting building shows as a ghost.
+        #[cfg(not(gpui_menu_native))]
         for order in &self.entries {
             if let CommandType::DozerConstruct {
                 template_name,

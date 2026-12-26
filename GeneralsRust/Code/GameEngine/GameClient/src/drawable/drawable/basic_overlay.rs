@@ -308,9 +308,10 @@ impl BasicDrawable {
             }?;
             (screen.x >= 1).then_some(screen)
         });
-        self.overlay_data.construct_text = self.overlay_data.construct_center.map(|_| {
-            format_under_construction_desc(self.overlay_data.construction_percent)
-        });
+        // Nothing to count until work begins; the ghost says it is planned.
+        let begun = self.overlay_data.construction_percent > 0.;
+        self.overlay_data.construct_text = self.overlay_data.construct_center.filter(|_| begun)
+            .map(|_| format_under_construction_desc(self.overlay_data.construction_percent));
     }
 
     /// C++ `Drawable::drawCaption` (Drawable.cpp:3737-3768) never reads the

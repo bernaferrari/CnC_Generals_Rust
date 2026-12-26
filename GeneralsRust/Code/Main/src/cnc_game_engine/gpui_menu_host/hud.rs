@@ -122,6 +122,9 @@ pub(crate) struct Hud {
     damage: Option<damage::Marker>,
     placement: Option<placement::PlacementHint>,
     tactical_view: Option<crate::presentation_frame::camera::viewport::TacticalViewport>,
+    /// Share of the window's height under the docked panels, which lie over
+    /// the battlefield rather than beside it.
+    panel_share: f32,
     grid_keys: bool,
     idle_button: Option<(Rect, i32)>,
     status: Vec<(Rect, String, i32)>,
@@ -784,6 +787,9 @@ impl CnCGameEngine {
                 // The native grid and queue read the latest simulation snapshot
                 // at paint time, independently of the compatibility draw list.
                 hud.tactical_view = Some(self.game_logic.session_view.camera.viewport);
+                let (width, height) = self.game_client.window_manager_owner_ref()
+                    .with_manager_ref(|manager| manager.screen_size());
+                hud.panel_share = if self.control_bar.native_side() { 0. } else { self.control_bar.native_panel_height(width as f32) / height.max(1) as f32 };
                 hud.native_frame = self.last_presentation_frame.as_ref().map(|frame| {
                     (frame.frame.0, self.game_client.diplomacy().is_active())
                 });

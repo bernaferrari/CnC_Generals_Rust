@@ -31,7 +31,9 @@ impl ForwardPass {
         #[cfg(feature = "game_client")]
         let mut pending_effects = std::mem::take(&mut self.pending_client_effects);
         #[cfg(feature = "game_client")]
-        let waypoint_overlay = std::mem::take(&mut self.pending_waypoint_overlay);
+        // Frames drawn while a tick is still running have no new set. Without
+        // the last one every route and rally line would blink at tick rate.
+        let waypoint_overlay = self.pending_waypoint_overlay.clone();
 
         self.texture_dirs.clear();
         self.begin_frame_ms = 0.;

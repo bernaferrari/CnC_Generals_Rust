@@ -234,6 +234,16 @@ impl CnCGameEngine {
                 );
             }
         }
+        // Everything waiting for a builder already stands there as a plan.
+        #[cfg(all(feature = "game_client", gpui_menu_native))]
+        {
+            let sites: Vec<_> = self.planned_orders.sites().take(48)
+                .map(|(name, at, facing)| (name.to_owned(), at, facing)).collect();
+            for (index, (name, at, facing)) in sites.into_iter().enumerate() {
+                let (major, minor, _) = self.game_logic.structure_place_footprint(&name);
+                self.submit_building_ghost(1 + index as u32, &name, at, facing, major.max(minor), 0.3, None);
+            }
+        }
         let placement = self.game_hud().construction_panel.placement_preview();
         if !placement.is_active() {
             self.sync_structure_placement_faction_bibs(None);
@@ -248,36 +258,41 @@ impl CnCGameEngine {
 
         #[cfg(feature = "game_client")]
         {
-            let world_y = self.sample_presentation_height_under(Vec3::new(world_x, 0.0, world_z));
-            let model_name =
-                structure_placement_model_key(&self.application_assets, &placement.template_name);
-            let world_transform =
-                structure_placement_model_transform(world_x, world_y, world_z, facing);
-            let radius = half.0.max(half.1).max(30.0) * 2.0;
-            let submission = game_client::render_bridge::DrawSubmission {
-                drawable_id: game_client::render_bridge::DrawableId(
-                    STRUCTURE_PLACEMENT_GHOST_DRAWABLE_ID,
-                ),
-                model_name,
-                world_transform,
-                render_state: game_client::render_bridge::RenderStateOverrides {
-                    opacity: STRUCTURE_PLACEMENT_GHOST_OPACITY,
-                    construction_tint: structure_placement_ghost_tint(illegal),
-                    ..Default::default()
-                },
-                bounding_sphere: ww3d_core::BoundingSphere::new(
-                    ww3d_core::glam::Vec3::ZERO,
-                    radius,
-                ),
-                opaque: false,
-                transparent: true,
-                cast_shadow: false,
-                ..Default::default()
-            };
-            self.game_client.render_bridge_mut().submit(submission);
+            let name = placement.template_name.clone();
+            self.submit_building_ghost(
+                0, &name, Vec3::new(world_x, 0., world_z), facing,
+                half.0.max(half.1), STRUCTURE_PLACEMENT_GHOST_OPACITY,
+                structure_placement_ghost_tint(illegal),
+            );
         }
 
         self.sync_structure_placement_faction_bibs(Some((world_x, world_z, facing, half, illegal)));
+    }
+
+    /// A see-through building that is not there yet.
+    #[cfg(feature = "game_client")]
+    #[allow(clippy::too_many_arguments)]
+    fn submit_building_ghost(
+        &mut self, slot: u32, template: &str, at: Vec3, facing: f32, reach: f32, opacity: f32,
+        tint: Option<[f32; 3]>,
+    ) {
+        let height = self.sample_presentation_height_under(at.with_y(0.));
+        let submission = game_client::render_bridge::DrawSubmission {
+            drawable_id: game_client::render_bridge::DrawableId(STRUCTURE_PLACEMENT_GHOST_DRAWABLE_ID + slot),
+            model_name: structure_placement_model_key(&self.application_assets, template),
+            world_transform: structure_placement_model_transform(at.x, height, at.z, facing),
+            render_state: game_client::render_bridge::RenderStateOverrides {
+                opacity,
+                construction_tint: tint,
+                ..Default::default()
+            },
+            bounding_sphere: ww3d_core::BoundingSphere::new(ww3d_core::glam::Vec3::ZERO, reach.max(30.) * 2.),
+            opaque: false,
+            transparent: true,
+            cast_shadow: false,
+            ..Default::default()
+        };
+        self.game_client.render_bridge_mut().submit(submission);
     }
 
     /// C++ `TheTerrainVisual->addFactionBibDrawable` when LBC != OK,

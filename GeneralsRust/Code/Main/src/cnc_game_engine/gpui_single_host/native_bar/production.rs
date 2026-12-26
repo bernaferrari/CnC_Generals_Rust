@@ -50,6 +50,12 @@ pub(in super::super) struct CancelledSite {
 }
 
 impl CancelledSite {
+    pub(super) fn new(
+        epoch: u64, builder: crate::game_logic::ObjectId, target: crate::game_logic::ObjectId, template: String, progress: f32,
+    ) -> Self {
+        Self { epoch, builder, target, template, progress, requested: Instant::now(), removed: None }
+    }
+
     // Start the rewind only after the simulation removes this particular site.
     fn rewind(&mut self, engine: &CnCGameEngine) -> Option<f32> {
         let frame = engine.last_presentation_frame.as_ref()?;
@@ -77,7 +83,7 @@ impl CancelledSite {
 }
 
 impl CnCGameEngine {
-    fn production_cameo(&self, item: &PresentationProductionItem) -> Option<String> {
+    pub(super) fn production_cameo(&self, item: &PresentationProductionItem) -> Option<String> {
         let template = &item.template_name;
         let art = if item.is_upgrade {
             self.last_presentation_frame.as_ref()?.hud_definitions.upgrades.find_upgrade(template).map(|upgrade| {
@@ -115,7 +121,7 @@ impl CnCGameEngine {
 
 // Keep the original queue indices. A click takes the last copy in the
 // chosen run so it never discards progress while another copy is waiting.
-fn production_runs(
+pub(super) fn production_runs(
     items: &[PresentationProductionItem],
 ) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
     items
@@ -149,18 +155,17 @@ fn queue_cell(width: f32, height: f32, len: usize) -> (usize, f32, f32) {
 }
 
 pub(super) struct BuilderSite {
-    target: crate::game_logic::ObjectId,
-    template: String,
-    progress: f32,
-    rewind: Option<f32>,
+    pub(super) target: crate::game_logic::ObjectId,
+    pub(super) template: String,
+    pub(super) progress: f32,
+    pub(super) rewind: Option<f32>,
 }
 
 pub(super) fn prepare_builder_site(
     engine: &CnCGameEngine,
-    side: Option<SideHud>,
     cancelled_site: &mut Option<CancelledSite>,
 ) -> Option<BuilderSite> {
-    let site = side.and_then(|_| selected_site(engine));
+    let site = selected_site(engine);
     let rewind = cancelled_site.as_mut().and_then(|last| last.rewind(engine));
     if rewind.is_none()
         && !cancelled_site.as_ref().is_some_and(|last| {
@@ -169,9 +174,6 @@ pub(super) fn prepare_builder_site(
         })
     {
         *cancelled_site = None;
-    }
-    if side.is_none() {
-        return None;
     }
     let (target, template, progress) = site
         .map(|s| (s.id, s.template_name.as_str(), s.construction_percent))
@@ -245,15 +247,7 @@ pub(super) fn render_builder_site(
                     && e.host_direct_visual_world_epoch == epoch
                 {
                     e.cancel_builder_site(builder, target);
-                    view.cancelled_site = Some(CancelledSite {
-                        epoch,
-                        builder,
-                        target,
-                        template: template.clone(),
-                        progress,
-                        requested: Instant::now(),
-                        removed: None,
-                    });
+                    view.cancelled_site = Some(CancelledSite::new(epoch, builder, target, template.clone(), progress));
                     cx.notify();
                 }
             }));

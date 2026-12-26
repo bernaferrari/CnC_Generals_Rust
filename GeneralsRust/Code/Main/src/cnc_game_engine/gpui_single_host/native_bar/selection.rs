@@ -34,6 +34,7 @@ fn selection_layout(
     font: f32,
     entries: usize,
     single_type: bool,
+    titled: bool,
 ) -> SelectionLayout {
     let list = !single_type && entries <= 3 && height >= entries as f32 * (font + 13.);
     if list {
@@ -45,7 +46,8 @@ fn selection_layout(
             list,
         };
     }
-    let header = font + 9.;
+    // The dock names the selection above the card already.
+    let header = if titled { 0. } else { font + 9. };
     let cols = ((width / (font * 2.95)).floor() as usize)
         .clamp(3, 6)
         .min(entries);
@@ -77,7 +79,7 @@ fn selection_trays_fit_small_and_wide_displays() {
     ] {
         for n in 1..=128 {
             for single in [true, false] {
-                let layout = selection_layout(w, h, font, n, single);
+                let layout = selection_layout(w, h, font, n, single, false);
                 let rows = n.min(layout.capacity).div_ceil(layout.cols);
                 assert!(layout.row_h * rows as f32 + layout.header <= h + 0.01);
                 assert!(layout.row_h >= 24.);
@@ -160,19 +162,16 @@ pub(super) fn render_multi_selection(
     };
     let page_index = engine.gpui_menu.as_ref().map_or(0, |h| h.portrait_page);
     let inner_w = detail_width + if side.is_some() { 12. } else { 0. } - padding * 2. - 2.;
-    let layout = selection_layout(
-        inner_w,
-        height - 2. * padding - 2.,
-        font,
-        entries,
-        single_type,
-    );
+    let fit = |titled| selection_layout(inner_w, height - 2. * padding - 2., font, entries, single_type, titled);
+    let mut layout = fit(side.is_none());
+    // Turning pages needs a line of its own.
+    if entries > layout.capacity { layout = fit(false); }
     let pages = entries.div_ceil(layout.capacity);
     let page = page_index % pages;
     let offset = page * layout.capacity;
     let shown = (entries - offset).min(layout.capacity);
     let body_height = layout.row_h * shown.div_ceil(layout.cols) as f32 + layout.header;
-    detail = detail.gap_0().justify_center().when(side.is_some(), |d| {
+    detail = detail.gap_0().when(side.is_none(), |d| d.justify_start()).when(side.is_some(), |d| {
         d.h(px(body_height + 2. * padding + 2.))
             .border_color(rgba(0x537185ff))
     });
@@ -227,7 +226,8 @@ pub(super) fn render_multi_selection(
         }
         detail = detail.child(heading);
     }
-    let mut row = div().flex().flex_none().w_full().justify_center();
+    let fresh_row = || div().flex().flex_none().w_full().when(side.is_some(), |d| d.justify_center());
+    let mut row = fresh_row();
     let mut decode = true;
     for index in offset..offset + shown {
         let group = &roster[if single_type { 0 } else { index }];
@@ -348,7 +348,7 @@ pub(super) fn render_multi_selection(
         row = row.child(card);
         if (index - offset + 1) % layout.cols == 0 || index + 1 == offset + shown {
             detail = detail.child(row);
-            row = div().flex().flex_none().w_full().justify_center();
+            row = fresh_row();
         }
     }
     Some(detail)
@@ -363,8 +363,6 @@ pub(super) fn render_single_unit(
     portrait: Option<String>,
 ) -> gpui::Div {
     let DetailLayout {
-        width: detail_width,
-        bezel,
         font,
         side,
         ..
@@ -393,89 +391,6 @@ pub(super) fn render_single_unit(
     } else {
         0.
     };
-    if side.is_none() {
-        // Bottom dock: health and what the unit is doing on the left,
-        // its portrait on the right over a health bar. The header of
-        // the card carries the name.
-        let inner_w = detail_width - 2. * bezel - 12.;
-        let info_w = (inner_w * 0.28).clamp(52., 76.).round();
-        let tone = health_tone(ratio);
-        let bar = meter(ratio, tone).flex_none().h(px(5.)).rounded(px(3.));
-        let picture = div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .overflow_hidden()
-            .rounded(px(8.))
-            .bg(rgba(0x00000050))
-            .when_some(image, |d, art| {
-                d.child(
-                    img(art)
-                        .absolute()
-                        .inset_0()
-                        .size_full()
-                        .rounded(px(8.))
-                        .object_fit(ObjectFit::Cover),
-                )
-            });
-        let socket = div()
-            .flex_none()
-            .w(px(info_w))
-            .h_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(3.))
-            .px(px(3.))
-            .when(max_hp > 0., |d| {
-                d.child(
-                    div()
-                        .text_size(px(16.))
-                        .line_height(px(18.))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(rgba(tone))
-                        .child(format!("{:.0}%", ratio * 100.)),
-                )
-                .child(
-                    div()
-                        .text_size(px(10.))
-                        .line_height(px(12.))
-                        .text_color(rgba(0x8fb3c4ff))
-                        .child(health_label(hp, max_hp)),
-                )
-            })
-            .when_some(condition, |d, status| {
-                d.child(
-                    div()
-                        .mt(px(4.))
-                        .text_size(px(10.))
-                        .line_height(px(12.))
-                        .text_center()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgba(0xffda8bff))
-                        .child(status),
-                )
-            });
-        return detail
-            .p(px(6.))
-            .flex_row()
-            .justify_start()
-            .gap(px(6.))
-            .child(socket)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(picture)
-                    .when(max_hp > 0., |d| d.child(bar)),
-            );
-    }
     // Use the whole selection bay for the authored portrait.
     // A bottom scrim keeps the caption readable over bright artwork.
     let caption_h = (font + 13.).round();

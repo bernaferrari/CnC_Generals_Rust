@@ -1171,7 +1171,7 @@ impl PresentationFrame {
             residual.script_disabled = ro.disabled_script_disabled;
             residual.script_unpowered = ro.disabled_script_underpowered;
             residual.unmanned = ro.disabled_unmanned;
-            residual.is_dozer_task_pending = ro.is_dozer_task_pending;
+            residual.is_dozer_task_pending = ro.is_dozer_task_pending && !self.builders_queue;
             residual.script_unsellable = ro.script_unsellable;
             residual.disabled_subdued = ro.disabled_subdued;
             residual.single_use_used = ro.single_use_command_used;

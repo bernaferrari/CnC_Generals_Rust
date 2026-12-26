@@ -90,8 +90,8 @@ struct Raised { paint: vec3f, glow: vec3f };
 // A building goes up the way real ones do: a steel frame climbs first, then
 // wall panels are hung on it one by one, their seams still hot from the
 // torch. It is cut out of the finished model, so it fits every building.
-// `front` is the height the work has reached.
-fn raise_building(p: vec3f, n: vec3f, front: f32, source: vec3f) -> Raised {
+// `reached` is the height the work has got to.
+fn raise_building(p: vec3f, n: vec3f, reached: f32, source: vec3f) -> Raised {
     let side = select(model.model[0].xyz, model.model[1].xyz, abs(model.model[0].y) > 0.7 * length(model.model[0].xyz));
     let along = normalize(side.xz + vec2f(1e-5, 0.));
     let ground = vec2f(dot(p.xz, along), dot(p.xz, vec2f(-along.y, along.x)));
@@ -99,7 +99,15 @@ fn raise_building(p: vec3f, n: vec3f, front: f32, source: vec3f) -> Raised {
     let roof = abs(n.y) > 0.72;
     var uv = vec2f(select(ground.x, ground.y, abs(facing.x) > abs(facing.y)), p.y);
     if roof { uv = ground; }
-    let size = vec2f(7.5, 6.);
+    // Every site has its own habits: panel size, steel, sheathing, and which
+    // end of the building goes first.
+    let habit = model.texture_stage_uv_map.z >> 8u;
+    let pick = vec4f(vec4u(habit, habit >> 6u, habit >> 12u, habit >> 18u) & vec4u(63u)) / 64.;
+    var size = vec2f(7.5, 6.);
+    if pick.x > 0.36 { size = vec2f(11., 5.); }
+    if pick.x > 0.70 { size = vec2f(5.5, 8.5); }
+    let way = vec2f(cos(pick.y * 6.2832), sin(pick.y * 6.2832));
+    let front = reached - 7. - 7. * sin(dot(p.xz - model.model[3].xz, way) * 0.05);
     let cell = floor(uv / size);
     let f = fract(uv / size);
     let wide = max(length(dpdx(p)), length(dpdy(p)));
@@ -113,7 +121,11 @@ fn raise_building(p: vec3f, n: vec3f, front: f32, source: vec3f) -> Raised {
     if hung > 0. {
         let seam = 1. - smoothstep(0.08, 0.50 + wide, min(edge.x, edge.y));
         // Bare metal until someone paints it.
-        let bare = vec3f(0.50, 0.50, 0.48) * (0.82 + 0.30 * h) * (1. - 0.45 * seam);
+        var sheet = vec3f(0.50, 0.50, 0.48);
+        if pick.z > 0.30 { sheet = vec3f(0.56, 0.53, 0.47); }
+        if pick.z > 0.55 { sheet = vec3f(0.30, 0.42, 0.36); }
+        if pick.z > 0.78 { sheet = vec3f(0.55, 0.42, 0.26); }
+        let bare = sheet * (0.82 + 0.30 * h) * (1. - 0.45 * seam);
         out.paint = mix(bare, source, smoothstep(2., 9., hung));
         out.glow = seam * exp2(-1.3 * hung) * vec3f(2.6, 1.15, 0.34);
         return out;
@@ -134,7 +146,10 @@ fn raise_building(p: vec3f, n: vec3f, front: f32, source: vec3f) -> Raised {
     let bar = max(0.42, 0.75 * wide);
     let brace = abs(select(f.x - f.y, f.x + f.y - 1., fract(h * 7.) > 0.5)) * 4.7;
     if edge.x > bar && edge.y > 0.85 * bar && (h < 0.45 || brace > 0.7 * bar) { discard; }
-    out.paint = vec3f(0.50, 0.19, 0.10) * (0.80 + 0.35 * h);
+    var steel = vec3f(0.50, 0.19, 0.10);
+    if pick.w > 0.42 { steel = vec3f(0.40, 0.42, 0.44); }
+    if pick.w > 0.74 { steel = vec3f(0.24, 0.30, 0.36); }
+    out.paint = steel * (0.80 + 0.35 * h);
     out.glow = vec3f(0.);
     return out;
 }
@@ -272,7 +287,7 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
     let env_contrib = environment_rgb * (specular_tint * env_specular);
 
     var emissive = layers.emissive * emissive_scale;
-    if !FIELD_SKIN && camera.eye_position.w > 1.5 && model.texture_stage_uv_map.z == 1u {
+    if !FIELD_SKIN && camera.eye_position.w > 1.5 && (model.texture_stage_uv_map.z & 255u) == 1u {
         // A warm work light on the rising floor. Its height comes from the
         // drawable, so all submeshes pause and resume together.
         let dy = position.y - bitcast<f32>(model.texture_stage_uv_map.y);
@@ -280,12 +295,12 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         emissive += band * vec3f(0.32,0.18,0.054) * (0.4 + 0.6*layers.diffuse);
     }
     var paint = layers.diffuse;
-    if !FIELD_SKIN && model.texture_stage_uv_map.z == 2u {
+    if !FIELD_SKIN && (model.texture_stage_uv_map.z & 255u) == 2u {
         let raised = raise_building(position, normal, bitcast<f32>(model.texture_stage_uv_map.y), paint);
         paint = raised.paint;
         emissive = emissive * 0.2 + raised.glow;
     }
-    if !FIELD_SKIN && model.texture_stage_uv_map.z == 3u {
+    if !FIELD_SKIN && (model.texture_stage_uv_map.z & 255u) == 3u {
         // Rubble: plaster dust on what faces up, soot in patches, and embers
         // in the deepest of them that go out within half a minute.
         let heat = bitcast<f32>(model.texture_stage_uv_map.y);
@@ -319,7 +334,7 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         let ember = smoothstep(0.26, 0.48, broad + 0.3 * fine) * smoothstep(-0.1, 0.4, fine);
         emissive = emissive * 0.1 + ember * heat * heat * vec3f(2.3, 0.62, 0.11);
     }
-    if !FIELD_SKIN && model.texture_stage_uv_map.z == 4u {
+    if !FIELD_SKIN && (model.texture_stage_uv_map.z & 255u) == 4u {
         // A man of ash: grey crust over cracks that still glow. Past a
         // quarter he comes apart from the head down, flake by flake.
         let gone = saturate((bitcast<f32>(model.texture_stage_uv_map.y) - 0.25) / 0.6);

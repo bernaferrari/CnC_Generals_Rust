@@ -1416,7 +1416,8 @@ impl TerrainVisualImpl {
 fn bib_stand_in_appearance(highlight: bool, art_bound: bool) -> ([f32; 3], f32) {
     match (highlight, art_bound) {
         (true, false) => ([1.0, 0.2, 0.2], 0.45),
-        (true, true) => ([1.0, 1.0, 1.0], 1.0),
+        // A blocked site is a warning on the ground, not a slab hiding it.
+        (true, true) => ([1.0, 1.0, 1.0], 0.36),
         (false, false) => ([0.95, 0.93, 0.9], 0.45),
         (false, true) => ([1.0, 1.0, 1.0], 1.0),
     }

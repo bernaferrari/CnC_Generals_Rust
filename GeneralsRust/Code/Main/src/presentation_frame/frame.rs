@@ -389,6 +389,9 @@ pub struct PresentationFrame {
     pub superweapon_timers: Vec<PresentationSuperweaponTimer>,
     /// Selected producer CanMake residual cameos (ControlBar HelpBox feed).
     pub can_make_cameos: Vec<PresentationCanMakeCameo>,
+    /// A builder at work can be given its next site.
+    #[serde(default)]
+    pub builders_queue: bool,
     /// Selected producer object id residual for can_make_cameos.
     pub can_make_producer_id: Option<u32>,
     /// C++ getCommandAvailability restrict-A (dock/battle plan/overcharge).

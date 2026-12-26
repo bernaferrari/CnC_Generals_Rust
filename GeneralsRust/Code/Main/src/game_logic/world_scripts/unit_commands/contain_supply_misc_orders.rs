@@ -186,11 +186,24 @@ impl GameLogic {
         // C++ GameLogicDispatch.cpp:156-161 format(GUI:RallyPointSet, displayName).
         let display_name = obj.get_display_name();
         let from = obj.get_position();
-        if !self
-            .pathfinding_system
-            .grid
-            .quick_path_exists(from, location)
-        {
+        let grid = &self.pathfinding_system.grid;
+        let mut location = location;
+        if self.motion_rules.enhanced() && !grid.quick_path_exists(from, location) {
+            // A flag on a fence or a roof means the ground beside it.
+            let clicked = grid.world_to_grid(location);
+            let beside = (1..=12i32).find_map(|ring| {
+                (-ring..=ring).flat_map(|a| [(a, -ring), (a, ring), (-ring, a), (ring, a)])
+                    .map(|(x, y)| crate::game_logic::pathfinding::GridPos { x: clicked.x + x, y: clicked.y + y })
+                    .map(|cell| glam::Vec3::new(
+                        grid.origin().x + (cell.x as f32 + 0.5) * grid.grid_size(), location.y,
+                        grid.origin().z + (cell.y as f32 + 0.5) * grid.grid_size(),
+                    ))
+                    .filter(|&spot| grid.is_valid_pos(grid.world_to_grid(spot)) && grid.quick_path_exists(from, spot))
+                    .min_by(|a, b| a.distance_squared(location).total_cmp(&b.distance_squared(location)))
+            });
+            location = beside.unwrap_or(location);
+        }
+        if !grid.quick_path_exists(from, location) {
             // C++ `TheInGameUI->message("GUI:RallyPointNoPath")` fetches the
             // label from the receiving client's GameText.
             if let Some(ui) = effects.ui.as_deref_mut() {

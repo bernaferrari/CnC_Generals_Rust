@@ -114,7 +114,14 @@ impl CnCGameEngine {
             // C++ InGameUI::displayCantBuildMessage resolves the chosen label.
             let (cpp_key, _) = placement_error(lbc);
             let (msg, _) = self.receiving_game_text(cpp_key);
-            self.host_push_info_message(&msg);
+            // The modern hint over the battlefield already gives the reason.
+            #[cfg(gpui_menu_native)]
+            let told = self.modern_production_enabled() && self.native_bar_visible();
+            #[cfg(not(gpui_menu_native))]
+            let told = false;
+            if !told {
+                self.host_push_info_message(&msg);
+            }
             if let Some(id) = builder_id {
                 play_host_illegal_place_feedback(self, id);
             }
@@ -178,6 +185,8 @@ impl CnCGameEngine {
                 next.grid_sites = [Some(location), previous_site];
             }
         }
+        // A builder at work finishes what it is on and then does this one.
+        let after_present_work = builder_id.is_some_and(|id| self.builder_has_a_site(id));
         let command_type = match line_end {
             Some(end) => crate::command_system::CommandType::DozerConstructLineFacing {
                 template_name: template,
@@ -198,7 +207,7 @@ impl CnCGameEngine {
             timestamp: crate::platform::wall_time_now(),
             selected_units: selected,
             modifier_keys: crate::command_system::ModifierKeys::default(),
-        }, from_layout || self.modern_shift_order());
+        }, from_layout || after_present_work || self.modern_shift_order());
         true
     }
 

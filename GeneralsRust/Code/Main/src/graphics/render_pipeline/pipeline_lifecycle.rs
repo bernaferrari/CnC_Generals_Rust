@@ -104,6 +104,7 @@ impl RenderPipeline {
             failed_model_resolutions: Default::default(),
             reuse_collected_items: false,
             sinking_hulls: Default::default(),
+            cranes: Default::default(),
             debug_last_alive_objects: 0,
             debug_last_terrain_chunks: 0,
             debug_last_terrain_visible_chunks: 0,
