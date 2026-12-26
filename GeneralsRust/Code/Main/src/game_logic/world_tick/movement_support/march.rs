@@ -827,6 +827,7 @@ impl MarchAim {
             && obj.turn_pivot_offset == 0.0
             && !obj.ultra_accurate
             && dist <= 2.0 * obj.geometry_info().major_radius
+                .max(if rules.enhanced() && on_path_dist <= backing_reach(obj, rules, delta) { on_path_dist } else { 0. })
             && {
                 // A residual drift that can stop in one tick should not
                 // force a U-turn when the next parking goal is behind us.
@@ -864,7 +865,12 @@ impl MarchAim {
         };
         // C++ moveTowardsPositionTreads/Legs/Climb angleCoeff
         // (Locomotor.cpp:1170-1180, 1638-1646, 1760-1767).
-        speed = generals_sim::object::locomotor_motion::evaluate_turn_scaled_speed(
+        let curving = rules.enhanced() && obj.loco_appearance == LocomotorAppearance::Treads
+            && !obj.ultra_accurate && goal.angle_position_goal.is_none();
+        if curving && back_into_post { speed *= BACKING; }
+        speed = if curving {
+            curve_speed(speed, scaled_delta, scaled_dist, obj.effective_turn_rate() * obj.swing(rules, scaled_delta))
+        } else { generals_sim::object::locomotor_motion::evaluate_turn_scaled_speed(
             obj.loco_appearance,
             speed,
             scaled_delta,
@@ -874,7 +880,7 @@ impl MarchAim {
             } else {
                 obj.forward_speed_2d()
             },
-        );
+        ) };
         let wheeled = matches!(
             obj.loco_appearance,
             LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle
@@ -1008,6 +1014,27 @@ impl MarchAim {
             slide_goal_speed,
         }
     }
+}
+
+/// Share of its speed a tracked hull reaches in reverse.
+const BACKING: f32 = 0.6;
+
+/// Up to this far a tracked hull is there sooner in reverse than after
+/// turning round. Zero if the way does not lead backwards.
+fn backing_reach(obj: &Object, rules: generals_sim::world_rules::MotionRules, delta: f32) -> f32 {
+    let turn = obj.effective_turn_rate() * obj.swing(rules, delta);
+    if turn <= 0. || delta.abs() < std::f32::consts::FRAC_PI_2 { return 0. }
+    (BACKING / (1. - BACKING) * obj.effective_max_speed() * delta.abs() / turn).min(60.)
+}
+
+/// A tracked hull takes a bend in an arc: it slows with the angle, and never
+/// goes so fast that its turning circle leaves the goal inside.
+fn curve_speed(speed: f32, delta: f32, dist: f32, turn: f32) -> f32 {
+    let left = delta.abs();
+    let t = ((left - 0.25) / 1.25).clamp(0., 1.);
+    let eased = speed * (1. - t * t * (3. - 2. * t));
+    let sine = left.min(std::f32::consts::FRAC_PI_2).p_sin();
+    if sine < 0.05 { eased } else { eased.min(turn * dist / (2. * sine)) }
 }
 
 /// Enhanced split grip: the dragging side yaws the hull toward it. Bias the

@@ -36,7 +36,7 @@ mod contact_geometry;
 pub(crate) use contact_geometry::VisibleShelterHulls;
 pub(in crate::game_logic) use contact_geometry::{FrameTravel, StructureAirCache};
 mod contact_policy;
-mod motion_sweep;
+pub(super) mod motion_sweep;
 mod street_traffic;
 mod crowd;
 mod doorways;

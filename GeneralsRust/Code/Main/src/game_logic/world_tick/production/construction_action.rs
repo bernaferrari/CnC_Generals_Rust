@@ -92,7 +92,14 @@ impl GameLogic {
             .unwrap_or_else(|| actor.get_position());
         // Grid snapping and completion callbacks can change a previously
         // safe retreat. Check the final segment against the current walls.
-        let start = actor.get_position();
+        let mut start = actor.get_position();
+        if self.motion_rules.enhanced() && let Some(dock) = actor.dozer_tasks.docks[0][1].point() {
+            // He may stand anywhere along the wall by now. Straight back from
+            // there, and measured from where he has room to turn.
+            let (shift, back) = ((start - dock).with_y(0.), (end - dock).with_y(0.).normalize_or_zero());
+            let aside = shift - back * shift.dot(back);
+            (start, end) = (dock + aside, end + aside);
+        }
         self.adjust_to_possible_destination(builder, &mut end);
         end = self.vehicle_end_dock(builder, start, end);
         self.dozer_clear_actively_constructing_on_command(builder);

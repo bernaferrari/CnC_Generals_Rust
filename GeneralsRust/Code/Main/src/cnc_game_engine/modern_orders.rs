@@ -187,25 +187,6 @@ fn replaces_plan(order: &CommandType) -> bool {
         )
 }
 
-fn busy(actor: &Object, append_movement: bool) -> bool {
-    actor.dozer_task_build_target().is_some()
-        || actor.dozer_task_repair_target().is_some()
-        || (!append_movement && actor.waiting_for_path)
-        || match actor.ai_state() {
-            AIState::Moving => !append_movement,
-            AIState::Attacking
-            | AIState::AttackMoving
-            | AIState::Constructing
-            | AIState::Repairing
-            | AIState::SeekingRepair
-            | AIState::SeekingHealing
-            | AIState::Entering
-            | AIState::Capturing
-            | AIState::Exiting => true,
-            _ => false,
-        }
-}
-
 impl PlannedOrders {
     pub(super) fn clear_for(&mut self, actors: &[ObjectId]) {
         self.entries.retain_mut(|entry| {
@@ -273,7 +254,7 @@ impl PlannedOrders {
             self.points(id).next().is_some()
                 || world
                     .host_object(id)
-                    .is_some_and(|actor| busy(actor, append))
+                    .is_some_and(|actor| actor.busy(append))
                 || world.command_queue.iter().any(|earlier| {
                     earlier.selected_units.contains(&id)
                         && replaces_plan(&earlier.command_type)
@@ -337,7 +318,7 @@ impl PlannedOrders {
                 occupied.contains(id)
                     || world
                         .host_object(*id)
-                        .is_some_and(|actor| busy(actor, false))
+                        .is_some_and(|actor| actor.busy(false))
             });
             occupied.extend(command.selected_units.iter().copied());
             if !blocked {

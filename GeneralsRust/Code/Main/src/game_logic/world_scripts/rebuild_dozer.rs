@@ -14,6 +14,6 @@ use crate::game_logic::world_objects::ObjectCapture;
 
 mod capture;
 mod capture_modules;
-mod dozer_tasks;
+pub(in crate::game_logic) mod dozer_tasks;
 mod rebuild_holes;
 mod selling;

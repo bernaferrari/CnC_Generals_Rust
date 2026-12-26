@@ -19,7 +19,7 @@ pub(crate) use helix_radar::StickyBombInitPosition;
 mod instant_build_completion;
 mod move_ambient_audio;
 mod production_eva;
-mod rebuild_dozer;
+pub(super) mod rebuild_dozer;
 mod saboteur_car_bomb;
 
 mod scripts_camera;

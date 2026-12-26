@@ -902,7 +902,7 @@ impl GameLogic {
 }
 
 impl GameLogic {
-    pub(super) fn sweep_locomotor_step(
+    pub(in crate::game_logic) fn sweep_locomotor_step(
         &mut self,
         id: ObjectId,
         mut to: Vec3,

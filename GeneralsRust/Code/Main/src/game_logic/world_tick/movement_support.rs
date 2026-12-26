@@ -233,6 +233,7 @@ impl GameLogic {
         let pose_frame = self.frame;
         let enhanced = self.motion_rules.enhanced();
         self.refresh_movement_routes(object_ids);
+        self.end_shifts();
         if enhanced && object_ids.iter().any(|id| self.objects.get(id).is_some_and(|o| {
             super::street_traffic::steering_role(o).is_some()
                 && (o.movement.target_position.is_some() || !o.movement.path.is_empty())
@@ -887,7 +888,8 @@ impl GameLogic {
                         }
                         // C++ maintainCurrentPosition: appearance, then one Z update.
                         let _ = obj;
-                        if !self.maintain_owned_locomotor_appearance_with_effects(
+                        if !self.work_the_site(id, dt, &mut travel_pass, effects)
+                            && !self.maintain_owned_locomotor_appearance_with_effects(
                             id, dt, pose_frame, &mut travel_pass, effects,
                         ) {
                             break 'unit;

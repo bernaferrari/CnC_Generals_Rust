@@ -286,7 +286,8 @@ impl GameLogic {
                         return Ok(());
                     };
                     if sub == DozerBuildSubTask::SelectBuildDockLocation {
-                        if let Some(destination) = action {
+                        // On the same way already: do not stop to look it up again.
+                        if let Some(destination) = action.filter(|&to| !self.bound_for_work(id, to)) {
                             if let Some(actor) = self.objects.get_mut(&id) {
                                 actor.set_actively_constructing(false);
                                 actor.last_command_source =
@@ -304,6 +305,7 @@ impl GameLogic {
                                 DozerBuildSubTask::MovingToBuildDockLocation;
                         }
                     }
+                    self.roll_up_to_work(id, action)?;
                     let arrived = self.objects.get(&id).is_some_and(|o| {
                         o.ai_state() == AIState::Idle
                             && o.dozer_tasks.build_sub_task

@@ -63,6 +63,9 @@ pub(crate) struct ElbowRoom {
     pub(super) gaps: Vec<Gap>,
     #[serde(default)]
     pub(super) dodges: BTreeMap<ObjectId, super::evasion::Dodge>,
+    /// Builders at work on a site.
+    #[serde(default)]
+    pub(super) shifts: BTreeMap<ObjectId, super::site_work::Shift>,
 }
 
 impl ElbowRoom {
@@ -133,7 +136,7 @@ impl GameLogic {
             let parked = o.ai_state() == AIState::Idle && !o.status.using_ability && o.movement.velocity.xz().length_squared() < 1.;
             (parked || bound.is_some()).then(|| Hull {
                 id: o.id, at: bound.unwrap_or(from), from, radius: o.geometry_info().bounding_circle_radius(),
-                fixed: shuffle.is_some_and(|s| s.to.is_some() || now < s.since + (450 << s.tries.min(6))) || !o.can_move(),
+                fixed: shuffle.is_some_and(|s| s.to.is_some() || now < s.since + (450 << s.tries.min(6))) || !o.can_move() || o.works_on().is_some(),
             })
         }).collect();
         let reach = 2. * hulls.iter().map(|h| h.radius).fold(0., f32::max) + 6.;

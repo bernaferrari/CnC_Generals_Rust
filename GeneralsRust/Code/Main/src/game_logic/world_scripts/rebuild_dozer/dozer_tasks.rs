@@ -4,7 +4,7 @@ use super::*;
 
 /// A builder may turn at the dock. Reserve the entire turning circle even
 /// when the blade happens to point away from the nearest wall on arrival.
-fn vehicle_overlaps_wall(
+pub(in crate::game_logic) fn vehicle_overlaps_wall(
     point: Vec3,
     vehicle: &crate::game_logic::HostGeometryInfo,
     center: Vec3,
