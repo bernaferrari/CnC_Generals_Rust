@@ -230,7 +230,12 @@ impl WorldContacts {
             // passive push would move the victim out of that interaction.
             (Walker(_) | Chassis, Chassis) if !separate_traffic(world, a, b) => {}
             (Chassis, Chassis) if a.allow_collide_force && b.allow_collide_force => {
-                self.split(a, b, separation(a, b, delta), 0.8);
+                // Accelerated columns can travel several units per tick.
+                // Allow a larger separation while both hulls are moving.
+                let rolling = world.fieldcraft.room.marching(a)
+                    && a.owner_player_id.is_some() && a.owner_player_id == b.owner_player_id
+                    && world.fieldcraft.room.marching(b);
+                self.split(a, b, separation(a, b, delta), if rolling { 1.8 } else { 0.8 });
             }
             (Walker(r), Walker(s)) => {
                 let overlap = r + s - delta.length();
@@ -241,7 +246,8 @@ impl WorldContacts {
                 }
             }
             (Walker(r), Chassis) => {
-                self.add(a, Hull::of(b).push_disc(-delta, r), 0.8);
+                let limit = if world.fieldcraft.room.marching(b) { 1.8 } else { 0.8 };
+                self.add(a, Hull::of(b).push_disc(-delta, r), limit);
             }
             (Walker(r), FixedStone(s)) => {
                 self.add(

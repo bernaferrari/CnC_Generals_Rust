@@ -427,3 +427,24 @@ fn overlap_advances_for_mobile_wreck_and_hidden_stunned_objects() {
         assert!(!object.physics_motion.landing_splat_done);
     }
 }
+
+#[test]
+fn own_troops_and_unmanned_vehicles_never_trigger_either_crush_path() {
+    for own in [true, false] {
+        let (mut w, victim) = world(true);
+        let driver = w.objects.get_mut(&CRUSHER).unwrap();
+        if own {
+            driver.owner_player_id = Some(1);
+        } else {
+            driver.status.disabled_unmanned = true;
+        }
+        w.set_fixture_object_position(CRUSHER, Vec3::new(-0.5, 0., 0.));
+        w.dispatch_host_collide_modules(victim, CRUSHER).unwrap();
+        w.set_fixture_object_position(CRUSHER, Vec3::new(2.2, 0., 0.));
+        // Even if a caller supplies stale diplomacy during a capture.
+        assert!(!w.apply_overlap_crush_check(CRUSHER, victim, false).unwrap());
+        let infantry = &w.objects[&victim];
+        assert_eq!(infantry.health.current, 100.);
+        assert!(!infantry.front_crushed && !infantry.back_crushed);
+    }
+}

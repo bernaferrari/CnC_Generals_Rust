@@ -414,7 +414,7 @@ impl super::super::GameLogic {
     /// C++ `SquishCollide::onCollide` (`SquishCollide.cpp:71-101`) — victim-owned
     /// collide module. Fires in the victim's own onCollide regardless of either
     /// object's speed: the only motion test is the crusher closing dot product.
-    /// No `crusherLevel > crushableLevel` comparison — crusherLevel > 0 suffices.
+    /// Vehicle hulls always use the level-based overlap path.
     fn dispatch_squish_collide_with_effects(
         &mut self,
         victim_id: ObjectId,
@@ -433,7 +433,6 @@ impl super::super::GameLogic {
             victim_h,
             has_hijacker,
             tnt_active,
-            crusher_level,
             crusher_pos,
             crusher_ori,
             crusher_vel,
@@ -447,7 +446,9 @@ impl super::super::GameLogic {
             let Some(crusher) = self.objects.get(&crusher_id) else {
                 return Ok(());
             };
-            if !victim.has_squish_collide {
+            if !victim.has_squish_collide || victim.is_kind_of(crate::game_logic::KindOf::Vehicle)
+                || !super::contact_policy::can_run_over(self, crusher, victim)
+            {
                 return Ok(());
             }
             let has_hijacker = template_has_hijacker_update(&victim.thing().template);
@@ -483,7 +484,6 @@ impl super::super::GameLogic {
                 victim_h,
                 has_hijacker,
                 tnt_active,
-                crusher.crusher_level,
                 crusher.get_position(),
                 crusher.get_orientation(),
                 crusher.movement.velocity,
@@ -494,12 +494,6 @@ impl super::super::GameLogic {
         };
         // SquishCollide.cpp:51-70 — hijacker/TNT goal-object skip.
         if should_skip_squish_for_goal_ability(victim_goal, crusher_id, has_hijacker, tnt_active) {
-            return Ok(());
-        }
-        // SquishCollide.cpp:73 — "order matters: we want to know if IT
-        // considers ME to be an ally": the crusher's own view of the victim,
-        // which differs from the reverse for undetected defectors.
-        if crusher_level == 0 || self.crush_relationship_is_allies(crusher_id, victim_id) {
             return Ok(());
         }
         // SquishCollide.cpp:96-104 — only squish while closing on the victim.

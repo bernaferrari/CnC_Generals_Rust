@@ -66,7 +66,7 @@ pub(super) fn free_flight(o: &Object) -> bool {
         && o.get_position().y > o.ground_height + 0.05
 }
 
-fn can_run_over(world: &GameLogic, a: &Object, b: &Object) -> bool {
+pub(super) fn can_run_over(world: &GameLogic, a: &Object, b: &Object) -> bool {
     use game_engine::common::game_common::Relationship;
     a.can_crush_or_squish(b, false) && world.object_relationship(a, b) != Relationship::Allies
 }
@@ -253,17 +253,20 @@ impl TravelRules {
                 return Response::Touch(ContactPhase::Approach);
             }
             if can_run_over(world, o, other) {
-                return Response::Touch(if other.has_squish_collide {
+                return Response::Touch(if other.has_squish_collide && !other.is_kind_of(KindOf::Vehicle) {
                     ContactPhase::Approach
                 } else {
                     ContactPhase::PastCenter
                 });
             }
         }
-        if world.motion_rules.enhanced() && shoulders_aside(o, other) {
+        if !self.fast && world.motion_rules.enhanced() && shoulders_aside(o, other) {
             return Response::Pass;
         }
-        if self.traffic(other) && separate_traffic(world, o, other) {
+        // A light chassis cannot drive through a parked heavy just
+        // because the heavy could crush it if their roles were reversed.
+        // At ordinary speeds the contact pass delivers the actual damage.
+        if self.traffic(other) && !can_run_over(world, o, other) {
             Response::Block
         } else {
             Response::Pass

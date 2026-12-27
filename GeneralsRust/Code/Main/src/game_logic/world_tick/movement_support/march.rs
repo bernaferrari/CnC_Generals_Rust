@@ -1130,6 +1130,7 @@ impl GameLogic {
                 .clamp_length_max(goal.dt * (obj.heft(self.motion_rules).0 * grip).max(speed * 2.5));
             let v = obj.movement.velocity.with_y(0.) + step;
             let v = if final_leg { v.clamp_length_max(pace) } else { v };
+            let v = travel_pass.crowd.rank_stride(obj, v, goal.dt);
             // Face down the lane, with small lateral corrections absorbed
             // by the suspension instead of steering left and right each tick.
             let facing = direction * 0.75 + v.normalize_or_zero() * 0.25;
