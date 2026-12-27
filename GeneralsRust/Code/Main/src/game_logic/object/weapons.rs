@@ -1358,6 +1358,12 @@ impl Object {
         self.which_turret_for_weapon_slot(slot) != TurretType::Invalid
     }
 
+    /// A hull on its way whose turret does the shooting. Whatever it fires at
+    /// in passing is no reason to give up the order.
+    pub(crate) fn fires_in_passing(&self) -> bool {
+        self.ai_state() == AIState::Moving && self.weapon_slot_has_turning_turret(self.active_weapon_slot)
+    }
+
     /// True when `slot` is controlled by a turret that can rotate to aim
     /// (C++ `AIStates.cpp:4998-5023`: `tur != TURRET_INVALID && getTurretTurnRate(tur) != 0`).
     /// The turret owns aiming; the hull must not snap-rotate toward the target.

@@ -4,6 +4,7 @@ use generals_sim::weapon::TurretType;
 #[derive(Clone, Copy)]
 enum WeaponShotRoute {
     Autonomous {
+        drives_on: bool,
         owned_rof: Option<[f32; 3]>,
         owned_bonuses: Option<[(f32, f32, f32, f32, f32); 3]>,
     },
@@ -310,6 +311,7 @@ impl Object {
     ) -> Option<u8> {
         let (slot, pending) = self.prepare_weapon_shot(
             WeaponShotRoute::Autonomous {
+                drives_on: false,
                 owned_rof: None,
                 owned_bonuses: None,
             },
@@ -490,9 +492,11 @@ impl Object {
         owned_bonuses: [(f32, f32, f32, f32, f32); 3],
         random: &game_engine::common::random_value::SessionRandom,
         projectile_team_id: Option<u32>,
+        drives_on: bool,
     ) -> Option<(u8, super::combat::PendingProjectile)> {
         self.prepare_weapon_shot_with_operation(
             WeaponShotRoute::Autonomous {
+                drives_on,
                 owned_rof: Some(owned_rof),
                 owned_bonuses: Some(owned_bonuses),
             },
@@ -562,6 +566,8 @@ impl Object {
         defer_post_fire_commit: bool,
     ) -> Option<(u8, super::combat::PendingProjectile)> {
         let autonomous = matches!(route, WeaponShotRoute::Autonomous { .. });
+        // Fired in passing by a hull under orders: it does not turn to attack.
+        let takes_up_attack = matches!(route, WeaponShotRoute::Autonomous { drives_on: false, .. });
         // C++ Weapon::fireWeapon(source, victim) vs fireWeapon(source, pos).
         let target_object = victim.object();
         let owned_rof = match &route {
@@ -759,7 +765,7 @@ impl Object {
                     self.ai_state(),
                     AIState::Patrolling | AIState::AttackMoving | AIState::Attacking
                 );
-                if autonomous && entered_attack {
+                if takes_up_attack && entered_attack {
                     self.set_ai_state(AIState::Attacking, logic_frame, audio);
                 }
                 {}
@@ -783,7 +789,7 @@ impl Object {
             self.ai_state(),
             AIState::Patrolling | AIState::AttackMoving | AIState::Attacking
         );
-        if autonomous && entered_attack {
+        if takes_up_attack && entered_attack {
             self.set_ai_state(AIState::Attacking, logic_frame, audio);
         }
         {}

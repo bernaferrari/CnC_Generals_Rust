@@ -56,6 +56,9 @@ const SCENES: &[Scene] = &[
     // Tanks sent straight through a crowd of enemy soldiers.
     Scene { name: "mow", squads: &[Squad(TANK, 4, [1000., 1080.]), Squad("-GLAInfantryRebel", 20, [1160., 1080.])],
         orders: &[Order(30, &[0], [1350., 1080.])], ticks: 900, gate: None },
+    // The same, but they are already shooting at each other.
+    Scene { name: "break", squads: &[Squad(TANK, 4, [1000., 1080.]), Squad("-GLAInfantryRebel", 20, [1110., 1080.])],
+        orders: &[Order(110, &[0], [1350., 1080.])], ticks: 900, gate: None },
     Scene { name: "duel", squads: &[Squad(TANK, 1, [1040., 1080.]), Squad(TANK, 1, [1260., 1080.])],
         orders: &[Order(30, &[0], [1260., 1080.]), Order(30, &[1], [1040., 1080.])], ticks: 900, gate: Some(Gate(1150., 1080., 30.)) },
 ];

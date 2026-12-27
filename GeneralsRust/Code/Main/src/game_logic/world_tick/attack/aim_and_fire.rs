@@ -35,7 +35,7 @@ impl GameLogic {
             if let Some(u) = self.objects.get_mut(&unit_id) {
                 u.set_status_aiming_weapon(true);
                 u.set_status_attacking(true);
-                entered_attack = !matches!(
+                entered_attack = !(self.motion_rules.enhanced() && u.fires_in_passing()) && !matches!(
                     u.ai_state(),
                     AIState::Patrolling | AIState::AttackMoving | AIState::Attacking
                 );
@@ -230,8 +230,7 @@ impl GameLogic {
         unit.set_status_attacking(true);
         // A turret firing at what it passes is no change of orders. Were the
         // hull to count as attacking, it would stop for the first target.
-        let drives_on = enhanced && unit.ai_state() == AIState::Moving
-            && unit.weapon_slot_has_turning_turret(unit.active_weapon_slot);
+        let drives_on = enhanced && unit.fires_in_passing();
         if !drives_on && !matches!(
             unit.ai_state(),
             AIState::Patrolling | AIState::AttackMoving | AIState::Attacking
@@ -367,8 +366,7 @@ impl GameLogic {
                 &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
             // Enhanced: a hull under orders drives on while its turret fires.
-            let under_way = self.motion_rules.enhanced() && u.ai_state() == AIState::Moving
-                && !u.movement.path.is_empty() && u.weapon_slot_has_turning_turret(u.active_weapon_slot);
+            let under_way = self.motion_rules.enhanced() && u.fires_in_passing();
             let entered_attack = !under_way && !matches!(
                 u.ai_state(),
                 AIState::Patrolling | AIState::AttackMoving | AIState::Attacking
@@ -391,10 +389,12 @@ impl GameLogic {
         }) else {
             return Ok(AttackFireResult::Failure);
         };
+        let enhanced = self.motion_rules.enhanced();
         let prepared = {
             let Some(u) = self.objects.get_mut(&unit_id) else {
                 return Ok(AttackFireResult::Failure);
             };
+            let drives_on = enhanced && u.fires_in_passing();
             u.prepare_autonomous_weapon_shot_with_operation_and_solo_set(
                 victim_id,
                 current_time,
@@ -413,6 +413,7 @@ impl GameLogic {
                 bonuses,
                 &self.logic_random,
                 projectile_team_id,
+                drives_on,
             )
         };
 
