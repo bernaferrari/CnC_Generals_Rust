@@ -84,6 +84,9 @@ impl AiPlayerQueueSnapshot {
                     "duplicate AI queue player row".into(),
                 ));
             }
+            if !owner.queue.general.valid_continuation() {
+                return Err(SaveLoadError::Corrupted(format!("invalid AI field orders for {id}")));
+            }
             if !finite_player_row(&owner.queue) {
                 return Err(SaveLoadError::Corrupted(
                     "non-finite AI queue scalar".into(),

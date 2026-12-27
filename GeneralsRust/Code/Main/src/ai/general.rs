@@ -102,14 +102,16 @@ pub(super) fn fighter(army: &[Fighter], id: ObjectId) -> Option<&Fighter> {
 }
 
 impl Fighter {
-    /// Scouting and capturing a drop both need a unit that can leave on foot or by road.
-    pub(super) fn can_depart(&self, world: &GameLogic) -> bool {
-        self.free && !self.flies && world.host_object(self.id).is_some_and(|o| {
-            (o.is_kind_of(KindOf::Infantry) || o.is_kind_of(KindOf::Vehicle))
-                && !o.forbid_player_commands && o.can_move()
-                && !o.is_parachuting() && !o.is_rappelling() && !o.is_significantly_above_terrain()
-        })
-    }
+    pub(super) fn can_depart(&self) -> bool { self.free && !self.flies }
+}
+
+/// Check availability once per muster. The same ground troops must be able to
+/// leave whether the destination is a rally point, a crate or the enemy base.
+fn can_take_orders(o: &Object) -> bool {
+    !o.forbid_player_commands && o.can_move() && !o.is_contained()
+        && (o.is_kind_of(KindOf::Aircraft)
+            || ((o.is_kind_of(KindOf::Infantry) || o.is_kind_of(KindOf::Vehicle))
+                && !o.is_parachuting() && !o.is_rappelling() && !o.is_significantly_above_terrain()))
 }
 
 /// What he is worth in a fight: his price, by how much of him is left.
@@ -136,6 +138,18 @@ fn value(o: &Object) -> f32 {
 pub(super) fn flat(a: Vec3, b: Vec3) -> f32 { Vec2::new(a.x - b.x, a.z - b.z).length() }
 
 impl General {
+    /// Remembered sightings may outlive the object. Check the data used by
+    /// targeting and the strategy table without consulting hidden enemies.
+    pub(crate) fn valid_continuation(&self) -> bool {
+        let strength = |v: f32| v.is_finite() && v >= 0.;
+        strength(self.feared) && self.strategy.seen.iter().copied().all(strength)
+            && self.sightings.values().all(|s| s.arm < super::strategy::ARMS
+                && s.at.is_finite() && strength(s.power) && strength(s.value))
+            && self.scout.is_none_or(|(id, to)| to.is_finite() && !self.party.has(id))
+            && !matches!(self.plan, Plan::March { to, .. } if !to.is_finite())
+            && self.party.valid(&self.force)
+    }
+
     #[cfg(test)]
     pub(super) fn force(&self) -> &BTreeSet<ObjectId> { &self.force }
 
@@ -208,8 +222,13 @@ impl AIPlayer {
     pub(super) fn lead_free_army(&mut self, world: &mut GameLogic) {
         // Players take turns, so their reviews never land on the same frame.
         if world.frame % REVIEW != self.player_id * 7 % REVIEW { return; }
-        self.take_command(world);
-        let mut army = self.muster(world);
+        // The ready-team fallback commands observed members directly, even
+        // when a group has no team instance yet. Reserve them by identity.
+        let committed: BTreeSet<_> = self.team_queue.iter().chain(&self.team_ready_queue)
+            .flat_map(|team| &team.work_orders)
+            .flat_map(|order| order.observed_unit_ids.iter().copied()).collect();
+        self.take_command(world, &committed);
+        let mut army = self.muster(world, &committed);
         let homes = self.look_around(world);
         let mut skill = skill(self.difficulty);
         if world.motion_rules.enhanced() {
@@ -227,10 +246,16 @@ impl AIPlayer {
         self.general.feared = (self.general.feared * 0.996).max(seen);
         let ours: f32 = army.iter().map(|f| f.power).sum();
         self.general.outgunned = world.motion_rules.enhanced() && self.general.feared > 1.2 * ours + 1_000.;
-        self.general.force.retain(|id| fighter(&army, *id).is_some());
-        self.general.halted.retain(|id| fighter(&army, *id).is_some());
+        self.general.force.retain(|id| fighter(&army, *id).is_some_and(Fighter::can_depart));
+        self.general.halted.retain(|id| self.general.force.contains(id));
         self.general.posted.retain(|id| fighter(&army, *id).is_some_and(|f| f.free));
-        if !self.enemy_player_id.is_some_and(|enemy| self.may_keep_enemy(world, enemy)) { return; }
+        // Enemy selection is a live query, not a saved pointer. A restored
+        // army must be able to resume even on maps without supply scripts.
+        if !self.enemy_player_id.is_some_and(|enemy| self.may_keep_enemy(world, enemy)) {
+            self.update_enemy_assessment(world, 0.);
+        }
+        self.recall_finished_party(world, &mut army);
+        if self.enemy_player_id.is_none() { return; }
         // Reserve defenders before assigning fresh scouts, crate escorts or waves.
         // The muster still describes the start of this review after an order.
         self.defend(world, &mut army, &homes);
@@ -242,13 +267,13 @@ impl AIPlayer {
     }
 
     /// Men of finished scripted teams join the free army.
-    fn take_command(&mut self, world: &mut GameLogic) {
+    fn take_command(&mut self, world: &mut GameLogic, committed: &BTreeSet<ObjectId>) {
         let raising: Vec<_> = self.team_queue.iter().chain(&self.team_ready_queue).filter_map(|team| team.team_id).collect();
         let mut recruits: Vec<_> = world.host_objects().registered()
-            .filter(|(_, o)| world.object_owned_by_player(o, self.player_id) && o.is_alive() && o.is_mobile() && !o.is_contained()
+            .filter(|(_, o)| world.object_owned_by_player(o, self.player_id) && can_take_orders(o)
                 && !o.is_kind_of(KindOf::Projectile) && (o.can_attack() || o.weapon.is_some())
                 && !Self::has_other_duties(|kind| o.is_kind_of(kind)) && !Self::source_is_default_team(world, o)
-                && o.team_instance_id.is_none_or(|team| !raising.contains(&team)))
+                && !committed.contains(&o.id) && o.team_instance_id.is_none_or(|team| !raising.contains(&team)))
             .map(|(&id, o)| (id, o.ai_state() == AIState::Attacking)).collect();
         if recruits.is_empty() { return; }
         recruits.sort_unstable();
@@ -261,7 +286,7 @@ impl AIPlayer {
     }
 
     /// Everybody of ours who fights, oldest first.
-    fn muster(&self, world: &GameLogic) -> Vec<Fighter> {
+    fn muster(&self, world: &GameLogic, committed: &BTreeSet<ObjectId>) -> Vec<Fighter> {
         let mut army: Vec<_> = world.host_objects().registered()
             .filter(|(_, o)| world.object_owned_by_player(o, self.player_id) && o.is_alive() && o.is_mobile()
                 && !o.is_contained() && !o.is_kind_of(KindOf::Projectile) && (o.can_attack() || o.weapon.is_some())
@@ -271,7 +296,7 @@ impl AIPlayer {
                 cost: o.thing().template.build_cost.supplies,
                 idle: o.ai_state() == AIState::Idle,
                 fighting: matches!(o.ai_state(), AIState::Attacking | AIState::AttackingGround),
-                free: Self::source_is_default_team(world, o),
+                free: !committed.contains(&id) && Self::source_is_default_team(world, o) && can_take_orders(o),
                 flies: o.is_kind_of(KindOf::Aircraft),
                 armed: !o.is_out_of_ammo(),
             }).collect();
@@ -339,6 +364,11 @@ impl AIPlayer {
         self.activity_count = self.activity_count.saturating_add(1);
     }
 
+    pub(super) fn rally_reserves(&mut self, world: &mut GameLogic, units: &[ObjectId], area: Vec3) {
+        self.general.posted.extend(units.iter().copied());
+        self.order_attack_move(world, units, area);
+    }
+
     pub(super) fn order_move(&mut self, world: &mut GameLogic, units: &[ObjectId], to: Vec3) {
         if units.is_empty() { return; }
         let player = self.player_id;
@@ -360,7 +390,7 @@ impl AIPlayer {
         let mut reserves = Vec::new();
         for (i, f) in army.iter_mut().enumerate() {
             if self.general.marches_on(f.id) || self.general.scouts(f.id)
-                || self.general.party.has(f.id) || !f.can_depart(world)
+                || self.general.party.has(f.id) || !f.can_depart()
             {
                 continue;
             }
@@ -412,7 +442,7 @@ impl AIPlayer {
             Plan::Gather => {
                 // Whoever mills about at home counts, unless he is defending it.
                 let at_home = |f: &Fighter| flat(f.at, area) < 350. || flat(f.at, self.base_center) < 400.;
-                let waiting: Vec<_> = army.iter().filter(|f| f.free && !f.flies
+                let waiting: Vec<_> = army.iter().filter(|f| f.can_depart()
                     && self.general.scout.is_none_or(|s| s.0 != f.id)
                     && (f.idle || (at_home(f) && !(f.fighting && self.general.in_sight(f.at, FIGHT, now).0 > 0.))))
                     .copied().collect();
@@ -438,8 +468,7 @@ impl AIPlayer {
                 let late: Vec<_> = reserve.iter()
                     .filter(|f| flat(f.at, area) > 200. && !self.general.posted.contains(&f.id))
                     .map(|f| f.id).take(12).collect();
-                self.general.posted.extend(late.iter().copied());
-                self.order_attack_move(world, &late, area);
+                self.rally_reserves(world, &late, area);
             }
             Plan::March { to, target, since } => {
                 if force.len() < 3 { return self.disband(); }
@@ -450,7 +479,7 @@ impl AIPlayer {
                 let middle = ways[ways.len() / 2];
                 // Those raised since then follow as soon as they are a full wave,
                 // or a handful out there would keep a whole army at home.
-                let since_raised: Vec<_> = army.iter().filter(|f| f.free && f.idle && !f.flies && !self.general.force.contains(&f.id)
+                let since_raised: Vec<_> = army.iter().filter(|f| f.can_depart() && f.idle && !self.general.force.contains(&f.id)
                     && self.general.scout.is_none_or(|s| s.0 != f.id)
                     && (flat(f.at, area) < 350. || flat(f.at, self.base_center) < 400.)).map(|f| f.id).collect();
                 if since_raised.len() >= skill.last_wave + HOME_GUARD {
@@ -521,7 +550,7 @@ impl AIPlayer {
     fn send_scout(&mut self, world: &mut GameLogic, army: &[Fighter]) {
         let now = world.frame;
         if let Some((id, to)) = self.general.scout {
-            match fighter(army, id) {
+            match fighter(army, id).filter(|f| f.can_depart()) {
                 None => {
                     self.general.scout = None;
                     self.general.next_scout = now + 75 * 30;
@@ -544,7 +573,7 @@ impl AIPlayer {
         }
         let known = self.general.sightings.values().any(|s| s.stands && now < s.seen + 120 * 30);
         if known || now < self.general.next_scout.max(40 * 30) { return; }
-        let pick = army.iter().filter(|f| f.idle && !self.general.force.contains(&f.id) && f.can_depart(world))
+        let pick = army.iter().filter(|f| f.idle && !self.general.force.contains(&f.id) && f.can_depart())
             .max_by(|a, b| (a.speed / a.cost.max(100) as f32).total_cmp(&(b.speed / b.cost.max(100) as f32)).then(b.id.cmp(&a.id)));
         let Some(scout) = pick else { return };
         let to = self.scouting_spot(world);
@@ -560,7 +589,13 @@ impl AIPlayer {
         let now = world.frame;
         if now < 10 * 60 * 30 || now / EVERY == now.saturating_sub(REVIEW) / EVERY
             || self.general.sightings.values().any(|s| s.stands || s.power > 0.) { return; }
-        let idle: Vec<_> = army.iter().filter(|f| f.idle && f.free && !f.flies && self.general.scout.is_none_or(|s| s.0 != f.id)).collect();
+        // The muster predates this review's march and rally orders. A sweep
+        // must leave those assignments (including halted front runners) alone.
+        let idle: Vec<_> = army.iter().filter(|f| f.idle && f.can_depart()
+            && !self.general.scouts(f.id) && !self.general.marches_on(f.id)
+            && (!self.general.posted.contains(&f.id) || world.host_object(f.id).is_some_and(|o| {
+                o.ai_state() == AIState::Idle && !o.waiting_for_path
+            }))).collect();
         if idle.len() <= HOME_GUARD { return; }
         // Places not in sight already, as an even net over the whole map.
         let view = AiWorldView::new(world);
@@ -574,10 +609,11 @@ impl AIPlayer {
         if net.is_empty() { return; }
         let pairs: Vec<Vec<ObjectId>> = idle[..idle.len() - HOME_GUARD].chunks(2).take(8).map(|two| two.iter().map(|f| f.id).collect()).collect();
         for pair in pairs {
-            // A stride with no common factor visits all of them in turn.
+            // 61 is prime and exceeds the full 7 by 7 grid. A stride of 11
+            // visited only one cell when eleven unseen destinations remained.
             self.general.combed = self.general.combed.wrapping_add(1);
-            let to = net[self.general.combed as usize * 11 % net.len()];
-            for id in &pair { self.general.force.remove(id); self.general.posted.remove(id); }
+            let to = net[(self.general.combed as usize % net.len()) * 61 % net.len()];
+            for id in &pair { self.general.posted.remove(id); }
             self.order_attack_move(world, &pair, to);
         }
     }

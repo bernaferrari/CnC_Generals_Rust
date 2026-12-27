@@ -441,3 +441,102 @@ fn an_easy_opponent_leaves_the_crate_to_the_player() {
     let (mut world, mut ai) = crate_nearby(AIDifficulty::Easy);
     assert_eq!(sent(&mut world, &mut ai), 0);
 }
+
+#[test]
+fn a_restored_drop_party_reacquires_its_opponent_and_leaves_the_empty_site() {
+    use crate::save_load::SnapshotBuilder;
+
+    let (mut source, mut ai) = crate_nearby(AIDifficulty::Hard);
+    ai.base_center = Vec3::new(60., 0., 60.);
+    ai.base_radius = 120.;
+    assert_eq!(sent(&mut source, &mut ai), 4);
+    let mut party: Vec<_> = source.host_objects().registered_values()
+        .filter(|o| ai.general.party.has(o.id)).map(|o| o.id).collect();
+    party.sort_unstable();
+    source.ai_manager.ai_players.insert(AI, ai);
+
+    let builder = SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let bytes = generals_save::named::encode(&snapshot).unwrap();
+    let snapshot = generals_save::named::decode_exact(&bytes).unwrap();
+    let (mut loaded, _) = world(0);
+    builder.restore_from_snapshot(&snapshot, &mut loaded).unwrap();
+    assert_eq!(loaded.air_drops, source.air_drops);
+    let mut resumed = loaded.ai_manager.ai_players.remove(&AI).unwrap();
+    assert_eq!(resumed.enemy_player_id, None);
+    assert!(party.iter().all(|&id| resumed.general.party.has(id)));
+
+    // The unavailable member cannot defend or contribute to a capture.
+    loaded.host_object_mut(party[0]).unwrap().status.disabled_emp = true;
+    assert_eq!(sent(&mut loaded, &mut resumed), 3);
+    assert_eq!(resumed.enemy_player_id, Some(ENEMY));
+    assert!(!resumed.general.party.has(party[0]));
+    assert!(party[1..].iter().all(|&id| resumed.general.party.has(id)));
+
+    // The surviving escorts should get one group order back to the rally area.
+    let before = resumed.activity_count;
+    loaded.air_drops.live = None;
+    assert_eq!(sent(&mut loaded, &mut resumed), 0);
+    assert_eq!(resumed.activity_count, before + 1);
+    assert!(source.air_drops.live.is_some());
+    assert!(source.ai_manager.ai_players[&AI].general.party.has(party[0]));
+}
+
+#[test]
+fn disabled_units_cannot_launch_or_pad_a_wave() {
+    let (mut world, _) = world(0);
+    let home = Vec3::new(60., 0., 60.);
+    let men = riflemen(&mut world, AI, 12, home);
+    world.host_object_mut(men[0]).unwrap().status.disabled_emp = true;
+    let mut ai = opponent(&world);
+    ai.base_center = home;
+    ai.base_radius = 120.;
+    on_his_turn(&mut world, 0);
+    ai.lead_free_army(&mut world);
+    assert!(ai.general.force().is_empty());
+    world.host_object_mut(men[0]).unwrap().status.disabled_emp = false;
+    on_his_turn(&mut world, 1);
+    ai.lead_free_army(&mut world);
+    assert_eq!(ai.general.force().len(), 8);
+}
+
+#[test]
+fn a_search_review_cannot_split_the_wave_it_just_sent() {
+    let (mut world, _) = world(0);
+    let home = Vec3::new(60., 0., 60.);
+    let mut ai = opponent(&world);
+    ai.base_center = home;
+    ai.base_radius = 120.;
+    world.world_services.shroud().lock().unwrap().init_shroud_grid(640., 640.);
+    // Assemble within rally range. Otherwise the guard can legitimately
+    // receive a second group move, independent of the search pass.
+    let at = ai.assembly_area(&world);
+    let men = riflemen(&mut world, AI, 13, at);
+    world.frame = 10 * 60 * 30 + AI * 7;
+    ai.lead_free_army(&mut world);
+    assert_eq!(ai.general.force().len(), 8);
+    assert_eq!(men.iter().filter(|&&id| ai.general.scouts(id)).count(), 1);
+    assert_eq!(ai.activity_count, 1, "one march, no competing search orders");
+    let guard = men.iter().filter(|id| !ai.general.scouts(**id) && !ai.general.marches_on(**id));
+    assert_eq!(guard.filter(|id| world.host_object(**id).unwrap().ai_state() == AIState::Idle).count(), 4);
+}
+
+#[test]
+fn a_ready_team_keeps_its_escort_out_of_the_drop_party_until_released() {
+    let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
+    let escort: Vec<_> = world.host_objects().registered_values()
+        .filter(|o| o.is_kind_of(KindOf::Infantry) && o.get_position().x >= 105.)
+        .map(|o| o.id).collect();
+    assert_eq!(escort.len(), 3);
+    let mut order = AIWorkOrder::new("ChestRifle".into(), 3, 100);
+    order.num_completed = 3;
+    order.observed_unit_ids = escort.clone();
+    ai.team_ready_queue.push_back(AITeamQueue::new("Escort".into(), vec![order], false, 0));
+    assert_eq!(sent(&mut world, &mut ai), 2);
+    assert!(escort.iter().all(|&id| !ai.general.party.has(id)
+        && world.host_object(id).unwrap().ai_state() == AIState::Idle));
+    ai.team_ready_queue.clear();
+    world.air_drops.live.as_mut().unwrap().lands += 30;
+    assert!(sent(&mut world, &mut ai) >= 2);
+    assert!(escort.iter().any(|&id| ai.general.party.has(id)));
+}

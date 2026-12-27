@@ -16,21 +16,41 @@ pub(super) struct DropParty {
 }
 
 impl DropParty {
+    pub(super) fn valid(&self, force: &BTreeSet<ObjectId>) -> bool {
+        self.men.len() <= MOST && (self.settled.is_some() || self.men.is_empty())
+            && self.men.is_disjoint(force)
+    }
+
     pub(super) fn has(&self, id: ObjectId) -> bool { self.men.contains(&id) }
 }
 
 impl AIPlayer {
+    /// Abandon an expired route before issuing new orders. Otherwise an escort
+    /// already on the march keeps chasing the empty landing site for minutes.
+    pub(super) fn recall_finished_party(&mut self, world: &mut GameLogic, army: &mut [Fighter]) {
+        let Some(lands) = self.general.party.settled else { return };
+        if world.air_drops.live.as_ref().is_some_and(|d| d.lands == lands) { return; }
+        let mut returning = Vec::new();
+        for f in army.iter_mut().filter(|f| self.general.party.has(f.id)) {
+            if f.can_depart() && !f.fighting {
+                returning.push(f.id);
+                f.free = false;
+            }
+        }
+        self.dismiss_party();
+        self.general.party.settled = None;
+        if !returning.is_empty() {
+            let area = self.assembly_area(world);
+            self.rally_reserves(world, &returning, area);
+        }
+    }
+
     /// Takes the men for the crate out of the army, so nobody else commands them.
     pub(super) fn contest_drop(&mut self, world: &mut GameLogic, army: &mut Vec<Fighter>, skill: &Skill) {
         let live = world.air_drops.live.as_ref().map(|d| (d.site, d.lands, matches!(d.stage, Stage::Landed { .. })));
         let now = world.frame;
-        let Some((site, lands, landed)) = live else {
-            self.dismiss_party();
-            self.general.party.settled = None;
-            return;
-        };
+        let Some((site, lands, landed)) = live else { return };
         if self.general.party.settled != Some(lands) {
-            self.dismiss_party();
             self.gather_party(world, army, skill, site, lands);
             if !self.general.party.men.is_empty() {
                 army.retain(|f| !self.general.party.has(f.id));
@@ -41,7 +61,7 @@ impl AIPlayer {
         }
         let mut party = Vec::with_capacity(self.general.party.men.len());
         self.general.party.men.retain(|&id| {
-            let Some(f) = fighter(army, id).filter(|f| f.free) else { return false };
+            let Some(f) = fighter(army, id).filter(|f| f.can_depart()) else { return false };
             party.push(*f);
             true
         });
@@ -59,7 +79,7 @@ impl AIPlayer {
         }
         // Inside the circle, and back into it after a chase.
         let radius = if landed { 0.6 * CIRCLE } else { 1.5 * CIRCLE };
-        let astray: Vec<_> = party.iter().filter(|f| f.idle && flat(f.at, site) > radius && f.can_depart(world))
+        let astray: Vec<_> = party.iter().filter(|f| f.idle && flat(f.at, site) > radius)
             .map(|f| f.id).collect();
         self.order_attack_move(world, &astray, site);
     }
@@ -76,7 +96,7 @@ impl AIPlayer {
         let mut available = 0;
         let mut waiting: Vec<(f32, &Fighter)> = Vec::with_capacity(MOST);
         for f in army {
-            if f.fighting || f.power <= 0. || f.speed <= 1. || self.general.scouts(f.id) || !f.can_depart(world) {
+            if f.fighting || f.power <= 0. || f.speed <= 1. || self.general.scouts(f.id) || !f.can_depart() {
                 continue;
             }
             let distance = flat(f.at, site);
