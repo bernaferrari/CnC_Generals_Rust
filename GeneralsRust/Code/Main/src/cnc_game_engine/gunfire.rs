@@ -269,7 +269,7 @@ impl GunfireTracker {
             let back = o.get_transform_matrix().x_axis.truncate() * (-0.35 * size);
             let deck = (row.position + back + glam::Vec3::Y * (0.65 * shape.height.clamp(4., 20.))).xzy();
             self.hulls.push(SmokingHull {
-                at: deck, velocity: o.movement.velocity.xzy(), size, column: 0.,
+                at: deck, velocity: row.velocity.xzy(), size, column: 0.,
                 loss: (1. - row.health_current / (HURT * row.health_max)).clamp(0., 1.),
                 seed: row.id.0.wrapping_mul(0x9E37_79B9),
             });

@@ -596,6 +596,7 @@ fn surface_contact(
     is_aircraft: bool,
     is_structure: bool,
     model_condition_bits: u128,
+    velocity: glam::Vec3,
 ) -> Option<SurfaceContact> {
     if is_aircraft
         || is_structure
@@ -607,8 +608,8 @@ fn surface_contact(
                 & ((1u128 << aflame_model_bit()) | (1u128 << smoldering_model_bit()))
                 != 0
         }
-        || obj.movement.velocity.x != 0.
-        || obj.movement.velocity.z != 0.
+        || velocity.x != 0.
+        || velocity.z != 0.
     {
         SurfaceContact::at(logic, obj.get_position(), SurfaceContact::ride_height(obj))
     } else {
@@ -1016,9 +1017,10 @@ impl<'a> Projection<'a> {
             computed_position,
             enhanced && is_infantry,
         );
+        let world_velocity = obj.physical_velocity();
         #[cfg(feature = "game_client")]
         let computed_surface_contact =
-            surface_contact(logic, obj, is_aircraft, is_structure, model_condition_bits);
+            surface_contact(logic, obj, is_aircraft, is_structure, model_condition_bits, world_velocity);
         let ocl_timer_seconds = if facts.supply_drop_zone {
             logic
                 .supply_drop_zones()
@@ -1178,7 +1180,7 @@ impl<'a> Projection<'a> {
                 => old.orientation.to_bits() == computed_orientation.to_bits(),
             health_current: auth_health,
             model_condition_bits: model_condition_bits,
-            velocity: obj.physical_velocity(),
+            velocity: world_velocity,
             moving: moving,
             attacking: obj.attacking_for_draw(braced),
             is_firing_weapon: obj.status.is_firing_weapon,

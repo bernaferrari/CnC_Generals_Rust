@@ -359,7 +359,8 @@ impl super::Object {
         let p = self.get_position();
         let grip = map.contact_grip(p.x, p.z, self.geometry_info().bounding_circle_radius());
         let dir = self.unit_direction_vector_2d();
-        let v = Vec2::new(self.movement.velocity.x, self.movement.velocity.z);
+        let velocity = self.physical_velocity();
+        let v = Vec2::new(velocity.x, velocity.z);
         let side = Vec2::new(-dir.y, dir.x);
         let lateral = v.dot(side);
         let slide = (lateral.abs() - SLIP_ONSET * grip).max(0.);

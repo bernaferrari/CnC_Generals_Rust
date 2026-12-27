@@ -36,7 +36,8 @@ fn contacts(obj: &crate::game_logic::Object, slip: Vec2, load: f32, sources: &mu
     let side = Vec2::new(-dir.y, dir.x) * (half_width * 0.75);
     // Material leaves the trailing half of the patch.
     let rear = dir * (-half_length * 0.35);
-    let velocity = Vec2::new(obj.movement.velocity.x, obj.movement.velocity.z);
+    let world_velocity = obj.physical_velocity();
+    let velocity = Vec2::new(world_velocity.x, world_velocity.z);
     let single = obj.loco_appearance == crate::game_logic::LocomotorAppearance::Motorcycle;
     let offsets: &[(Vec2, u32)] = if single { &[(Vec2::ZERO, 0)] } else { &[(side, 0), (-side, 1)] };
     sources.extend(offsets
@@ -79,6 +80,22 @@ mod tests {
 
     fn map(material: Material) -> GroundSurface {
         GroundSurface::new(16, 0, vec![material as u8; 256].into())
+    }
+
+    #[test]
+    fn a_shock_and_a_motor_at_equal_speed_throw_the_same_spray() {
+        let mud = map(Material::Mud);
+        let mut vehicle = slider(LocomotorAppearance::Treads, Vec3::Z * 15., false);
+        let scrub = |vehicle: &Object| vehicle.contact_scrub(MotionRules::Enhanced, Some(&mud)).unwrap();
+        let driven = scrub(&vehicle);
+        vehicle.shock.stun_frames = 4;
+        vehicle.movement.velocity = Vec3::Z * 0.5;
+        let (slip, load) = scrub(&vehicle);
+        assert_eq!((slip, load), driven);
+        let mut spray = Vec::new();
+        contacts(&vehicle, slip, load, &mut spray);
+        assert_eq!(spray.len(), 2);
+        assert!(spray.iter().all(|source| source.velocity == Vec2::Y * 15.));
     }
 
     #[test]
