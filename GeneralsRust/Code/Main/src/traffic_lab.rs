@@ -5,7 +5,7 @@
 //! drove through what, how much of the way was wasted, and the cost.
 //! `traffic_lab <scene> [picture.png]`; without a scene it lists them.
 //! `traffic_lab --check` checks every ordinary order, including reinforcements,
-//! against a single 20-second budget. The 1,200-unit load test is separate.
+//! against a single 20-second budget. Use --stress for the three mass crossings.
 
 use crate::command_executor::CommandExecutor;
 use crate::game_logic::{AIState, GameLogic, KindOf, ObjectId};
@@ -24,15 +24,22 @@ struct Order(u32, &'static [usize], [f32; 2]);
 struct Gate(f32, f32, f32);
 struct Scene { name: &'static str, squads: &'static [Squad], orders: &'static [Order], ticks: u32, gate: Option<Gate> }
 
+// Same map, simultaneous opposing orders and mix at three scales.
+const CROSSINGS: &[Scene] = &[
+    Scene { name: "thousand", squads: &[Squad(TANK, 210, [900., 900.]), Squad(TANK, 125, [1500., 1300.]), Squad(CAR, 250, [900., 1400.]), Squad(MAN, 415, [1300., 800.])],
+        orders: &[Order(30, &[0, 2, 3], [1450., 1250.]), Order(30, &[1], [950., 950.])], ticks: 900, gate: None },
+    Scene { name: "horde", squads: &[Squad(TANK, 250, [900., 900.]), Squad(TANK, 150, [1500., 1300.]), Squad(CAR, 300, [900., 1400.]), Squad(MAN, 500, [1300., 800.])],
+        orders: &[Order(30, &[0, 2, 3], [1450., 1250.]), Order(30, &[1], [950., 950.])], ticks: 900, gate: None },
+    Scene { name: "legion", squads: &[Squad(TANK, 420, [900., 900.]), Squad(TANK, 250, [1500., 1300.]), Squad(CAR, 500, [900., 1400.]), Squad(MAN, 830, [1300., 800.])],
+        orders: &[Order(30, &[0, 2, 3], [1450., 1250.]), Order(30, &[1], [950., 950.])], ticks: 900, gate: None },
+];
+
 const SCENES: &[Scene] = &[
     Scene { name: "one", squads: &[Squad(TANK, 1, [1000., 1000.])], orders: &[Order(30, &[0], [1300., 1140.])], ticks: 700, gate: None },
     Scene { name: "tanks", squads: &[Squad(TANK, 20, [1000., 1000.])], orders: &[Order(30, &[0], [1300., 1140.])], ticks: 1100, gate: None },
     Scene { name: "men", squads: &[Squad(MAN, 60, [1000., 1000.])], orders: &[Order(30, &[0], [1300., 1140.])], ticks: 1300, gate: None },
     Scene { name: "army", squads: &[Squad(TANK, 50, [1000., 1000.]), Squad(CAR, 30, [900., 1250.]), Squad(MAN, 60, [1150., 850.])],
         orders: &[Order(30, &[0, 1, 2], [1400., 1200.])], ticks: 1700, gate: None },
-    // Far more than a player ever leads: what the tick costs at that size.
-    Scene { name: "horde", squads: &[Squad(TANK, 250, [900., 900.]), Squad(TANK, 150, [1500., 1300.]), Squad(CAR, 300, [900., 1400.]), Squad(MAN, 500, [1300., 800.])],
-        orders: &[Order(30, &[0, 2, 3], [1450., 1250.]), Order(30, &[1], [950., 950.])], ticks: 900, gate: None },
     // A tank joins soldiers who already stand there, then five more do.
     Scene { name: "join", squads: &[Squad(MAN, 40, [1300., 1140.]), Squad(TANK, 1, [1100., 1000.]), Squad(TANK, 5, [1000., 1150.])],
         orders: &[Order(30, &[1], [1300., 1140.]), Order(330, &[2], [1300., 1140.])], ticks: 1300, gate: None },
@@ -69,9 +76,15 @@ fn sunk(a: (Vec2, f32, Vec2), b: (Vec2, f32, Vec2)) -> f32 {
 }
 
 pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
+    if name == "--stress" {
+        for scene in CROSSINGS {
+            println!("{}", measure(scene, None)?.0);
+        }
+        return Ok("Mass crossings complete.".into());
+    }
     if name == "--check" {
         let mut failed = Vec::new();
-        for scene in SCENES.iter().filter(|s| s.name != "horde") {
+        for scene in SCENES {
             let (report, passed) = measure(scene, None)?;
             println!("{report}");
             if !passed { failed.push(scene.name); }
@@ -82,8 +95,8 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
             Err(format!("Unsettled, late, missing or overlapping units in {}", failed.join(", ")))
         };
     }
-    let scene = SCENES.iter().find(|s| s.name == name)
-        .ok_or_else(|| SCENES.iter().map(|s| s.name).collect::<Vec<_>>().join(" "))?;
+    let scene = SCENES.iter().chain(CROSSINGS).find(|s| s.name == name)
+        .ok_or_else(|| SCENES.iter().chain(CROSSINGS).map(|s| s.name).collect::<Vec<_>>().join(" "))?;
     Ok(measure(scene, picture)?.0)
 }
 
@@ -130,6 +143,8 @@ fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), Strin
     })?;
     let tail = std::env::var("LAB_TAIL").is_ok();
     let watch: Option<u32> = std::env::var("LAB_WATCH").ok().and_then(|v| v.parse().ok());
+    let mut samples = Vec::with_capacity(scene.ticks as usize);
+    let mut orders_ms = 0.;
     let (mut cost, mut worst) = (0f64, 0f64);
     for tick in 0..scene.ticks {
         for Order(_, squads, to) in scene.orders.iter().filter(|o| o.0 == tick) {
@@ -143,6 +158,8 @@ fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), Strin
                 if outcome != crate::command_system::CommandResult::Success {
                     return Err(format!("move at tick {tick}: {outcome:?}"));
                 }
+                let elapsed = before.elapsed().as_secs_f64() * 1e3;
+                orders_ms += elapsed;
                 for actor in actors.iter_mut().filter(|a| squads.contains(&a.squad)) {
                     actor.goal = world.host_object(actor.id).and_then(|o| o.requested_destination).map(|p| p.xz());
                 }
@@ -152,7 +169,7 @@ fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), Strin
                         eprintln!("did not leave: {id:?} {:?} goal {:?} path {} waiting {} queue {} stuck {}", o.ai_state(), o.requested_destination, o.movement.path.len(), o.waiting_for_path, o.queue_for_path_frame, o.is_blocked_and_stuck);
                     }
                 } }
-                eprintln!("order for {} took {:.2} ms", group.len(), before.elapsed().as_secs_f64() * 1e3);
+                eprintln!("order for {} took {:.2} ms", group.len(), elapsed);
                 Ok(())
             })?;
         }
@@ -160,6 +177,7 @@ fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), Strin
         world.with_own_services_mut(GameLogic::update);
         world.settle_ground_units();
         let spent = before.elapsed().as_secs_f64() * 1e3;
+        samples.push(spent);
         cost += spent;
         worst = worst.max(spent);
         for a in &mut actors {
@@ -175,7 +193,14 @@ fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), Strin
             a.track.push((o.get_position().xz(), o.get_orientation(), o.ai_state() == AIState::Moving));
         }
     }
-    let report = score(scene, &actors, cost / f64::from(scene.ticks), worst);
+    let (report, passed) = score(scene, &actors, cost / f64::from(scene.ticks), worst);
+    let moving = actors.iter().filter(|a| a.track.last().is_some_and(|t| t.2)).count();
+    let at_twenty = scene.orders[0].0 as usize + 20 * 30 - 1;
+    let moving_at_twenty = actors.iter().filter(|a| a.track.get(at_twenty).is_some_and(|t| t.2)).count();
+    let late = samples.iter().rev().take(60).sum::<f64>() / 60.;
+    samples.sort_unstable_by(f64::total_cmp);
+    let p95 = samples[(samples.len() * 95).div_ceil(100) - 1];
+    let report = (format!("{report}, p95 {p95:.2}, last 60 {late:.2} | orders {orders_ms:.2} ms | moving {moving} (at 20s {moving_at_twenty})"), passed);
     if tail {
         for (squad, s) in scene.squads.iter().enumerate() {
             let of: Vec<_> = actors.iter().filter(|a| a.squad == squad).collect();
@@ -238,9 +263,12 @@ fn score(scene: &Scene, actors: &[Actor], cost: f64, worst: f64) -> (String, boo
     let mut clash = [0usize; 2];
     let mut rest = [0usize; 2];
     let mut turned = 0f32;
+    let mut sorted: Vec<_> = actors.iter().collect();
     for t in (0..ticks).step_by(3) {
-        for (i, a) in actors.iter().enumerate() {
-            for b in &actors[i + 1..] {
+        sorted.sort_unstable_by(|a, b| a.track[t].0.x.total_cmp(&b.track[t].0.x));
+        for (i, a) in sorted.iter().enumerate() {
+            for b in &sorted[i + 1..] {
+                if b.track[t].0.x - a.track[t].0.x > 50. { break; }
                 let (p, q) = (a.track[t], b.track[t]);
                 if (a.man && b.man) || p.0.distance_squared(q.0) > 2500. { continue; }
                 if sunk((p.0, p.1, a.half), (q.0, q.1, b.half)) > 1.5 {
