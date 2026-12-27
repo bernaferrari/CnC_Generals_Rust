@@ -537,6 +537,8 @@ pub(super) enum PoseSource {
     Model,
     Soldier(u32),
     Remains { body: u32, mesh: u32 },
+    /// Part of a building site, by its place in the list of its props.
+    Site { id: u32, prop: u32 },
 }
 
 /// Render item abstraction - equivalent to C++ SAGE RenderItem
@@ -696,6 +698,12 @@ pub struct RenderItem {
     pub casts_volume_shadow: bool,
     /// C++ `W3DVolumetricShadow::m_shadowLengthScale = tan(ShadowSizeX_deg)`.
     pub shadow_length_scale: f32,
+    /// Seen only by the sun: it stands in for something that is drawn in
+    /// pieces, whose own shape is known to the graphics card alone.
+    pub(super) shadow_only: bool,
+    /// How much of its height throws a shadow yet: walls under construction
+    /// block the sun as far up as they are built.
+    pub(super) shadow_rise: f32,
 }
 
 /// Signed C++ Drawable color to add to object-scene lighting.
@@ -772,6 +780,8 @@ impl RenderItem {
             house_color: [0.0; 4],
             casts_volume_shadow: false,
             shadow_length_scale: 0.0,
+            shadow_only: false,
+            shadow_rise: 1.,
         }
     }
 

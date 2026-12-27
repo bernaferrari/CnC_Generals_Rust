@@ -49,6 +49,13 @@ struct LayoutTip {
     help: String,
 }
 
+impl BuildPlans {
+    /// Laid out or handed back, and not given to a builder yet.
+    pub(in crate::cnc_game_engine) fn waiting(&self) -> impl Iterator<Item = (String, Vec3, f32)> + '_ {
+        self.staged.iter().map(|s| (s.building.template.clone(), s.position, s.building.facing))
+    }
+}
+
 fn layout_points(sites: &[Site]) -> Vec<(f32, f32)> {
     let Some(first) = sites.first() else {
         return Vec::new();

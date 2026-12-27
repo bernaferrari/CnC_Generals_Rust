@@ -770,8 +770,8 @@ pub struct RenderPipeline {
     reuse_collected_items: bool,
     /// Enhanced sinking-wreck clocks and air sites owned by this renderer.
     sinking_hulls: crate::presentation_frame::SinkingHulls,
-    /// Machine, people and working time of every building site.
-    crews: std::collections::HashMap<crate::game_logic::ObjectId, field_model::worksite::Crew>,
+    /// Every building site, until the last of it is gone.
+    sites: building_sites::Sites,
     debug_last_alive_objects: usize,
     pub(crate) debug_last_terrain_chunks: usize,
     pub(crate) debug_last_terrain_visible_chunks: usize,
@@ -977,6 +977,7 @@ pub(crate) use native_draw_world::NativeDrawWorld;
 pub(crate) use pipeline_collect::FailedModelResolutions;
 pub(crate) mod native_pose_loan;
 pub(crate) use installed_draw_pose::NativeCameraPoseUnavailable;
+mod building_sites;
 mod field_model;
 pub(super) use field_model::Replacement;
 mod forward_materials;

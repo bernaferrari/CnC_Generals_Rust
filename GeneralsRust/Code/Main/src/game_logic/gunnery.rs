@@ -8,6 +8,7 @@
 use generals_game_domain::math::PortableMath as _;
 use super::combat::PendingProjectile;
 use super::game_logic::world_combat::weapon_visual_capture::PendingWeaponVisualDispatchCapture as Capture;
+use super::hit_cause::Cause;
 use super::{GameLogic, KindOf, Object, ObjectId};
 use generals_sim::damage::DamageType;
 use generals_sim::material::Material;
@@ -195,6 +196,9 @@ pub(crate) struct Fall {
     pub at: Vec3,
     pub radius: f32,
     pub tick: u32,
+    /// What finished it, and from where.
+    pub cause: Cause,
+    pub from: Vec3,
 }
 
 /// A hit that cost a standing building health: the point, and what is left.
@@ -204,6 +208,9 @@ pub(crate) struct Knock {
     pub at: Vec3,
     pub tick: u32,
     pub left: f32,
+    pub cause: Cause,
+    /// Health it cost.
+    pub lost: f32,
 }
 
 /// Debris, smoke and the temporary infantry cover share one end point.
@@ -241,7 +248,11 @@ impl GameLogic {
             || o.is_kind_of(KindOf::BridgeTower) || o.thing().template.authored_structure_topple
             || o.status.sold || o.rebuild_hole.present || o.mine_data.is_some()
             || o.status.under_construction && o.construction_percent < 0.3 { return; }
-        let fall = Fall { id, at: o.get_position(), radius: o.geometry_info().bounding_circle_radius(), tick: now };
+        let last = self.knocks.iter().rfind(|k| k.id == id);
+        let fall = Fall {
+            id, at: o.get_position(), radius: o.geometry_info().bounding_circle_radius(), tick: now,
+            cause: last.map_or(Cause::Bullet, |k| k.cause), from: last.map_or(o.get_position(), |k| k.at),
+        };
         self.falls.push(fall);
         self.bury_crew(id);
         self.drop_masonry(id);

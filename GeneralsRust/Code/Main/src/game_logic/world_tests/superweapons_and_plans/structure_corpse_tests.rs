@@ -396,6 +396,8 @@ fn collapse_phase_ocls_emit_staged_building_debris() {
 fn retail_structure_damage_states_transition_models_gradually() {
     bind_test_world();
     let mut world = GameLogic::new();
+    // The meshes of the original. Enhanced wears its walls down instead.
+    world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     ensure_test_player_for_team(&mut world, Team::USA);
     world
         .admit_receiving_module_content(crate::fixture_content::retail_receiving_content())
@@ -462,6 +464,15 @@ fn retail_structure_damage_states_transition_models_gradually() {
         "CBHigh01_D",
         "healing back above the really-damaged threshold restores the DAMAGED mesh"
     );
+
+    // Enhanced never changes the whole model of a living building at once.
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    for share in [0.7, 0.4, 0.05, 0.6, 1.] {
+        let current = world.host_object(id).unwrap().health.current;
+        world.host_object_mut(id).unwrap().internal_change_health(maximum * share - current);
+        world.update();
+        assert_eq!(presented_model(&mut world, id), "CBHigh01", "at {share}");
+    }
 }
 
 /// Retail-backed end-to-end proof: the actual licensed `CivilianHighrise01`
@@ -1554,7 +1565,7 @@ fn enhanced_buildings_slump_away_from_the_blow_and_classic_sinks_straight_down()
         world.host_object_mut(id).unwrap().last_damage_source = Some(attacker);
         if !rules.enhanced() {
             let origin = world.host_object(id).unwrap().get_position();
-            world.note_section_damage(id, origin + Vec3::Z * 10., 100.);
+            world.note_section_damage(id, origin + Vec3::Z * 10., 100., crate::game_logic::hit_cause::Cause::Shell);
         }
         assert!(world.try_begin_structure_topple_instead_of_destroy(id));
         let mut fall = None;

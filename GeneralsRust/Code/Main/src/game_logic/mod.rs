@@ -192,6 +192,7 @@ mod shelter;
 pub(crate) mod rally_route;
 pub(crate) mod hazard_hum;
 pub(crate) mod gunnery;
+pub(crate) mod hit_cause;
 pub(crate) mod rocket;
 mod physical_consequences;
 pub(crate) mod crash_skid;

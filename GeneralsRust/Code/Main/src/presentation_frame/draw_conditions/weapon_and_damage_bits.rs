@@ -84,7 +84,7 @@ impl DrawConditionFacts {
             use generals_sim::object::body::apply_body_damage_model_bits;
             // C++ ActiveBody.cpp:1219: a building that is still going up is
             // short of health, not damaged.
-            let body = if self.under_construction && !self.destroyed {
+            let body = if (self.under_construction || self.whole) && !self.destroyed {
                 BodyDamageType::Pristine
             } else {
                 BodyDamageType::from_ordinal(self.body_damage_state)

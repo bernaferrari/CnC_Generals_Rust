@@ -256,6 +256,9 @@ impl Object {
             // reduce the visible sag without changing its combat profile.
             let damage = 1. - self.health.current / self.health.maximum.max(1.);
             let lean = ((damage - 0.35) / 0.65).clamp(0., 1.).powi(2) * 0.105;
+            // The slab it stands on tips with it. A tower may visibly lean, but
+            // the yard of a wide building must not dive into the ground.
+            let lean = lean.min(0.4 / self.geometry_info().bounding_circle_radius().max(1.));
             return [x * lean, z * lean];
         }
         self.structure_collapse_data

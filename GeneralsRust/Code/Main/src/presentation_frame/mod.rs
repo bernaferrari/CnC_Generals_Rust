@@ -15,6 +15,7 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 mod alive;
+pub(crate) mod building_life;
 mod shadow;
 pub(crate) use shadow::{ShadowSource, UnitShadow};
 mod apply;

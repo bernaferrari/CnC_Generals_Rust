@@ -4,6 +4,7 @@
 //! applies [`PhysicalProfile::strike`]; nothing here matches template names.
 //! Classic never reaches these paths: every entry point checks
 //! `motion_rules.enhanced()` first.
+use super::hit_cause::Cause;
 use super::{GameLogic, KindOf, Object, ObjectId, ScriptPresentationEffects};
 use glam::Vec3;
 
@@ -39,7 +40,7 @@ pub(crate) fn weakened_side(sections: &[f32; 4]) -> Option<[f32; 2]> {
 impl GameLogic {
     /// Enhanced: remember which side of a structure lost `lost` health to a
     /// hit arriving from `from`.
-    pub(crate) fn note_section_damage(&mut self, victim: ObjectId, from: Vec3, lost: f32) {
+    pub(crate) fn note_section_damage(&mut self, victim: ObjectId, from: Vec3, lost: f32, cause: Cause) {
         if !self.motion_rules.enhanced() || !(lost > 0.) || !from.is_finite() {
             return;
         }
@@ -53,8 +54,11 @@ impl GameLogic {
         let (now, info) = (self.frame, o.geometry_info());
         let (wide, left) = (info.bounding_circle_radius() * 0.8, o.health.current / o.health.maximum.max(1.));
         let out = from - center;
+        // Several hits of one tick count as the most violent of them.
+        let same = self.knocks.iter().find(|k| k.id == victim && k.tick == now);
         let knock = super::gunnery::Knock {
             id: victim, tick: now, left,
+            cause: same.map_or(cause, |k| k.cause.max(cause)), lost: lost + same.map_or(0., |k| k.lost),
             // Where the line from the shooter meets the wall, a little above the ground.
             at: center + out.with_y(0.).clamp_length_max(wide) + Vec3::Y * (out.y.clamp(0., 60.) * (wide / out.length().max(1.)).min(1.) + 4.),
         };
@@ -93,7 +97,7 @@ impl GameLogic {
         if self.airflow_clear(start, face, |id| id != victim) {
             self.landscape
                 .transport
-                .shed(face, normal * 3., material, 0.3 * breaks as f32);
+                .shed(face, normal * 3., material, if cause.throws() { 0.3 } else { 0.1 } * breaks as f32);
         }
     }
 

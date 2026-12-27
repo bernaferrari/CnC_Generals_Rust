@@ -1114,6 +1114,7 @@ impl UnitRenderInput {
             user_1: self.user_1,
             user_2: self.user_2,
             using_ability: self.using_ability,
+            whole: self.enhanced_models && self.is_structure && !self.destroyed,
             weapon_fire_status: WeaponFireStatus::from_ordinal(self.weapon_fire_status),
             world_is_night: self.world_is_night,
             world_is_snow: self.world_is_snow,

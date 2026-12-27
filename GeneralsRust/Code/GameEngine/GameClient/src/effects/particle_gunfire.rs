@@ -268,6 +268,29 @@ fn draw(round: &GunRound, view: Mat4, density: &FlashDensity, sample: &impl Fn(V
             out.puffs.push(puff(at, grown * (1. - 0.25 * i as f32), tint * (0.92 + 0.16 * r(64 + i)), alpha * (1. - u).powf(1.6), r(66 + i), u));
         }
     };
+    // A bullet knocks flakes off a wall, and now and then takes out a window.
+    // Flakes are all it takes: nothing here is bigger than a hand.
+    if let Some(solid) = round.struck.filter(|m| !matches!(m, Material::Flesh | Material::Metal)) {
+        let glass = r(80) < 0.16;
+        let tint = if glass { Vec3::new(0.80, 0.93, 1.) } else { Vec3::from(solid.props().albedo).lerp(Vec3::splat(0.66), 0.35) };
+        for i in 0..if glass { 5 } else { 3 } {
+            let life = 0.45 + 0.35 * r(81 + i);
+            if hit >= life { continue; }
+            let v = Vec3::new(r(87 + i) - 0.5, r(93 + i) - 0.5, 0.25 + 0.7 * r(99 + i)) * 20. - way * (7. + 9. * r(105 + i));
+            let turn = hit * (14. + 16. * r(111 + i));
+            let size = (0.35 + 0.55 * r(117 + i)) * big.min(1.5);
+            let glint = if glass { 0.7 + 1.5 * turn.sin().max(0.).powi(6) } else { 0.8 + 0.25 * turn.cos() };
+            out.brass.push(ParticleVertex {
+                position: (round.to + v * hit - Vec3::Z * (37. * hit * hit)).into(),
+                size: [size, size * 0.7],
+                color: (tint * glint).extend(1.).to_array(),
+                uv_rect: [r(123 + i), r(129 + i), hit, 1.],
+                rotation: turn,
+                alpha: 1. - (hit / life).powi(4),
+                ..Default::default()
+            });
+        }
+    }
     match round.struck {
         // A tug at the cloth and a little dust. The body does the acting.
         Some(Material::Flesh) => cloud(Vec3::new(0.50, 0.33, 0.27), 2.6 * big, 0.38, 1.2, 0.5, 1.6),

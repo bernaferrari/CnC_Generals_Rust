@@ -657,6 +657,20 @@ impl DrawModuleDefinition {
         }
     }
 
+    /// Every model it names belongs to a state of being built. What it plays
+    /// between two states does not count: that is how a fence is folded up.
+    pub(crate) fn only_for_construction(&self) -> bool {
+        use crate::game_logic::host_enum_table_residual as bits;
+        let building = 1u128 << bits::awaiting_construction_model_bit() | 1 << bits::partially_constructed_model_bit()
+            | 1 << bits::actively_being_constructed_model_bit();
+        let mut models = self.condition_states.iter().filter(|s| !s.is_transition)
+            .filter(|s| matches!(&s.model, AuthoredConditionModel::Named(name) if !name.trim().is_empty() && !name.eq_ignore_ascii_case("none"))).peekable();
+        models.peek().is_some() && models.all(|s| {
+            let masks = s.condition_set_masks();
+            !masks.is_empty() && masks.iter().all(|m| m.is_some_and(|m| m & building != 0))
+        })
+    }
+
     pub(super) fn has_selectable_condition_states(&self) -> bool {
         self.condition_states
             .iter()

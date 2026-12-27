@@ -153,7 +153,7 @@ impl RenderPipeline {
         for item in &mut self.render_items {
             let scale = if !use_shadow_volumes || item.sea_mirror_only {
                 None
-            } else if item.ruin.is_some() || item.is_relic() {
+            } else if item.ruin.is_some() || item.shadow_only || item.is_relic() {
                 // The building is dead to the rules, but its pieces still
                 // stand in the sun and lie on each other.
                 Some(0.0)
@@ -172,6 +172,9 @@ impl RenderPipeline {
                 }
             };
             item.casts_volume_shadow = scale.is_some();
+            item.shadow_rise = if item.construction_front.is_some_and(|f| f.1 & 255 == 1) {
+                self.sites.look(item.object_id).map_or(1., |s| s.1.walls.clamp(0., 1.))
+            } else { 1. };
             item.shadow_length_scale = scale.unwrap_or(0.0);
         }
     }

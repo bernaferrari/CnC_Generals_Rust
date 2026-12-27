@@ -60,6 +60,9 @@ pub(super) struct DrawConditionFacts {
     pub user_2: bool,
     pub using_ability: bool,
     pub weapon_fire_status: Option<WeaponFireStatus>,
+    /// Keeps its own model whatever its health. Enhanced shows the damage of a
+    /// living building hit by hit instead of changing the whole model at once.
+    pub whole: bool,
     pub world_is_night: bool,
     pub world_is_snow: bool,
 }

@@ -104,7 +104,7 @@ impl RenderPipeline {
             failed_model_resolutions: Default::default(),
             reuse_collected_items: false,
             sinking_hulls: Default::default(),
-            crews: Default::default(),
+            sites: Default::default(),
             debug_last_alive_objects: 0,
             debug_last_terrain_chunks: 0,
             debug_last_terrain_visible_chunks: 0,
@@ -190,9 +190,11 @@ impl RenderPipeline {
     ) {
         use game_client::effects::particle_renderer::ChargeKind;
         use glam::Vec3Swizzles;
-        self.ruins.hear(falls.iter().map(|f| (f.id, f.tick)), charges.iter().filter(|c| c.kind == ChargeKind::Blast)
+        // What was killed, however little of it stood.
+        self.sites.killed(falls.iter().filter(|f| now < f.tick + 20).map(|f| f.id).chain(knocks.iter().filter(|k| k.left <= 0.).map(|k| k.id)));
+        self.ruins.hear(falls.iter().map(|f| ruins::End { id: f.id, tick: f.tick, cause: f.cause, from: f.from }), charges.iter().filter(|c| c.kind == ChargeKind::Blast)
             .map(|c| ruins::Blow { at: c.at.xzy(), tick: c.tick, damage: c.damage, reach: c.reach }),
-            &knocks.iter().map(|k| ruins::Knock { id: k.id, at: k.at, tick: k.tick, left: k.left }).collect::<Vec<_>>(), now);
+            knocks, now);
     }
 
     /// Provide full presentation snapshot for the next collect_render_items pass.
