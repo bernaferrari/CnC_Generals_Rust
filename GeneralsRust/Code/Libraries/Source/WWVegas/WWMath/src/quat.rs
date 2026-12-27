@@ -255,8 +255,16 @@ impl Quaternion {
         self.normalize();
     }
 
-    /// Create quaternion from Matrix3D (matches C++ Build_Quaternion exactly)
     pub fn from_matrix3d(mat: &Matrix3D) -> Self {
+        Self::from_rotation_matrix(Matrix3::from_matrix3d(mat))
+    }
+
+    pub fn from_matrix4(mat: &Matrix4) -> Self {
+        Self::from_rotation_matrix(Matrix3::from_matrix4(mat))
+    }
+
+    /// C++ Build_Quaternion uses only the upper-left three-by-three matrix.
+    fn from_rotation_matrix(mat: Matrix3) -> Self {
         const NXT: [usize; 3] = [1, 2, 0];
         let mut q = Self::IDENTITY;
 
@@ -290,109 +298,9 @@ impl Quaternion {
             q[i] = s * 0.5;
             let s = if s != 0.0 { 0.5 / s } else { 0.0 };
 
-            // Manual matrix access for different combinations
-            let (kj, jk, ji, ij, ki, ik) = match (i, j, k) {
-                (0, 1, 2) => (
-                    mat.row[2].y,
-                    mat.row[1].z,
-                    mat.row[1].x,
-                    mat.row[0].y,
-                    mat.row[2].x,
-                    mat.row[0].z,
-                ),
-                (1, 2, 0) => (
-                    mat.row[0].z,
-                    mat.row[2].x,
-                    mat.row[2].y,
-                    mat.row[1].z,
-                    mat.row[0].y,
-                    mat.row[1].x,
-                ),
-                (2, 0, 1) => (
-                    mat.row[1].x,
-                    mat.row[0].y,
-                    mat.row[0].z,
-                    mat.row[2].x,
-                    mat.row[1].z,
-                    mat.row[2].y,
-                ),
-                _ => panic!("Invalid matrix indices"),
-            };
-
-            q.w = (kj - jk) * s;
-            q[j] = (ji + ij) * s;
-            q[k] = (ki + ik) * s;
-        }
-
-        q
-    }
-
-    /// Create quaternion from Matrix4 (matches C++ Build_Quaternion exactly)
-    pub fn from_matrix4(mat: &Matrix4) -> Self {
-        const NXT: [usize; 3] = [1, 2, 0];
-        let mut q = Self::IDENTITY;
-
-        // Extract 3x3 rotation part and sum the diagonal
-        let tr = mat.row[0].x + mat.row[1].y + mat.row[2].z;
-
-        if tr > 0.0 {
-            let s = (tr + 1.0).sqrt();
-            q.w = s * 0.5;
-            let s = 0.5 / s;
-
-            q.x = (mat.row[2].y - mat.row[1].z) * s;
-            q.y = (mat.row[0].z - mat.row[2].x) * s;
-            q.z = (mat.row[1].x - mat.row[0].y) * s;
-        } else {
-            let diag = [mat.row[0].x, mat.row[1].y, mat.row[2].z];
-            let mut i = 0;
-            if diag[1] > diag[0] {
-                i = 1;
-            }
-            if diag[2] > diag[i] {
-                i = 2;
-            }
-
-            let j = NXT[i];
-            let k = NXT[j];
-
-            let s = ((diag[i] - (diag[j] + diag[k])) + 1.0).sqrt();
-
-            q[i] = s * 0.5;
-            let s = if s != 0.0 { 0.5 / s } else { 0.0 };
-
-            // Manual matrix access for different combinations
-            let (kj, jk, ji, ij, ki, ik) = match (i, j, k) {
-                (0, 1, 2) => (
-                    mat.row[2].y,
-                    mat.row[1].z,
-                    mat.row[1].x,
-                    mat.row[0].y,
-                    mat.row[2].x,
-                    mat.row[0].z,
-                ),
-                (1, 2, 0) => (
-                    mat.row[0].z,
-                    mat.row[2].x,
-                    mat.row[2].y,
-                    mat.row[1].z,
-                    mat.row[0].y,
-                    mat.row[1].x,
-                ),
-                (2, 0, 1) => (
-                    mat.row[1].x,
-                    mat.row[0].y,
-                    mat.row[0].z,
-                    mat.row[2].x,
-                    mat.row[1].z,
-                    mat.row[2].y,
-                ),
-                _ => panic!("Invalid matrix indices"),
-            };
-
-            q.w = (kj - jk) * s;
-            q[j] = (ji + ij) * s;
-            q[k] = (ki + ik) * s;
+            q.w = (mat.row[k][j] - mat.row[j][k]) * s;
+            q[j] = (mat.row[j][i] + mat.row[i][j]) * s;
+            q[k] = (mat.row[k][i] + mat.row[i][k]) * s;
         }
 
         q
@@ -406,11 +314,9 @@ impl Quaternion {
         result
     }
 
-    /// Fast spherical linear interpolation (approximate)
+    /// Both entry points currently use the same WWMath trigonometry.
     pub fn fast_slerp(p: Self, q: Self, alpha: f32) -> Self {
-        let mut result = Self::IDENTITY;
-        fast_slerp_impl(&mut result, p, q, alpha);
-        result
+        Self::slerp(p, q, alpha)
     }
 
     /// Linear interpolation between two quaternions (not normalized)
@@ -603,7 +509,7 @@ pub fn slerp(p: Quaternion, q: Quaternion, t: f32) -> Quaternion {
     Quaternion::slerp(p, q, t)
 }
 
-/// Fast spherical linear interpolation (approximate)
+/// Compatibility entry point for WWMath Fast_Slerp.
 pub fn fast_slerp(p: Quaternion, q: Quaternion, t: f32) -> Quaternion {
     Quaternion::fast_slerp(p, q, t)
 }
@@ -643,39 +549,31 @@ fn slerp_impl(result: &mut Quaternion, p: Quaternion, q: Quaternion, alpha: f32)
     result.w = beta * p.w + alpha * q.w;
 }
 
-/// Fast SLERP implementation matching the C++ version exactly
-fn fast_slerp_impl(result: &mut Quaternion, p: Quaternion, q: Quaternion, alpha: f32) {
-    let mut cos_t = p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w;
-    let qflip = cos_t < 0.0;
-
-    if qflip {
-        cos_t = -cos_t;
-    }
-
-    let (beta, alpha) = if 1.0 - cos_t < EPSILON * EPSILON {
-        // Very close, use linear interpolation
-        (1.0 - alpha, alpha)
-    } else {
-        // Fast SLERP using regular trigonometric functions (faster versions not available)
-        let theta = WWMath::acos(cos_t);
-        let sin_t = WWMath::sin(theta);
-        let oo_sin_t = 1.0 / sin_t;
-        let beta = WWMath::sin(theta - alpha * theta) * oo_sin_t;
-        let alpha = WWMath::sin(alpha * theta) * oo_sin_t;
-        (beta, alpha)
-    };
-
-    let alpha = if qflip { -alpha } else { alpha };
-
-    result.x = beta * p.x + alpha * q.x;
-    result.y = beta * p.y + alpha * q.y;
-    result.z = beta * p.z + alpha * q.z;
-    result.w = beta * p.w + alpha * q.w;
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matrix_conversion_handles_all_diagonal_branches() {
+        for (axis, angle) in [
+            (Vector3::X, 0.0),
+            (Vector3::X, std::f32::consts::PI),
+            (Vector3::Y, std::f32::consts::PI),
+            (Vector3::Z, std::f32::consts::PI),
+        ] {
+            let mut affine = Matrix3D::from_axis_angle(axis, angle);
+            affine.set_translation(Vector3::new(10.0, 20.0, 30.0));
+            let expected = Quaternion::from_axis_angle(axis, angle);
+            let from_affine = Quaternion::from_matrix3d(&affine);
+            let from_full = Quaternion::from_matrix4(&Matrix4::from_matrix3d(affine));
+            assert_eq!(from_affine, from_full);
+            assert!(Quaternion::equal_within_epsilon(from_affine, expected, 1e-6));
+            assert_eq!(
+                Quaternion::fast_slerp(Quaternion::IDENTITY, expected, 0.4),
+                Quaternion::slerp(Quaternion::IDENTITY, expected, 0.4)
+            );
+        }
+    }
 
     #[test]
     fn test_identity() {
@@ -811,7 +709,7 @@ mod tests {
         let angle = std::f32::consts::PI / 2.0;
         let q = Quaternion::from_axis_angle(axis, angle);
 
-        let matrix = q.to_matrix3();
+        let matrix = crate::Matrix3::from_quaternion(&q);
 
         // The matrix should represent a 90-degree rotation around Z
         assert!((matrix.row[0].x - 0.0).abs() < 1e-6); // cos(90) = 0

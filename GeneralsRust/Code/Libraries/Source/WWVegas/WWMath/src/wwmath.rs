@@ -301,7 +301,7 @@ mod tests {
         assert_eq!(WWMath::wrap(-5.0, 0.0, 10.0), 5.0);
         // C++ WWMath::Wrap (wwmath.h:192-204): one subtract then clamp, not a loop.
         assert_eq!(WWMath::wrap(2.5, 0.0, 1.0), 1.0);
-        assert_eq!(WWMath::wrap_double(2.5, 0.0, 1.0), 1.0);
+        assert_eq!(WWMath::wrap(-2.5, 0.0, 1.0), 0.0);
     }
 
     #[test]
@@ -326,34 +326,18 @@ mod tests {
     }
 
     #[test]
-    fn test_fast_inv_sqrt() {
-        // Test fast inverse square root against standard version
-        let test_vals = [1.0, 4.0, 9.0, 16.0, 25.0, 0.25, 0.01];
-
-        for &val in &test_vals {
-            let fast_result = WWMath::inv_sqrt(val);
-            let std_result = 1.0 / val.sqrt();
-            let error = (fast_result - std_result).abs();
-
-            // The fast version should be close but not exactly equal
-            assert!(
-                error < 0.01,
-                "Fast inv_sqrt error too large for {}: {} vs {}",
-                val,
-                fast_result,
-                std_result
-            );
+    fn square_root_handles_zero_and_fractional_distances() {
+        for distance in [0.0f32, 0.25, 1.0, 4.0, 9.0, 16.0] {
+            assert_eq!(WWMath::sqrt(distance * distance), distance);
         }
     }
 
     #[test]
-    fn test_angle_conversion() {
-        let deg = 90.0;
-        let rad = WWMath::deg_to_rad(deg);
-        let back_to_deg = WWMath::rad_to_deg(rad);
-
+    fn degree_scale_and_trig_agree_on_a_quarter_turn() {
+        let rad = 90.0 * DEG_TO_RAD;
         assert!((rad - PI / 2.0).abs() < EPSILON);
-        assert!((back_to_deg - deg).abs() < EPSILON);
+        assert!((WWMath::sin(rad) - 1.0).abs() < EPSILON);
+        assert!(WWMath::cos(rad).abs() < EPSILON);
     }
 
     #[test]
@@ -388,36 +372,25 @@ mod tests {
 
     #[test]
     fn test_float_to_int_conversion() {
-        assert_eq!(WWMath::float_to_int_chop(3.7), 3);
-        assert_eq!(WWMath::float_to_int_chop(-3.7), -3);
-        assert_eq!(WWMath::float_to_int_floor(3.7), 3);
-        assert_eq!(WWMath::float_to_int_floor(-3.7), -4);
+        assert_eq!(WWMath::float_to_long(3.7), 3);
+        assert_eq!(WWMath::float_to_long(-3.7), -3);
+        assert_eq!(WWMath::floor(3.7), 3.0);
+        assert_eq!(WWMath::floor(-3.7), -4.0);
     }
 
     #[test]
-    fn test_random_generation() {
-        // Test that random values are in expected range
+    fn random_samples_advance_only_the_receiving_stream() {
+        let mut rng = WwMathRng::default();
+        let mut reference = WwMathRng::default();
+        let first = WWMath::random_float(&mut rng);
+        let mut varied = false;
         for _ in 0..100 {
-            let mut rng = WwMathRng::default();
-            let val = WWMath::random_float_improved(&mut rng);
-            assert!(
-                val >= 0.0 && val <= 1.0,
-                "Random value out of range: {}",
-                val
-            );
+            let value = WWMath::unit_random(&mut reference);
+            varied |= value != first;
+            assert!((0.0..=1.0).contains(&value));
         }
-
-        let min = 5.0;
-        let max = 10.0;
-        for _ in 0..100 {
-            let mut rng = WwMathRng::default();
-            let val = WWMath::random_float_range(min, max, &mut rng);
-            assert!(
-                val >= min && val <= max,
-                "Random range value out of bounds: {}",
-                val
-            );
-        }
+        assert!(varied);
+        assert_eq!(first, WWMath::unit_random(&mut WwMathRng::default()));
     }
 
     #[test]

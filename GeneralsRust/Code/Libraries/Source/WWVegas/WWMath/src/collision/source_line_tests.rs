@@ -1,5 +1,8 @@
 //! Original colmathline/TriClass finite component contracts.
-use super::*;
+use super::{CastResult, CollisionMath};
+use crate::{AABox, LineSegment, OBBox, Triangle, Vector3};
+use ww3d_collision::segment_cast;
+
 fn triangle(normal: Vector3) -> Triangle {
     Triangle::with_normal(Vector3::ZERO, Vector3::X, Vector3::Y, normal)
 }
@@ -14,9 +17,11 @@ fn original_line_triangle_uses_supplied_normal_and_exact_nonzero_denominator() {
         compute_contact_point: true,
         ..Default::default()
     };
-    assert!(CollisionMath::collide_line_triangle(
-        &line,
-        &tri,
+    assert!(segment_cast::cast_triangle(
+        line.start(),
+        line.get_dp(),
+        &tri.vertices,
+        tri.normal,
         &mut result
     ));
     assert_eq!(result.fraction, 0.5);
@@ -29,25 +34,31 @@ fn original_line_triangle_is_two_sided_and_strict_at_existing_fraction() {
     for (a, b) in [(1., -1.), (-1., 1.)] {
         let line = LineSegment::new(Vector3::new(0.25, 0.25, a), Vector3::new(0.25, 0.25, b));
         let mut result = CastResult::default();
-        assert!(CollisionMath::collide_line_triangle(
-            &line,
-            &tri,
+        assert!(segment_cast::cast_triangle(
+            line.start(),
+            line.get_dp(),
+            &tri.vertices,
+            tri.normal,
             &mut result
         ));
         assert_eq!(result.fraction, 0.5);
     }
     let endpoint = LineSegment::new(Vector3::new(0.25, 0.25, 1.), Vector3::new(0.25, 0.25, 0.));
     let mut result = CastResult::default();
-    assert!(!CollisionMath::collide_line_triangle(
-        &endpoint,
-        &tri,
+    assert!(!segment_cast::cast_triangle(
+        endpoint.start(),
+        endpoint.get_dp(),
+        &tri.vertices,
+        tri.normal,
         &mut result
     ));
     assert_eq!(result.fraction, 1.);
     let start = LineSegment::new(Vector3::new(0.25, 0.25, 0.), Vector3::new(0.25, 0.25, 1.));
-    assert!(CollisionMath::collide_line_triangle(
-        &start,
-        &tri,
+    assert!(segment_cast::cast_triangle(
+        start.start(),
+        start.get_dp(),
+        &tri.vertices,
+        tri.normal,
         &mut result
     ));
     assert_eq!(result.fraction, 0.);
@@ -65,9 +76,11 @@ fn original_inside_aabox_changes_start_bad_only() {
         surface_type: 42,
         ..Default::default()
     };
-    assert!(CollisionMath::collide_line_aabox(
-        &line,
-        &box_ref,
+    assert!(segment_cast::cast_aabox(
+        line.start(),
+        line.get_dp(),
+        box_ref.center,
+        box_ref.extent,
         &mut result
     ));
     assert!(result.start_bad);
@@ -103,7 +116,11 @@ fn original_inside_identity_and_rotated_obbox_change_start_bad_only() {
         },
     ] {
         let center = Vector3::new(7., 8., 9.);
-        let obbox = OBBox::from_center_extent_basis(center, Vector3::new(2., 1., 0.5), basis);
+        let obbox = OBBox {
+            center,
+            extent: Vector3::new(2., 1., 0.5),
+            basis,
+        };
         let inside = center + basis * Vector3::new(1.5, 0.5, 0.25);
         let line = LineSegment::new(inside, center + Vector3::new(4., 3., 2.));
         let mut result = CastResult {

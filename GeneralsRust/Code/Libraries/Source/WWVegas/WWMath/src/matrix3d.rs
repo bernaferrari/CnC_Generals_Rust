@@ -6,7 +6,7 @@
 //! Matrix3D represents a 3D transformation matrix using 3 Vector4 rows,
 //! where the last row is implicitly [0,0,0,1] for homogeneous coordinates.
 
-use crate::{EPSILON, Matrix3, Vector3, Vector4, WWMath};
+use crate::{Matrix3, Vector3, Vector4, WWMath};
 use std::ops::{
     Add, AddAssign, Div, DivAssign, Index, IndexMut, Mul, MulAssign, Neg, Sub, SubAssign,
 };
@@ -116,20 +116,18 @@ impl Matrix3D {
         sin_theta: f32,
         cos_theta: f32,
     ) {
-        let axis = axis.normalize();
-        let one_minus_cos = 1.0 - cos_theta;
+        let mut basis = Matrix3::IDENTITY;
+        basis.set_from_axis_angle_with_sin_cos(axis, sin_theta, cos_theta);
+        self.set_basis(basis);
+    }
 
-        self.row[0].x = axis.x * axis.x * one_minus_cos + cos_theta;
-        self.row[0].y = axis.x * axis.y * one_minus_cos - axis.z * sin_theta;
-        self.row[0].z = axis.z * axis.x * one_minus_cos + axis.y * sin_theta;
-
-        self.row[1].x = axis.x * axis.y * one_minus_cos + axis.z * sin_theta;
-        self.row[1].y = axis.y * axis.y * one_minus_cos + cos_theta;
-        self.row[1].z = axis.y * axis.z * one_minus_cos - axis.x * sin_theta;
-
-        self.row[2].x = axis.z * axis.x * one_minus_cos - axis.y * sin_theta;
-        self.row[2].y = axis.y * axis.z * one_minus_cos + axis.x * sin_theta;
-        self.row[2].z = axis.z * axis.z * one_minus_cos + cos_theta;
+    /// Replace only the linear part, preserving the translation column.
+    fn set_basis(&mut self, basis: Matrix3) {
+        for (row, vector) in self.row.iter_mut().zip(basis.row) {
+            row.x = vector.x;
+            row.y = vector.y;
+            row.z = vector.z;
+        }
     }
 
     /// Set translation
@@ -185,20 +183,9 @@ impl Matrix3D {
 
     /// Rotate around X axis with precomputed sin/cos
     pub fn rotate_x_with_sin_cos(&mut self, sin_theta: f32, cos_theta: f32) {
-        let tmp1 = self.row[0].y;
-        let tmp2 = self.row[0].z;
-        self.row[0].y = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[0].z = -sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[1].y;
-        let tmp2 = self.row[1].z;
-        self.row[1].y = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[1].z = -sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[2].y;
-        let tmp2 = self.row[2].z;
-        self.row[2].y = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[2].z = -sin_theta * tmp1 + cos_theta * tmp2;
+        let mut basis = Matrix3::from_matrix3d(self);
+        basis.rotate_x_with_sin_cos(sin_theta, cos_theta);
+        self.set_basis(basis);
     }
 
     /// Rotate around Y axis
@@ -210,20 +197,9 @@ impl Matrix3D {
 
     /// Rotate around Y axis with precomputed sin/cos
     pub fn rotate_y_with_sin_cos(&mut self, sin_theta: f32, cos_theta: f32) {
-        let tmp1 = self.row[0].x;
-        let tmp2 = self.row[0].z;
-        self.row[0].x = cos_theta * tmp1 - sin_theta * tmp2;
-        self.row[0].z = sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[1].x;
-        let tmp2 = self.row[1].z;
-        self.row[1].x = cos_theta * tmp1 - sin_theta * tmp2;
-        self.row[1].z = sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[2].x;
-        let tmp2 = self.row[2].z;
-        self.row[2].x = cos_theta * tmp1 - sin_theta * tmp2;
-        self.row[2].z = sin_theta * tmp1 + cos_theta * tmp2;
+        let mut basis = Matrix3::from_matrix3d(self);
+        basis.rotate_y_with_sin_cos(sin_theta, cos_theta);
+        self.set_basis(basis);
     }
 
     /// Rotate around Z axis
@@ -235,20 +211,9 @@ impl Matrix3D {
 
     /// Rotate around Z axis with precomputed sin/cos
     pub fn rotate_z_with_sin_cos(&mut self, sin_theta: f32, cos_theta: f32) {
-        let tmp1 = self.row[0].x;
-        let tmp2 = self.row[0].y;
-        self.row[0].x = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[0].y = -sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[1].x;
-        let tmp2 = self.row[1].y;
-        self.row[1].x = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[1].y = -sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[2].x;
-        let tmp2 = self.row[2].y;
-        self.row[2].x = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[2].y = -sin_theta * tmp1 + cos_theta * tmp2;
+        let mut basis = Matrix3::from_matrix3d(self);
+        basis.rotate_z_with_sin_cos(sin_theta, cos_theta);
+        self.set_basis(basis);
     }
 
     /// Scale uniformly
@@ -399,31 +364,7 @@ impl Matrix3D {
 
     /// Check if matrix is orthogonal
     pub fn is_orthogonal(&self) -> bool {
-        let x = Vector3::new(self.row[0].x, self.row[0].y, self.row[0].z);
-        let y = Vector3::new(self.row[1].x, self.row[1].y, self.row[1].z);
-        let z = Vector3::new(self.row[2].x, self.row[2].y, self.row[2].z);
-
-        if x.dot(y).abs() > EPSILON {
-            return false;
-        }
-        if y.dot(z).abs() > EPSILON {
-            return false;
-        }
-        if z.dot(x).abs() > EPSILON {
-            return false;
-        }
-
-        if WWMath::fabs(x.length() - 1.0) > EPSILON {
-            return false;
-        }
-        if WWMath::fabs(y.length() - 1.0) > EPSILON {
-            return false;
-        }
-        if WWMath::fabs(z.length() - 1.0) > EPSILON {
-            return false;
-        }
-
-        true
+        Matrix3::from_matrix3d(self).is_orthogonal()
     }
 
     /// Multiply two matrices without temporaries
@@ -439,51 +380,47 @@ impl Matrix3D {
         result.row[2] = Vector4::lerp(a.row[2], b.row[2], factor);
     }
 
-    /// Look at target from position (camera convention)
-    pub fn look_at(&mut self, position: Vector3, target: Vector3, _roll: f32) {
-        let direction = (target - position).normalize();
-        let up = Vector3::new(0.0, 0.0, 1.0); // Assuming Z is up
-
-        let right = up.cross(direction).normalize();
-        let up_actual = direction.cross(right);
-
-        self.row[0] = Vector4::new(right.x, right.y, right.z, -right.dot(position));
-        self.row[1] = Vector4::new(
-            up_actual.x,
-            up_actual.y,
-            up_actual.z,
-            -up_actual.dot(position),
-        );
-        self.row[2] = Vector4::new(
-            direction.x,
-            direction.y,
-            direction.z,
-            -direction.dot(position),
-        );
+    /// C++ Matrix3D::Look_At stores the camera pose, looking down local -Z.
+    pub fn look_at(&mut self, position: Vector3, target: Vector3, roll: f32) {
+        let (pitch, yaw) = Self::pitch_yaw(target - position);
+        self.row = [
+            Vector4::new(0.0, 0.0, -1.0, position.x),
+            Vector4::new(-1.0, 0.0, 0.0, position.y),
+            Vector4::new(0.0, 1.0, 0.0, position.z),
+        ];
+        self.rotate_y_with_sin_cos(yaw.0, yaw.1);
+        self.rotate_x_with_sin_cos(pitch.0, pitch.1);
+        self.rotate_z(-roll);
     }
 
-    /// Object look at (object convention)
-    pub fn obj_look_at(&mut self, position: Vector3, target: Vector3, _roll: f32) {
-        let direction = (target - position).normalize();
-        let up = Vector3::new(0.0, 0.0, 1.0);
-
-        let right = direction.cross(up).normalize();
-        let up_actual = right.cross(direction);
-
-        self.row[0] = Vector4::new(right.x, up_actual.x, -direction.x, position.x);
-        self.row[1] = Vector4::new(right.y, up_actual.y, -direction.y, position.y);
-        self.row[2] = Vector4::new(right.z, up_actual.z, -direction.z, position.z);
+    /// C++ Matrix3D::Obj_Look_At uses local +X for the front of the object.
+    pub fn obj_look_at(&mut self, position: Vector3, target: Vector3, roll: f32) {
+        let (pitch, yaw) = Self::pitch_yaw(target - position);
+        *self = Self::from_translation(position);
+        self.rotate_z_with_sin_cos(yaw.0, yaw.1);
+        self.rotate_y_with_sin_cos(-pitch.0, pitch.1);
+        self.rotate_x(roll);
     }
 
-    /// Build transform matrix from position and direction
+    /// The camera and object paths share the original zero-length fallbacks.
+    fn pitch_yaw(delta: Vector3) -> ((f32, f32), (f32, f32)) {
+        let horizontal = delta.truncate().length();
+        let length = delta.length();
+        let pitch = if length == 0.0 { (0.0, 1.0) } else { (delta.z / length, horizontal / length) };
+        (pitch, Self::yaw(delta, horizontal))
+    }
+
+    fn yaw(delta: Vector3, horizontal: f32) -> (f32, f32) {
+        if horizontal == 0.0 { (0.0, 1.0) } else { (delta.y / horizontal, delta.x / horizontal) }
+    }
+
+    /// Matrix3D::buildTransformMatrix receives an already normalized direction.
     pub fn build_transform_matrix(&mut self, position: Vector3, direction: Vector3) {
-        let up = Vector3::new(0.0, 0.0, 1.0);
-        let right = direction.cross(up).normalize();
-        let up_actual = right.cross(direction);
-
-        self.row[0] = Vector4::new(right.x, right.y, right.z, position.x);
-        self.row[1] = Vector4::new(up_actual.x, up_actual.y, up_actual.z, position.y);
-        self.row[2] = Vector4::new(direction.x, direction.y, direction.z, position.z);
+        let horizontal = direction.truncate().length();
+        let (sin_yaw, cos_yaw) = Self::yaw(direction, horizontal);
+        *self = Self::from_translation(position);
+        self.rotate_z_with_sin_cos(sin_yaw, cos_yaw);
+        self.rotate_y_with_sin_cos(-direction.z, horizontal);
     }
 }
 
@@ -639,6 +576,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rotation_basis_keeps_affine_translation() {
+        let translation = Vector3::new(19.0, -3.0, 11.0);
+        let mut affine = Matrix3D::from_translation(translation);
+        let axis = Vector3::new(1.0, 2.0, 3.0);
+        affine.set_rotation_from_axis_angle(axis, 0.5);
+        let mut basis = Matrix3::from_axis_angle(axis, 0.5);
+        affine.rotate_x(0.25);
+        basis.rotate_x(0.25);
+        affine.rotate_y(-0.9);
+        basis.rotate_y(-0.9);
+        affine.rotate_z(1.5);
+        basis.rotate_z(1.5);
+        assert_eq!(Matrix3::from_matrix3d(&affine), basis);
+        assert_eq!(affine.get_translation(), translation);
+        assert!(affine.is_orthogonal());
+        affine.row[0].x += 2.0;
+        assert!(!affine.is_orthogonal());
+    }
+
+    #[test]
     fn test_identity() {
         let m = Matrix3D::IDENTITY;
         let v = Vector3::new(1.0, 2.0, 3.0);
@@ -726,14 +683,32 @@ mod tests {
     }
 
     #[test]
-    fn test_look_at() {
-        let mut m = Matrix3D::IDENTITY;
-        let position = Vector3::new(0.0, 0.0, 0.0);
-        let target = Vector3::new(0.0, 0.0, -1.0);
-        m.look_at(position, target, 0.0);
-
-        let forward = m.get_z_vector();
-        assert!((forward - Vector3::new(0.0, 0.0, -1.0)).length() < 1e-6);
+    fn camera_and_object_look_at_retain_position_roll_and_vertical_axes() {
+        let position = Vector3::new(4.0, 5.0, 6.0);
+        for delta in [Vector3::Z, -Vector3::Z, Vector3::new(1.0, 2.0, 3.0), Vector3::ZERO] {
+            let forward = delta.try_normalize().unwrap_or(Vector3::X);
+            let mut camera = Matrix3D::IDENTITY;
+            let mut object = Matrix3D::IDENTITY;
+            for roll in [0.0, std::f32::consts::FRAC_PI_2] {
+                camera.look_at(position, position + delta, roll);
+                object.obj_look_at(position, position + delta, roll);
+                assert_eq!(camera.get_translation(), position);
+                assert_eq!(object.get_translation(), position);
+                assert!((-camera.get_z_vector() - forward).length() < 1e-6);
+                assert!((object.get_x_vector() - forward).length() < 1e-6);
+                assert!(camera.is_orthogonal() && object.is_orthogonal());
+                if roll == 0.0 {
+                    let mut direct = Matrix3D::IDENTITY;
+                    direct.build_transform_matrix(position, forward);
+                    assert!((direct.get_y_vector() - object.get_y_vector()).length() < 1e-6);
+                }
+            }
+        }
+        let mut rolled = Matrix3D::IDENTITY;
+        rolled.obj_look_at(position, position + Vector3::X, std::f32::consts::FRAC_PI_2);
+        assert!((rolled.get_y_vector() - Vector3::Z).length() < 1e-6);
+        rolled.look_at(position, position + Vector3::X, std::f32::consts::FRAC_PI_2);
+        assert!((rolled.get_x_vector() + Vector3::Z).length() < 1e-6);
     }
 
     #[test]
@@ -759,16 +734,16 @@ mod tests {
     }
 
     #[test]
-    fn test_static_matrices() {
+    fn quarter_turns_use_the_requested_axis() {
         let v = Vector3::new(1.0, 0.0, 0.0);
 
-        let rotated_x90 = Matrix3D::ROTATE_X90 * v;
+        let rotated_x90 = Matrix3D::from_axis_angle(Vector3::X, std::f32::consts::FRAC_PI_2) * v;
         assert!((rotated_x90 - Vector3::new(1.0, 0.0, 0.0)).length() < 1e-6);
 
-        let rotated_y90 = Matrix3D::ROTATE_Y90 * v;
+        let rotated_y90 = Matrix3D::from_axis_angle(Vector3::Y, std::f32::consts::FRAC_PI_2) * v;
         assert!((rotated_y90 - Vector3::new(0.0, 0.0, -1.0)).length() < 1e-6);
 
-        let rotated_z90 = Matrix3D::ROTATE_Z90 * v;
+        let rotated_z90 = Matrix3D::from_axis_angle(Vector3::Z, std::f32::consts::FRAC_PI_2) * v;
         assert!((rotated_z90 - Vector3::new(0.0, 1.0, 0.0)).length() < 1e-6);
     }
 }
