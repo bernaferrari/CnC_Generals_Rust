@@ -348,9 +348,9 @@ impl ParticleRenderFrame {
     }
 
     /// The volumetric clouds live in the same air as the sprites: rotor wash
-    /// and jet wakes part them and press them down, a shockwave shoves them.
-    /// The breeze is already in how they were made. `air` is Y-up.
-    pub fn stir_gas(&mut self, air: &SurfaceAirflow, pressure: impl Fn(Vec3) -> glam::Vec2) {
+    /// and jet wakes part them and press them down. The breeze is already in
+    /// how they were made, and explosions act in `gas_blow`. `air` is Y-up.
+    pub fn stir_gas(&mut self, air: &SurfaceAirflow) {
         let Some(gas) = self.gas.as_mut() else { return };
         for b in &mut gas.bodies {
             let at = Vec3::from(b.center);
@@ -358,8 +358,7 @@ impl ParticleRenderFrame {
             // Flames hold on to what feeds them. Cold smoke just goes.
             let loose = 1. - 0.7 * b.heat.clamp(0., 1.);
             let size = (b.radius + b.ring).min(40.);
-            let push = (flow.lateral - air.wind) * (loose * (14. + 1.1 * size))
-                + (pressure(at) * 0.28).clamp_length_max(0.8 * size) * loose;
+            let push = (flow.lateral - air.wind) * (loose * (14. + 1.1 * size));
             let down = flow.downwash * loose;
             if push.length_squared() < 0.04 && down < 0.02 { continue; }
             b.center[0] += push.x;

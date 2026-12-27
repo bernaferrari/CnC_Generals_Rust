@@ -77,7 +77,9 @@ pub(super) fn burn(gas: &mut GasFrame, zones: &[Zone], time: f32, wind: Vec2, fl
                     if u * 2.8 > zone.age + 0.2 { continue; }
                     let wide = zone.radius * (0.26 + 0.42 * u);
                     let at = zone.at.with_z(floor(zone.at)) + wind * (1.6 * u) + Vec3::Z * (8. + 34. * u);
+                    let first = gas.bodies.len();
                     put(gas, at, wide, wide, 1.9 * live * smooth(0., 0.2, u) * (1. - u).powf(1.4), 0.09 + 0.16 * u, 0.45, 0.);
+                    gas.aged(first, u * 2.8);
                 }
             }
             ZoneKind::Whirl => whirl(gas, zone, time, wind, floor),

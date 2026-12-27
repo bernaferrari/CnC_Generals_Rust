@@ -113,8 +113,8 @@ impl NativeParticleFrame {
         self.scene.lift_surface_particles(self.mirror.as_mut(), air, clear, sample);
     }
 
-    pub(crate) fn stir_gas(&mut self, air: &game_client::terrain::terrain_visual::SurfaceAirflow, pressure: impl Fn(Vec3) -> glam::Vec2) {
-        self.scene.stir_gas(air, pressure);
+    pub(crate) fn stir_gas(&mut self, air: &game_client::terrain::terrain_visual::SurfaceAirflow) {
+        self.scene.stir_gas(air);
     }
 
     pub(crate) fn soften_surface_contacts(

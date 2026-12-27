@@ -991,7 +991,7 @@ fn volumetric_overlapping_plumes_follow_bounded_beer_lambert_curve() {
             &mut enc,
             &color_view,
             &depth_view,
-            wgpu::Color::TRANSPARENT,
+            wgpu::Color::BLACK,
             None,
             0.2,
             0.95,
@@ -1006,7 +1006,8 @@ fn volumetric_overlapping_plumes_follow_bounded_beer_lambert_curve() {
         );
         let (_, _, pixels) = read_rgba8_texture(&device, &queue, enc, &color);
         let total_red: u32 = pixels.chunks_exact(4).map(|p| u32::from(p[0])).sum();
-        let peak_alpha = pixels.chunks_exact(4).map(|p| p[3]).max().unwrap_or(0);
+        // The scene keeps how much of it is still in sight.
+        let peak_alpha = 255 - pixels.chunks_exact(4).map(|p| p[3]).min().unwrap_or(255);
         (total_red, peak_alpha)
     };
 

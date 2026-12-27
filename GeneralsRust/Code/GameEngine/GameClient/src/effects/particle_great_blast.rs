@@ -65,22 +65,24 @@ pub(super) fn add(
     // A base surge: heavy dust that pours outward, stops at walls and hangs.
     let reach = size * (0.30 + 1.25 * settle(t, 1.15));
     let surge = smooth(0.05, 0.3, t) * (1. - smooth(0.35, 0.95, age)) * ground.ring.clamp(0.45, 1.35);
-    // One unbroken roll of dust, with uneven billows riding on it.
     let roll = size * (0.11 + 0.13 * settle(t, 1.6));
-    put.ring(foot + Vec3::Z * roll * 0.42, reach * 0.94, roll, roll * 0.62, 3.0 * surge, ground.tint * 0.92);
-    const BILLOWS: usize = 12;
+    // A low skin of dust under them, so there is ground haze and no hoop.
+    put.ball(foot + Vec3::Z * roll * 0.25, reach * 1.02, roll * 0.55, 1.5 * surge, ground.tint * 0.95, 0.72, 0.);
+    const BILLOWS: usize = 17;
     let spacing = TAU * reach / BILLOWS as f32;
     for i in 0..BILLOWS {
-        let turn = (i as f32 + 0.7 * burst.chance(i, 6)) / BILLOWS as f32 * TAU;
-        let mut at = foot + (Vec2::from_angle(turn) * reach * (0.74 + 0.32 * burst.chance(i, 7))).extend(0.);
+        let turn = (i as f32 + 1.6 * burst.chance(i, 6)) / BILLOWS as f32 * TAU;
+        // Some of it runs far ahead and most of it lags.
+        let ahead = burst.chance(i, 7);
+        let mut at = foot + (Vec2::from_angle(turn) * reach * (0.50 + 0.66 * ahead)).extend(0.);
         let clear = transmission(foot, at);
         at = foot.lerp(at, 0.4 + 0.6 * clear);
         let level = pickup(at).0;
         if (level - floor).abs() > size * 0.7 { continue; }
-        let wide = (spacing * (0.40 + 0.34 * burst.chance(i, 8))).max(size * 0.10);
+        let wide = (spacing * (0.46 + 0.62 * burst.chance(i, 8))).max(size * 0.10);
         let high = roll * (0.55 + 0.3 * burst.chance(i, 9) + 0.5 * (1. - clear));
         put.ball(
-            at.with_z(level + high * 0.45), wide, high, 2.3 * surge, ground.tint * (0.86 + 0.2 * burst.chance(i, 10)),
+            at.with_z(level + high * 0.45), wide, high, 2.6 * surge * (1.15 - 0.7 * ahead), ground.tint * (0.86 + 0.2 * burst.chance(i, 10)),
             0.34 + 0.5 * age, 0.5 * hot(0.2) * (1. - burst.chance(i, 8)),
         );
     }
@@ -100,9 +102,11 @@ pub(super) fn add(
     }
 
     // Burning scraps. Each keeps its own arc and leaves a line of smoke.
-    for i in 0..9 {
-        let turn = (i as f32 + burst.chance(i, 21)) / 9. * TAU;
-        let speed = size.sqrt() * (9. + 5.5 * burst.chance(i, 22));
+    // A few, close together, off to one side.
+    let thrown = TAU * burst.chance(0, 24);
+    for i in 0..3 {
+        let turn = thrown + 2.2 * (burst.chance(i, 21) - 0.5);
+        let speed = size.sqrt() * (6. + 7. * burst.chance(i, 22));
         let launch = Vec2::from_angle(turn).extend(0.) * (0.72 * speed) + Vec3::Z * speed * (0.75 + 0.7 * burst.chance(i, 23));
         let place = |when: f32| foot + Vec3::Z * (0.2 * size) + launch * when - Vec3::Z * (31. * when * when);
         let flight = (launch.z + (launch.z * launch.z + 124. * 0.2 * size).sqrt()) / 62.;

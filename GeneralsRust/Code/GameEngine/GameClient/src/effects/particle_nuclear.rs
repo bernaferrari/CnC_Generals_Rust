@@ -606,7 +606,10 @@ impl ParticleRenderFrame {
         self.replace_authored_clouds(bursts, replaced);
         if let Some(gas) = &mut self.gas {
             mushroom::add(gas, bursts, replaced, tick, air, lag, wind, &undisturbed, &transmission);
-            ground_blast::add(gas, blasts, replaced, tick, lag, wind, &undisturbed, &transmission);
+            let hushed: Vec<(Vec3, u32)> = self.bursts.iter()
+                .filter(|b| matches!(b.kind, super::burst::BurstKind::Toxic(_) | super::burst::BurstKind::Flash)).map(|b| (b.at, b.tick)).collect();
+            ground_blast::add(gas, blasts, replaced, &hushed, tick, lag, wind, &undisturbed, &transmission);
+            let clods = ground_blast::clods(blasts, &hushed, tick, lag, &undisturbed);
             super::burst::add(gas, &self.bursts, tick, lag, wind, &undisturbed, &transmission);
             let time = (tick as f32 - lag) / NEUTRON_LOGIC_FPS;
             super::field::add(gas, &self.fields, time, wind, &undisturbed, &transmission);
@@ -618,6 +621,14 @@ impl ParticleRenderFrame {
             }
             let view = Mat4::from_cols_array_2d(&self.uniforms.view_matrix);
             self.push_glow(motes);
+            if !clods.is_empty() {
+                self.particles_rendered += clods.len();
+                self.batches.push(PreparedParticleBatch {
+                    heat: None, impact: None, plume_base: None, burst: false, exhaust: None, taint: None, emits_heat: false,
+                    shader_type: ParticleShaderType::Alpha, field: FieldShader::Grit { motion: 1., density: 1. },
+                    verify_artwork: false, texture_name: "EXDirtDebris.tga".into(), vertices: clods,
+                });
+            }
             self.push_sparks(super::burst::sparks(&self.bursts, tick, lag, view));
             return;
         }

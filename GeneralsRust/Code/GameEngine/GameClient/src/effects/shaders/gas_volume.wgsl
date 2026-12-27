@@ -515,7 +515,11 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
             let s = sample_gas(p, t, run);
             // Hurry as steps run out, so no ray ends inside a cloud.
             if s.fill > 0.01 { stride = clamp(s.size * pace, span / 50., span / 6.) * (1. + 0.05 * f32(i)); }
-            let fine = stride * 0.36;
+            // Dust in front of a fireball must not use up the ray before it gets
+            // there. Whatever is left of the way is always within reach.
+            let least = 0.6 * (far_t - t) / f32(32 - i);
+            stride = max(stride, least);
+            let fine = max(stride * 0.36, 0.5 * least);
             if s.density <= 0.003 {
                 let gap = s.fill <= 0.;
                 taken = select(stride, fine, close > 0);
@@ -526,7 +530,7 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
             }
             // Only a dense surface earns fine steps. Thin gas has none to find.
             let firm = smoothstep(0.15, 0.7, s.sigma * stride);
-            if firm > 0.3 && clear > 0.5 && taken > 2. * fine {
+            if firm > 0.3 && clear > 0.5 && close == 0 && taken > 2. * fine {
                 // Came in on a long step: go back and find the surface precisely.
                 t = max(near_t, t - taken) + fine * offset;
                 taken = fine;

@@ -6,6 +6,7 @@
 //! once, as a place, a direction and a size, and a single set of rules draws
 //! it into the shared air. Everything is a function of age: nothing is
 //! simulated, no random stream is touched and skipped frames agree.
+use super::super::gas_blow::Blow;
 use super::super::gas_volume::{GasBody, GasFrame, smooth};
 use super::*;
 use super::field::Taint;
@@ -40,6 +41,8 @@ pub enum BurstKind {
     Great,
     /// A small atomic shell.
     Atomic,
+    /// Vapour burning off where it hangs: a low sheet of flame, no bang.
+    Flash,
     /// Jellied fuel that sticks where it lands and goes on burning.
     Napalm,
 }
@@ -53,6 +56,20 @@ pub struct Burst {
     pub along: Vec3,
     pub size: f32,
     pub tick: u32,
+    /// 0 for high explosive: a crack, grey smoke and a lot of thrown ground.
+    /// 1 for burning fuel: slow, bright, rolling and black.
+    pub fuel: f32,
+}
+
+/// Everything with a tank, a boiler or a store of petrol burns. Shells,
+/// bombs and missiles are mostly pressure.
+fn fuel(name: &str) -> f32 {
+    let name = name.to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
+    if has(&["missile", "missle", "carpet", "artillery", "barrage", "howitzer", "firebase", "shell", "mine", "cluster"]) { return 0.25; }
+    if has(&["trap", "bombtruck", "suicide", "explosionlarge", "scud"]) { return 0.55; }
+    if has(&["structure", "building"]) { return 0.7; }
+    1.
 }
 
 impl BurstKind {
@@ -68,6 +85,8 @@ impl BurstKind {
         if (name.contains("napalmexplosion") || name == "blacknapalm") && !has(&["smoke", "sparks"]) { return Some(Self::Napalm); }
         // A mine is a small charge under a thin lid of earth.
         if name == "mineflash" { return Some(Self::Blast); }
+        // Invisible carriers that fling burning scraps for a second.
+        if name.contains("trailarms") { return None; }
         // These are fields, solids and long events with their own rules.
         if has(&[
             "nuke", "neutron", "emp", "laser", "particle", "moab", "daisy", "aurora", "debris", "spray",
@@ -93,11 +112,13 @@ impl BurstKind {
         // Large clouds take longer to mix with clean air.
         let slow = (size / 15.).sqrt().clamp(0.5, 1.8);
         match self {
-            Self::Blast => 3.4 * slow,
+            // A small charge leaves a wisp, not a ball that hangs about.
+            Self::Blast => 3.4 * slow * (0.45 + 0.55 * smooth(8., 20., size)),
             Self::Toxic(_) => 5.4 * slow,
             Self::Muzzle if size < SMALL_ARMS => 0.14,
             Self::Muzzle => 1.5 * slow,
             Self::Hit => 1.1 * slow,
+            Self::Flash => 1.5,
             Self::Great | Self::Atomic => 7.8,
             Self::Napalm => 11. * (size / 40.).sqrt().clamp(0.35, 1.),
         }
@@ -123,6 +144,8 @@ pub enum ChargeKind {
     /// A rocket motor lighting. Most of its gas is spent along the way.
     Rocket,
     Blast,
+    /// Gas or fumes that caught fire in the open.
+    Vapour,
 }
 
 impl Charge {
@@ -134,13 +157,15 @@ impl Charge {
             ChargeKind::Gun => (3.8 * root).clamp(5., 34.),
             ChargeKind::Rocket => (1.9 * root).clamp(5., 18.),
             ChargeKind::Blast => (2.6 * root + 0.33 * self.reach).clamp(4., 56.),
+            // It reaches as far as the gas did, and meets the next sheet.
+            ChargeKind::Vapour => (5. * root + 0.6 * self.reach).clamp(16., 44.),
         }
     }
 
     fn feeds(&self, burst: &Burst) -> bool {
         let muzzle = burst.kind == BurstKind::Muzzle;
         // Machine guns stay a flash without a cloud.
-        muzzle == (self.kind != ChargeKind::Blast) && !(muzzle && burst.size < SMALL_ARMS)
+        muzzle == matches!(self.kind, ChargeKind::Gun | ChargeKind::Rocket) && !(muzzle && burst.size < SMALL_ARMS)
             && matches!(burst.kind, BurstKind::Muzzle | BurstKind::Blast | BurstKind::Toxic(_) | BurstKind::Napalm)
             && self.tick.abs_diff(burst.tick) <= 3
             && self.at.distance_squared(burst.at) < 26. * 26.
@@ -168,7 +193,7 @@ pub(super) fn weigh(bursts: &mut Vec<Burst>, charges: &[Charge]) {
             charge.tick.abs_diff(b.tick) <= 8 && charge.at.distance_squared(b.at) < charge.reach * charge.reach
         }) { continue; }
         great.push(Burst {
-            kind: BurstKind::Great, at: charge.at, along: Vec3::Z, tick: charge.tick,
+            kind: BurstKind::Great, at: charge.at, along: Vec3::Z, tick: charge.tick, fuel: 0.8,
             size: (2.6 * charge.damage.cbrt() + 0.33 * charge.reach).clamp(48., 92.),
         });
     }
@@ -182,6 +207,7 @@ pub(super) fn weigh(bursts: &mut Vec<Burst>, charges: &[Charge]) {
         let near = charges.iter().filter(|c| c.feeds(burst))
             .min_by(|a, b| a.at.distance_squared(burst.at).total_cmp(&b.at.distance_squared(burst.at)));
         if let Some(charge) = near {
+            if charge.kind == ChargeKind::Vapour && burst.kind == BurstKind::Blast { burst.kind = BurstKind::Flash; }
             // Napalm spreads far for the little pressure it makes.
             burst.size = if burst.kind == BurstKind::Napalm { (1.6 * charge.size()).max(burst.size) } else { charge.size() };
         }
@@ -228,7 +254,9 @@ pub(super) fn hulls(gas: &mut GasFrame, hulls: &[SmokingHull], tick: u32, lag: f
             // Burning oil is black. Steam and dust are pale.
             let tint = Vec3::splat(0.55 - 0.45 * hull.loss.sqrt() + (0.12 + 0.16 * hull.column) * u);
             let glow = if hull.loss > 0.6 { (hull.loss - 0.6) * 2. * (-t / 0.14).exp() } else { 0. };
+            let first = put.0.bodies.len();
             put.ball(at - hull.velocity * t + wind * (0.8 * t) + drift + rise, radius, radius, thick, tint, 0.3 + (0.5 - 0.2 * hull.column) * u, glow);
+            put.0.aged(first, t);
         }
     }
 }
@@ -243,7 +271,9 @@ pub(super) fn replaces(system: &ParticleSystem) -> bool {
     if napalm_part(&low) || sky_beam::Node::owns(&low) || zone::replaces(&low) || spout::replaces(&low) { return true; }
     // Dust of a falling building is worked out from its fall.
     if low.starts_with("structurecollapse") && low.ends_with("shockwave") { return true; }
-    if low.starts_with("structuretransition") && low.ends_with("smoke") { return true; }
+    // These start at the middle of the floor plan and swell through the walls
+    // as one pale ball. The torn wall already sheds its own dust.
+    if low == "structuredamagedsmoke" || low.starts_with("structuretransition") { return true; }
     if low == "largestructureexplosionshockwave" { return true; }
     // The engines of a gunship draw their own flame.
     if matches!(low.as_str(), "spectreafterburnertrail" | "spectreengineflare") { return true; }
@@ -267,7 +297,11 @@ fn authored_size(name: &str, info: &ParticleSystemInfo) -> f32 {
     let grown = if keep < 0.999 { rate * (1. - keep.powf(ticks)) / (1. - keep) } else { rate * ticks };
     let reach = info.start_size.max + grown.max(0.);
     let name = name.to_ascii_lowercase();
-    if name.contains("wave") || name.contains("ring") {
+    if name.starts_with("structuretransition") {
+        // Damage going from bad to worse is a flash behind the windows. It must
+        // not outdo the bomb that caused it.
+        (0.22 * reach).min(17.)
+    } else if name.contains("wave") || name.contains("ring") {
         0.
     } else if name.contains("lenz") || name.contains("flare") {
         // A glare is drawn far larger than what glares.
@@ -302,6 +336,7 @@ impl Burst {
             kind,
             at: system.position(),
             along: (frame.x_axis * forward).try_normalize().unwrap_or(Vec3::X),
+            fuel: fuel(name),
             size: if kind == BurstKind::Atomic { 60. } else { authored_size(name, system.info()).min(56.) },
             tick,
         };
@@ -318,6 +353,7 @@ impl Burst {
             if self.size > same.size {
                 same.size = self.size;
                 same.along = self.along;
+                same.fuel = self.fuel;
             }
             return;
         }
@@ -327,6 +363,21 @@ impl Burst {
             bursts.remove(old);
         }
         bursts.push(self);
+    }
+
+    /// How it shoves the smoke of everything else. Guns and hits are too small.
+    fn blow(&self, t: f32, life: f32, pickup: &impl Fn(Vec3) -> (f32, PickupSurface)) -> Option<Blow> {
+        let (room, draw) = match self.kind {
+            BurstKind::Blast if self.size >= 9. => (1.15, 0.),
+            BurstKind::Toxic(_) if self.size >= 9. => (0.6, 0.),
+            BurstKind::Great => (1.0, 0.7),
+            BurstKind::Atomic => (1.0, 0.9),
+            _ => return None,
+        };
+        let at = self.at.with_z(pickup(self.at).0);
+        // Air settles back once the cloud that took its place is gone.
+        let left = 1. - smooth(0.55, 1., t / life);
+        Some(Blow { at, age: t, room: room * self.size * left, speed: 240., draw: draw * left, head: at + Vec3::Z * (1.3 * self.size) })
     }
 
     fn age(&self, tick: u32, lag: f32) -> f32 {
@@ -388,8 +439,11 @@ pub(super) fn add(
         let t = burst.age(tick, lag);
         let life = burst.kind.life(burst.size);
         if !(0. ..life).contains(&t) || burst.size < 0.8 { continue; }
+        if let Some(blow) = burst.blow(t, life, pickup) { gas.blows.push(blow); }
+        let first = gas.bodies.len();
         let mut put = Puffs(gas);
         match burst.kind {
+            BurstKind::Flash => flash(burst, t, life, wind, pickup, &mut put),
             BurstKind::Muzzle => muzzle(burst, t, life, wind, pickup, &mut put),
             BurstKind::Hit => {
                 let size = (0.42 * burst.size).max(2.);
@@ -406,9 +460,18 @@ pub(super) fn add(
             BurstKind::Toxic(taint) => toxic(burst, taint, t, life, wind, pickup, transmission, &mut put),
             BurstKind::Napalm => napalm::add(burst, t, life, wind, crowded, pickup, transmission, &mut put),
             BurstKind::Blast => {
-                fireball(burst, t, life, wind, crowded, pickup, transmission, &mut put)
+                fireball(burst, t, life, wind, crowded, pickup, transmission, &mut put);
+                // Fuel cooks off a second time, a little to the side.
+                let late = 0.22 + 0.30 * burst.chance(0, 31);
+                if burst.fuel > 0.8 && burst.size > 13. && !crowded && t > late {
+                    let way = Vec2::from_angle(TAU * burst.chance(0, 32)).extend(0.25);
+                    let second = Burst { at: burst.at + way * (0.55 * burst.size), size: 0.58 * burst.size, tick: burst.tick + 1, ..*burst };
+                    let life = second.kind.life(second.size);
+                    if t - late < life { fireball(&second, t - late, life, wind, true, pickup, transmission, &mut put); }
+                }
             }
         }
+        gas.aged(first, t);
     }
 }
 
@@ -467,8 +530,10 @@ fn muzzle(
     }
 }
 
-/// Poison is heavier than air. The charge throws it up once, then it falls
-/// back, pours outward along the ground, pools in hollows and stops at walls.
+/// Poison is heavier than air. The can splits with a dull thump, a boil of
+/// vapour climbs out, topples the way the missile was going and comes down.
+/// Then it runs: a thick roll that turns over itself as it spreads, with
+/// tongues that find low ground, bend round walls and get ahead of the rest.
 #[allow(clippy::too_many_arguments)]
 fn toxic(
     burst: &Burst, taint: Taint, t: f32, life: f32, wind: Vec3,
@@ -480,43 +545,87 @@ fn toxic(
     let foot = burst.at.with_z(pickup(burst.at).0);
     let age = t / life;
     let (dense, thin) = taint.colors();
-    let fade = (1. - smooth(0.4, 1., age)) * (1. - 0.3 * age);
-    // The gush: up at once, over, and down into the carpet.
-    let top = size * (1.5 * settle(t, 0.22) - 1.25 * smooth(0.25, 1.7, t));
-    for i in 0..4 {
-        let turn = (i as f32 + burst.chance(i, 1)) / 4. * TAU;
-        let grown = size * (0.16 + 0.20 * settle(t, 0.4)) * (0.8 + 0.4 * burst.chance(i, 2));
-        let out = size * 0.42 * settle(t, 0.6) * burst.chance(i, 3);
-        let up = (top * (0.55 + 0.5 * burst.chance(i, 4))).max(grown * 0.4);
-        put.ball(
-            foot + Vec2::from_angle(turn).extend(0.) * out + Vec3::Z * up, grown, grown * 1.15,
-            4.2 * (1. - smooth(0.7, 2., t)), dense.lerp(thin, 0.2 + 0.4 * burst.chance(i, 5)), 0.22 + 0.2 * t, 0.5 * (-t / 0.09).exp(),
-        );
+    let fade = (1. - smooth(0.45, 1., age)) * (1. - 0.3 * age);
+    let ahead = Vec2::from_angle(TAU * burst.chance(0, 40));
+    // A short, dirty flash as the can splits.
+    let flash = size * 0.22 * (0.5 + settle(t, 0.05));
+    put.ball(foot + Vec3::Z * flash, flash, flash * 0.8, 4. * (1. - smooth(0.1, 0.5, t)), Vec3::splat(0.2), 0.3, 1.1 * (-t / 0.07).exp());
+    // The boil. Each head has its own height and falls when it is spent.
+    let gone = 1. - smooth(0.7, 1.9, t);
+    if gone > 0. {
+        for i in 0..6 {
+            let r = |lane| burst.chance(i, lane);
+            let top = size * (0.26 + 0.52 * r(4));
+            let hang = 0.35 + 0.25 * r(5);
+            let up = top * settle(t, 0.20) * (1. - smooth(hang, hang + 1.5, t));
+            let grown = size * (0.15 + 0.12 * r(2)) * (1. + 1.1 * settle(t, 0.7));
+            let out = (ahead * (0.25 + 0.5 * r(3)) + Vec2::from_angle(TAU * r(1)) * 0.35) * (size * settle(t, 0.75));
+            put.ball(
+                (foot + out.extend(0.)).with_z(foot.z + up + grown * 0.5), grown * (1. + 0.4 * smooth(hang, 2., t)), grown,
+                3.4 * gone * smooth(0., 0.06, t), dense.lerp(thin, 0.25 + 0.45 * r(6)), 0.18 + 0.42 * t, 0.,
+            );
+        }
     }
-    // The carpet, one billow per direction, each following the ground.
-    let reach = size * (0.18 + 1.05 * settle(t, 1.3));
-    let grow = smooth(0.12, 0.9, t);
-    for i in 0..11 {
-        let inner = i >= 8;
-        let turn = (i as f32 + 0.8 * burst.chance(i, 6)) / if inner { 3. } else { 8. } * TAU;
-        let far = reach * if inner { 0.38 } else { 0.78 + 0.34 * burst.chance(i, 7) };
+    // The roll: one body of gas turning over itself, never a ring of balls.
+    let reach = size * (0.16 + 0.78 * settle(t, 1.25));
+    let grow = smooth(0.10, 0.8, t);
+    let deep = size * (0.15 + 0.11 * settle(t, 1.6));
+    let first = put.0.bodies.len();
+    put.ball(foot + Vec3::Z * deep * 0.55 + (ahead * 0.12 * reach).extend(0.) + wind * (0.35 * t), deep * 1.5, deep, 2.6 * grow * fade, dense.lerp(thin, 0.25), 0.42 + 0.5 * age, 0.);
+    if let Some(body) = put.0.bodies.get_mut(first) {
+        body.ring = reach * 0.62;
+        body.roll = -1.1 * settle(t, 1.8);
+        body.carry = 0.1;
+    }
+    put.ball(foot + Vec3::Z * deep * 0.4 + wind * (0.35 * t), reach * 0.8, deep * 0.9, 1.9 * grow * fade, dense, 0.5 + 0.4 * age, 0.);
+    for i in 0..7 {
+        let r = |lane| burst.chance(i, lane);
+        // More of them go the way it was thrown.
+        let turn = ahead.to_angle() + TAU * (r(16) - 0.5) * (0.35 + 0.65 * r(17));
+        let far = reach * (0.55 + 0.75 * r(7) * settle(t, 1.8));
         let mut at = foot + Vec2::from_angle(turn).extend(0.) * far + wind * (0.55 * t * age.sqrt());
         let clear = transmission(foot, at);
         at = foot.lerp(at, 0.35 + 0.65 * clear);
         // Low ground collects more of it.
         let level = pickup(at).0;
         let pool = ((foot.z - level) / size).clamp(-0.6, 0.8);
-        let wide = size * (0.20 + 0.34 * settle(t, 1.7)) * (0.82 + 0.4 * burst.chance(i, 8));
-        let high = wide * (0.40 + 0.16 * burst.chance(i, 9) + 0.12 * (1. - clear));
+        let wide = size * (0.14 + 0.30 * r(8)) * (0.6 + 0.6 * settle(t, 1.7));
+        let high = wide * (0.42 + 0.22 * r(9) + 0.2 * (1. - clear));
         put.ball(
-            at.with_z(level + high * 0.45), wide, high, 2.1 * grow * fade * (1. + pool),
-            dense.lerp(thin, (0.25 + 0.5 * burst.chance(i, 10) + 0.3 * age).min(1.)), 1.35 + 0.65 * age, 0.,
+            at.with_z(level + high * 0.45), wide, high, 2.4 * grow * fade * (1. + pool),
+            dense.lerp(thin, (0.15 + 0.5 * r(10) + 0.3 * age).min(1.)), 0.45 + 0.45 * age, 0.,
         );
     }
 }
 
-/// Burning fuel swells fast, breaks into rolling lobes, cools from the
-/// outside in and rises as soot until it is too thin to see.
+/// Burning vapour. Flame runs through what is left of the cloud in tongues,
+/// low over the ground, and leaves a little brown haze.
+fn flash(burst: &Burst, t: f32, life: f32, wind: Vec3, pickup: &impl Fn(Vec3) -> (f32, PickupSurface), put: &mut Puffs<'_>) {
+    let size = burst.size;
+    let from = Vec2::from_angle(TAU * burst.chance(0, 50));
+    for i in 0..9 {
+        let r = |lane| burst.chance(i, lane);
+        // It starts on one side and runs across.
+        let at = Vec2::from_angle(TAU * r(51)) * (size * 1.15 * r(52).sqrt());
+        let late = 0.38 * (0.5 + 0.5 * at.dot(from) / (1.15 * size)) + 0.08 * r(53);
+        let t = t - late;
+        if t <= 0. { continue; }
+        let gone = smooth(0.35, 1., t / (life - 0.4));
+        let wide = size * (0.26 + 0.26 * r(54)) * (0.4 + 0.75 * settle(t, 0.16));
+        let high = wide * (0.42 + 0.5 * r(55) * r(55)) * (1. + 0.5 * t);
+        let mut spot = burst.at + at.extend(0.) + wind * (0.6 * t);
+        spot.z = pickup(spot).0 + high * (0.6 + 0.9 * t);
+        put.ball(
+            spot, wide, high, 2.3 * smooth(0., 0.07, t) * (1. - gone),
+            Vec3::new(0.30, 0.27, 0.18), 0.5 + 0.35 * settle(t, 0.5), 0.92 * (-t / (0.20 + 0.16 * r(56))).exp(),
+        );
+    }
+}
+
+/// An explosion in the open. Fuel swells, rolls over itself and climbs as
+/// black soot. High explosive is a white crack inside a grey cloud that takes
+/// the colour of whatever ground it dug up. Neither is ever even: a charge
+/// leans the way it was thrown and one side always goes first.
 #[allow(clippy::too_many_arguments)]
 fn fireball(
     burst: &Burst, t: f32, life: f32, wind: Vec3, crowded: bool,
@@ -525,51 +634,48 @@ fn fireball(
     put: &mut Puffs<'_>,
 ) {
     let size = burst.size.max(4.);
-    let slow = (size / 15.).sqrt().clamp(0.6, 1.8);
-    let (floor, _) = pickup(burst.at);
+    let fuel = burst.fuel.clamp(0., 1.);
+    let slow = (size / 15.).sqrt().clamp(0.6, 1.8) * (0.62 + 0.48 * fuel);
+    let (floor, surface) = pickup(burst.at);
     let origin = burst.at.with_z(burst.at.z.max(floor + 0.32 * size));
-    let (soot, burn) = (Vec3::splat(0.12), 1.);
+    let soil = super::nuclear::Ground::of(surface).tint;
     let age = t / life;
     let swell = 0.42 + 0.58 * settle(t, 0.09 * slow);
-    let rise = Vec3::Z * (size * 1.5 * settle(t, 1.3 * slow)) + wind * (0.9 * t * age.sqrt());
-    // Soot greys as clean air mixes in.
-    let tint = soot.lerp(soot + Vec3::splat(0.22), smooth(0.2, 0.9, age));
-    let fade = (1. - smooth(0.35, 1., age)) * (1. - 0.35 * age);
-    let hot = |cool: f32| burn * (1.12 * (-t / (0.30 * slow * cool)).exp() + 0.10 * (-t / (0.9 * slow)).exp());
+    let lean = Vec2::from_angle(TAU * burst.chance(0, 41)).extend(0.) * (0.55 * size * burst.chance(0, 42));
+    let climb = size * (0.85 + 0.95 * fuel) * settle(t, 1.3 * slow);
+    let rise = Vec3::Z * climb + lean * settle(t, 1.6 * slow) + wind * (0.9 * t * age.sqrt());
+    // Soot greys as clean air mixes in. A shell in the air has no soil in it.
+    let dug = (1. - fuel) * (1. - smooth(0.6 * size, 1.4 * size, burst.at.z - floor));
+    let soot = Vec3::splat(0.26 - 0.15 * fuel).lerp(soil * 0.62, 0.55 * dug);
+    let tint = soot.lerp(soot + Vec3::splat(0.20), smooth(0.2, 0.9, age));
+    let slight = 1. - smooth(9., 20., size);
+    let fade = (1. - smooth(0.30, 1., age)) * (1. - 0.35 * age) * (1. - 0.4 * slight);
+    let hot = |cool: f32| {
+        (0.72 + 0.42 * fuel) * (-t / (0.30 * slow * cool)).exp() + (0.02 + 0.10 * fuel) * (-t / (0.9 * slow)).exp()
+            + (1. - fuel) * 0.55 * (-t / 0.055).exp()
+    };
+    let torn = 0.18 + 0.10 * (1. - fuel) + 0.22 * slight;
     let heart = size * 0.60 * swell * (1. + 0.55 * settle(t, 1.2 * slow));
-    put.ball(origin + rise, heart, heart, 5.6 * fade, tint, 0.2 + 0.6 * settle(t, 1.1 * slow), hot(1.));
-    let lobes = if crowded { 3 } else { (4. + size / 14.) as usize };
+    put.ball(origin + rise, heart, heart * (0.90 + 0.12 * fuel), 5.2 * fade, tint, torn + 0.6 * settle(t, 1.1 * slow), hot(1.));
+    let lobes = if crowded { 4 } else { (5. + size / 12.) as usize };
+    // Lobes crowd toward one side and differ in size and timing, so no two
+    // explosions share an outline and none is a flower.
+    let front = TAU * burst.chance(0, 43);
     for i in 0..lobes {
-        let turn = (i as f32 + 0.7 * burst.chance(i, 1)) / lobes as f32 * TAU;
+        let side = burst.chance(i, 1) - 0.5;
+        let turn = front + TAU * (0.35 * side + 1.6 * side * side * side);
         let up = burst.chance(i, 2);
-        let way = Vec2::from_angle(turn).extend(0.15 + 0.9 * up).normalize();
-        let mut out = way * (size * (0.36 + 0.26 * burst.chance(i, 3)) * swell * swell);
+        let late = 0.10 * slow * burst.chance(i, 8);
+        let swell = swell * smooth(-0.05, 0.05, t - late);
+        let way = Vec2::from_angle(turn).extend(0.10 + 1.1 * up).normalize();
+        let mut out = way * (size * (0.22 + 0.36 * burst.chance(i, 3)) * swell * swell);
         // A wall next to the charge holds the fire on this side of it.
         if size > 14. { out *= transmission(origin, origin + out * 1.7).clamp(0.25, 1.); }
-        let grown = size * (0.27 + 0.13 * burst.chance(i, 4)) * swell * (1. + 1.25 * settle(t, 1.2 * slow));
+        let grown = size * (0.20 + 0.26 * burst.chance(i, 4).powi(2)) * swell * (1. + 1.6 * settle(t, 1.2 * slow));
         put.ball(
-            origin + out + rise * (0.62 + 0.55 * up), grown, grown, 4.4 * fade * (1. - 0.4 * age),
-            tint, 0.3 + 0.6 * settle(t, 0.8 * slow), hot(0.55 + 0.5 * up),
+            origin + out + rise * (0.80 + 0.32 * up), grown, grown, 4.4 * fade * (1. - 0.4 * age),
+            tint, 0.26 + torn * 0.3 + 0.55 * settle(t, 0.8 * slow), hot(0.45 + 0.7 * up),
         );
-    }
-    // Burning scraps leave on arcs and draw their smoke behind them.
-    let scraps = if crowded || size < 12. { 0 } else { (size / 9.) as usize };
-    for i in 0..scraps.min(5) {
-        let turn = (i as f32 + burst.chance(i, 5)) / scraps as f32 * TAU;
-        let speed = size.sqrt() * (6.5 + 4. * burst.chance(i, 6));
-        let launch = Vec2::from_angle(turn).extend(0.) * (0.75 * speed) + Vec3::Z * speed * (0.8 + 0.5 * burst.chance(i, 7));
-        for tail in 0..3 {
-            let back = 0.075 * tail as f32;
-            let when = t - back;
-            if when <= 0. { continue; }
-            let place = origin + launch * when - Vec3::Z * (32. * when * when);
-            if place.z < floor { continue; }
-            let width = size * (0.055 + 0.030 * tail as f32) + 1.2 * when;
-            put.ball(
-                place, width, width, 3.4 * (1. - smooth(0.5, 1.5, t)), Vec3::splat(0.15), 0.4,
-                burn * (1. - 0.28 * tail as f32) * (1. - smooth(0.25, 1.0, when)),
-            );
-        }
     }
 }
 
@@ -655,11 +761,11 @@ mod tests {
     use crate::terrain::scorch_mesh::ImpactSurface;
 
     fn burst(kind: BurstKind, size: f32, tick: u32) -> Burst {
-        Burst { kind, at: Vec3::Z * 12., along: Vec3::X, size, tick }
+        Burst { kind, at: Vec3::Z * 12., along: Vec3::X, size, tick, fuel: 1. }
     }
 
     fn draw(bursts: &[Burst], tick: u32) -> Vec<GasBody> {
-        let mut gas = GasFrame { light: GasLight { to_sun: Vec3::Z, time: 0., night: false }, bodies: Vec::new() };
+        let mut gas = GasFrame::new(GasLight { to_sun: Vec3::Z, time: 0., night: false });
         add(&mut gas, bursts, tick, 0., Vec2::ZERO, &|_| (0., PickupSurface::Ground(ImpactSurface::Sand)), &|_, _| 1.);
         gas.bodies
     }
@@ -712,7 +818,7 @@ mod tests {
         let gun = |damage| charge(ChargeKind::Gun, damage).size();
         assert!((gun(320.) / gun(40.) - 2.).abs() < 0.01);
         assert!(charge(ChargeKind::Rocket, 40.).size() < gun(40.), "a rocket leaves a short jet");
-        let mut bursts = vec![Burst { kind: BurstKind::Muzzle, at: Vec3::X, along: Vec3::X, size: 28., tick: 11 }];
+        let mut bursts = vec![Burst { kind: BurstKind::Muzzle, at: Vec3::X, along: Vec3::X, size: 28., tick: 11, fuel: 1. }];
         weigh(&mut bursts, &[charge(ChargeKind::Blast, 900.), charge(ChargeKind::Rocket, 40.)]);
         assert_eq!(bursts[0].size, charge(ChargeKind::Rocket, 40.).size());
     }
@@ -720,7 +826,7 @@ mod tests {
     #[test]
     fn a_hull_smokes_thicker_and_darker_as_it_fails() {
         let smoke = |loss| {
-            let mut gas = GasFrame { light: GasLight { to_sun: Vec3::Z, time: 0., night: false }, bodies: Vec::new() };
+            let mut gas = GasFrame::new(GasLight { to_sun: Vec3::Z, time: 0., night: false });
             let hull = SmokingHull { at: Vec3::Z * 10., velocity: Vec3::X * 30., size: 12., loss, column: 0., seed: 7 };
             hulls(&mut gas, &[hull], 500, 0., Vec2::ZERO);
             assert!(gas.bodies.iter().all(|b| b.density.is_finite()));

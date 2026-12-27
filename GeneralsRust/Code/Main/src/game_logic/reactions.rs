@@ -157,7 +157,7 @@ impl GameLogic {
             let name = if energy > 0.9 { "FX_BarrelDeathExplosion" } else { "FX_GenericCarExplode" };
             let at = at + Vec3::new(turn.x, 3., turn.y);
             // Vapour burns as a lick of flame, sized by what was in the air.
-            self.note_charge(super::gunnery::ChargeKind::Blast, at, 10. + 16. * energy.min(4.), 12. + 7. * energy.min(4.));
+            self.note_charge(super::gunnery::ChargeKind::Vapour, at, 10. + 16. * energy.min(4.), 12. + 7. * energy.min(4.));
             self.dispatch_fx_list_at_host_position_with_effects(name, at, ui);
         }
     }

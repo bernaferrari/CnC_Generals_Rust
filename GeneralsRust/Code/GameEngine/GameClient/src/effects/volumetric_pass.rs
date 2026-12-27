@@ -530,6 +530,14 @@ impl VolumetricPass {
             },
         };
 
+        // The scene keeps in its alpha how much of a surface is still in sight.
+        // The finishing pass shades corners from depth, where smoke is missing,
+        // and used to draw every hidden leaf and ledge on top of the cloud.
+        let over_scene = wgpu::BlendState {
+            alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, ..premul_over.alpha },
+            ..premul_over
+        };
+
         let composite_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Volumetric Composite Pipeline"),
             layout: Some(&composite_pipeline_layout),
@@ -544,7 +552,7 @@ impl VolumetricPass {
                 entry_point: Some("fs_composite"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: inputs.surface_format,
-                    blend: Some(premul_over),
+                    blend: Some(over_scene),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),

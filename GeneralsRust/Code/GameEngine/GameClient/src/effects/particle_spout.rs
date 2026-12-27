@@ -134,12 +134,12 @@ mod tests {
     fn a_jet_runs_from_the_nozzle_to_the_target_and_a_shut_one_is_not_there() {
         let jet = Spout { from: Vec3::new(0., 0., 12.), to: Vec3::new(60., 0., 4.), liquid: Liquid::Fuel, power: 1., seed: 5 };
         for time in [0., 0.31, 2.7] {
-            let mut gas = GasFrame { light: GasLight { to_sun: Vec3::Z, time: 0., night: false }, bodies: Vec::new() };
+            let mut gas = GasFrame::new(GasLight { to_sun: Vec3::Z, time: 0., night: false });
             spray(&mut gas, &[jet], time);
             assert!(gas.bodies.iter().any(|b| b.center[0] < 16.) && gas.bodies.iter().any(|b| b.center[0] > 48.), "no gap at either end");
             assert!(gas.bodies.iter().any(|b| b.heat > 0.7), "it burns");
         }
-        let mut gas = GasFrame { light: GasLight { to_sun: Vec3::Z, time: 0., night: false }, bodies: Vec::new() };
+        let mut gas = GasFrame::new(GasLight { to_sun: Vec3::Z, time: 0., night: false });
         spray(&mut gas, &[Spout { power: 0., ..jet }], 1.);
         assert!(gas.bodies.is_empty());
         spray(&mut gas, &[Spout { liquid: Liquid::Water, ..jet }], 1.);

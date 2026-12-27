@@ -431,7 +431,9 @@ fn resolve(pos: vec4f) -> Result {
     if params.effects.z == 1.0 { color = spatial(uv,center); }
     if params.effects.z == 2.0 { color = accumulate(uv,clip,color); }
     let saved = vec4f(color, min(65504.0,1.0/max((params.inverse_projection*clip).w,0.000001)));
-    let shadow = 1.0-smoothstep(0.58,0.98,luma(color));
+    // Alpha is what smoke has left in sight. Corners behind it stay unseen.
+    let bare = saturate(center.a);
+    let shadow = (1.0-smoothstep(0.58,0.98,luma(color)))*bare*bare;
     if params.effects.x > 0.0 && clip.z < 1.0 && shadow > 0.0 {
         color *= 1.0-occlusion(uv,view_point(clip))*shadow;
     }
@@ -444,7 +446,7 @@ fn resolve(pos: vec4f) -> Result {
         // Overlapping bursts should not paint a second white veil over units.
         color += glow*(params.effects.y/(1.0+1.6*luma(glow)))*(1.0-saturate(color));
     }
-    return Result(vec4f(color,center.a),saved);
+    return Result(vec4f(color,1.0),saved);
 }
 @fragment
 fn temporal(input: Fullscreen) -> Result { return resolve(input.pos); }

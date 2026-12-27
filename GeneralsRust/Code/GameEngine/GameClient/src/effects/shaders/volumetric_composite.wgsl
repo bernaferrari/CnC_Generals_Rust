@@ -57,6 +57,11 @@ fn vs_covered(@builtin(vertex_index) index: u32, @builtin(instance_index) tile: 
 // near = 0, far = 1). Using min depth lets the reduced-res volumetric pass reject
 // smoke occluded by foreground geometry and guarantees no mixed edge texel ever
 // stores background smoke behind a foreground silhouette.
+//
+// Marched gas takes the closest and the farthest in turn, like the squares of
+// a chessboard. Ground seen between leaves, rails or window ledges is never the
+// closest thing in its block, so with one kind alone it had no sample of its
+// own and showed as dark specks in the smoke.
 @fragment
 fn fs_downsample_depth(@builtin(position) pos: vec4f) -> @builtin(frag_depth) f32 {
     let max_coord = vec2i(params.sizes.xy) - vec2i(1);
@@ -67,7 +72,10 @@ fn fs_downsample_depth(@builtin(position) pos: vec4f) -> @builtin(frag_depth) f3
     let d01 = textureLoad(opaque_depth, clamp(base + vec2i(0, 1), vec2i(0), max_coord), 0);
     let d11 = textureLoad(opaque_depth, clamp(base + vec2i(1, 1), vec2i(0), max_coord), 0);
     let closest = min(min(d00, d10), min(d01, d11));
-    if stride == 2 { return closest; }
+    let cell = vec2i(pos.xy);
+    let behind = params.depth_edge.w > 0.5 && ((cell.x + cell.y) & 1) == 1;
+    let farthest = max(max(d00, d10), max(d01, d11));
+    if stride == 2 { return select(closest, farthest, behind); }
     // Include the entire third row and column. A thin foreground unit
     // anywhere in the footprint must block light from behind it.
     let d20 = textureLoad(opaque_depth, min(base + vec2i(2, 0), max_coord), 0);
@@ -75,7 +83,11 @@ fn fs_downsample_depth(@builtin(position) pos: vec4f) -> @builtin(frag_depth) f3
     let d02 = textureLoad(opaque_depth, min(base + vec2i(0, 2), max_coord), 0);
     let d12 = textureLoad(opaque_depth, min(base + vec2i(1, 2), max_coord), 0);
     let d22 = textureLoad(opaque_depth, min(base + vec2i(2, 2), max_coord), 0);
-    return min(min(closest, d22), min(min(d20, d21), min(d02, d12)));
+    return select(
+        min(min(closest, d22), min(min(d20, d21), min(d02, d12))),
+        max(max(farthest, d22), max(max(d20, d21), max(d02, d12))),
+        behind,
+    );
 }
 
 struct ShadowSample {

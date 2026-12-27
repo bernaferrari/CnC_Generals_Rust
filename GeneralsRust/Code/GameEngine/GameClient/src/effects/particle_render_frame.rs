@@ -95,7 +95,7 @@ pub struct ParticleRenderFrame {
 impl ParticleRenderFrame {
     /// Draw this frame's smoke, dust and fire as one shared volume.
     pub fn use_gas(&mut self, light: super::gas_volume::GasLight) {
-        self.gas = Some(super::gas_volume::GasFrame { light, bodies: Vec::new() });
+        self.gas = Some(super::gas_volume::GasFrame::new(light));
         self.drop_burst_sprites();
     }
 
@@ -224,6 +224,8 @@ impl ParticleRenderFrame {
                 gas.bodies.extend(haze);
             }
         }
+        // Everything is in the air now, so every blast can act on all of it.
+        gas.settle();
         let thick: Vec<_> = gas.bodies.iter().filter(|b| b.axis[3] == 0. && b.density * b.radius.min(b.height) > 0.25).copied().collect();
         if !thick.is_empty() {
             let sprites = self.batches.iter().filter(|b| b.impact.is_none()).map(|b| b.vertices.len()).sum();

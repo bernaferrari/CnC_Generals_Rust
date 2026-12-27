@@ -537,7 +537,16 @@ impl ParticlePipelines {
                 buffers: &heat_haze_buffers,
                 fs: &heat_haze_shader,
                 fs_entry,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                // Bent air is still the same scene. Its alpha says how much
+                // of the surface smoke has left in sight, so keep that.
+                blend: Some(wgpu::BlendState {
+                    alpha: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::Zero,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    ..wgpu::BlendState::ALPHA_BLENDING
+                }),
                 topology: TriangleList,
                 depth_write: false,
             })

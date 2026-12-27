@@ -350,7 +350,7 @@ impl ParticleRenderFrame {
         let billboard_bool = !info.is_ground_aligned;
         let billboard = if billboard_bool { 1.0 } else { 0.0 };
 
-        let (class, vertices) = if info.particle_type == ParticleType::Streak {
+        let (class, mut vertices) = if info.particle_type == ParticleType::Streak {
             let mut source_count = 0usize;
             let mut first_pair: Option<(&Particle, &Particle)> = None;
             let mut rest_front: &[Particle] = &[];
@@ -759,6 +759,14 @@ impl ParticleRenderFrame {
                 None
             };
             self.nodes.extend(sky_beam::Node::of(system));
+            // A flattened bench or lamp post stirs up dust its own size, not a
+            // cloud as wide as the house behind it.
+            if template.name().eq_ignore_ascii_case("PuffLarge") {
+                for v in &mut vertices {
+                    v.size = v.size.map(|s| s * 0.4);
+                    v.alpha *= 0.6;
+                }
+            }
             self.batches.push(PreparedParticleBatch {
                 heat: HeatSource::from_system(system),
                 plume_base: matches!(field, FieldShader::Plume { .. })

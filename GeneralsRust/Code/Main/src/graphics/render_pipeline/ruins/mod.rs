@@ -27,6 +27,8 @@ use shatter::{Piece, Shape};
 
 const STEP: f32 = 1. / 60.;
 const GRAVITY: f32 = 74.;
+/// Rise over run of the steepest side that broken masonry keeps.
+const REPOSE: f32 = 1.5;
 /// Heaps kept. Beyond that the oldest goes, out of sight if there is one.
 const MOST: usize = 44;
 
@@ -809,6 +811,22 @@ impl Ruin {
             let low = height - flat + (b.turn.conjugate() * normal).abs().dot(b.half) / normal.y;
             let (low, height) = if b.lain { (low.min(b.at.y), height.min(b.at.y)) } else { (low, height) };
             if b.at.y > low + 0.02 && b.landed <= 0. { continue; }
+            // Loose rubble holds only so steep a side. What lands on top of
+            // a narrow pile rolls off it, so no heap grows into a tower.
+            if b.landed <= 0. && !b.lain && !b.floor && age < b.lets_go + 3. {
+                let reach = b.half.max_element().clamp(6., 14.);
+                let (way, foot) = (0..8).map(|k| {
+                    let way = Vec2::from_angle(k as f32 * std::f32::consts::FRAC_PI_4 + 0.4);
+                    let p = b.at.xz() + way * reach;
+                    (way, bed.top(p).or_else(|| ground(p.x, p.y)).unwrap_or(root.y))
+                }).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((Vec2::X, below));
+                if below - foot > REPOSE * reach {
+                    // It tumbles down in short hops. It is never flung.
+                    b.at.y = b.at.y.max(low);
+                    b.v = Vec3::new(way.x * 12., 8., way.y * 12.);
+                    continue;
+                }
+            }
             b.landed += STEP;
             b.at.y += (low - b.at.y).clamp(if b.landed > 0.5 { -0.3 } else { 0. }, 0.4);
             if b.v.y < 0. { b.v.y = if b.v.y < -22. && b.landed < 0.05 && !b.floor { -0.16 * b.v.y } else { 0. }; }

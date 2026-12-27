@@ -12,8 +12,6 @@ pub const BLAST_TICKS: u32 = 130;
 /// Blasts drawn at once. The newest ones win.
 const MAX_BLASTS: usize = 20;
 const GRAVITY: f32 = 62.;
-/// Thrown streaks fall a little slower than stones, or none would be seen.
-const STREAK_GRAVITY: f32 = 46.;
 
 /// One completed contact with a surface, Z up.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,6 +93,49 @@ impl Ground {
     }
 }
 
+/// Solid ground thrown clear: clods, chips and stones, each on its own arc.
+/// They are what makes a cloud read as earth and not as smoke.
+pub(super) fn clods(
+    blasts: &[GroundBlast], hushed: &[(Vec3, u32)], tick: u32, lag: f32,
+    pickup: &impl Fn(Vec3) -> (f32, PickupSurface),
+) -> Vec<ParticleVertex> {
+    let mut out = Vec::new();
+    let few = 1. / (1. + 0.12 * blasts.len() as f32);
+    for blast in blasts {
+        let t = (tick.saturating_sub(blast.tick) as f32 - lag).max(0.) / NEUTRON_LOGIC_FPS;
+        if !(0.03..2.4).contains(&t) || blast.size() < 9. { continue; }
+        if hushed.iter().any(|(at, when)| when.abs_diff(blast.tick) <= 8 && at.distance_squared(blast.center) < 900.) { continue; }
+        let (floor, surface) = pickup(blast.center);
+        if surface == PickupSurface::Water { continue; }
+        let (ground, size) = (Ground::of(surface), blast.size());
+        let ahead = std::f32::consts::TAU * scatter(blast, 0, 20);
+        let count = ((14. + 1.1 * size) * (0.4 + ground.heavy) * few) as usize;
+        for i in 0..count {
+            let r = |lane| scatter(blast, i, lane);
+            let side = r(30) - 0.5;
+            let way = Vec2::from_angle(ahead + std::f32::consts::TAU * side * (0.6 + 0.4 * r(31)));
+            let up = size.sqrt() * (4. + 8.5 * r(32) * ground.launch);
+            let flight = 2. * up / GRAVITY;
+            let life = flight + 0.35;
+            if t >= life { continue; }
+            let when = t.min(flight);
+            let far = way * (size.sqrt() * (2. + 7. * r(33)) * when);
+            let wide = (0.45 + 1.3 * r(34) * r(34) * r(34)) * (0.7 + size * 0.012);
+            out.push(ParticleVertex {
+                position: (blast.center.truncate() + far).extend(floor + 0.4 + up * when - 0.5 * GRAVITY * when * when).into(),
+                size: [wide; 2],
+                color: (ground.core.lerp(ground.tint, 0.25 + 0.6 * r(35)) * (0.75 + 0.5 * r(36))).extend(1.).to_array(),
+                uv_rect: [r(37), r(38), (t / life).min(1.), 1.],
+                rotation: std::f32::consts::TAU * r(39) + (r(40) - 0.5) * 14. * when,
+                alpha: 1. - smooth(flight, life, t),
+                billboard: 1.,
+                ..Default::default()
+            });
+        }
+    }
+    out
+}
+
 /// Fixed scatter in 0..1 for one part of one blast.
 fn scatter(blast: &GroundBlast, i: usize, lane: u32) -> f32 {
     let mut h = blast.center.x.to_bits() ^ blast.center.y.to_bits().rotate_left(13)
@@ -108,6 +149,7 @@ pub(super) fn add(
     gas: &mut GasFrame,
     blasts: &[GroundBlast],
     strategic: &[(Vec3, u32)],
+    hushed: &[(Vec3, u32)],
     tick: u32,
     lag: f32,
     wind: Vec2,
@@ -123,6 +165,10 @@ pub(super) fn add(
             continue;
         }
         let t = age(blast);
+        // A gas shell only cracks open. It lifts a little dust and digs nothing.
+        let hush = hushed.iter().any(|(at, when)| {
+            when.abs_diff(blast.tick) <= 8 && at.truncate().distance_squared(blast.center.truncate()) < 900.
+        });
         let (floor, surface) = pickup(blast.center);
         let ground = Ground::of(surface);
         if t >= ground.linger { continue; }
@@ -137,49 +183,9 @@ pub(super) fn add(
         let thin = share * (1. - t / ground.linger).powi(2) * (0.4 + 0.6 * smooth(0., 0.07, t));
         let drift = wind.clamp_length_max(12.).extend(0.) * (0.5 * t);
         let wet = surface == PickupSurface::Water;
-        // Streaks: clods thrown straight out, each drawing a thin trail of its
-        // own dust. The fastest matter leads and the slowest is still near the
-        // hole, so a streak is one line that stretches, bends and rains down.
-        let streaks = if wet { 0 } else if crowded { 4 } else { ((12. + size * 0.24) / (blasts.len() as f32).sqrt()) as usize };
-        let pieces = if crowded { 1 } else { 3 };
-        // Air stops dust sooner than it stops stones.
-        let travel = (1. - (-1.5 * t).exp()) / 1.5;
-        let fall = 0.5 * STREAK_GRAVITY * t * t;
-        for i in 0..streaks {
-            let turn = (i as f32 + 0.85 * scatter(blast, i, 9)) / streaks as f32 * std::f32::consts::TAU;
-            let lift = 0.16 + 1.05 * scatter(blast, i, 10).powi(2);
-            let heading = Vec2::from_angle(turn).extend(lift).normalize();
-            let speed = size * (3.4 + 3.6 * scatter(blast, i, 11));
-            let life = 0.9 + 0.8 * scatter(blast, i, 12);
-            let fade = (1. - smooth(0.45 * life, life, t)) * smooth(0., 0.04, t);
-            if fade <= 0. { continue; }
-            let place = |share: f32| {
-                origin + heading * (speed * share * travel) + drift * 0.5 - Vec3::Z * (fall * share.max(0.4))
-            };
-            let shade = 0.72 + 0.35 * scatter(blast, i, 13);
-            for piece in 0..pieces {
-                let at = |k: usize| 0.16 + 0.84 * k as f32 / pieces as f32;
-                let (mut from, mut to) = (place(at(piece)), place(at(piece + 1)));
-                // What has come down is on the ground, not under it.
-                if from.z < origin.z && to.z < origin.z { continue; }
-                let level = |low: Vec3, high: Vec3| {
-                    if low.z >= origin.z { return low; }
-                    low.lerp(high, (origin.z - low.z) / (high.z - low.z).max(0.01))
-                };
-                (from, to) = (level(from, to), level(to, from));
-                // Broad and dusty at the root, a few clods at the tip.
-                let taper = 1. - 0.36 * piece as f32;
-                let width = size * taper * (0.050 * (0.6 + 0.8 * scatter(blast, i, 14)) + 0.055 * (1. - (-t / 0.7).exp()));
-                if from.distance_squared(to) < 0.5 { continue; }
-                gas.bodies.push(GasBody {
-                    density: 1.1 * ground.load * share.sqrt() * fade / width.max(0.9),
-                    tint: (ground.core * (0.95 - 0.12 * piece as f32) * shade).to_array(),
-                    torn: 0.55 + 0.35 * (t / life).min(1.),
-                    carry: 0.8,
-                    ..GasBody::tube(from, to, width.max(0.9))
-                });
-            }
-        }
+        // The way the charge was going. Everything it throws leans that way.
+        let ahead = std::f32::consts::TAU * scatter(blast, 0, 20);
+        let lean = Vec2::from_angle(ahead).extend(0.) * (size * (0.10 + 0.40 * scatter(blast, 0, 21)));
 
         let mut put = |at: Vec3, radius: f32, height: f32, tau: f32, tint: Vec3, torn: f32, heat: f32| {
             if tau > 0.03 {
@@ -188,23 +194,28 @@ pub(super) fn add(
                     tint: tint.to_array(),
                     torn: (torn + 0.5 * t / ground.linger).min(0.9),
                     carry: 0.4,
+                    age: t,
                     heat,
                     ..GasBody::ball(at, radius, height)
                 });
             }
         };
         // The same moment of fire on every ground. Deep water swallows most of it.
-        let fire = if wet { 0.35 } else { 1. } * smooth(0.12, 0.45, blast.energy);
+        let fire = if wet { 0.35 } else if hush { 0. } else { 1. } * smooth(0.12, 0.45, blast.energy);
         let glow = fire * (1.25 * (-t / 0.21).exp() + 0.20 * (-t / 0.8).exp()).min(1.);
 
-        // Jets: heavy matter flies an arc and lands, fine matter hangs. Each
-        // is a streak, thrown first at its tip and last at its root.
-        let jets = if crowded { 4 } else { (4. + size * 0.07) as usize };
+        // Plumes: heavy matter flies an arc and lands, fine matter hangs. One
+        // is much the tallest and the rest crowd round its foot, so the shape
+        // is a ragged tree and never a star.
+        let jets = if hush { 0 } else if crowded { 4 } else { (5. + size * 0.08) as usize };
         for i in 0..jets {
-            let turn = (i as f32 + 0.7 * scatter(blast, i, 1)) / jets as f32 * std::f32::consts::TAU;
+            let main = i == 0 && !wet;
+            let side = scatter(blast, i, 1) - 0.5;
+            let turn = if wet { (i as f32 + 0.7 * scatter(blast, i, 1)) / jets as f32 * std::f32::consts::TAU }
+                else { ahead + std::f32::consts::TAU * side * (0.45 + 0.55 * scatter(blast, i, 15)) };
             let direction = Vec2::from_angle(turn).extend(0.);
-            let steep = scatter(blast, i, 2);
-            let top = size * ground.launch * (0.50 + 0.70 * steep);
+            let steep = if main { 1. } else { 0.75 * scatter(blast, i, 2) };
+            let top = size * ground.launch * if wet { 0.50 + 0.70 * steep } else { 0.28 + 0.95 * steep * steep };
             let shade = 0.84 + 0.28 * scatter(blast, i, 3);
             for part in 0..if crowded { 2 } else { 3 } {
                 let back = part as f32 * if crowded { 1.6 } else { 1. };
@@ -216,7 +227,7 @@ pub(super) fn add(
                 let hang = (1. - (-t / 0.22).exp()) * (0.62 - 0.05 * t).max(0.2);
                 let height = top * (hang + (arc - hang) * ground.heavy);
                 let landed = ground.heavy * smooth(0.82, 1.05, t / flight);
-                let out = size * ground.fan * (1.20 - 0.7 * steep) * (1. - 0.27 * back) * (1. - (-t / 0.42).exp());
+                let out = size * ground.fan * (1.20 - if main { 1.12 } else { 0.7 * steep }) * (1. - 0.27 * back) * (1. - (-t / 0.42).exp());
                 let grown = size * (0.075 + 0.025 * back)
                     + size * (0.12 + 0.12 * (1. - ground.heavy)) * (1. - (-t / 0.55).exp());
                 // A narrow water jet leans downwind at its tip. Its heavier
@@ -225,18 +236,20 @@ pub(super) fn add(
                     let carry = 0.24 + 1.65 * (height / size).min(1.6);
                     (direction * out * 1.32 + drift * carry, grown * 0.68, grown * 1.55)
                 } else {
-                    (direction * out + drift, grown, grown * 1.35)
+                    // Taller ones bend over as they slow down.
+                    let bend = lean * (height / size).min(1.5) * (1. - (-t / 0.8).exp());
+                    (direction * out + bend + drift, grown * if main { 1.25 } else { 1. }, grown * 1.45)
                 };
                 put(
                     origin + offset + Vec3::Z * (height + grown * 0.4),
-                    width, length, ground.load * if wet { 1. } else { 0.62 } * thin * (1. - 0.9 * landed),
+                    width, length, ground.load * if wet { 1. } else { 0.78 } * thin * (1. - 0.9 * landed),
                     ground.tint.lerp(ground.core, 0.24 * back) * shade, ground.torn, glow * 0.45 * back,
                 );
             }
         }
 
         // The middle: fire first, then churned ground, or steam over snow and water.
-        let heart = size * (0.16 + 0.17 * burst + 0.14 * (1. - (-t / 0.8).exp()));
+        let heart = size * if hush { 0.5 } else { 1. } * (0.16 + 0.17 * burst + 0.14 * (1. - (-t / 0.8).exp()));
         put(
             origin + drift * 0.8 + Vec3::Z * (heart * 0.6 + size * 0.26 * burst),
             heart, heart * 0.95, ground.load * 1.6 * thin, ground.core, ground.torn, glow,
@@ -245,29 +258,36 @@ pub(super) fn add(
         let climb = 1. - (-t / 1.3).exp();
         let plume = size * (0.16 + 0.26 * climb);
         put(
-            origin + drift * 1.4 + Vec3::Z * size * (0.35 + 1.05 * climb),
-            plume, plume * 1.35, 3.4 * share * smooth(0.1, 0.5, t) * (1. - t / ground.linger),
+            origin + drift * 1.4 + lean * climb + Vec3::Z * size * (0.35 + 1.05 * climb),
+            plume, plume * 1.35, if hush { 0. } else { 3.4 } * share * smooth(0.1, 0.5, t) * (1. - t / ground.linger),
             ground.core.lerp(Vec3::splat(if wet { 0.95 } else { 0.16 }), 0.5), 0.35, glow * 0.6,
         );
 
         // Loose ground swept outward as one thin, torn sheet behind the ring.
-        if !wet && !crowded && ground.ring > 0.6 {
-            let reach = size * (0.5 + 1.7 * (1. - (-t / 0.45).exp()));
+        if !wet && !hush && ground.ring > 0.6 {
+            let reach = size * (0.5 + 1.45 * (1. - (-t / 0.45).exp()));
             put(
                 origin + drift + Vec3::Z * 0.8, reach, 1.6 + 0.05 * size,
-                0.9 * ground.ring * share * smooth(0.03, 0.2, t) * (1. - smooth(0.2, 0.9, t / ground.linger)),
+                1.1 * ground.ring * share * smooth(0.03, 0.2, t) * (1. - smooth(0.12, 0.8, t / ground.linger)),
                 ground.tint * 1.06, 0.86, 0.,
             );
         }
 
         // The ring along the ground. Walls cut it. Two rings pile up where they meet.
         let radius = wave(blast);
-        let strength = share.sqrt() * ground.ring * smooth(0.02, 0.10, t) * (1. - smooth(0.25, 0.75, t / ground.linger));
+        let strength = share.sqrt() * ground.ring * smooth(0.02, 0.10, t) * (1. - smooth(0.10, 0.50, t / ground.linger)) * if hush { 0.35 } else { 1. };
         if strength <= 0.03 { continue; }
         let count = if crowded { 8 } else { (10. + size * 0.18) as usize };
         for i in 0..count {
-            let turn = (i as f32 + 0.5 * scatter(blast, i, 4)) / count as f32 * std::f32::consts::TAU;
-            let mut at = origin + (Vec2::from_angle(turn) * radius * (0.92 + 0.16 * scatter(blast, i, 5))).extend(0.);
+            let turn = (i as f32 + if wet { 0.5 } else { 1.4 } * scatter(blast, i, 4)) / count as f32 * std::f32::consts::TAU;
+            // Loose ground is never spread evenly: whole arcs hardly lift, and
+            // what does lift falls behind the front at its own pace.
+            let patch = if wet { 1. } else {
+                (0.55 + 0.45 * (turn + ahead).cos() + 0.35 * (2. * turn + 7. * scatter(blast, 0, 22)).sin()).clamp(0., 1.25)
+            };
+            if patch < 0.12 { continue; }
+            let lag = if wet { 0.92 + 0.16 * scatter(blast, i, 5) } else { 0.62 + 0.42 * scatter(blast, i, 5) };
+            let mut at = origin + (Vec2::from_angle(turn) * radius * lag).extend(0.);
             let (level, here) = pickup(at);
             // A ring does not climb cliffs or roofs.
             if (level - origin.z).abs() > size * 0.8 + 6. { continue; }
@@ -295,7 +315,7 @@ pub(super) fn add(
             };
             put(
                 at + Vec3::Z * height * 0.6, width, height,
-                2.0 * strength * loose.min(2.) * open * (1. + 0.6 * ridge) * spray, soil.tint, 0.5, 0.,
+                2.0 * patch * strength * loose.min(2.) * open * (1. + 0.6 * ridge) * spray, soil.tint, if wet { 0.5 } else { 0.62 + 0.3 * (t / ground.linger) }, 0.,
             );
         }
     }
@@ -311,11 +331,8 @@ mod tests {
     }
 
     fn draw(blasts: &[GroundBlast], tick: u32, surface: PickupSurface, open: impl Fn(Vec3, Vec3) -> f32) -> Vec<GasBody> {
-        let mut gas = GasFrame {
-            light: GasLight { to_sun: Vec3::Z, time: 0., night: false },
-            bodies: Vec::new(),
-        };
-        add(&mut gas, blasts, &[], tick, 0., Vec2::ZERO, &|_| (0., surface), &open);
+        let mut gas = GasFrame::new(GasLight { to_sun: Vec3::Z, time: 0., night: false });
+        add(&mut gas, blasts, &[], &[], tick, 0., Vec2::ZERO, &|_| (0., surface), &open);
         gas.bodies
     }
 
@@ -336,11 +353,8 @@ mod tests {
     #[test]
     fn a_water_column_leans_downwind_above_a_low_broken_rim() {
         let build = |wind| {
-            let mut gas = GasFrame {
-                light: GasLight { to_sun: Vec3::Z, time: 0., night: false },
-                bodies: Vec::new(),
-            };
-            add(&mut gas, &[blast(0., 0)], &[], 10, 0., wind,
+            let mut gas = GasFrame::new(GasLight { to_sun: Vec3::Z, time: 0., night: false });
+            add(&mut gas, &[blast(0., 0)], &[], &[], 10, 0., wind,
                 &|_| (0., PickupSurface::Water), &|_, _| 1.);
             gas.bodies
         };
@@ -360,22 +374,21 @@ mod tests {
     }
 
     #[test]
-    fn thrown_earth_flies_out_in_streaks_and_comes_down() {
+    fn no_blast_is_a_star_and_no_two_are_alike() {
         let sand = PickupSurface::Ground(ImpactSurface::Sand);
-        let streaks = |tick| -> Vec<GasBody> {
-            draw(&[blast(0., 0)], tick, sand, |_, _| 1.).into_iter().filter(|b| b.axis[3] > 0.).collect()
+        // How evenly the high matter is spread over the compass: 0 is a star.
+        let lean = |x: f32| {
+            let bodies = draw(&[blast(x, 0)], 14, sand, |_, _| 1.);
+            assert!(bodies.iter().all(|b| b.axis[3] == 0.), "no spokes");
+            let sum: Vec2 = bodies.iter().filter(|b| b.center[2] > 8.)
+                .map(|b| (Vec3::from(b.center) - Vec3::X * x).truncate()).sum();
+            sum
         };
-        let reach = |tick| streaks(tick).iter().map(|b| Vec3::from(b.center).truncate().length()).fold(0., f32::max);
-        assert!(streaks(6).len() >= 20 && reach(15) > 1.5 * reach(5), "{} streaks, {} then {}", streaks(6).len(), reach(5), reach(15));
-        // Three such pieces, end to end, make one streak.
-        assert!(streaks(6).iter().all(|b| b.axis[3] > 1.25 * b.radius), "long and thin: {:?}", streaks(6).iter().map(|b| b.axis[3] / b.radius).fold(9., f32::min));
-        for tick in 0..60 {
-            assert!(streaks(tick).iter().all(|b| b.center[2] - b.axis[2].abs() * b.axis[3] > -0.1));
-        }
-        assert!(streaks(60).is_empty());
-        // A barrage shares one budget.
-        let many: Vec<_> = (0..20).map(|i| blast(i as f32 * 60., 0)).collect();
-        assert!(draw(&many, 8, sand, |_, _| 1.).iter().filter(|b| b.axis[3] > 0.).count() <= 80);
+        let all: Vec<_> = (0..12).map(|i| lean(i as f32 * 100.)).collect();
+        assert!(all.iter().filter(|v| v.length() > 10.).count() >= 9, "{all:?}");
+        assert!(all.windows(2).any(|w| w[0].dot(w[1]) < 0.));
+        let clods = clods(&[blast(0., 0)], &[], 12, 0., &|_| (0., sand));
+        assert!(clods.len() > 10 && clods.iter().all(|c| c.position[2] >= 0.));
     }
 
     #[test]

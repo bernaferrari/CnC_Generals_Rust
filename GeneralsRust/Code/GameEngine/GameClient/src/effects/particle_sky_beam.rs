@@ -98,6 +98,7 @@ pub(super) fn boil(gas: &mut GasFrame, beams: &[SkyBeam], time: f32, wind: Vec2,
                 gas.bodies.push(GasBody {
                     density: 3.4 * smooth(0., 0.15, u) * (1. - u) * (1. - cool) / (2. * wide),
                     tint: Vec3::splat(0.16 + 0.25 * u).to_array(), torn: 0.4 + 0.3 * u, carry: 0.4,
+                    age: 1.8 * u,
                     ..GasBody::ball(at + Vec3::Z * (4. + 34. * u) + wind * (1.8 * u), wide, wide)
                 });
             }

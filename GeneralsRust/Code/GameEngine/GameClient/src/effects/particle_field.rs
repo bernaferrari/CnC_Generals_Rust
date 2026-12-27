@@ -16,6 +16,9 @@ pub(super) enum Taint {
     Fuel,
 }
 
+/// Older than any blast that comes near it.
+const STANDING: f32 = 1e4;
+
 /// One bank, Z up.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Field {
@@ -40,9 +43,9 @@ impl Taint {
     pub(super) fn colors(self) -> (Vec3, Vec3) {
         let c = |a: [f32; 3], b: [f32; 3]| (a.into(), b.into());
         match self {
-            Self::Toxin => c([0.44, 0.64, 0.13], [0.70, 0.90, 0.40]),
-            Self::Anthrax => c([0.34, 0.54, 0.10], [0.62, 0.84, 0.30]),
-            Self::Gamma => c([0.50, 0.58, 0.08], [0.80, 0.88, 0.30]),
+            Self::Toxin => c([0.31, 0.43, 0.10], [0.58, 0.70, 0.30]),
+            Self::Anthrax => c([0.21, 0.25, 0.47], [0.47, 0.52, 0.74]),
+            Self::Gamma => c([0.36, 0.20, 0.47], [0.62, 0.45, 0.74]),
             Self::Radiation => c([0.44, 0.54, 0.50], [0.66, 0.80, 0.76]),
             Self::Fuel => c([0.74, 0.70, 0.62], [0.90, 0.88, 0.84]),
         }
@@ -51,7 +54,7 @@ impl Taint {
     fn mote(self) -> Vec3 {
         match self {
             Self::Toxin => Vec3::new(0.75, 1., 0.18),
-            Self::Anthrax => Vec3::new(0.60, 1., 0.22),
+            Self::Anthrax => Vec3::new(0.42, 0.55, 1.),
             Self::Gamma => Vec3::new(0.85, 0.35, 1.),
             Self::Radiation => Vec3::new(0.42, 1., 1.05),
             Self::Fuel => Vec3::ZERO,
@@ -99,7 +102,12 @@ impl Field {
             f.taint == self.taint && f.at.distance_squared(self.at) < (0.45 * f.radius.max(self.radius)).powi(2)
         }) {
             Some(same) => {
-                same.radius = same.radius.max(self.radius);
+                // The bank covers both spots, like the stain below it.
+                let apart = same.at.distance(self.at);
+                let radius = (0.5 * (apart + same.radius + self.radius)).max(same.radius).max(self.radius);
+                let way = (self.at - same.at).normalize_or_zero();
+                same.at += way * (radius - same.radius).min(apart);
+                same.radius = radius;
                 same.load += self.load;
             }
             None => fields.push(self),
@@ -145,14 +153,16 @@ pub(super) fn add(
             // Vapour is heavy. It leaves rises and collects below them.
             let pool = ((center.z - level) / 14.).clamp(-0.7, 0.7);
             let wide = each * (0.85 + 0.35 * field.chance(i, 4)) * (1. + 0.06 * (time * 0.4 + b).sin());
-            let high = (5. + 0.13 * field.radius.min(60.)) * (0.7 + 0.6 * field.chance(i, 5)) * (1. + 0.4 * pool);
+            let high = (6. + 0.17 * field.radius.min(60.)) * (0.7 + 0.6 * field.chance(i, 5)) * (1. + 0.4 * pool);
             let edge = 1. - 0.55 * smooth(0.45, 1., out / field.radius);
             let tau = 1.7 * strength * edge * (1. + pool);
             gas.bodies.push(GasBody {
                 density: tau / (2. * high),
                 tint: dense.lerp(thin, 0.35 + 0.5 * field.chance(i, 6)).to_array(),
-                torn: 2.,
+                // Thick enough to have folds, too heavy to billow.
+                torn: 1.45,
                 carry: 0.,
+                age: STANDING,
                 ..GasBody::ball(at.with_z(level + 0.55 * high), wide, high)
             });
         }

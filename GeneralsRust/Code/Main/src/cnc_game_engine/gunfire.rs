@@ -140,6 +140,7 @@ impl GunfireTracker {
                 gunnery::ChargeKind::Gun => ChargeKind::Gun,
                 gunnery::ChargeKind::Rocket => ChargeKind::Rocket,
                 gunnery::ChargeKind::Blast => ChargeKind::Blast,
+                gunnery::ChargeKind::Vapour => ChargeKind::Vapour,
             },
             at: c.at.xzy(), tick: c.tick, damage: c.damage, reach: c.reach,
         }));

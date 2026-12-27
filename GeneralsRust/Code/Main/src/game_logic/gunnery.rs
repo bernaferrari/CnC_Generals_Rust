@@ -56,7 +56,13 @@ pub(crate) struct Charge {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ChargeKind { Gun, Rocket, Blast }
+pub(crate) enum ChargeKind {
+    Gun,
+    Rocket,
+    Blast,
+    /// Gas or fumes that caught fire in the open.
+    Vapour,
+}
 
 /// Ticks a point of a trail is remembered.
 const WAKE_TICKS: u32 = 170;
@@ -233,7 +239,7 @@ impl GameLogic {
         }
         if self.charges.len() >= 480 { self.charges.drain(..120); }
         self.charges.push(Charge { at, tick: now, damage, reach, kind });
-        if kind == ChargeKind::Blast && reach > 4. {
+        if matches!(kind, ChargeKind::Blast | ChargeKind::Vapour) && reach > 4. {
             self.frighten(None, at, (reach * 1.8).min(260.), (0.25 + damage * 0.004).min(1.1));
         }
     }

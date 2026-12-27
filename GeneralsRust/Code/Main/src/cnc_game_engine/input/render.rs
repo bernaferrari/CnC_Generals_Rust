@@ -844,12 +844,7 @@ impl CnCGameEngine {
                             &surface_fx.attached_fires,
                             &surface_fx.ground_effects,
                         );
-                        let fronts = step_fx.as_deref().map_or(&scene.airborne, |s| &s.airborne).as_ref()
-                            .filter(|field| !field.fronts().is_empty());
-                        frame.stir_gas(&air, |pos| {
-                            use glam::Vec3Swizzles;
-                            fronts.map_or(glam::Vec2::ZERO, |field| field.pressure_at(pos.xzy(), |_| 1.).xz())
-                        });
+                        frame.stir_gas(&air);
                         frame.apply_airflow(&air, clear, thermal, |pos| {
                             if wall(pos.x, pos.y) { return None; }
                             // Broken masonry is a bed of loose dust.

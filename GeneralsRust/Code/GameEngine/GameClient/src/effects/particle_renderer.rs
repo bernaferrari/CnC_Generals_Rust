@@ -26,6 +26,8 @@ mod tests;
 mod textures;
 #[path = "gas_volume.rs"]
 mod gas_volume;
+#[path = "gas_blow.rs"]
+mod gas_blow;
 pub use gas_volume::GasLight;
 #[path = "volumetric_pass.rs"]
 mod volumetric_pass;

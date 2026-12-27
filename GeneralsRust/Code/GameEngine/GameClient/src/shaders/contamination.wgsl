@@ -195,7 +195,7 @@ fn contaminate(base: vec3f, value: f32, p: vec2f, danger: vec2f, footprint: f32)
         out.glow += vec3f(0.05, 0.10, 0.01) * pool;
         let froth = froth_rim(danger.y, p);
         out.albedo = mix(out.albedo, vec3f(0.30, 0.42, 0.05), saturate(0.7 * froth));
-        out.glow += vec3f(0.36, 0.56, 0.03) * froth;
+        out.glow += vec3f(0.13, 0.19, 0.03) * froth;
     }
     return out;
 }

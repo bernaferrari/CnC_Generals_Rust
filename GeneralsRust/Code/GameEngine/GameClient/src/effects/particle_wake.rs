@@ -81,6 +81,7 @@ pub(super) fn add(gas: &mut GasFrame, wakes: &[Wake], now: f32, wind: Vec2) {
                 heat: 0.85 * (-mid / 0.05).exp(),
                 tint: (wake.smoke * (1. - 0.2 * u)).to_array(),
                 torn: 0.08 + 0.58 * u,
+                age: mid,
                 ..GasBody::tube(from, at, radius)
             }));
         }

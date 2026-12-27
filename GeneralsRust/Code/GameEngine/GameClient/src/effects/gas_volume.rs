@@ -48,6 +48,20 @@ pub struct GasLight {
 pub(super) struct GasFrame {
     pub light: GasLight,
     pub bodies: Vec<GasBody>,
+    /// Explosions the rest of the air has to make way for.
+    pub blows: Vec<super::gas_blow::Blow>,
+}
+
+impl GasFrame {
+    pub(super) fn new(light: GasLight) -> Self { Self { light, bodies: Vec::new(), blows: Vec::new() } }
+
+    /// State how long everything added since `first` has been in the air.
+    pub(super) fn aged(&mut self, first: usize, seconds: f32) {
+        for body in self.bodies.iter_mut().skip(first).filter(|b| b.age == 0.) { body.age = seconds; }
+    }
+
+    /// The one place where gas from different sources meets.
+    pub(super) fn settle(&mut self) { super::gas_blow::blow(&mut self.bodies, &mut self.blows); }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,8 +114,7 @@ impl GasKind {
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+#[derive(Clone, Copy, Debug, PartialEq, Zeroable)]
 pub(super) struct GasBody {
     pub center: [f32; 3],
     /// Major radius of a torus around Z; zero for an ellipsoid.
@@ -118,11 +131,36 @@ pub(super) struct GasBody {
     pub roll: f32,
     /// Share of the noise that travels with the body.
     pub carry: f32,
-    /// Filled after merging, just before uploading the ray inputs.
-    pub inverse_radius_height: [f32; 2],
+    /// Seconds this gas has been in the air. Zero for gas that answers to
+    /// nothing but its source.
+    pub age: f32,
     /// Unit axis and half length of one piece of a smoke trail. A half length
     /// of zero is an ellipsoid or a torus.
     pub axis: [f32; 4],
+}
+
+/// A body as the shader reads it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+struct RayBody {
+    center: [f32; 4],
+    shape: [f32; 4],
+    tint: [f32; 4],
+    motion: [f32; 4],
+    axis: [f32; 4],
+}
+
+impl From<&GasBody> for RayBody {
+    fn from(b: &GasBody) -> Self {
+        let four = |[x, y, z]: [f32; 3], w| [x, y, z, w];
+        Self {
+            center: four(b.center, b.ring),
+            shape: [b.radius, b.height, b.density, b.heat],
+            tint: four(b.tint, b.torn),
+            motion: [b.roll, b.carry, b.radius.recip(), b.height.recip()],
+            axis: b.axis,
+        }
+    }
 }
 
 impl GasBody {
@@ -237,6 +275,8 @@ impl GasBody {
             tint: tint.min(Vec3::splat(1.1)).to_array(),
             torn,
             carry: 0.45,
+            // A flame belongs to what feeds it. Smoke is on its own.
+            age: if aged && kind != GasKind::Flame { 3. * age } else { 0. },
             ..Self::ball(Vec3::from(v.position), radius, height)
         };
         Vec3::from(v.position).is_finite().then_some(body)
@@ -267,6 +307,7 @@ impl GasBody {
         self.tint = Vec3::from(self.tint).lerp(Vec3::from(other.tint), t).to_array();
         self.heat = mix(self.heat, other.heat);
         self.torn = mix(self.torn, other.torn);
+        self.age = mix(self.age, other.age);
     }
 }
 
@@ -520,7 +561,7 @@ struct GasUniforms {
 
 /// CPU result: visible bodies and the tiles their gas and shadows touch.
 pub(super) struct GasPlan {
-    bodies: Vec<GasBody>,
+    bodies: Vec<RayBody>,
     tiles: Vec<u32>,
     pub rows: [u32; 32],
     uniforms: GasUniforms,
@@ -574,8 +615,7 @@ impl GasPlan {
             let lit = coverage.ellipsoid_rows(Vec3::from(fire.center), Vec2::splat(fire.reach));
             for (row, add) in rows.iter_mut().zip(lit) { *row |= add; }
         }
-        for (id, b) in bodies.iter_mut().enumerate() {
-            b.inverse_radius_height = [b.radius.recip(), b.height.recip()];
+        for (id, b) in bodies.iter().enumerate() {
             let gas = view_rows(b, &mut coverage);
             let shade = shadow(b, &mut coverage);
             for (half, mask) in [gas, shade].into_iter().enumerate() {
@@ -593,7 +633,7 @@ impl GasPlan {
             rows,
             fires: lamps,
         };
-        Some(Self { bodies, tiles, rows, uniforms })
+        Some(Self { bodies: bodies.iter().map(RayBody::from).collect(), tiles, rows, uniforms })
     }
 }
 
@@ -800,7 +840,7 @@ impl Resources {
             pipeline,
             layout,
             uniforms: buffer("Gas camera", std::mem::size_of::<GasUniforms>(), BufferUsages::UNIFORM),
-            bodies: buffer("Gas bodies", MAX_BODIES * std::mem::size_of::<GasBody>(), BufferUsages::STORAGE),
+            bodies: buffer("Gas bodies", MAX_BODIES * std::mem::size_of::<RayBody>(), BufferUsages::STORAGE),
             tiles: buffer("Gas tiles", TILES * TILE_WORDS * 4, BufferUsages::STORAGE),
             noise: noise.create_view(&Default::default()),
             sampler: device.create_sampler(&SamplerDescriptor {
@@ -846,7 +886,7 @@ mod tests {
             .find(|(_, ty)| ty.name.as_deref() == Some(name))
             .map(|(_, ty)| ty.inner.size(module.to_ctx()) as usize);
         assert_eq!(size("Gas"), Some(std::mem::size_of::<GasUniforms>()));
-        assert_eq!(size("Body"), Some(std::mem::size_of::<GasBody>()));
+        assert_eq!(size("Body"), Some(std::mem::size_of::<RayBody>()));
     }
 
     #[test]
