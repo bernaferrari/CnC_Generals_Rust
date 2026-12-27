@@ -2,13 +2,16 @@
 //! Fixtures admit Object/Weapon definitions before factory creation, including
 //! AIUpdateInterface state ownership and the selected slot's immutable weapon row.
 use crate::game_logic::{AIState, GameLogic, ObjectId, Player, Team};
+use game_engine::common::game_common::Relationship;
 use glam::Vec3;
 const SOURCE: ObjectId = ObjectId(98401);
 const TARGET: ObjectId = ObjectId(98402);
 const MUZZLE: Vec3 = Vec3::new(13.0, 47.0, 29.0);
 fn admitted_game(delay: f32, slot: u8) -> GameLogic {
     let mut game = GameLogic::new();
-    game.add_player(Player::new(0, Team::USA, "local", true));
+    let mut owner = Player::new(0, Team::USA, "local", true);
+    owner.set_map_relationship(1, Relationship::Enemies);
+    game.add_player(owner);
     game.add_player(Player::new(1, Team::China, "enemy", false));
     let mut primary = generals_sim::weapon::WeaponDefinition::new("PassivePrimary".into());
     primary.primary_damage = 5.0;
@@ -289,6 +292,52 @@ fn actual_passive_windup_emits_nothing_until_deadline_and_keeps_prior_pending_sh
         crate::game_logic::combat::pending_projectile_queue_len_for_test(&game.combat_system),
         pending
     );
+}
+
+#[test]
+fn held_passengers_respect_player_diplomacy_and_target_admission() {
+    for state in [AIState::Docked, AIState::Garrisoned] {
+        let mut game = world(state.clone(), 0.0, 0);
+        admit_passive_container(&mut game, state.clone());
+        let mut rival = Player::new(2, Team::USA, "rival", false);
+        rival.set_map_relationship(0, Relationship::Enemies);
+        game.add_player(rival);
+        let owner = game.get_player_mut(0).unwrap();
+        owner.set_map_relationship(1, Relationship::Allies);
+        owner.set_map_relationship(2, Relationship::Enemies);
+        let enemy = game
+            .create_object_for_player("OwnedPassiveVictim", 2, MUZZLE + Vec3::X * 135.0)
+            .unwrap();
+        let rider = game.host_object_mut(SOURCE).unwrap();
+        rider.set_status_disabled_held(true);
+        rider.restore_ai_state(state.clone());
+        let ammo = |game: &GameLogic| game.host_object(SOURCE).unwrap().weapon.as_ref().unwrap().ammo;
+        let ally_hp = health(&game);
+        let rival_hp = game.host_object(enemy).unwrap().health.current;
+
+        // The closer China unit is allied. Even a stale fire request must fail.
+        assert!(!game.fire_owned_passive_weapon(SOURCE, TARGET, 0, MUZZLE));
+        game.host_object_mut(enemy).unwrap().status.masked = true;
+        game.update_combat(&[SOURCE], 1.0 / 30.0).unwrap();
+        assert_eq!(delayed(&game), 0);
+        assert_eq!(ammo(&game), Some(2));
+
+        game.host_object_mut(enemy).unwrap().status.masked = false;
+        game.set_fixture_object_position(enemy, MUZZLE + Vec3::X * 900.0);
+        game.update_combat(&[SOURCE], 1.0 / 30.0).unwrap();
+        assert_eq!(delayed(&game), 0);
+        assert_eq!(ammo(&game), Some(2));
+
+        // The only legal victim shares the shooter's faction, but has a hostile owner.
+        game.set_fixture_object_position(enemy, MUZZLE + Vec3::X * 135.0);
+        game.update_combat(&[SOURCE], 1.0 / 30.0).unwrap();
+        assert_eq!(delayed(&game), 1, "{state:?}");
+        assert_eq!(ammo(&game), Some(1));
+        game.frame = 100;
+        game.apply_owned_projectileless_delayed_damage().unwrap();
+        assert_eq!(health(&game), ally_hp);
+        assert_eq!(game.host_object(enemy).unwrap().health.current, rival_hp - 37.0);
+    }
 }
 
 #[test]

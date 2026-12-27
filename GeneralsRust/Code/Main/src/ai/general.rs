@@ -104,6 +104,12 @@ impl Fighter {
     pub(super) fn can_depart(&self) -> bool { self.free && !self.flies }
 }
 
+/// Attack-move and Hunt keep reporting their travel order while a child
+/// fights. An idle child still belongs to that order, so readiness uses ai_state.
+fn is_fighting(o: &Object) -> bool {
+    matches!(o.unit_ai_runtime.current_leaf_state(), AIState::Attacking | AIState::AttackingGround)
+}
+
 /// Check the retained order, since a Hunt or Guard can have an idle child.
 /// Attack-move temporarily gives control to the AI while it fires. Both
 /// command sources survive a save, unlike the temporary script group.
@@ -294,7 +300,7 @@ impl AIPlayer {
                 && !o.is_kind_of(KindOf::Projectile) && (o.can_attack() || o.weapon.is_some())
                 && !Self::has_other_duties(|kind| o.is_kind_of(kind)) && !Self::source_is_default_team(world, o)
                 && !committed.contains(&o.id) && o.team_instance_id.is_none_or(|team| !raising.contains(&team)))
-            .map(|(&id, o)| (id, o.ai_state() == AIState::Attacking)).collect();
+            .map(|(&id, o)| (id, is_fighting(o))).collect();
         if recruits.is_empty() { return; }
         recruits.sort_unstable();
         let team = world.host_default_team_id(self.player_id);
@@ -315,7 +321,7 @@ impl AIPlayer {
                 id, at: o.get_position(), power: power(o), speed: o.effective_max_speed(),
                 cost: o.thing().template.build_cost.supplies,
                 idle: o.ai_state() == AIState::Idle,
-                fighting: matches!(o.ai_state(), AIState::Attacking | AIState::AttackingGround),
+                fighting: is_fighting(o),
                 free: !committed.contains(&id) && Self::source_is_default_team(world, o) && can_take_orders(o),
                 flies: o.is_kind_of(KindOf::Aircraft),
                 armed: !o.is_out_of_ammo(),
@@ -655,7 +661,7 @@ impl AIPlayer {
         let wing: Vec<_> = army.iter().filter(|f| f.flies && f.free && f.idle && f.armed).map(|f| f.id).collect();
         if wing.len() < skill.wing { return; }
         let base = self.base_center;
-        let target = self.general.sightings.iter()
+        let mut targets: Vec<_> = self.general.sightings.iter()
             // A remembered building is a ground destination, not a live lock
             // for aircraft. Its destruction under fog is unknown to us.
             .filter(|(_, s)| s.seen == now)
@@ -665,12 +671,25 @@ impl AIPlayer {
                 let near = 1. + 2. * (1. - flat(s.at, base) / 900.).max(0.);
                 (worth * near / (1. + self.general.threat(s.at, 250., now) / 2_500.), id)
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
-        let Some((_, target)) = target else { return };
+            .collect();
+        // A valuable aircraft may be out of reach of every bomb in the wing.
+        // Keep the original score and ID tie-break, and let the ordinary attack
+        // order check each plane's weapons and runway state.
+        targets.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         let player = self.player_id;
-        if let Err(error) = crate::command_executor::CommandExecutor::new(world, player).execute_attack(&wing, target) {
-            log::warn!("computer player {player} could not send its planes: {error}");
+        let mut orders = crate::command_executor::CommandExecutor::new(world, player);
+        for (_, target) in targets {
+            match orders.execute_attack(&wing, target) {
+                Ok(crate::command_system::CommandResult::Success) => {
+                    self.general.next_strike = now + 20 * 30;
+                    break;
+                }
+                Ok(_) => continue,
+                Err(error) => {
+                    log::warn!("computer player {player} could not send its planes: {error}");
+                    break;
+                }
+            }
         }
-        self.general.next_strike = now + 20 * 30;
     }
 }

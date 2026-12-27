@@ -49,8 +49,12 @@ impl GameLogic {
         let is_battle_bus = container.is_battle_bus_style_container();
         let is_combat_chinook = container.is_combat_chinook_style_container();
         let is_listening_outpost = container.is_listening_outpost_style_container();
-        let team = attacker.team;
         let portable_rider = attacker.is_kind_of(KindOf::PortableStructure);
+        let ranges = self.passenger_attack_ranges(attacker, !portable_rider);
+        let max_range = ranges.into_iter().flatten().fold(0.0_f32, f32::max);
+        if max_range <= 0.0 {
+            return Ok(());
+        }
         let passenger_index = container
             .contained_units()
             .iter()
@@ -69,53 +73,11 @@ impl GameLogic {
                 presentation_effects.pristine_bones,
             )
         };
-        if portable_rider {
-            let mut best = None;
-            for (&id, target) in self.objects.registered() {
-                if id == passenger_id || id == cid || !target.is_alive()
-                    || target.team == team || target.team == Team::Neutral
-                    || target.is_effectively_stealthed()
-                    || !(target.is_kind_of(KindOf::Attackable)
-                        || target.is_kind_of(KindOf::Structure)
-                        || target.is_kind_of(KindOf::Infantry)
-                        || target.is_kind_of(KindOf::Vehicle)
-                        || target.is_kind_of(KindOf::Aircraft))
-                {
-                    continue;
-                }
-                let Some(slot) = self.select_receiving_combat_weapon_slot(attacker, target, current_time)
-                else {
-                    continue;
-                };
-                let Some(weapon) = attacker.weapon_slot(slot) else {
-                    continue;
-                };
-                let range = attacker.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.solo_weapon_bonus_set);
-                let distance = fire_pos.distance(target.get_position());
-                if distance <= range && best.is_none_or(|(_, d, _)| distance < d) {
-                    best = Some((id, distance, slot));
-                }
-            }
-            if let Some((target, _, slot)) = best {
-                self.fire_owned_passive_weapon_with_effects(
-                    passenger_id, target, slot, fire_pos, presentation_effects,
-                )?;
-            }
-            return Ok(());
-        }
-
         let mut best = None;
         for (&id, target) in self.objects.registered() {
-            if id == passenger_id || id == cid || !target.is_alive()
-                || target.team == team || target.team == Team::Neutral
-                || target.is_effectively_stealthed()
-                || !generals_sim::target_acquisition::combat_target_kind(
-                    target.is_kind_of(KindOf::Attackable),
-                    target.is_kind_of(KindOf::Structure),
-                    target.is_kind_of(KindOf::Infantry),
-                    target.is_kind_of(KindOf::Vehicle),
-                    target.is_kind_of(KindOf::Aircraft),
-                )
+            let distance = fire_pos.distance(target.get_position());
+            if distance > max_range || best.is_some_and(|(_, d, _)| distance >= d)
+                || !self.passenger_can_target(attacker, target)
             {
                 continue;
             }
@@ -123,13 +85,9 @@ impl GameLogic {
             else {
                 continue;
             };
-            let Some(weapon) = attacker.weapon_slot(slot) else {
-                continue;
-            };
-            let range_bonus = self.receiving_weapon_bonus_fields_for_slot(attacker, slot).1;
-            let range = generals_sim::weapon::attack_range_with_multiplier(weapon.range, range_bonus);
-            let distance = fire_pos.distance(target.get_position());
-            if range > 0.0 && distance <= range && best.is_none_or(|(_, d, _)| distance < d) {
+            if let Some(&Some(range)) = ranges.get(usize::from(slot))
+                && range > 0.0 && distance <= range
+            {
                 best = Some((id, distance, slot));
             }
         }
@@ -148,6 +106,9 @@ impl GameLogic {
             return Ok(());
         }
 
+        if portable_rider {
+            return Ok(());
+        }
         if is_battle_bus {
             self.battle_bus.record_passenger_fire();
         } else if is_combat_chinook {

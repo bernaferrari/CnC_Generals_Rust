@@ -149,6 +149,82 @@ impl GameLogic {
         false
     }
 
+    /// Passengers share the normal enemy and target checks. Their weapon
+    /// range is measured separately from the hull or assigned window.
+    pub(in crate::game_logic) fn passenger_can_target(&self, source: &Object, victim: &Object) -> bool {
+        victim.is_alive()
+            && victim.id != source.id
+            && Some(victim.id) != source.container_id()
+            && !victim.is_eject_invulnerable()
+            && !victim.is_effectively_stealthed()
+            && !victim.plays(crate::game_logic::Role::AngryMob)
+            && generals_sim::target_acquisition::combat_target_kind(
+                victim.is_kind_of(KindOf::Attackable),
+                victim.is_kind_of(KindOf::Structure),
+                victim.is_kind_of(KindOf::Infantry),
+                victim.is_kind_of(KindOf::Vehicle),
+                victim.is_kind_of(KindOf::Aircraft),
+            )
+            && (victim.team != Team::Neutral || self.has_object_ownership_provenance(source, victim))
+            && self.candidate_is_enemy(source, source.team, victim)
+            && !self.screened(source, victim)
+            && self.admit_attack_victim(source, victim, AbleToAttackType::NewTarget, false)
+                == CanAttackResult::Possible
+    }
+
+    fn admit_attack_victim(
+        &self,
+        source: &Object,
+        victim: &Object,
+        attack_type: AbleToAttackType,
+        from_player: bool,
+    ) -> CanAttackResult {
+        let same_controlling_player = match (
+            self.host_controlling_player_id(source),
+            self.host_controlling_player_id(victim),
+        ) {
+            (Some(source_player), Some(victim_player)) => source_player == victim_player,
+            _ => source.team == victim.team,
+        };
+        let facts = generals_sim::weapon::AttackTargetAdmissionFacts {
+            source_effectively_dead: !source.is_alive(),
+            victim_effectively_dead: !victim.is_alive(),
+            source_destroyed: source.status.destroyed,
+            victim_destroyed: victim.status.destroyed,
+            same_object: source.id == victim.id,
+            same_controlling_player,
+            victim_masked: victim.status.masked,
+            victim_unattackable: victim.is_kind_of(KindOf::Unattackable),
+            victim_no_attack_from_ai: victim.has_object_status_bit("NO_ATTACK_FROM_AI"),
+            source_ignoring_stealth: source.status.ignoring_stealth,
+            victim_disguiser_kind: victim.is_kind_of(KindOf::Disguiser),
+            victim_disguised: victim.status.disguised,
+            victim_stealthed: victim.status.stealthed,
+            victim_detected: victim.status.detected,
+            victim_mine: victim.is_kind_of(KindOf::Mine),
+            victim_script_targetable: victim.is_script_targetable(),
+        };
+        // This host API historically exposes only a player/non-player split;
+        // every false caller is an AI/mood/retaliation path, so it maps to
+        // CMD_FROM_AI rather than inventing a script source.
+        let command_source = if from_player {
+            game_engine::common::game_common::CommandSourceType::FromPlayer
+        } else {
+            game_engine::common::game_common::CommandSourceType::FromAi
+        };
+        let mut host = AdmissionHost {
+            logic: self,
+            source,
+            victim,
+        };
+        generals_sim::weapon::admit_attack_target(
+            facts,
+            to_sim_attack_type(attack_type),
+            command_source,
+            &mut host,
+        )
+    }
+
     pub fn get_able_to_attack_specific_object(
         &self,
         unit_id: ObjectId,
@@ -178,50 +254,7 @@ impl GameLogic {
             return CanAttackResult::NotPossible;
         }
 
-        let same_controlling_player = match (
-            self.host_controlling_player_id(source),
-            self.host_controlling_player_id(victim),
-        ) {
-            (Some(source_player), Some(victim_player)) => source_player == victim_player,
-            _ => source.team == victim.team,
-        };
-        let facts = generals_sim::weapon::AttackTargetAdmissionFacts {
-            source_effectively_dead: !source.is_alive(),
-            victim_effectively_dead: !victim.is_alive(),
-            source_destroyed: source.status.destroyed,
-            victim_destroyed: victim.status.destroyed,
-            same_object: unit_id == victim_id,
-            same_controlling_player,
-            victim_masked: victim.status.masked,
-            victim_unattackable: victim.is_kind_of(KindOf::Unattackable),
-            victim_no_attack_from_ai: victim.has_object_status_bit("NO_ATTACK_FROM_AI"),
-            source_ignoring_stealth: source.status.ignoring_stealth,
-            victim_disguiser_kind: victim.is_kind_of(KindOf::Disguiser),
-            victim_disguised: victim.status.disguised,
-            victim_stealthed: victim.status.stealthed,
-            victim_detected: victim.status.detected,
-            victim_mine: victim.is_kind_of(KindOf::Mine),
-            victim_script_targetable: victim.is_script_targetable(),
-        };
-        // This host API historically exposes only a player/non-player split;
-        // every false caller is an AI/mood/retaliation path, so it maps to
-        // CMD_FROM_AI rather than inventing a script source.
-        let command_source = if from_player {
-            game_engine::common::game_common::CommandSourceType::FromPlayer
-        } else {
-            game_engine::common::game_common::CommandSourceType::FromAi
-        };
-        let mut host = AdmissionHost {
-            logic: self,
-            source,
-            victim,
-        };
-        let admission = generals_sim::weapon::admit_attack_target(
-            facts,
-            to_sim_attack_type(attack_type),
-            command_source,
-            &mut host,
-        );
+        let admission = self.admit_attack_victim(source, victim, attack_type, from_player);
         if admission != CanAttackResult::Possible {
             return admission;
         }

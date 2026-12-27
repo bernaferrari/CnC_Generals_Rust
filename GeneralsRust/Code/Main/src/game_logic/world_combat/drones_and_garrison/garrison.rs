@@ -338,14 +338,11 @@ impl GameLogic {
         if !attacker.is_alive() {
             return Ok(());
         }
-        let container_id = attacker.container_id();
-        if container_id
-            .and_then(|cid| self.objects.get(&cid))
-            .is_some_and(|container| {
-                container.status.disabled_subdued
-                    || container.is_tunnel_network_style_container()
-                    || !container.is_garrison_contain()
-            })
+        let Some(cid) = attacker.container_id() else { return Ok(()) };
+        let Some(container) = self.objects.get(&cid) else { return Ok(()) };
+        if container.status.disabled_subdued
+            || container.is_tunnel_network_style_container()
+            || !container.is_garrison_contain()
         {
             // C++ GarrisonContain::isPassengerAllowedToFire: DISABLED_SUBDUED
             // (flashbang / neutron) silences window fire.
@@ -353,171 +350,68 @@ impl GameLogic {
             // shoot out of an entrance (only TunnelNetworkGun does).
             return Ok(());
         }
-        let has_any_weapon = attacker.weapon_slot(0).is_some()
-            || attacker.weapon_slot(1).is_some()
-            || attacker.weapon_slot(2).is_some();
-        if !has_any_weapon {
+        let ranges = self.passenger_attack_ranges(attacker, false);
+        let Some(max_range) = ranges.into_iter().flatten().reduce(f32::max) else {
             return Ok(());
-        }
+        };
+        self.ensure_garrison_bones(cid, presentation_effects.pristine_bones);
+        let (Some(container), Some(attacker)) =
+            (self.objects.get(&cid), self.objects.get(&garrisoned_id))
+        else {
+            return Ok(());
+        };
+        let enclosing = container.is_enclosing_garrison_container();
 
-        let team = attacker.team;
-        if let Some(cid) = container_id {
-            self.ensure_garrison_bones(cid, presentation_effects.pristine_bones);
-        }
-        let ordered_target =
-            container_id.and_then(|cid| self.objects.get(&cid).and_then(|c| c.target));
-        let occupants = container_id
-            .and_then(|cid| self.objects.get(&cid).map(|c| c.contained_units()))
-            .unwrap_or_default();
-        let occupant_index = occupants
-            .iter()
-            .position(|&id| id == garrisoned_id)
-            .unwrap_or(0);
-
-        // Pure residual acquire query (fire decision choice phase).
-        let candidates: Vec<_> = self
-            .objects
-            .registered()
-            .filter(|(id, _)| **id != garrisoned_id && Some(**id) != container_id)
-            .map(|(id, obj)| {
-                let combat_kind = generals_sim::target_acquisition::combat_target_kind(
-                    obj.is_kind_of(KindOf::Attackable),
-                    obj.is_kind_of(KindOf::Structure),
-                    obj.is_kind_of(KindOf::Infantry),
-                    obj.is_kind_of(KindOf::Vehicle),
-                    obj.is_kind_of(KindOf::Aircraft),
-                );
-                generals_sim::target_acquisition::AcquisitionCandidate {
-                    id: *id,
-                    team: obj.team,
-                    position: obj.get_position(),
-                    is_alive: obj.is_alive(),
-                    is_neutral: obj.team == Team::Neutral,
-                    under_construction: obj.status.under_construction,
-                    combat_kind,
-                    effectively_stealthed: obj.is_effectively_stealthed(),
-                    is_air: obj.is_kind_of(KindOf::Aircraft) || obj.status.airborne_target,
-                    eject_invulnerable: obj.is_eject_invulnerable(),
-                }
-            })
-            .collect();
-
-        // C++ GarrisonContain: occupant getCurrentWeapon + best FIREPOINT vs victim.
-        let mut best: Option<(ObjectId, f32, u8, glam::Vec3, f32, usize)> = None;
-        for cand in &candidates {
-            if !(cand.is_alive && cand.team != team && !cand.is_neutral && cand.combat_kind) {
+        // Keep registration order for equal distances. Evaluate each eligible
+        // victim at its own window without copying the roster for every gunner.
+        let mut best = None;
+        for (&id, target) in self.objects.registered() {
+            if container.target.is_some_and(|ordered| id != ordered) || !target.is_alive() {
                 continue;
             }
-            // C++ PartitionFilter / AcquirePlayerTargets: undetected stealth
-            // is not a legal auto-acquire victim (transport path already
-            // skips via pick_nearest_target).
-            if cand.effectively_stealthed {
-                continue;
-            }
-            if let Some(ordered) = ordered_target {
-                if cand.id != ordered {
-                    continue;
-                }
-            }
-            let (point_index, fire_pos) = container_id
-                .and_then(|cid| self.objects.get(&cid))
-                .map(|container| {
-                    garrison_occupant_fire_point(container, garrisoned_id, cand.position)
-                })
-                .unwrap_or((occupant_index, cand.position));
-            let Some(target_obj) = self.objects.get(&cand.id) else {
-                continue;
-            };
-            // WeaponSet::getAbleToAttackSpecificObject forbids attacking an
-            // occupant directly when its container encloses it.
-            if target_obj
-                .contained_by
-                .and_then(|id| self.objects.get(&id))
-                .is_some_and(|container| container.is_enclosing_container_for(target_obj))
+            let at = target.get_position();
+            let (point_index, fire_pos) = garrison_occupant_fire_point(container, garrisoned_id, at);
+            let dist = fire_pos.distance(at);
+            if dist > max_range || best.is_some_and(|(_, d, _, _, _)| dist >= d)
+                || !self.passenger_can_target(attacker, target)
             {
                 continue;
             }
-            let Some(attacker) = self.objects.get(&garrisoned_id) else {
-                return Ok(());
-            };
-            let slot = self
-                .select_receiving_combat_weapon_slot(attacker, target_obj, current_time)
-                .or_else(|| {
-                    let s = attacker.active_weapon_slot;
-                    attacker
-                        .weapon_slot(s)
-                        .filter(|w| Object::weapon_ready(w, current_time))
-                        .map(|_| s)
-                });
-            let Some(slot) = slot else {
+            let Some(slot) = self.select_receiving_combat_weapon_slot(attacker, target, current_time)
+            else {
                 continue;
             };
-            let Some(weapon) = attacker.weapon_slot(slot) else {
-                continue;
-            };
-            // C++ Weapon::isWithinAttackRange / getAttackRange applies
-            // WEAPONBONUSCONDITION_GARRISONED RANGE 133% (not raw PrimaryAttackRange).
-            let range = attacker.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.solo_weapon_bonus_set);
-            let dist = fire_pos.distance(cand.position);
-            if dist > range {
-                continue;
-            }
-            if best
-                .as_ref()
-                .map(|(_, d, _, _, _, _)| dist < *d)
-                .unwrap_or(true)
-            {
-                best = Some((cand.id, dist, slot, fire_pos, weapon.damage, point_index));
+            if let Some(&Some(range)) = ranges.get(usize::from(slot)) && dist <= range {
+                best = Some((id, dist, slot, fire_pos, point_index));
             }
         }
-
-        let enclosing = container_id
-            .and_then(|cid| self.objects.get(&cid))
-            .is_some_and(|c| c.is_enclosing_garrison_container());
-        let Some((target_id, _, slot, fire_pos, _damage, point_index)) = best else {
+        let Some((target_id, _, slot, fire_pos, point_index)) = best else {
             // C++ removeInvalidObjectsFromGarrisonPoints: not attacking / out of
             // range frees the window so another occupant can take it.
-            if enclosing {
-                if let Some(cid) = container_id {
-                    if let Some(container) = self.objects.get_mut(&cid) {
-                        if let Some(bd) = container.building_data.as_mut() {
-                            bd.free_garrison_point_for(garrisoned_id);
-                        }
-                    }
-                }
+            if enclosing && let Some(bd) = self.objects.get_mut(&cid).and_then(|o| o.building_data.as_mut()) {
+                bd.free_garrison_point_for(garrisoned_id);
             }
             return Ok(());
         };
 
-        if let Some(cid) = container_id {
-            if let Some(container) = self.objects.get_mut(&cid) {
-                if let Some(bd) = container.building_data.as_mut() {
-                    // C++ trackTargets / putObjectAtGarrisonPoint: release the old
-                    // FIREPOINT before claiming the closer window.
-                    if enclosing {
-                        bd.free_garrison_point_for(garrisoned_id);
-                    }
-                    if bd.garrison_point_occupant.len() <= point_index {
-                        bd.garrison_point_occupant.resize(point_index + 1, None);
-                    }
-                    bd.garrison_point_occupant[point_index] = Some(garrisoned_id);
-                }
+        if let Some(bd) = self.objects.get_mut(&cid).and_then(|o| o.building_data.as_mut()) {
+            // Release the old window before claiming the closer one.
+            if enclosing {
+                bd.free_garrison_point_for(garrisoned_id);
             }
-            // C++ positionObjectsAtStationGarrisonPoints: stay on STATION.
-            let pin_station = self
-                .objects
-                .get(&cid)
-                .is_some_and(|c| !c.is_enclosing_garrison_container());
-            if pin_station
-                && !self.set_owned_object_position_with_effects(
-                    garrisoned_id,
-                    fire_pos,
-                    self.frame,
-                    presentation_effects,
-                )
-            {
-                return Ok(());
+            if bd.garrison_point_occupant.len() <= point_index {
+                bd.garrison_point_occupant.resize(point_index + 1, None);
             }
+            bd.garrison_point_occupant[point_index] = Some(garrisoned_id);
+        }
+        // A non-enclosing emplacement keeps the gunner on their station.
+        if !enclosing && !self.set_owned_object_position_with_effects(
+            garrisoned_id,
+            fire_pos,
+            self.frame,
+            presentation_effects,
+        ) {
+            return Ok(());
         }
         if !self.fire_owned_passive_weapon_with_effects(
             garrisoned_id,
@@ -535,7 +429,7 @@ impl GameLogic {
             .is_some_and(|a| !occupant_weapon_is_poison(a, slot, self.weapon_definitions.as_ref()));
         let aim_at = self.objects.get(&target_id).map(|t| t.get_position());
         self.ensure_garrison_gun_effect_with_effects(
-            container_id,
+            Some(cid),
             point_index,
             fire_pos,
             flash_muzzle,
