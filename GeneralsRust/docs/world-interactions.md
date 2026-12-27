@@ -10,11 +10,11 @@ The [named archive format](../Code/GameEngine/Save/src/lib.rs) stores suspended 
 
 ## Which system moves a body
 
-The [physical profile](../Code/Main/src/game_logic/physical_profile.rs) exposes velocity in map units per second. A locomotor stores horizontal speed per second, while gravity and falling wrecks use a 30 Hz step. A rigid fragment owns its own velocity in seconds. Use `physical_velocity()` when reading motion for an impact. Reading `movement.velocity` directly can exaggerate or understate the collision speed by a factor of 30.
+Every axis of `Movement.velocity` uses map units per second, including vertical speed, knockback, coasting, scripted deliveries and crash skids. Read live velocity through [Object::physical_velocity](../Code/Main/src/game_logic/physical_profile.rs). During rigid contact the solver owns the latest velocity. `set_physical_velocity` updates both views, wakes a moving body and invalidates the cached speed.
 
-Read velocities for the camera, particles, the HUD and nearby movers through the same world boundary. `previous_velocity_change()` reports how much the previous force phase changed world speed in one tick. The drawable adapter multiplies both vectors by the duration of one logic tick. For example, a helicopter moving east at 90 units per second and climbing one unit per tick publishes (90, 30, 0). Its visual controller takes a step of (3, 1, 0) before the axis conversion.
+The simulation runs at 30 Hz. `velocity_per_tick()` gives the displacement for one tick. Use `set_velocity_per_tick()` at a boundary that receives an authored step, such as a [payload release](../Code/Main/src/game_logic/world_objects/host_ops_writeback/payload.rs). A helicopter moving east at 90 units per second and climbing at 30 publishes (90, 30, 0) and steps by (3, 1, 0). A motor that already moved horizontally leaves only the vertical step for the contact pass. Gravity, braking and acceleration rates are in distance per second squared. The impulse accumulator and `previous_velocity_change()` describe a change in speed over a single tick.
 
-Inside the integrator, `velocity_per_tick()` accounts for which controller has taken the step. A motor that already moved the body horizontally this tick leaves only vertical travel to contact. Thrust stores all three axes in seconds until cutoff. A subsequent blast adds momentum to a loose body once. Gravity, sliding friction and the landing test run on the same clock.
+[Save restoration](../Code/Main/src/save_load/snapshot/object_runtime.rs) uses a flag in the existing locomotor record to recognize the shared units. Older records carry mixed units. The loader restores the controller and any rigid body before converting legacy velocity, pending impulses and skid speed once. Switching controllers during play never changes the meaning of stored speed.
 
 | Situation | Who advances it | What the other systems may do |
 | --- | --- | --- |
@@ -29,6 +29,8 @@ Local blasts gather unique IDs from occupied cells and include pending movers. N
 ### Steering and collision
 
 [Steering](../Code/Main/src/game_logic/world_tick/crowd.rs) predicts fifteen directions in groups of four. A dense infantry column can use the local flow of walkers. A driver only checks for a narrow passage when a crossing pedestrian might require braking. A blocked soldier can try a short swept step, including on a scripted route. A reserved queue position still takes priority.
+
+In a tight crossing, a vehicle traveling below two map units per second can give up extra steering space after five ticks without progress. After ten ticks it can try a short step at one fifth of its normal pace. The full hull still has to clear terrain and other bodies. Vehicles with a waiting bay, a queue position, doorway guidance or an active yield cannot use that step. This local recovery leaves the route retry timer alone.
 
 A stationary driver can see a clear route after turning and still catch the nose on a wall during the first step. After ten ticks without progress the driver checks that step with the current heading as well as the planned one. A dozer may leave its assigned construction pad, but a neighboring wall still blocks it. A walker detours around a parked column only after stalling. Committing to a long detour at the first tight gap made walkers circle their goal.
 
@@ -248,9 +250,10 @@ python3 scripts/benchmark_traffic.py --baseline /tmp/old-main-tests --units 400 
 
 Each line of JSON describes one crowd size. The runner alternates build order, reports the median of each timing statistic, adds up the ticks that exceeded 33.33 ms across all trials and rejects different progress counts or digests within a build. Older builds may omit some counts. Use `--binary` to reuse an existing test executable.
 
-For a two-minute crossing, require a minimum number of arrivals and cap stalled orders. Add `--max-p95-ms` with the desired tick budget when comparing runs on the same machine. The limits check only the current build and the command still emits all JSON rows on a regression.
+Check opening congestion and the two-minute crossing separately. Require progress toward the requested positions as well as a limit on stalled orders. Add `--max-p95-ms` with the desired tick budget when comparing runs on the same machine. The limits check only the current build and the command still emits all JSON rows on a regression.
 
 ```sh
+python3 scripts/benchmark_traffic.py --units 1024 --ticks 300 --min-progressed 1020 --max-stalled 16
 python3 scripts/benchmark_traffic.py --units 1024 --ticks 3600 --min-near-goal 800 --max-stalled 20
 ```
 
@@ -271,7 +274,7 @@ Run `cargo test --locked -p generals_main --lib scattered_army_local_blast_match
 
 The visibility checksum still visits every cell every 100 ticks. One flag per 64 cells lets untouched blocks read the default counters from cache. Any unrestricted edit invalidates all flags. Restore derives them from the native counters, including changes invisible in the rendered fog. They are local optimization data and never enter the save or checksum.
 
-### Traffic progress with hull checks and local steering
+### Earlier traffic progress with hull checks and local steering
 
 This run compares the starting build at `b68f79ba21` with `20d026f110` on an Apple M2 Max using Rust 1.99.1. Both builds include the same local gameplay changes present before the comparison. The scenario uses the 40-unit cells above. Each row measures the state at that instant. The same unit can be stalled in one row and moving in the next.
 
