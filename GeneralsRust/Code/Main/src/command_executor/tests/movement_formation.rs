@@ -247,6 +247,7 @@ End
             .unwrap();
         world.add_player(Player::new(1, Team::USA, "Owner", true));
         world.add_player(Player::new(2, Team::GLA, "Enemy", false));
+        world.get_player_mut(1).unwrap().set_map_relationship(2, Relationship::Enemies);
         let victim = world
             .create_object_for_player("OrderVictim", 2, Vec3::new(50.0, 0.0, 0.0))
             .unwrap();
@@ -284,11 +285,25 @@ End
     }
 
     #[test]
+    fn direct_attack_leaves_plans_on_riders_and_command_locked_units() {
+        use crate::command_executor::TaskEffect;
+        let (mut world, target_id, parents, _) = session(false);
+        let attack = CommandType::AttackObject { target_id };
+        let task = TaskEffect::of(&attack);
+        assert_eq!(task.recipients(&world, &parents).as_ref(), parents);
+        world.host_object_mut(parents[0]).unwrap().set_status_disabled_held(true);
+        world.host_object_mut(parents[1]).unwrap().forbid_player_commands = true;
+        assert!(task.recipients(&world, &parents).is_empty());
+        let command = dispatch_test_command(attack, 1, parents.to_vec());
+        assert_eq!(
+            CommandExecutor::new(&mut world, 1).execute_command(command).unwrap(),
+            CommandResult::CannotAttackTarget
+        );
+    }
+
+    #[test]
     fn queued_attack_rechecks_captured_and_allied_targets_before_forwarding() {
         let (mut live, victim, parents, children) = session(false);
-        live.get_player_mut(1)
-            .unwrap()
-            .set_map_relationship(2, Relationship::Enemies);
         let attack = dispatch_test_command(
             CommandType::AttackObject { target_id: victim },
             1,

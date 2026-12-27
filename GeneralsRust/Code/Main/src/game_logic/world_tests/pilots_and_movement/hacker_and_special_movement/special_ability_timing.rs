@@ -1,6 +1,153 @@
 use super::*;
 
 #[test]
+fn ability_diplomacy_snipe_resolves_against_same_faction_enemy() {
+    use crate::command_system::{CommandType, GameCommand};
+    use game_engine::common::game_common::Relationship;
+
+    let mut world = GameLogic::new();
+    ensure_test_infantry_template(&mut world);
+    ensure_test_tank_template(&mut world);
+    let mut source = Player::new(0, Team::GLA, "Sniper", true);
+    source.set_map_relationship(1, Relationship::Enemies);
+    world.add_player(source);
+    world.add_player(Player::new(1, Team::GLA, "Opponent", false));
+    let actor = world
+        .create_object_for_player("TestInfantry", 0, Vec3::new(100.0, 0.0, 0.0))
+        .unwrap();
+    crate::fixture_content::arm_pilot_sniper(world.host_object_mut(actor).unwrap(), 25.0);
+    let escort = world
+        .create_object_for_player("TestInfantry", 0, Vec3::new(105.0, 0.0, 5.0))
+        .unwrap();
+    let target_id = world
+        .create_object_for_player("TestTank", 1, Vec3::ZERO)
+        .unwrap();
+
+    world.queue_command(GameCommand {
+        command_type: CommandType::SnipeVehicle { target_id },
+        player_id: 0,
+        command_id: 1,
+        timestamp: std::time::SystemTime::now(),
+        selected_units: vec![escort, actor],
+        modifier_keys: Default::default(),
+    });
+    world.process_commands();
+    assert!(world.pending_special_ability(actor).is_some());
+    assert!(world.pending_special_ability(escort).is_none());
+    assert_eq!(world.host_object(escort).unwrap().target, None);
+    world
+        .update_support_states(&[actor], LOGIC_FRAME_TIMESTEP)
+        .unwrap();
+    assert!(!world.host_object(target_id).unwrap().is_unmanned());
+    // An upgraded weapon can take the shot from here. Both the approach
+    // and completion must use its current reach.
+    let sniper = world.host_object_mut(actor).unwrap();
+    sniper.weapon_slot_mut(1).unwrap().range = 225.;
+    world
+        .update_support_states(&[actor], LOGIC_FRAME_TIMESTEP)
+        .unwrap();
+    assert!(world.host_object(target_id).unwrap().is_unmanned());
+    assert_eq!(world.hero_abilities().snipe_kills, 1);
+}
+
+#[test]
+fn ability_diplomacy_aborts_approach_when_target_becomes_an_ally() {
+    use crate::command_system::{CommandType, GameCommand};
+    use game_engine::common::game_common::Relationship;
+
+    let mut world = GameLogic::new();
+    ensure_ability_opponents(&mut world, Team::China, Team::GLA);
+    ensure_test_black_lotus_template(&mut world);
+    ensure_test_infantry_template(&mut world);
+    ensure_test_tank_template(&mut world);
+    ensure_test_structure_template(&mut world);
+    let tank = world
+        .create_object_for_player("TestTank", 2, Vec3::ZERO)
+        .unwrap();
+    let supply = world
+        .create_object_for_player("TestBuilding", 2, Vec3::new(0.0, 0.0, 80.0))
+        .unwrap();
+    let escort = world
+        .create_object_for_player("TestInfantry", 1, Vec3::new(370.0, 0.0, 30.0))
+        .unwrap();
+    for power in ["SpecialAbilityColonelBurtonTimedCharges", "SpecialAbilityColonelBurtonRemoteCharges"] {
+        world.templates.get_mut("TestInfantry").unwrap().charge_plant_abilities.push(
+            crate::game_logic::ChargePlantAbilityMetadata {
+                special_power_template: power.into(),
+                ..Default::default()
+            },
+        );
+    }
+    let soldier = world
+        .create_object_for_player("TestInfantry", 1, Vec3::new(400.0, 0.0, 0.0))
+        .unwrap();
+    crate::fixture_content::arm_pilot_sniper(world.host_object_mut(soldier).unwrap(), 225.0);
+    let lotus = world
+        .create_object_for_player("ChinaInfantryBlackLotus", 1, Vec3::new(400.0, 0.0, 80.0))
+        .unwrap();
+
+    for (index, (actor, command_type)) in [
+        (soldier, CommandType::SnipeVehicle { target_id: tank }),
+        (
+            soldier,
+            CommandType::PlantTimedDemoCharge { target_id: supply },
+        ),
+        (
+            soldier,
+            CommandType::PlantRemoteDemoCharge { target_id: supply },
+        ),
+        (lotus, CommandType::StealCashHack { target_id: supply }),
+        (lotus, CommandType::DisableVehicleHack { target_id: tank }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        world
+            .get_player_mut(1)
+            .unwrap()
+            .set_map_relationship(2, Relationship::Enemies);
+        world.queue_command(GameCommand {
+            command_type,
+            player_id: 1,
+            command_id: index as u32 + 1,
+            timestamp: std::time::SystemTime::now(),
+            selected_units: vec![escort, actor],
+            modifier_keys: Default::default(),
+        });
+        world.process_commands();
+        assert!(world.pending_special_ability(escort).is_none());
+        world
+            .update_support_states(&[actor], LOGIC_FRAME_TIMESTEP)
+            .unwrap();
+        let pending = world
+            .pending_special_ability(actor)
+            .expect("approach started");
+        assert!(world.hero_abilities().ability_channel(actor).is_none());
+
+        world
+            .get_player_mut(1)
+            .unwrap()
+            .set_map_relationship(2, Relationship::Allies);
+        world
+            .update_support_states(&[actor], LOGIC_FRAME_TIMESTEP)
+            .unwrap();
+        assert!(
+            world.pending_special_ability(actor).is_none(),
+            "{pending:?}"
+        );
+        let caster = world.host_object(actor).unwrap();
+        assert_eq!(caster.ai_state(), AIState::Idle, "{pending:?}");
+        assert_eq!(caster.target, None);
+        assert_eq!(caster.ignored_obstacle_id, None);
+        assert_eq!(caster.movement.target_position, None);
+    }
+    assert!(!world.host_object(tank).unwrap().is_unmanned());
+    assert!(!world.host_object(tank).unwrap().is_hacked_disabled());
+    assert_eq!(world.hero_abilities().cash_stolen_total, 0);
+    assert_eq!(world.mine_places(), 0);
+}
+
+#[test]
 fn special_ability_trigger_queues_ini_trigger_sound() {
     use crate::game_logic::host_hero_abilities::LOTUS_TRIGGER_SOUND;
     let mut game_logic = GameLogic::new();
@@ -9,8 +156,7 @@ fn special_ability_trigger_queues_ini_trigger_sound() {
         template.leftover_sa_trigger_sound = Some(LOTUS_TRIGGER_SOUND.to_string());
     }
     ensure_test_structure_template(&mut game_logic);
-    ensure_test_player_for_team(&mut game_logic, Team::China);
-    ensure_test_player_for_team(&mut game_logic, Team::GLA);
+    ensure_ability_opponents(&mut game_logic, Team::China, Team::GLA);
     {
         let victim = game_logic
             .get_player_mut_by_team(Team::GLA)
@@ -100,8 +246,7 @@ fn special_ability_hot_swap_aborts_in_flight_channel() {
     ensure_test_black_lotus_template(&mut game_logic);
     ensure_test_structure_template(&mut game_logic);
     ensure_test_tank_template(&mut game_logic);
-    ensure_test_player_for_team(&mut game_logic, Team::China);
-    ensure_test_player_for_team(&mut game_logic, Team::GLA);
+    ensure_ability_opponents(&mut game_logic, Team::China, Team::GLA);
     let lotus_id = game_logic
         .create_object(
             "ChinaInfantryBlackLotus",
@@ -210,8 +355,7 @@ fn burton_flips_180_after_unpack() {
     use crate::game_logic::ChargePlantAbilityMetadata;
     let mut game_logic = GameLogic::new();
     ensure_test_structure_template(&mut game_logic);
-    ensure_test_player_for_team(&mut game_logic, Team::USA);
-    ensure_test_player_for_team(&mut game_logic, Team::GLA);
+    ensure_ability_opponents(&mut game_logic, Team::USA, Team::GLA);
     let mut burton = ThingTemplate::new("AmericaInfantryColonelBurton");
     burton
         .add_kind_of(KindOf::Infantry)
@@ -303,8 +447,7 @@ fn burton_flips_180_after_unpack() {
 fn plant_start_range_requires_approach_los() {
     let mut blocked = GameLogic::new();
     ensure_test_structure_template(&mut blocked);
-    ensure_test_player_for_team(&mut blocked, Team::USA);
-    ensure_test_player_for_team(&mut blocked, Team::GLA);
+    ensure_ability_opponents(&mut blocked, Team::USA, Team::GLA);
     install_test_mid_ridge(&mut blocked);
     let mut burton = ThingTemplate::new("AmericaInfantryColonelBurton");
     burton
@@ -354,8 +497,7 @@ fn plant_start_range_requires_approach_los() {
 
     let mut clear = GameLogic::new();
     ensure_test_structure_template(&mut clear);
-    ensure_test_player_for_team(&mut clear, Team::USA);
-    ensure_test_player_for_team(&mut clear, Team::GLA);
+    ensure_ability_opponents(&mut clear, Team::USA, Team::GLA);
     let mut burton = ThingTemplate::new("AmericaInfantryColonelBurton");
     burton
         .add_kind_of(KindOf::Infantry)

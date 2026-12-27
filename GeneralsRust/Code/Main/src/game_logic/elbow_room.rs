@@ -157,7 +157,8 @@ pub(super) fn hauling(o: &Object) -> bool {
 // Limit work even if thousands spawn at precisely the same position.
 #[derive(Default)]
 struct ParkingGrid {
-    heads: game_engine::common::fast_hash::FxHashMap<(i32, i32), usize>,
+    // A busy bridge must not consume the ground lane's neighbour window.
+    heads: game_engine::common::fast_hash::FxHashMap<(i32, i32, u8), usize>,
     previous: Vec<usize>,
 }
 
@@ -169,11 +170,11 @@ impl ParkingGrid {
         self.previous.resize(n, usize::MAX);
     }
 
-    fn visit(&mut self, i: usize, scaled: Vec2, mut pair: impl FnMut(usize)) {
+    fn visit(&mut self, i: usize, scaled: Vec2, layer: u8, mut pair: impl FnMut(usize)) {
         let (x, y) = (scaled.x.floor() as i32, scaled.y.floor() as i32);
         for row in y.saturating_sub(1)..=y.saturating_add(1) {
             for col in x.saturating_sub(1)..=x.saturating_add(1) {
-                let Some(&head) = self.heads.get(&(col, row)) else { continue };
+                let Some(&head) = self.heads.get(&(col, row, layer)) else { continue };
                 let mut j = head;
                 for _ in 0..Self::WINDOW {
                     pair(j);
@@ -182,7 +183,7 @@ impl ParkingGrid {
                 }
             }
         }
-        self.previous[i] = self.heads.insert((x, y), i).unwrap_or(usize::MAX);
+        self.previous[i] = self.heads.insert((x, y, layer), i).unwrap_or(usize::MAX);
     }
 }
 
@@ -211,7 +212,7 @@ impl GameLogic {
     /// with the longest way, on the outside, leave first. Whoever cannot get
     /// there stays where he is and is left in peace for a while.
     pub(super) fn make_room(&mut self) {
-        struct Hull { id: ObjectId, at: Vec2, from: Vec2, radius: f32, fixed: bool }
+        struct Hull { id: ObjectId, at: Vec2, from: Vec2, radius: f32, layer: u8, fixed: bool, displaced: bool }
         let now = self.frame;
         let mut shuffles = std::mem::take(&mut self.fieldcraft.room.shuffles);
         shuffles.retain(|&id, shuffle| {
@@ -237,6 +238,7 @@ impl GameLogic {
             let parked = o.ai_state() == AIState::Idle && !self.fieldcraft.room.errands.contains_key(&o.id) && !o.status.using_ability && o.movement.velocity.xz().length_squared() < 1.;
             (parked || bound.is_some()).then(|| Hull {
                 id: o.id, at: bound.unwrap_or(from), from, radius: o.geometry_info().bounding_circle_radius(),
+                layer: o.pathfind_layer, displaced: false,
                 fixed: self.fieldcraft.room.in_rank(o) || shuffle.is_some_and(|s| s.to.is_some() || now < s.since + (450 << s.tries.min(6))) || !o.can_move() || o.works_on().is_some(),
             })
         }).collect();
@@ -248,25 +250,34 @@ impl GameLogic {
         let mut parking = ParkingGrid::default();
         for round in 0..60 {
             parking.reset(hulls.len());
-            let mut worst = 0f32;
+            let mut again = false;
             for n in 0..hulls.len() {
                 let i = (n + round * ParkingGrid::WINDOW) % hulls.len();
-                parking.visit(i, hulls[i].at / reach, |j| {
+                parking.visit(i, hulls[i].at / reach, hulls[i].layer, |j| {
                     let (a, b) = (&hulls[i], &hulls[j]);
                     let apart = a.at - b.at;
                     if a.fixed && b.fixed { return; }
                     let room = 0.8 * (a.radius + b.radius) - apart.length();
-                    worst = worst.max(room);
-                    // Once anyone moves, everyone in the crowd leaves a gap.
-                    if room + 5. <= 0. { return; }
+                    // Only an overlap starts a shuffle. The extra clearance
+                    // follows displaced hulls, never a pileup in another base.
+                    let overlap = room > 1.;
+                    if room <= -5. || (!overlap && !a.displaced && !b.displaced) { return; }
+                    // A newly displaced neighbor may already have had its
+                    // turn this round. Fixed obstacles never pass the push on.
+                    again |= overlap || (!a.fixed && !a.displaced) || (!b.fixed && !b.displaced);
                     let push = apart.try_normalize().unwrap_or_else(|| Vec2::from_angle(a.id.0 as f32 * 2.4)) * (room + 5.);
                     let (mine, theirs) = match (a.fixed, b.fixed) { (true, _) => (0., 1.), (_, true) => (1., 0.), _ => (0.5, 0.5) };
                     hulls[i].at += push * mine;
                     hulls[j].at -= push * theirs;
+                    hulls[i].displaced = mine > 0.;
+                    hulls[j].displaced = theirs > 0.;
                 });
             }
-            if worst <= 1. {
-                if round == 0 { hulls.clear(); }
+            if !again {
+                if round == 0 {
+                    self.fieldcraft.room.shuffles = shuffles;
+                    return;
+                }
                 break;
             }
         }
@@ -553,14 +564,14 @@ mod tests {
         grid.reset(3);
         let mut seen = Vec::new();
         for (i, x) in [-0.1, 0.1, 1.01].into_iter().enumerate() {
-            grid.visit(i, Vec2::splat(x), |j| seen.push((i, j)));
+            grid.visit(i, Vec2::splat(x), 0, |j| seen.push((i, j)));
         }
         assert_eq!(seen, [(1, 0), (2, 1)]);
         for n in [1000, 1200, 2000] {
             grid.reset(n);
             let mut work = 0;
             for i in 0..n {
-                grid.visit(i, Vec2::ZERO, |j| {
+                grid.visit(i, Vec2::ZERO, 0, |j| {
                     assert!(j < i);
                     work += 1;
                 });
@@ -569,15 +580,16 @@ mod tests {
         }
     }
 
-    #[test]
-    fn parked_tanks_that_overlap_move_apart_and_then_rest() {
+    fn parked_tanks(xs: &[f32]) -> (GameLogic, Vec<ObjectId>) {
         let mut logic = GameLogic::new();
         logic.motion_rules = MotionRules::Enhanced;
         logic.pathfinding_system.grid = crate::game_logic::PathfindingGrid::new(640., 640., 10.);
         let mut tank = ThingTemplate::new("RoomTank");
         tank.add_kind_of(KindOf::Vehicle).add_kind_of(KindOf::Selectable).set_health(400.);
         logic.templates.insert("RoomTank".into(), tank);
-        let ids: Vec<_> = (0..4).map(|i| logic.create_object("RoomTank", Team::USA, Vec3::new(400. + 3. * i as f32, 0., 400.)).unwrap()).collect();
+        let ids: Vec<_> = xs.iter().map(|&x| {
+            logic.create_object("RoomTank", Team::USA, Vec3::new(x, 0., 400.)).unwrap()
+        }).collect();
         for id in &ids {
             let tank = logic.objects.get_mut(id).unwrap();
             tank.owner_player_id = Some(1);
@@ -588,6 +600,50 @@ mod tests {
             let (id, at) = (id.0, tank.get_position());
             logic.partition_manager.register_object_at(id, at.x, at.z);
         }
+        (logic, ids)
+    }
+
+    #[test]
+    fn parked_tanks_only_make_room_on_their_own_layer() {
+        use generals_sim::pathfinding::PathfindLayerEnum;
+        let (mut world, ids) = parked_tanks(&[400., 403.]);
+        world.set_owned_pathfinder_layer(ids[1], PathfindLayerEnum::Bridge1 as u8);
+        world.make_room();
+        assert!(world.fieldcraft.room.shuffles.is_empty());
+        for id in &ids {
+            assert_eq!(world.objects[id].ai_state(), AIState::Idle);
+            assert!(world.objects[id].requested_destination.is_none());
+        }
+
+        world.set_owned_pathfinder_layer(ids[1], PathfindLayerEnum::Ground as u8);
+        world.make_room();
+        assert!(ids.iter().all(|id| world.fieldcraft.room.shuffles.contains_key(id)));
+    }
+
+    #[test]
+    fn parking_pressure_reaches_nearby_hulls_but_not_a_distant_base() {
+        // Radius 12 gives an overlap threshold of 18.2 and a clearance
+        // distance of 24.2. The pair at 400 and 419 is content as it stands.
+        let (mut quiet, _) = parked_tanks(&[400., 419.]);
+        quiet.make_room();
+        assert!(quiet.fieldcraft.room.shuffles.is_empty());
+
+        // The vehicle at 139 is visited before its neighbor at 117 is
+        // pushed toward it by the vehicle at 100. It needs a second pass.
+        let (mut world, ids) = parked_tanks(&[400., 419., 139., 117., 100.]);
+        world.make_room();
+        for id in &ids[..2] {
+            assert!(!world.fieldcraft.room.shuffles.contains_key(id));
+            assert_eq!(world.objects[id].ai_state(), AIState::Idle);
+            assert!(world.objects[id].requested_destination.is_none());
+        }
+        assert!(world.fieldcraft.room.shuffles.contains_key(&ids[2]), "local clearance propagates");
+        assert!(world.fieldcraft.room.shuffles.contains_key(&ids[4]), "overlap starts a shuffle");
+    }
+
+    #[test]
+    fn parked_tanks_that_overlap_move_apart_and_then_rest() {
+        let (mut logic, ids) = parked_tanks(&[400., 403., 406., 409.]);
         logic.make_room();
         let sent = ids.iter().filter(|id| logic.objects.get(id).unwrap().ai_state() == AIState::Moving).count();
         assert!(sent >= 3,

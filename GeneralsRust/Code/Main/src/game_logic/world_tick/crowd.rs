@@ -538,9 +538,9 @@ impl Crowd {
         best.and_then(|(_, next)| next.try_normalize())
     }
 
-    fn standing(&self, at: Vec2, radius: f32, but: ObjectId) -> bool {
-        self.near(at, radius + self.widest).any(|b| b.id != but && !b.moving && !b.man
-            && [b.half, -b.half].iter().any(|h| (b.at + b.axis * *h).distance(at) < b.radius + radius))
+    fn standing(&self, at: Vec2, me: &Body) -> bool {
+        self.near(at, me.radius + self.widest).any(|b| b.layer == me.layer && b.id != me.id && !b.moving && !b.man
+            && [b.half, -b.half].iter().any(|h| (b.at + b.axis * *h).distance(at) < b.radius + me.radius))
     }
 }
 
@@ -1196,7 +1196,7 @@ impl GameLogic {
                             let edge = p + want.perp() * *side * (body.half + body.radius);
                             grid.cell_passable_for(grid.world_to_grid(Vec3::new(edge.x, height, edge.y)), surfaces, false)
                         }))
-                        && !crowd.standing(p, body.radius, id)
+                        && !crowd.standing(p, &body)
                 });
             let Some(spot) = spot else { continue };
             if !self.stroll(id, from, spot) { continue; }
@@ -1228,6 +1228,40 @@ impl GameLogic {
             true
         })
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_courtesy_step_can_pass_under_a_parked_vehicle_on_a_bridge() {
+    use generals_sim::pathfinding::PathfindLayerEnum;
+    let step = |layer: PathfindLayerEnum| {
+        let mut world = GameLogic::new();
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        let mut template = ThingTemplate::new("YieldingTank");
+        template.add_kind_of(KindOf::Vehicle).set_health(100.);
+        let [driver, parked, obstacle] = [1, 2, 3].map(ObjectId);
+        for (id, x, z) in [(driver, 72., 120.), (parked, 120., 120.), (obstacle, 120., 104.)] {
+            let mut tank = Object::new(template.clone(), id, Team::USA);
+            tank.loco_appearance = LocomotorAppearance::Treads;
+            tank.set_position(Vec3::new(x, 0., z));
+            let mut shape = *tank.geometry_info();
+            shape.authored = true;
+            shape.major_radius = 6.;
+            shape.minor_radius = 6.;
+            tank.set_geometry_shape(shape);
+            world.objects.insert(id, tank);
+        }
+        world.set_owned_pathfinder_layer(obstacle, layer as u8);
+        let mut crowd = Crowd::survey(&world);
+        crowd.asked.insert(parked, (driver, Vec2::X));
+        world.step_aside(&mut crowd);
+        world.objects[&parked].movement.target_position.unwrap().xz()
+    };
+    // The preferred shoulder is sixteen units away. A parked tank on
+    // that shoulder forces the opposite choice only on the same road.
+    assert_eq!(step(PathfindLayerEnum::Bridge1), Vec2::new(120., 104.));
+    assert_eq!(step(PathfindLayerEnum::Ground), Vec2::new(120., 136.));
 }
 
 #[cfg(test)]

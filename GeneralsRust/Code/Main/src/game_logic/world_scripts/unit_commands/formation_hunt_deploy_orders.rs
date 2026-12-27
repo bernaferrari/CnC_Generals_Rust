@@ -70,6 +70,7 @@ impl GameLogic {
             id,
             crate::game_logic::host_hacker_income::PendingHackerCommand::MoveTo(destination),
         ) {
+            self.clear_replaced_attack_order(id);
             return true;
         }
         let cannot_path_yet = self
@@ -79,6 +80,7 @@ impl GameLogic {
         if cannot_path_yet {
             let clipped = self.clip_player_goal(id, destination);
             if let Some(unit) = self.objects.get_mut(&id) {
+                unit.clear_persistent_attack_order();
                 unit.unit_ai_runtime.cancel_tighten_path_check();
                 end_hunt_on_player_parent_order(unit);
                 unit.ignored_obstacle_id = None;
@@ -100,6 +102,7 @@ impl GameLogic {
             return false;
         }
         if let Some(unit) = self.objects.get_mut(&id) {
+            unit.clear_persistent_attack_order();
             unit.unit_ai_runtime.cancel_tighten_path_check();
             end_hunt_on_player_parent_order(unit);
             unit.ignored_obstacle_id = None;
@@ -484,9 +487,7 @@ impl GameLogic {
                 return self.unit_command_attack_with_source(
                     id,
                     target,
-                    true,
-                    true,
-                    max_shots,
+                    super::move_attack_guard_orders::ObjectAttack::GroundSelection { max_shots },
                     &mut Default::default(),
                 );
             }
@@ -931,6 +932,7 @@ impl GameLogic {
         let goal = self.adjust_group_member_goal(id, goal, click_destination);
         let goal = self.clip_player_goal(id, goal);
         if self.defer_runway_order(id, crate::game_logic::object::HostJetPendingResume::MoveTo(goal)) {
+            self.clear_replaced_attack_order(id);
             return true;
         }
         let _ = self.note_move_to_request_path(id);
@@ -939,6 +941,7 @@ impl GameLogic {
         }
 
         if let Some(unit) = self.objects.get_mut(&id) {
+            unit.clear_persistent_attack_order();
             unit.unit_ai_runtime.cancel_tighten_path_check();
             unit.ignored_obstacle_id = None;
             // C++ setFormationID(NO_FORMATION) on free individual move when goal is not

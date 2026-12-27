@@ -7,6 +7,10 @@ fn plant_approach_ignores_the_structure() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     logic.add_player(Player::new(1, Team::GLA, "P1", false));
+    logic.get_player_mut(0).unwrap().set_map_relationship(
+        1,
+        game_engine::common::game_common::Relationship::Enemies,
+    );
     let mut inf_t = ThingTemplate::new("PlanterApproach");
     inf_t.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic.templates.insert("PlanterApproach".into(), inf_t);

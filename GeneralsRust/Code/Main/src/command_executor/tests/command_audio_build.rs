@@ -1132,6 +1132,7 @@ fn repair_heal_resume_snipe_and_special_play_authored_voices() {
         let kell_id = logic
             .create_object("VR_KELL", Team::USA, Vec3::ZERO)
             .unwrap();
+        crate::fixture_content::arm_pilot_sniper(logic.host_object_mut(kell_id).unwrap(), 225.0);
         let enemy = logic
             .create_object("VR_VEH", Team::China, Vec3::new(10.0, 0.0, 0.0))
             .unwrap();
@@ -1602,12 +1603,10 @@ fn group_path_thresholds_read_aidata_store() {
 }
 
 #[test]
-fn group_attack_object_orders_weaponless_and_dead_victim() {
-    // C++ AIGroup::groupAttackObjectPrivate: no isAbleToAttack gate; dead-but-present
-    // victim still receives aiAttackObject (AIGroup.cpp:2100-2173).
+fn group_attack_skips_weaponless_members_and_rejects_destroyed_targets() {
     use super::CommandExecutor;
     use crate::command_system::CommandResult;
-    use crate::game_logic::{AIState, GameLogic, KindOf, Team, ThingTemplate};
+    use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     use glam::Vec3;
 
     let mut logic = GameLogic::new();
@@ -1635,19 +1634,20 @@ fn group_attack_object_orders_weaponless_and_dead_victim() {
         let d = logic.host_object(dozer_id).unwrap();
         assert!(!d.can_attack(), "weaponless dozer must fail can_attack");
     }
-    {
-        let v = logic.host_object_mut(victim).unwrap();
-        v.health.current = 0.0;
-        assert!(!v.is_alive(), "dead-but-present victim");
-    }
-    {
-        let mut exec = CommandExecutor::new(&mut logic, 0);
-        assert!(exec.execute_attack(&[dozer_id], victim)
-                .expect("valid attack fixture") == CommandResult::Success);
-    }
+    let old_state = logic.host_object(dozer_id).unwrap().ai_state();
+    assert_eq!(
+        CommandExecutor::new(&mut logic, 0).execute_attack(&[dozer_id], victim).unwrap(),
+        CommandResult::CannotAttackTarget,
+    );
+    // The target can be killed between player input and queue dispatch.
+    logic.host_object_mut(victim).unwrap().health.current = 0.;
+    assert_eq!(
+        CommandExecutor::new(&mut logic, 0).execute_attack(&[dozer_id], victim).unwrap(),
+        CommandResult::TargetDestroyed,
+    );
     let d = logic.host_object(dozer_id).unwrap();
-    assert_eq!(d.target, Some(victim));
-    assert_eq!(d.ai_state(), AIState::Attacking);
+    assert_eq!(d.target, None);
+    assert_eq!(d.ai_state(), old_state);
 }
 
 #[test]

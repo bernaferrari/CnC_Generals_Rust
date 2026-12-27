@@ -360,17 +360,21 @@ End
 fn mixed_selection_carbomb_skips_rebel() {
     use crate::command_executor::CommandExecutor;
     use crate::command_system::CommandResult;
-    use crate::game_logic::{KindOf, PendingSpecialAbility, Team, ThingTemplate};
+    use crate::fixture_content::{FixtureObject, admit_fixture_objects};
+    use crate::game_logic::{PendingSpecialAbility, Team};
     let mut logic = GameLogic::new();
-    let mut terrorist_t = ThingTemplate::new("GLAInfantryTerrorist");
-    terrorist_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    let mut rebel_t = ThingTemplate::new("GLAInfantryRebel");
-    rebel_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    let mut car_t = ThingTemplate::new("CivilianCar");
-    car_t.add_kind_of(KindOf::Vehicle).set_health(80.0);
-    for template in [terrorist_t, rebel_t, car_t] {
-        logic.templates.insert(template.name.clone(), template);
-    }
+    admit_fixture_objects(&mut logic, &[
+        FixtureObject::new("GLAInfantryTerrorist")
+            .kind_of("INFANTRY")
+            .health(100.)
+            .module("Behavior = ConvertToCarBombCrateCollide CarBomb\nRequiredKindOf = VEHICLE\nEnd"),
+        FixtureObject::new("GLAInfantryRebel").kind_of("INFANTRY").health(100.),
+        FixtureObject::new("CivilianCar")
+            .kind_of("VEHICLE")
+            .health(80.)
+            .module("WeaponSet\nConditions = CARBOMB\nEnd"),
+        FixtureObject::new("NoConversion").kind_of("VEHICLE").health(80.),
+    ]);
     let terrorist = logic
         .create_object("GLAInfantryTerrorist", Team::GLA, glam::Vec3::ZERO)
         .expect("terrorist");
@@ -388,6 +392,15 @@ fn mixed_selection_carbomb_skips_rebel() {
             glam::Vec3::new(20.0, 0.0, 0.0),
         )
         .expect("car");
+    let ineligible = logic
+        .create_object("NoConversion", Team::Neutral, glam::Vec3::X * 50.)
+        .unwrap();
+    let rejected = CommandExecutor::new(&mut logic, 0)
+        .execute_convert_carbomb(&[terrorist, rebel], ineligible)
+        .unwrap();
+    assert!(matches!(rejected, CommandResult::InvalidTarget));
+    assert!(logic.pending_special_ability(terrorist).is_none());
+    assert_eq!(logic.host_object(terrorist).unwrap().target, None);
     let result = {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         exec.execute_convert_carbomb(&[terrorist, rebel], car)

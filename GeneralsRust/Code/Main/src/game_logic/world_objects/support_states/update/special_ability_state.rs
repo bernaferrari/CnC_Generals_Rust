@@ -102,10 +102,6 @@ impl GameLogic {
             return Ok(());
         };
 
-        let requires_enemy_target = !matches!(
-            ability,
-            PendingSpecialAbility::CarBomb { .. } | PendingSpecialAbility::DisguiseAsVehicle { .. }
-        );
         // C++ SpecialAbilityDisguiseAsVehicle StartAbilityRange = 1e6
         // residual: complete without approach walk.
         let disguise_instant = matches!(ability, PendingSpecialAbility::DisguiseAsVehicle { .. });
@@ -122,6 +118,26 @@ impl GameLogic {
                 | PendingSpecialAbility::PlantRemoteDemoCharge { .. }
         );
         let leftover_busy = self.hero_abilities.ability_channel(object_id).is_some();
+        let channel_kind = Self::special_ability_kind(ability);
+        // Recheck before walking or firing. Once a channel starts, its
+        // preparation checks handle cancellation and preserve pack timing.
+        let recheck_target = disguise_instant
+            || snipe_range
+            || matches!(ability, PendingSpecialAbility::CarBomb { .. });
+        if (recheck_target && self.approach_target(ability).is_none())
+            || (snipe_range && !self.ability_target_is_enemy(object_id, special_target_id))
+            || (!leftover_busy
+                && channel_kind.is_some_and(|kind| {
+                    !self.special_ability_relationship_allows_target(
+                        object_id,
+                        special_target_id,
+                        kind,
+                    )
+                }))
+        {
+            self.release_rejected_special(object_id, effects)?;
+            return Ok(());
+        }
         let out_of_start_range = if plant_range {
             !self.special_ability_within_start_range(
                 object_id,
@@ -135,12 +151,18 @@ impl GameLogic {
                 crate::game_logic::host_hero_abilities::BLACK_LOTUS_START_ABILITY_RANGE,
             )
         } else if snipe_range {
-            crate::game_logic::host_hero_abilities::distance_bounding_sphere_2d(
+            let Some(range) = self.objects.get(&object_id).and_then(|unit| unit.pilot_snipe_range())
+            else {
+                self.release_rejected_special(object_id, effects)?;
+                return Ok(());
+            };
+            !crate::game_logic::host_hero_abilities::snipe_in_killpilot_range(
+                range,
                 position,
                 selection_radius,
                 target_position,
                 target_radius,
-            ) > crate::game_logic::host_jarmen_kell::JARMEN_PILOT_SNIPE_RANGE
+            )
         } else if booby_trap_range {
             position.distance(target_position)
                 > crate::game_logic::host_booby_trap::BOOBY_START_ABILITY_RANGE
@@ -150,7 +172,11 @@ impl GameLogic {
             position.distance(target_position)
                 > selection_radius + target_radius + SPECIAL_ABILITY_RANGE_PADDING
         };
-        if !leftover_busy && !disguise_instant && can_move && out_of_start_range {
+        if !leftover_busy && !disguise_instant && out_of_start_range {
+            if !can_move {
+                self.release_rejected_special(object_id, effects)?;
+                return Ok(());
+            }
             // C++ SpecialAbilityUpdate::approachTarget ignores the object.
             // Snipe is the Jarmen weapon and Sabotage is a crate collide;
             // neither calls ignoreObstacle before the move.
@@ -179,48 +205,6 @@ impl GameLogic {
             return Ok(());
         }
 
-        // Disguise: C++ ActionManager SPECIAL_DISGUISE_AS_VEHICLE.
-        // Bomb-truck same-template reject is commented out in retail;
-        // boats / trains / aircraft are illegal.
-        if matches!(ability, PendingSpecialAbility::DisguiseAsVehicle { .. }) {
-            use crate::game_logic::host_bomb_truck_disguise::is_legal_disguise_target;
-            let legal = self
-                .objects
-                .get(&special_target_id)
-                .map(|t| {
-                    is_legal_disguise_target(
-                        t.is_alive(),
-                        t.is_kind_of(crate::game_logic::KindOf::Vehicle),
-                        t.is_kind_of(crate::game_logic::KindOf::Aircraft)
-                            || t.status.airborne_target,
-                        t.is_kind_of(crate::game_logic::KindOf::Boat)
-                            || t.is_kind_of(crate::game_logic::KindOf::Boat),
-                        t.is_kind_of(crate::game_logic::KindOf::CliffJumper),
-                        t.has_authored_railroad_behavior(),
-                        t.status.disguised,
-                    )
-                })
-                .unwrap_or(false);
-            if !legal {
-                self.release_rejected_special(object_id, effects)?;
-                return Ok(());
-            }
-        }
-
-        // ConvertToCarBomb: C++ isValidToExecute — boat, IS_CARBOMB,
-        // WEAPONSET_CARBOMB template set, already-flagged weaponset.
-        if matches!(ability, PendingSpecialAbility::CarBomb { .. }) {
-            let reject = self
-                .objects
-                .get(&special_target_id)
-                .map(crate::game_logic::host_car_bomb::carbomb_target_rejected)
-                .unwrap_or(true);
-            if reject {
-                self.release_rejected_special(object_id, effects)?;
-                return Ok(());
-            }
-        }
-
         // Hijack: the crate-collide gates are re-evaluated at contact —
         // enemy relationship, vehicle KindOf, ImmuneToCapture, boat, drone,
         // already hijacked, and occupied KINDOF_TRANSPORT. Fog is deliberately
@@ -247,14 +231,7 @@ impl GameLogic {
 
         if matches!(ability, PendingSpecialAbility::Sabotage { .. }) {
             let reject = !target_is_structure
-                || !self
-                    .objects
-                    .get(&object_id)
-                    .zip(self.objects.get(&special_target_id))
-                    .is_some_and(|(caster, target)| {
-                        self.sabotage_actor_target_relationship(caster, target)
-                            == game_engine::common::game_common::Relationship::Enemies
-                    });
+                || !self.ability_target_is_enemy(object_id, special_target_id);
             if reject {
                 self.release_rejected_special(object_id, effects)?;
                 return Ok(());
@@ -333,15 +310,13 @@ impl GameLogic {
         // (C++ ActionManager.cpp:1610-1618).
         if matches!(ability, PendingSpecialAbility::PlantBoobyTrap { .. }) {
             use game_engine::common::game_common::Relationship;
-            let (src_pid, tgt_pid) = match (
+            let rel = match (
                 self.objects.get(&object_id),
                 self.objects.get(&special_target_id),
             ) {
-                (Some(src), Some(tgt)) => (src.owner_player_id, tgt.owner_player_id),
-                _ => (None, None),
-            };
-            let rel = match (src_pid, tgt_pid) {
-                (Some(a), Some(b)) => self.player_relationship(a, b),
+                (Some(src), Some(tgt)) if self.has_object_ownership_provenance(src, tgt) => {
+                    self.object_relationship(src, tgt)
+                }
                 _ => Relationship::Neutral,
             };
             if !target_is_structure || !matches!(rel, Relationship::Neutral | Relationship::Allies)
@@ -356,7 +331,7 @@ impl GameLogic {
             }
         }
 
-        if let Some(kind) = Self::special_ability_kind(ability) {
+        if let Some(kind) = channel_kind {
             match self.tick_special_ability_with_effects(
                 object_id,
                 special_target_id,
@@ -1304,7 +1279,7 @@ impl GameLogic {
             }
         }
 
-        if let Some(kind) = Self::special_ability_kind(ability) {
+        if let Some(kind) = channel_kind {
             let (timings, variation) = self.ability_timings_for(object_id, kind);
             if timings.flee_range > 0.0 {
                 self.flee_after_plant(

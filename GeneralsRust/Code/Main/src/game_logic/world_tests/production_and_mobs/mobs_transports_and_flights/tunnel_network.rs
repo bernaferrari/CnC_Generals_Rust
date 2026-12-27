@@ -311,17 +311,24 @@ fn a_rally_point_on_a_tunnel_leads_inside_even_before_it_is_finished() {
     let tunnel = create_test_tunnel_network(&mut game_logic, flag);
     let door = Vec3::new(202.0, 0.0, 200.0);
     let rebel = game_logic.create_object("TestInfantry", Team::GLA, door).unwrap();
+    let stopped = game_logic.create_object("TestInfantry", Team::GLA, door + Vec3::Z * 5.0).unwrap();
 
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     game_logic.objects.get_mut(&tunnel).unwrap().status.under_construction = true;
     assert_eq!(game_logic.shelter_at(factory, flag), Some(tunnel));
     assert!(game_logic.send_inside(rebel, factory, flag, door));
+    assert!(game_logic.send_inside(stopped, factory, flag, door));
     game_logic.tick_shelters().unwrap();
-    assert_eq!(game_logic.fieldcraft.inbound.len(), 1, "he waits for it to open");
+    assert_eq!(game_logic.fieldcraft.inbound.len(), 2, "both wait for the tunnel to open");
     assert_ne!(game_logic.host_object(rebel).unwrap().ai_state(), AIState::Entering);
 
+    assert!(game_logic.unit_command_stop(stopped).unwrap());
+    assert_eq!(game_logic.fieldcraft.inbound.len(), 1, "Stop cancels only this unit's rally");
     game_logic.objects.get_mut(&tunnel).unwrap().status.under_construction = false;
     game_logic.tick_shelters().unwrap();
     assert!(game_logic.fieldcraft.inbound.is_empty());
     assert_eq!(game_logic.host_object(rebel).unwrap().ai_state(), AIState::Entering);
+    let stopped = game_logic.host_object(stopped).unwrap();
+    assert_eq!(stopped.ai_state(), AIState::Idle);
+    assert!(stopped.target.is_none() && stopped.requested_destination.is_none());
 }

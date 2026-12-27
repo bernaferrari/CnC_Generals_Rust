@@ -934,36 +934,35 @@ impl GameLogic {
         self.is_object_shrouded_for_action(source, target)
     }
 
-    /// Relationship used by sabotage command admission and contact execution.
-    /// Live owned objects use the full Player/Team relationship chain via
-    /// `object_relationship` (C++ `Sabotage*CrateCollide::isValidToExecute`
-    /// requires `ENEMIES`); ownerless synthetic fixtures fall back to team
-    /// inequality.
-    pub(crate) fn sabotage_actor_target_relationship(
-        &self,
-        saboteur: &Object,
-        target: &Object,
-    ) -> game_engine::common::game_common::Relationship {
-        self.hijack_actor_target_relationship(saboteur, target)
+    /// Resolve an enemy-only order against the current controllers, both at
+    /// issue time and while approaching or preparing the ability.
+    pub(crate) fn ability_target_is_enemy(&self, actor: ObjectId, target: ObjectId) -> bool {
+        self.objects
+            .get(&actor)
+            .zip(self.objects.get(&target))
+            .is_some_and(|(actor, target)| {
+                self.ability_actor_target_relationship(actor, target)
+                    == game_engine::common::game_common::Relationship::Enemies
+            })
     }
 
-    /// Relationship used by the legacy hunt residual for ownerless fixtures.
+    /// Shared by hijack, sabotage, and targeted special abilities.
     /// Live owned objects use the full Player/Team override chain through
     /// `object_relationship`; ownerless synthetic objects retain the historical
     /// faction-team fallback (same non-neutral team = allies, neutral = neutral,
     /// otherwise enemies).
-    fn hijack_actor_target_relationship(
+    pub(crate) fn ability_actor_target_relationship(
         &self,
-        hijacker: &Object,
+        actor: &Object,
         target: &Object,
     ) -> game_engine::common::game_common::Relationship {
         use game_engine::common::game_common::Relationship;
-        if hijacker.owner_player_id.is_some() && target.owner_player_id.is_some() {
-            return self.object_relationship(hijacker, target);
+        if actor.owner_player_id.is_some() && target.owner_player_id.is_some() {
+            return self.object_relationship(actor, target);
         }
-        if hijacker.team == target.team && hijacker.team != Team::Neutral {
+        if actor.team == target.team && actor.team != Team::Neutral {
             Relationship::Allies
-        } else if hijacker.team == Team::Neutral || target.team == Team::Neutral {
+        } else if actor.team == Team::Neutral || target.team == Team::Neutral {
             Relationship::Neutral
         } else {
             Relationship::Enemies
@@ -984,7 +983,7 @@ impl GameLogic {
         if !target.is_kind_of(KindOf::Vehicle) {
             return true;
         }
-        if self.hijack_actor_target_relationship(hijacker, target)
+        if self.ability_actor_target_relationship(hijacker, target)
             != game_engine::common::game_common::Relationship::Enemies
         {
             return true;

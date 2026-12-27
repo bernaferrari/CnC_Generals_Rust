@@ -165,6 +165,32 @@ impl GameLogic {
         )
     }
 
+    /// Shared admission for the planned order and the live laser lock.
+    pub(crate) fn laser_guided_positions(
+        &self,
+        object_id: ObjectId,
+        target_id: ObjectId,
+    ) -> Option<(glam::Vec3, glam::Vec3)> {
+        use crate::game_logic::host_missile_defender::can_activate_laser_guided;
+        let obj = self.objects.get(&object_id)?;
+        if !can_activate_laser_guided(
+            obj.plays(crate::game_logic::Role::MissileDefender),
+            obj.is_alive(),
+        ) || obj.secondary_weapon.is_none()
+        {
+            return None;
+        }
+        let target = self.objects.get(&target_id)?;
+        // C++ update() aborts SPECIAL_MISSILE_DEFENDER_LASER_GUIDED vs structures.
+        if !target.is_alive()
+            || target.is_kind_of(KindOf::Structure)
+            || (target.status.stealthed && !target.status.detected)
+        {
+            return None;
+        }
+        Some((obj.get_position(), target.get_position()))
+    }
+
     pub(crate) fn activate_missile_defender_laser_guided_with_effects(
         &mut self,
         object_id: ObjectId,
@@ -174,37 +200,10 @@ impl GameLogic {
         use crate::game_logic::host_hero_abilities::{
             SpecialAbilityChannel, SpecialAbilityKind, SpecialAbilityPhase,
         };
-        use crate::game_logic::host_missile_defender::{
-            can_activate_laser_guided, is_missile_defender_template, laser_guided_in_start_range,
-        };
-
-        let Some(obj) = self.objects.get(&object_id) else {
+        use crate::game_logic::host_missile_defender::laser_guided_in_start_range;
+        let Some((src_pos, tgt_pos)) = self.laser_guided_positions(object_id, target_id) else {
             return false;
         };
-        if !can_activate_laser_guided(
-            obj.plays(crate::game_logic::Role::MissileDefender),
-            obj.is_alive(),
-        ) {
-            return false;
-        }
-        if obj.secondary_weapon.is_none() {
-            return false;
-        }
-        let Some(target) = self.objects.get(&target_id) else {
-            return false;
-        };
-        if !target.is_alive() {
-            return false;
-        }
-        // C++ update() aborts SPECIAL_MISSILE_DEFENDER_LASER_GUIDED vs structures.
-        if target.is_kind_of(KindOf::Structure) {
-            return false;
-        }
-        if target.status.stealthed && !target.status.detected {
-            return false;
-        }
-        let src_pos = obj.get_position();
-        let tgt_pos = target.get_position();
         let dist = {
             let dx = src_pos.x - tgt_pos.x;
             let dz = src_pos.z - tgt_pos.z;

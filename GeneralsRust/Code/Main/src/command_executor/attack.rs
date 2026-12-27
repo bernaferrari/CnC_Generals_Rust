@@ -20,6 +20,15 @@ use glam::Vec3;
 use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
 
+/// A rider may fire through a carrier without accepting a direct player
+/// order. Only the latter can replace the rider's own planned route.
+pub(super) fn direct_attack_member(actor: &crate::game_logic::Object) -> bool {
+    actor.is_alive()
+        && !actor.status.disabled_held
+        && !actor.forbid_player_commands
+        && !actor.refuses_ai_orders()
+}
+
 impl<'a> CommandExecutor<'a> {
     /// C++ AIGroup::setWeaponSetFlag.
     pub(crate) fn execute_set_weapon_set_flag(
@@ -87,6 +96,7 @@ impl<'a> CommandExecutor<'a> {
         // tag is the faction name. Named live squads still steer re-acquire
         // via choose_attack_team_victim below.
         let enemy_team_name = self.game_logic.attack_team_identity_for_faction(enemy_team);
+        let roster = AttackRoster::read(self.game_logic, &enemy_team_name);
         let tag = attack_team_persist_tag(enemy_team.get_name());
         let force_normal = self.target_policy.map_or_else(
             || self.game_logic.receiving_choose_victim_uses_normal(),
@@ -108,12 +118,7 @@ impl<'a> CommandExecutor<'a> {
             if !alive || skip_struct || my_team == enemy_team {
                 continue;
             }
-            let victim = self.game_logic.choose_attack_team_victim_with_policy(
-                unit_id,
-                &enemy_team_name,
-                true,
-                force_normal,
-            );
+            let victim = self.game_logic.pick_squad_member(unit_id, &roster, true, force_normal);
             if let Some(unit) = self.game_logic.host_object_mut(unit_id) {
                 unit.set_max_shots_to_fire(max_shots);
                 unit.set_auto_acquire_when_idle(true);
@@ -175,11 +180,14 @@ impl<'a> CommandExecutor<'a> {
         target_id: ObjectId,
         forced: bool,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        if self.game_logic.host_object(target_id).is_none() {
+        let Some(target) = self.game_logic.host_object(target_id) else {
             return Ok(CommandResult::InvalidTarget);
+        };
+        // A queued attack can outlive its victim. Reject it before forwarding
+        // to passengers and locked spawn children, which can force-fire.
+        if !target.is_alive() || target.status.destroyed {
+            return Ok(CommandResult::TargetDestroyed);
         }
-        // C++ `if (!victim) return` — a dead-but-present object still receives
-        // `aiAttackObject` (AIGroup.cpp:2102-2105). Do not TargetDestroyed.
 
         let any_attacker = self.order_group_attack_object(units, target_id, forced, -1, false)?;
 
@@ -219,7 +227,9 @@ impl<'a> CommandExecutor<'a> {
             let Some(unit) = self.game_logic.host_object(unit_id) else {
                 continue;
             };
-            if unit.status.disabled_held {
+            if ordinary_attack && !direct_attack_member(unit)
+                || !ordinary_attack && unit.status.disabled_held
+            {
                 continue;
             }
             // The target may have changed hands since the click. Check each
@@ -313,8 +323,8 @@ impl<'a> CommandExecutor<'a> {
             if unit_id == target_id {
                 continue;
             }
-            // C++/leftover issue aiAttackObject to every member with AI.
-            // No isAbleToAttack / can_attack gate (AIGroup.cpp:2164-2171).
+            // A transport may issue valid passenger orders even if the
+            // transport itself has no weapon for this target.
             let ok = if forced {
                 self.game_logic.unit_command_force_attack_with_effects(
                     unit_id,
@@ -338,9 +348,9 @@ impl<'a> CommandExecutor<'a> {
                 }
                 continue;
             }
-            // An invalid attack must not overwrite a pending sortie or let
-            // the generic target fallback pull a jet out of its hangar.
-            if self.game_logic.needs_runway_departure(unit_id) {
+            // The weapon authority rejected this member. A fallback target
+            // would overwrite its work or bypass weapon and visibility checks.
+            if ordinary_attack || self.game_logic.needs_runway_departure(unit_id) {
                 continue;
             }
             let has_ai = self
@@ -786,12 +796,12 @@ impl<'a> CommandExecutor<'a> {
         radius: f32,
         polygon_name: Option<&str>,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        let (center, radius, tag) =
-            resolve_attack_area(self.game_logic, center, radius, polygon_name);
-        if !center.x.is_finite() || !center.z.is_finite() {
+        let Some((center, radius, polygon)) =
+            resolve_attack_area(self.game_logic, center, radius, polygon_name)
+        else {
             return Ok(CommandResult::InvalidLocation);
-        }
-        let radius = radius.max(1.0);
+        };
+        let tag = attack_area_persist_tag(center, radius, polygon_name);
         let mut any = false;
         for &unit_id in units {
             if self.game_logic.unit_refuses_ai_orders(unit_id) {
@@ -813,8 +823,9 @@ impl<'a> CommandExecutor<'a> {
             }
             any = true;
             if let Some(enemy_id) =
-                self.game_logic
-                    .find_attack_area_victim(unit_id, center, radius, polygon_name)
+                self.game_logic.find_attack_area_victim(
+                    unit_id, center, radius, polygon.as_ref(), true, None,
+                )
             {
                 self.execute_attack_object(&[unit_id], enemy_id)?;
                 if let Some(u) = self.game_logic.host_object_mut(unit_id) {
@@ -822,7 +833,9 @@ impl<'a> CommandExecutor<'a> {
                     u.set_auto_acquire_when_idle(true);
                 }
             } else if can_move {
-                let _ = self.path_to_goal_with_state(unit_id, center, AIState::AttackMoving);
+                self.game_logic.unit_command_attack_move_to_with_effects(
+                    unit_id, center, &mut self.ui,
+                )?;
                 if let Some(u) = self.game_logic.host_object_mut(unit_id) {
                     u.attack_priority_set = Some(tag.clone());
                 }
@@ -839,51 +852,56 @@ impl<'a> CommandExecutor<'a> {
 const ATTACK_TEAM_PERSIST_PREFIX: &str = "AIGroup.AttackTeam.";
 const ATTACK_AREA_PERSIST_PREFIX: &str = "AIGroup.AttackArea.";
 
+impl crate::game_logic::Object {
+    /// Area and team orders reserve these tags in the shared priority field.
+    /// Ordinary authored target priorities survive even an explicit Stop.
+    pub(crate) fn clear_persistent_attack_order(&mut self) {
+        if self.attack_priority_set.as_deref().is_some_and(|tag| {
+            tag.starts_with(ATTACK_AREA_PERSIST_PREFIX) || tag.starts_with(ATTACK_TEAM_PERSIST_PREFIX)
+        }) {
+            self.attack_priority_set = None;
+        }
+    }
+}
+
 fn attack_area_persist_tag(center: Vec3, radius: f32, polygon_name: Option<&str>) -> String {
     if let Some(name) = polygon_name.filter(|n| !n.is_empty()) {
         format!("{ATTACK_AREA_PERSIST_PREFIX}poly:{name}")
     } else {
         format!(
-            "{ATTACK_AREA_PERSIST_PREFIX}circle:{:.1},{:.1},{:.1}",
+            "{ATTACK_AREA_PERSIST_PREFIX}circle:{},{},{}",
             center.x, center.z, radius
         )
     }
 }
 
-fn parse_attack_area_persist(tag: Option<&str>) -> Option<(Vec3, f32, Option<String>)> {
-    let tag = tag?.strip_prefix(ATTACK_AREA_PERSIST_PREFIX)?;
+type AttackArea = (Vec3, f32, Option<game_engine::polygon_trigger::PolygonTrigger>);
+
+fn parse_attack_area_persist(owner: &GameLogic, tag: &str) -> Option<AttackArea> {
+    let tag = tag.strip_prefix(ATTACK_AREA_PERSIST_PREFIX)?;
     if let Some(name) = tag.strip_prefix("poly:") {
-        return Some((Vec3::ZERO, 1.0, Some(name.to_string())));
+        return resolve_attack_area(owner, Vec3::ZERO, 1.0, Some(name));
     }
-    let rest = tag.strip_prefix("circle:")?;
-    let mut parts = rest.split(',');
+    let mut parts = tag.strip_prefix("circle:")?.split(',');
     let x: f32 = parts.next()?.parse().ok()?;
     let z: f32 = parts.next()?.parse().ok()?;
     let r: f32 = parts.next()?.parse().ok()?;
-    Some((Vec3::new(x, 0.0, z), r, None))
+    resolve_attack_area(owner, Vec3::new(x, 0.0, z), r, None)
 }
 
 fn resolve_attack_area(
     owner: &GameLogic,
-    mut center: Vec3,
-    mut radius: f32,
+    center: Vec3,
+    radius: f32,
     polygon_name: Option<&str>,
-) -> (Vec3, f32, String) {
+) -> Option<AttackArea> {
     if let Some(name) = polygon_name.filter(|n| !n.is_empty()) {
-        if let Some((owned_center, _, trigger)) = owner.host_named_guard_area_polygon(name) {
-            center = owned_center;
-            let min = trigger.get_bounds_min();
-            let max = trigger.get_bounds_max();
-            let dx = (max.x - min.x).abs() as f32;
-            let dy = (max.y - min.y).abs() as f32;
-            radius = (dx.max(dy) * 0.5).max(1.0);
-        }
+        // Re-resolve the driving map's polygon on every scan. The tag stores
+        // its name, never a fallback center at the map origin.
+        let (center, radius, trigger) = owner.host_named_guard_area_polygon(name)?;
+        return Some((center, radius, Some(trigger)));
     }
-    (
-        center,
-        radius,
-        attack_area_persist_tag(center, radius, polygon_name),
-    )
+    (center.is_finite() && radius.is_finite()).then_some((center, radius.max(1.), None))
 }
 
 fn attack_team_persist_tag(team_name: &str) -> String {
@@ -911,6 +929,28 @@ impl crate::game_logic::GameLogic {
         Self::resolve_host_team_name(name)
             .map(|faction| format!("team{}", faction.get_name()))
             .unwrap_or_else(|| name.to_string())
+    }
+}
+
+/// Read once per target squad during one group order or rescan. A fresh
+/// census next pass reflects deaths, transfers and script changes without
+/// keeping a second roster in the world.
+struct AttackRoster(Vec<(ObjectId, Vec3, bool)>);
+
+impl AttackRoster {
+    fn read(world: &GameLogic, name: &str) -> Self {
+        let mut live: Vec<_> = world.attack_team_member_ids(name).into_iter()
+            .filter_map(|raw| world.host_object(ObjectId(raw)))
+            .filter(|o| o.is_alive())
+            .map(|o| (o.id, o.get_position(), o.status.off_map))
+            .collect();
+        live.sort_unstable_by_key(|row| row.0);
+        live.dedup_by_key(|row| row.0);
+        Self(live)
+    }
+
+    fn contains(&self, id: ObjectId) -> bool {
+        self.0.binary_search_by_key(&id, |row| row.0).is_ok()
     }
 }
 
@@ -976,6 +1016,17 @@ impl crate::game_logic::GameLogic {
         from_player: bool,
         force_normal: bool,
     ) -> Option<ObjectId> {
+        let roster = AttackRoster::read(self, enemy_team_name);
+        self.pick_squad_member(unit_id, &roster, from_player, force_normal)
+    }
+
+    fn pick_squad_member(
+        &self,
+        unit_id: ObjectId,
+        roster: &AttackRoster,
+        from_player: bool,
+        force_normal: bool,
+    ) -> Option<ObjectId> {
         use crate::ai::AIDifficulty;
         use crate::game_logic::host_strategy_center::HostAiAttitude;
 
@@ -1007,22 +1058,7 @@ impl crate::game_logic::GameLogic {
             difficulty = AIDifficulty::Medium;
         }
 
-        let team_members: HashSet<ObjectId> = self
-            .attack_team_member_ids(enemy_team_name)
-            .into_iter()
-            .map(ObjectId)
-            .collect();
-        let mut live: Vec<(ObjectId, Vec3, bool)> = Vec::new();
-        for (cid, cand) in self.host_objects().registered() {
-            if !team_members.contains(cid) || !cand.is_alive() {
-                continue;
-            }
-            let pos = cand.get_position();
-            let off = cand.status.off_map;
-            live.push((*cid, pos, off));
-        }
-        live.sort_by_key(|(id, _, _)| *id);
-
+        let live = &roster.0;
         match difficulty {
             AIDifficulty::Easy => {
                 if live.is_empty() {
@@ -1034,7 +1070,7 @@ impl crate::game_logic::GameLogic {
             }
             AIDifficulty::Medium => {
                 let mut best: Option<(ObjectId, f32)> = None;
-                for (id, pos, off) in &live {
+                for (id, pos, off) in live {
                     if *off != owner_off_map {
                         continue;
                     }
@@ -1061,6 +1097,8 @@ impl crate::game_logic::GameLogic {
     /// C++ `aiAttackTeam` / AttackSquad re-acquire (`AIGroup.cpp:2179-2193`).
     pub fn tick_attack_team_persist(&mut self, object_ids: &[ObjectId]) {
         let mut jobs: Vec<(ObjectId, ObjectId, i32, String)> = Vec::new();
+        let mut rosters = HashMap::new();
+        let force_normal = self.receiving_choose_victim_uses_normal();
         for &id in object_ids {
             let Some(o) = self.host_object(id) else {
                 continue;
@@ -1072,32 +1110,23 @@ impl crate::game_logic::GameLogic {
             else {
                 continue;
             };
-            // C++ keeps the concrete Team*; our wire tag may carry the faction
-            // alias ("GLA") while live members answer to the default instance
-            // name ("teamGLA"). Resolve once, keep the stored tag verbatim.
-            let team_name = self.canonical_attack_team_census_name(raw_team_name);
             if !matches!(o.ai_state(), AIState::Attacking | AIState::Idle) {
                 continue;
             }
-            let team_members: HashSet<ObjectId> = self
-                .attack_team_member_ids(&team_name)
-                .into_iter()
-                .map(ObjectId)
-                .collect();
-            let current_ok = o
-                .target
-                .and_then(|t| self.host_object(t))
-                .map(|t| t.is_alive() && team_members.contains(&t.id))
-                .unwrap_or(false);
-            if current_ok {
+            if !rosters.contains_key(raw_team_name) {
+                let name = self.canonical_attack_team_census_name(raw_team_name);
+                rosters.insert(raw_team_name.to_owned(), AttackRoster::read(self, &name));
+            }
+            let roster = &rosters[raw_team_name];
+            if o.target.is_some_and(|id| roster.contains(id)) {
                 continue;
             }
             let shots = o.max_shots_to_fire;
-            let tag = o.attack_priority_set.clone().unwrap_or_default();
             let from_player = self.attack_team_cmd_from_player(id);
-            if let Some(tid) = self.choose_attack_team_victim(id, &team_name, from_player) {
+            if let Some(tid) = self.pick_squad_member(id, roster, from_player, force_normal) {
+                let tag = o.attack_priority_set.clone().unwrap_or_default();
                 jobs.push((id, tid, shots, tag));
-            } else if team_name.starts_with("owned:") {
+            } else if raw_team_name.starts_with("owned:") {
                 // CPP AttackSquad completes after the inner attack has idled
                 // and no member can be selected. It does not broaden to a
                 // faction or retain an obsolete victim after the team empties.
@@ -1125,111 +1154,113 @@ impl crate::game_logic::GameLogic {
         }
     }
 
+    /// Validate both retained and prospective targets against the same
+    /// area, diplomacy and weapon rules before ranking by priority/distance.
     pub(crate) fn find_attack_area_victim(
         &self,
         unit_id: ObjectId,
         center: Vec3,
         radius: f32,
-        polygon_name: Option<&str>,
+        polygon: Option<&game_engine::polygon_trigger::PolygonTrigger>,
+        from_player: bool,
+        current: Option<ObjectId>,
     ) -> Option<ObjectId> {
-        let Some(me) = self.host_object(unit_id) else {
-            return None;
-        };
-        if !me.is_alive() || !me.can_attack() {
+        let me = self.host_object(unit_id)?;
+        if !me.can_attack() || me.refuses_ai_orders() {
             return None;
         }
-        let team = me.team;
-        let polygon = polygon_name.filter(|n| !n.is_empty()).and_then(|name| {
-            self.host_trigger_world
-                .lock()
-                .expect("owned attack-area polygon")
-                .trigger_area_by_canonical_name(name)
-        });
-        // A deleted/missing named polygon never becomes an implicit circle.
-        if polygon_name.is_some_and(|name| !name.is_empty()) && polygon.is_none() {
-            return None;
-        }
-        let prio = self.attack_priority_info_for(unit_id);
-        let mut best_dist: Option<(ObjectId, f32)> = None;
-        let mut best_prio: Option<(ObjectId, i32)> = None;
-        for (cid, cand) in self.host_objects().registered() {
-            if *cid == unit_id || !cand.is_alive() || !cand.is_targetable_by_enemy_of(team) {
-                continue;
+        let priority = self.attack_priority_info_for(unit_id);
+        let rank = |cand: &crate::game_logic::Object| {
+            if cand.id == unit_id || !cand.is_attackable() {
+                return None;
             }
             let pos = cand.get_position();
-            let inside = if let Some(trigger) = &polygon {
-                trigger.point_in_trigger(&glam::Vec2::new(pos.x, pos.z))
-            } else {
-                center.distance(pos) <= radius
+            let distance = (pos - center).with_y(0.).length_squared();
+            let inside = match polygon {
+                Some(trigger) => trigger.point_in_trigger(&glam::Vec2::new(pos.x, pos.z)),
+                None => distance <= radius * radius,
             };
             if !inside {
-                continue;
+                return None;
             }
-            if let Some(info) = prio {
-                let pri = self.attack_priority_for_target(info, cand);
-                if pri == 0 {
-                    continue;
+            // Named script areas intentionally allow a neutral opposing
+            // faction. Player orders follow controllers, including mirrors.
+            if from_player {
+                if self.host_guard_relationship(me, cand) != Relationship::Enemies {
+                    return None;
                 }
-                match best_prio {
-                    Some((_, bp)) if pri > bp => best_prio = Some((*cid, pri)),
-                    None => best_prio = Some((*cid, pri)),
-                    _ => {}
-                }
-            } else {
-                let d = center.distance(pos);
-                match best_dist {
-                    Some((_, bd)) if d < bd => best_dist = Some((*cid, d)),
-                    None => best_dist = Some((*cid, d)),
-                    _ => {}
-                }
+            } else if !cand.is_targetable_by_enemy_of(me.team) {
+                return None;
+            }
+            let score = priority.map_or(1, |info| self.attack_priority_for_target(info, cand));
+            if score == 0 {
+                return None;
+            }
+            Some((score, distance))
+        };
+        let eligible = |id| matches!(
+            self.get_able_to_attack_specific_object(
+                unit_id, id, AbleToAttackType::NewTarget, from_player,
+            ),
+            CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving
+        );
+        if let Some(id) = current
+            && self.host_object(id).and_then(rank).is_some()
+            && eligible(id)
+        {
+            return Some(id);
+        }
+
+        let mut best: Option<(ObjectId, i32, f32)> = None;
+        for (&id, cand) in self.host_objects().registered() {
+            let Some((score, distance)) = rank(cand) else { continue };
+            // Only perform a full weapon query when the candidate could win.
+            if best.is_none_or(|(old_id, old_score, old_distance)| {
+                score > old_score || (score == old_score && (distance, id) < (old_distance, old_id))
+            }) && eligible(id) {
+                best = Some((id, score, distance));
             }
         }
-        if prio.is_some() {
-            best_prio.map(|(id, _)| id)
-        } else {
-            best_dist.map(|(id, _)| id)
-        }
+        best.map(|(id, _, _)| id)
     }
 
     /// C++ `AIAttackAreaState::update` — rescan the polygon / circle each second.
     pub fn tick_attack_area_persist(&mut self, object_ids: &[ObjectId]) {
-        let mut jobs: Vec<(ObjectId, ObjectId, String)> = Vec::new();
+        let mut jobs = Vec::new();
         for &id in object_ids {
-            let Some(o) = self.host_object(id) else {
-                continue;
-            };
-            if !o.is_alive() {
-                continue;
-            }
-            let Some((center, radius, poly)) =
-                parse_attack_area_persist(o.attack_priority_set.as_deref())
-            else {
-                continue;
-            };
-            if !matches!(
+            let Some(o) = self.host_object(id) else { continue };
+            if !o.is_alive() || !matches!(
                 o.ai_state(),
                 AIState::Attacking | AIState::AttackMoving | AIState::Idle
             ) {
                 continue;
             }
-            let current_ok = o
-                .target
-                .and_then(|t| self.host_object(t))
-                .map(|t| t.is_alive())
-                .unwrap_or(false);
-            if current_ok {
+            let Some(tag) = o.attack_priority_set.as_deref() else { continue };
+            let Some((center, radius, polygon)) = parse_attack_area_persist(self, tag) else {
                 continue;
-            }
-            let tag = o.attack_priority_set.clone().unwrap_or_default();
-            if let Some(tid) = self.find_attack_area_victim(id, center, radius, poly.as_deref()) {
-                jobs.push((id, tid, tag));
+            };
+            let from_player = o.last_command_source == HUNT_CMD_FROM_PLAYER;
+            let victim = self.find_attack_area_victim(
+                id, center, radius, polygon.as_ref(), from_player, o.target,
+            );
+            if victim != o.target {
+                jobs.push((id, victim, from_player, tag.to_owned()));
             }
         }
-        for (id, tid, tag) in jobs {
-            // Preserve the admitted parent command source (PLAYER or SCRIPT).
-            // This rescan is a continuation, not a new scripted order.
-            let _ = self.unit_command_attack_soft(id, tid);
-            if let Some(unit) = self.host_object_mut(id) {
+        for (id, victim, from_player, tag) in jobs {
+            // Soft acquisition uses AI weapon checks. A player rescan must use
+            // the same admission as the original click.
+            let acquired = match victim {
+                Some(tid) if from_player => self.unit_command_attack(id, tid).unwrap_or(false),
+                Some(tid) => self.unit_command_attack_soft(id, tid),
+                None => false,
+            };
+            if let Some(unit) = self.objects.get_mut(&id) {
+                if !acquired {
+                    unit.clear_target(&mut crate::game_logic::ObjectAudio::queue(
+                        &mut self.queued_audio_events,
+                    ));
+                }
                 unit.set_auto_acquire_when_idle(true);
                 unit.attack_priority_set = Some(tag);
             }

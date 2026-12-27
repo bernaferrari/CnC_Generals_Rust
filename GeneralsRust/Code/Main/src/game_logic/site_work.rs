@@ -126,6 +126,7 @@ impl Object {
                 | AIState::SeekingRepair
                 | AIState::SeekingHealing
                 | AIState::Entering
+                | AIState::SpecialAbility
                 | AIState::Capturing
                 | AIState::Exiting => true,
                 _ => false,

@@ -51,6 +51,14 @@ impl GameLogic {
         self.objects.get(&id).is_some_and(Object::refuses_ai_orders)
     }
 
+    /// A deferred order can replace its parent before the actor changes
+    /// state. Never retire an order from the input/source stamp alone.
+    fn clear_replaced_attack_order(&mut self, id: ObjectId) {
+        if let Some(unit) = self.objects.get_mut(&id) {
+            unit.clear_persistent_attack_order();
+        }
+    }
+
     fn stamp_player_command_source(&mut self, id: ObjectId) {
         if let Some(unit) = self.objects.get_mut(&id) {
             stamp_last_command_from_player(unit);

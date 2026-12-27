@@ -1667,18 +1667,20 @@ impl GameLogic {
             return Ok(());
         }
         let tag = format!("AIGroup.AttackArea.poly:{area_name}");
-        let center = self
-            .host_named_guard_area_polygon(area_name)
-            .map(|(center, _, _)| center);
+        let Some((center, radius, polygon)) = self.host_named_guard_area_polygon(area_name) else {
+            return Ok(());
+        };
         if let Some(unit) = self.objects.get_mut(&unit_id) {
             unit.set_auto_acquire_when_idle(true);
             unit.attack_priority_set = Some(tag.clone());
         }
         let victim = self.find_attack_area_victim(
             unit_id,
-            center.unwrap_or(glam::Vec3::ZERO),
-            1.0,
-            Some(area_name),
+            center,
+            radius,
+            Some(&polygon),
+            false,
+            None,
         );
         if let Some(vid) = victim {
             self.unit_command_script_attack_with_effects(unit_id, vid, effects)?;
@@ -1686,8 +1688,8 @@ impl GameLogic {
                 unit.set_auto_acquire_when_idle(true);
                 unit.attack_priority_set = Some(tag);
             }
-        } else if let Some(dest) = center {
-            let _ = self.unit_command_script_attack_move_to_with_effects(unit_id, dest, effects);
+        } else {
+            let _ = self.unit_command_script_attack_move_to_with_effects(unit_id, center, effects);
             if let Some(unit) = self.objects.get_mut(&unit_id) {
                 unit.attack_priority_set = Some(tag);
             }

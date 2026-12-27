@@ -113,6 +113,12 @@ impl GameLogic {
         true
     }
 
+    /// A normal arrival and an explicit Stop can both leave the unit idle
+    /// without a destination. Only the accepted command cancels its rally.
+    pub(super) fn cancel_shelter_rally(&mut self, who: ObjectId) {
+        self.fieldcraft.inbound.retain(|bound| bound.who != who);
+    }
+
     /// Whether he could enter, never mind how full or how finished it is.
     fn can_unit_enter_target_once_open(&self, who: ObjectId, into: ObjectId) -> bool {
         let ready = self.objects.get(&into).is_some_and(|o| !o.status.under_construction);

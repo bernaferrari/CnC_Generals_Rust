@@ -676,8 +676,7 @@ fn steal_cash_hack_command_transfers_cash_after_reach() {
     let mut game_logic = GameLogic::new();
     ensure_test_black_lotus_template(&mut game_logic);
     ensure_test_structure_template(&mut game_logic);
-    ensure_test_player_for_team(&mut game_logic, Team::China);
-    ensure_test_player_for_team(&mut game_logic, Team::GLA);
+    ensure_ability_opponents(&mut game_logic, Team::China, Team::GLA);
 
     // Seed victim cash so steal is observable on both sides.
     {
@@ -798,8 +797,7 @@ fn steal_cash_hack_awards_lotus_award_xp_for_triggering() {
     let mut game_logic = GameLogic::new();
     ensure_test_black_lotus_template(&mut game_logic);
     ensure_test_structure_template(&mut game_logic);
-    ensure_test_player_for_team(&mut game_logic, Team::China);
-    ensure_test_player_for_team(&mut game_logic, Team::GLA);
+    ensure_ability_opponents(&mut game_logic, Team::China, Team::GLA);
     {
         let victim = game_logic
             .get_player_mut_by_team(Team::GLA)
@@ -882,8 +880,7 @@ fn steal_cash_hack_rejects_non_lotus_and_non_cash_targets() {
     ensure_test_black_lotus_template(&mut game_logic);
     ensure_test_structure_template(&mut game_logic);
     ensure_test_barracks_template(&mut game_logic);
-    ensure_test_player_for_team(&mut game_logic, Team::China);
-    ensure_test_player_for_team(&mut game_logic, Team::GLA);
+    ensure_ability_opponents(&mut game_logic, Team::China, Team::GLA);
 
     let tank_id = game_logic
         .create_object("TestTank", Team::China, Vec3::new(10.0, 0.0, 0.0))
@@ -959,6 +956,10 @@ fn steal_cash_hack_uses_controlling_players_not_faction_slot() {
     let mut gla_victim = Player::new(12, Team::GLA, "GlaVictim", true);
     gla_victim.resources.supplies = 5_000;
     game_logic.add_player(gla_victim);
+    game_logic
+        .get_player_mut(1)
+        .unwrap()
+        .set_map_relationship(12, game_engine::common::game_common::Relationship::Enemies);
     if let Some(slot) = game_logic.get_player_mut(2) {
         slot.resources.supplies = 1;
     }
@@ -1052,14 +1053,12 @@ fn steal_cash_hack_uses_controlling_players_not_faction_slot() {
     );
 }
 
-#[test]
-fn lotus_prep_aborts_when_target_stealthed() {
+fn lotus_preparing_cash_hack() -> (GameLogic, ObjectId, ObjectId) {
     use crate::game_logic::host_hero_abilities::SpecialAbilityPhase;
     let mut game_logic = GameLogic::new();
     ensure_test_black_lotus_template(&mut game_logic);
     ensure_test_structure_template(&mut game_logic);
-    ensure_test_player_for_team(&mut game_logic, Team::China);
-    ensure_test_player_for_team(&mut game_logic, Team::GLA);
+    ensure_ability_opponents(&mut game_logic, Team::China, Team::GLA);
     {
         let victim = game_logic.get_player_mut_by_team(Team::GLA).expect("gla");
         victim.resources.supplies = 5_000;
@@ -1120,6 +1119,37 @@ fn lotus_prep_aborts_when_target_stealthed() {
         .ability_channel(lotus_id)
         .map(|ch| ch.phase);
     assert_eq!(phase, Some(SpecialAbilityPhase::Preparing), "must be mid-prep");
+    (game_logic, lotus_id, target_id)
+}
+
+#[test]
+fn ability_diplomacy_cash_hack_stops_when_target_becomes_neutral_during_prep() {
+    use crate::game_logic::host_hero_abilities::SpecialAbilityPhase;
+    use game_engine::common::game_common::Relationship;
+
+    let (mut world, lotus, target) = lotus_preparing_cash_hack();
+    world
+        .get_player_mut(1)
+        .unwrap()
+        .set_map_relationship(2, Relationship::Neutral);
+    world
+        .update_ai(&[lotus, target], LOGIC_FRAME_TIMESTEP)
+        .unwrap();
+    assert_ne!(
+        world
+            .hero_abilities()
+            .ability_channel(lotus)
+            .map(|channel| channel.phase),
+        Some(SpecialAbilityPhase::Preparing)
+    );
+    assert_eq!(world.hero_abilities().cash_stolen_total, 0);
+    assert_eq!(world.get_player(2).unwrap().resources.supplies, 5_000);
+}
+
+#[test]
+fn lotus_prep_aborts_when_target_stealthed() {
+    use crate::game_logic::host_hero_abilities::SpecialAbilityPhase;
+    let (mut game_logic, lotus_id, target_id) = lotus_preparing_cash_hack();
     if let Some(target) = game_logic.host_object_mut(target_id) {
         target.set_status_stealthed(true);
         target.set_status_detected(false);
@@ -1149,8 +1179,7 @@ fn lotus_unpack_sets_model_and_unpack_sound() {
     let mut game_logic = GameLogic::new();
     ensure_test_black_lotus_template(&mut game_logic);
     ensure_test_structure_template(&mut game_logic);
-    ensure_test_player_for_team(&mut game_logic, Team::China);
-    ensure_test_player_for_team(&mut game_logic, Team::GLA);
+    ensure_ability_opponents(&mut game_logic, Team::China, Team::GLA);
     let lotus_id = game_logic
         .create_object(
             "ChinaInfantryBlackLotus",
