@@ -490,11 +490,16 @@ End
         })
         .expect("execute passenger exit");
     assert!(result == CommandResult::Success);
+    assert_eq!(original.host_object(transport).unwrap().containment_door.remaining(), 0);
+    complete_ordered_exit(&mut original, rider, transport, transport);
     let remaining = original
         .host_object(transport)
         .unwrap()
         .containment_door.remaining();
-    assert_eq!(remaining, 3, "100 ms arms three logic frames");
+    assert_eq!(
+        remaining, 2,
+        "AI exit arms three frames (100 ms), then OpenContain ticks once in the same frame"
+    );
     let plain = original
         .create_object_for_player("PlainNonContainer", players.host, Vec3::new(80.0, 0.0, 80.0))
         .unwrap();
@@ -529,7 +534,7 @@ End
     let binary = clone_bincode_snapshot(&snapshot);
     let source = clone_bincode_snapshot(&snapshot);
     let bytes = source.to_bytes().unwrap();
-    let mut direct = WorldSnapshot::from_bytes(&bytes).unwrap();
+    let direct = WorldSnapshot::from_bytes(&bytes).unwrap();
     let (mut first, _, _, _) = world(&map, false);
     let (mut second, _, _, _) = world(&map, false);
     builder.restore_from_snapshot(&binary, &mut first).unwrap();

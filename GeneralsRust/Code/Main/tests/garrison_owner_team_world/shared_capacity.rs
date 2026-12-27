@@ -644,7 +644,7 @@ fn full_shared_pools_do_not_readmit_a_contained_passenger_at_another_entrance() 
             CommandResult::Success,
             "cave={cave} capacity={capacity}"
         );
-        assert_eq!(game.host_object(rider).unwrap().contained_by, None);
+        complete_ordered_exit(&mut game, rider, a, b);
         assert!(game.host_authoritative_contained_units(b).is_empty());
     }
 }

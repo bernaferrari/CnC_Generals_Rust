@@ -364,6 +364,22 @@ fn enter(world: &mut GameLogic, host: ObjectId, rider: ObjectId) {
     );
 }
 
+// Exit accepts the order immediately. The passenger remains in its original
+// container until the next AI update takes it through the selected exit.
+fn complete_ordered_exit(
+    world: &mut GameLogic,
+    rider: ObjectId,
+    entrance: ObjectId,
+    exit: ObjectId,
+) {
+    let passenger = world.host_object(rider).unwrap();
+    assert_eq!(passenger.ai_state(), AIState::Exiting);
+    assert_eq!(passenger.contained_by, Some(entrance));
+    assert_eq!(passenger.target, Some(exit));
+    world.update();
+    assert_eq!(world.host_object(rider).unwrap().contained_by, None);
+}
+
 fn observe_building_entered(world: &mut GameLogic, player: &str) -> bool {
     let mut condition = Condition::new(ConditionType::BuildingEnteredByPlayer);
     condition

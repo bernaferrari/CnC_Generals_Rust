@@ -10,6 +10,35 @@ fn admit_hunt_players(world: &mut GameLogic) -> u32 {
 }
 
 #[test]
+fn skirmish_general_recruits_only_the_member_whose_script_order_ended() {
+    let root = tempfile::tempdir().unwrap();
+    let map = map_file(root.path());
+    let (mut game, released, hunter, _) = world_with_options(&map, true, true, false);
+    admit_hunt_players(&mut game);
+    hunt(&mut game);
+    assert!(game.host_object(released).unwrap().is_hunting());
+    assert!(game.host_object(hunter).unwrap().is_hunting());
+    run_action(
+        &mut game,
+        ScriptActionType::NamedStop,
+        Parameter::with_string(ParameterType::Unit, "First".into()),
+    );
+    assert_eq!(
+        game.host_object(released).unwrap().ai_state(),
+        generals_main::game_logic::AIState::Idle
+    );
+    let default_team = game.default_host_team_instance_name(Some(1), Team::USA);
+    assert_ne!(default_team, "HuntTeam");
+    for _ in 0..60 {
+        game.update_with_dt(1.0 / 30.0);
+        let active = game.host_object(hunter).unwrap();
+        assert!(active.is_hunting());
+        assert_eq!(active.team_instance_name, "HuntTeam");
+    }
+    assert_eq!(game.host_object(released).unwrap().team_instance_name, default_team);
+}
+
+#[test]
 fn hunt_scan_refreshes_goal_without_replacing_a_running_child() {
     use generals_main::game_logic::AIState;
     use generals_main::save_load::SnapshotBuilder;

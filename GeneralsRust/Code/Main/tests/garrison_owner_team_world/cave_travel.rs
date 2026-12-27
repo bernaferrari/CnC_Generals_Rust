@@ -254,9 +254,9 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
     assert_eq!(game.cave_networks().index_of(cave), None);
     let builder = SnapshotBuilder::new();
     let snapshot = clone_bincode_snapshot(&builder.create_world_snapshot(&game).unwrap());
-    let mut direct_source = clone_bincode_snapshot(&snapshot);
+    let direct_source = clone_bincode_snapshot(&snapshot);
     let bytes = direct_source.to_bytes().unwrap();
-    let mut direct = WorldSnapshot::from_bytes(&bytes).unwrap();
+    let direct = WorldSnapshot::from_bytes(&bytes).unwrap();
     let (mut restored, _, _, _) = world(&map, false);
     builder
         .restore_from_snapshot(&direct, &mut restored)
@@ -430,7 +430,7 @@ fn connected_caves_transfer_and_restore_exact_player_team_across_save() {
                 modifier_keys: ModifierKeys::default(),
             })
             .unwrap() == CommandResult::Success);
-    assert_eq!(game.host_object(rider).unwrap().contained_by, None);
+    complete_ordered_exit(&mut game, rider, a, b);
     assert!(restored.exit_cave_unit(rider, b));
     for cave in [a, b] {
         assert_eq!(

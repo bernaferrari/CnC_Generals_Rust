@@ -367,9 +367,9 @@ fn entrant_pulse_survives_bincode_and_typed_world_then_clears() {
 
     let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let binary: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
-    let mut direct_source = clone_bincode_snapshot(&snapshot);
+    let direct_source = clone_bincode_snapshot(&snapshot);
     let bytes = direct_source.to_bytes().unwrap();
-    let mut direct = WorldSnapshot::from_bytes(&bytes).unwrap();
+    let direct = WorldSnapshot::from_bytes(&bytes).unwrap();
 
     let (mut first, first_host, _, _) = world(&map, false);
     let (mut second, second_host, _, _) = world(&map, false);
