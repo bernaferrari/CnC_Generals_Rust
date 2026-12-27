@@ -311,6 +311,7 @@ impl SnapshotBuilder {
             pending_object_removals: game_logic.pending_object_removal_snapshot(),
         };
         snapshot::native_die_persist::validate_removals(&snapshot)?;
+        snapshot.world_runtime.pending_commands.validate(&snapshot)?;
         snapshot
             .pending_combat
             .validate()

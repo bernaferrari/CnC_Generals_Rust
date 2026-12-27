@@ -199,6 +199,9 @@ pub struct WorldRuntimeSnapshot {
     air_drops: crate::game_logic::air_drops::AirDrops,
     #[serde(default)]
     last_bases: crate::game_logic::last_bases::LastBases,
+    /// Inputs already admitted at save time but awaiting a simulation tick.
+    #[serde(default)]
+    pub(super) pending_commands: super::pending_commands::PendingCommands,
 }
 
 impl Default for WorldRuntimeSnapshot {
@@ -211,6 +214,7 @@ impl Default for WorldRuntimeSnapshot {
             extras: Default::default(),
             air_drops: Default::default(),
             last_bases: Default::default(),
+            pending_commands: Default::default(),
             buildable_overrides: Vec::new(),
             show_behind_building_markers: true,
             draw_icon_ui: true,
@@ -383,6 +387,7 @@ fn capture_world_runtime_impl(
     persist.extras = game_logic.skirmish_rules().extras;
     persist.air_drops = game_logic.air_drops.clone();
     persist.last_bases = game_logic.last_bases.clone();
+    persist.pending_commands = super::pending_commands::PendingCommands::capture(game_logic);
     game_logic.note_held_up(&mut persist.fieldcraft.room);
     persist.show_behind_building_markers = game_logic.show_behind_building_markers();
     persist.draw_icon_ui = game_logic.get_draw_icon_ui();
@@ -700,6 +705,7 @@ pub(super) fn apply_world_runtime(
     game_logic.set_match_extras(persist.extras);
     game_logic.air_drops.clone_from(&persist.air_drops);
     game_logic.last_bases.clone_from(&persist.last_bases);
+    persist.pending_commands.restore(game_logic);
     game_logic.restore_held_up();
     game_logic.set_draw_icon_ui(persist.draw_icon_ui);
     game_logic.set_show_behind_building_markers(persist.show_behind_building_markers);

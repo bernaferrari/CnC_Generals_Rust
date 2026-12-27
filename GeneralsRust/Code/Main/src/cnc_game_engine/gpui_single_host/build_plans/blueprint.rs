@@ -914,9 +914,27 @@ impl Schedule {
         (name, position.x.to_bits(), position.z.to_bits())
     }
 
-    /// Native Shift orders have already been restored in the original builder's
-    /// queue. Only the factory's production list belongs in the schedule in
-    /// that case. A legacy save has no queue and keeps all its deferred sites.
+    /// First clicks are in the world's input queue. Shift follow-ups wait
+    /// in the native plan. Both may carry production jobs in this companion.
+    fn admitted_site<'a>(
+        world: &GameLogic,
+        command: &'a crate::command_system::GameCommand,
+        player: u32,
+    ) -> Option<(&'a str, f32, Vec3)> {
+        let crate::command_system::CommandType::DozerConstruct {
+            template_name, location, orientation,
+        } = &command.command_type else { return None };
+        if command.player_id != player || command.selected_units.is_empty() {
+            return None;
+        }
+        // Never turn a rejected order into a fresh job for a different
+        // builder when the corresponding world queue is restored.
+        crate::command_executor::pending_command_player(world, command)?;
+        Some((template_name.as_str(), *orientation, *location))
+    }
+
+    /// The original builder already has these orders. Keep only the factory's
+    /// production list. Legacy saves with neither queue keep all deferred sites.
     fn resume_queued_builds<'a>(&mut self, builds: impl Iterator<Item = (&'a str, f32, Vec3)>) {
         if self.waiting.is_empty() {
             return;
@@ -1000,6 +1018,12 @@ impl CnCGameEngine {
         }
     }
 
+    fn unstarted_builds(&self) -> impl Iterator<Item = (&str, f32, Vec3)> {
+        self.game_logic.command_queue.iter()
+            .filter_map(|order| Schedule::admitted_site(&self.game_logic, order, self.current_player_id))
+            .chain(self.planned_orders.pending_buildings())
+    }
+
     pub(in crate::cnc_game_engine) fn capture_pending_plans(
         &self,
         save_date: std::time::SystemTime,
@@ -1009,7 +1033,7 @@ impl CnCGameEngine {
         if !self.modern_production_enabled()
             || (plans.staged.is_empty()
                 && plans.schedule.count() == 0
-                && self.planned_orders.pending_buildings().next().is_none())
+                && self.unstarted_builds().next().is_none())
         {
             return None;
         }
@@ -1020,7 +1044,7 @@ impl CnCGameEngine {
             staged: plans.staged.clone(),
             schedule: plans.schedule.clone(),
         };
-        for (name, facing, position) in self.planned_orders.pending_buildings() {
+        for (name, facing, position) in self.unstarted_builds() {
             saved.defer_construction(
                 name,
                 facing,
@@ -1043,7 +1067,7 @@ impl CnCGameEngine {
         let Some(mut saved) = SavedPlans::read(path, date, player) else {
             return;
         };
-        saved.schedule.resume_queued_builds(self.planned_orders.pending_buildings());
+        saved.schedule.resume_queued_builds(self.unstarted_builds());
         self.build_plans = BuildPlans {
             session: Some((self.host_direct_visual_world_epoch, player)),
             staged: saved.staged,
@@ -1088,7 +1112,31 @@ fn blueprint_save_reunites_queued_factory_and_jobs_and_rejects_overwrites() {
     let deadline = loaded.schedule.waiting[0].1;
     loaded.defer_construction("Power", 0., Vec3::Z, 10);
     loaded.defer_construction("Factory", 0., Vec3::X * 100., 10);
-    let queued = [("Factory", 1., Vec3::X.with_y(4.)), ("Power", 0., Vec3::Z)];
+    use crate::game_logic::{Player, Team, ThingTemplate};
+    let mut world = GameLogic::new();
+    world.add_player(Player::new(1, Team::USA, "Local", true));
+    world.add_player(Player::new(2, Team::USA, "Other", false));
+    let mut template = ThingTemplate::new("Builder");
+    template.set_health(100.);
+    world.templates.insert(template.name.clone(), template);
+    let [mine, other] = [1, 2].map(|owner| {
+        world.create_object_for_player("Builder", owner, Vec3::ZERO).unwrap()
+    });
+    let first = crate::command_system::GameCommand {
+        command_type: crate::command_system::CommandType::DozerConstruct {
+            template_name: "Factory".into(), orientation: 1., location: Vec3::X.with_y(4.),
+        },
+        player_id: 1, command_id: 0, timestamp: date,
+        selected_units: vec![mine],
+        modifier_keys: Default::default(),
+    };
+    assert!(Schedule::admitted_site(&world, &first, 2).is_none());
+    let missing = ObjectId(200_000);
+    for selection in [vec![], vec![other], vec![mine, other], vec![missing]] {
+        let invalid = crate::command_system::GameCommand { selected_units: selection, ..first.clone() };
+        assert!(Schedule::admitted_site(&world, &invalid, 1).is_none());
+    }
+    let queued = [Schedule::admitted_site(&world, &first, 1).unwrap(), ("Power", 0., Vec3::Z)];
     for _ in 0..2 {
         loaded.schedule.resume_queued_builds(queued.into_iter());
         assert_eq!(loaded.schedule.waiting.len(), 1);

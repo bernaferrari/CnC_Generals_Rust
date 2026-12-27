@@ -74,6 +74,42 @@ pub(crate) use leftover::{
     freeze_host_beacon_positions, host_beacon_template, host_object_is_beacon_for_player,
 };
 
+/// A missing actor can be skipped. One actor controlled by somebody else
+/// rejects the entire order, even if the selection also has local members.
+/// Return the number of existing actors, or the first foreign actor ID.
+fn check_command_selection(
+    world: &GameLogic,
+    command: &GameCommand,
+    player_team: Team,
+) -> Result<usize, ObjectId> {
+    // The camera shortcut is independent of the inspected selection.
+    let inspection = matches!(command.command_type, CommandType::ViewCommandCenter);
+    let mut existing = 0;
+    for &id in &command.selected_units {
+        let Some(unit) = world.host_object(id) else { continue };
+        // Old faction-only spawns have no explicit controller.
+        let owned = unit.owner_player_id
+            .map_or(unit.team == player_team, |owner| owner == command.player_id);
+        if !inspection && !owned {
+            return Err(id);
+        }
+        existing += 1;
+    }
+    Ok(existing)
+}
+
+/// The world archive and construction companion must agree on which admitted
+/// orders survive. An originally empty selection is valid for player actions,
+/// but losing every actor cannot turn a unit order into a player action.
+pub(crate) fn pending_command_player<'a>(
+    world: &'a GameLogic,
+    command: &GameCommand,
+) -> Option<&'a crate::game_logic::Player> {
+    let player = world.get_player(command.player_id)?;
+    let existing = check_command_selection(world, command, player.team).ok()?;
+    (existing > 0 || command.selected_units.is_empty()).then_some(player)
+}
+
 impl<'a> CommandExecutor<'a> {
     /// Create a new command executor with game logic reference
     pub fn new(game_logic: &'a mut GameLogic, player_id: u32) -> Self {
@@ -600,28 +636,10 @@ impl<'a> CommandExecutor<'a> {
     // === Validation Helpers ===
 
     fn validate_player_ownership(&self, command: &GameCommand) -> bool {
-        // The local view shortcut is a client operation, independent of what
-        // is selected (CommandXlat.cpp:780-793).
-        if matches!(command.command_type, CommandType::ViewCommandCenter) {
-            return true;
-        }
-        // Check if player owns all selected units. Units without a
-        // controlling player (faction-only spawns) fall back to the C++
-        // PlayerList faction test (`player_team`), matching the original
-        // dispatcher acceptance for team-matched selections.
-        let player_team = self.player_team(command.player_id);
-        for &unit_id in &command.selected_units {
-            if let Some(unit) = self.game_logic.host_object(unit_id) {
-                let owned = unit.owner_player_id == Some(command.player_id)
-                    || (unit.owner_player_id.is_none() && unit.team == player_team);
-                if !owned {
-                    warn!(
-                        "Player {} doesn't own unit {}",
-                        command.player_id, unit_id.0
-                    );
-                    return false;
-                }
-            }
+        let team = self.player_team(command.player_id);
+        if let Err(id) = check_command_selection(self.game_logic, command, team) {
+            warn!("Player {} doesn't own unit {}", command.player_id, id.0);
+            return false;
         }
         true
     }

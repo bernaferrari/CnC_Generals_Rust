@@ -966,3 +966,54 @@ fn overlapping_registry_owned_deliveries_survive_world_restore() {
     });
     assert_eq!(ends[0], ends[1], "the loaded game digs and shelters the same");
 }
+
+#[test]
+fn paused_pending_commands_survive_quicksave_once_and_in_fifo_order() {
+    use crate::command_system::{CommandType, GameCommand};
+    use crate::save_load::SaveFileManager;
+
+    let directory = tempfile::tempdir().unwrap();
+    let mut manager = SaveFileManager::with_save_directory(directory.path());
+    manager.init().unwrap();
+    let world = || {
+        let mut world = authored_snapshot_world(
+            "Object SavedRifle\n KindOf = INFANTRY SELECTABLE\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n",
+        );
+        world.add_player(Player::new(0, Team::USA, "Local", true));
+        world
+    };
+    let mut source = world();
+    let [first, second] = [10., 20.].map(|x| {
+        source.create_object_for_player("SavedRifle", 0, Vec3::X * x).unwrap()
+    });
+    let assign = |slot, units| GameCommand {
+        command_type: CommandType::CreateTeamSlot { slot, units },
+        player_id: 0,
+        command_id: 0, // Equal IDs are common. They don't mean duplicate input.
+        timestamp: std::time::SystemTime::UNIX_EPOCH,
+        selected_units: Vec::new(),
+        modifier_keys: Default::default(),
+    };
+    source.set_current_frame(123);
+    source.set_paused(true);
+    source.queue_command(assign(2, vec![first, second]));
+    source.queue_command(assign(3, vec![first]));
+    manager.quick_save(&source).unwrap();
+    assert_eq!(source.command_queue.len(), 2);
+    assert!(source.player_hotkey_squad_ids(0, 2).is_empty());
+
+    let mut loaded = world();
+    loaded.queue_command(assign(9, vec![second]));
+    manager.load_game("quicksave", &mut loaded).unwrap();
+    assert_eq!(loaded.get_current_frame(), 123);
+    assert_eq!(loaded.command_queue, source.command_queue);
+    assert!(loaded.player_hotkey_squad_ids(0, 2).is_empty());
+    loaded.set_paused(false);
+    loaded.update();
+    assert!(!loaded.has_pending_commands());
+    assert_eq!(loaded.player_hotkey_squad_ids(0, 2), [second]);
+    assert_eq!(loaded.player_hotkey_squad_ids(0, 3), [first]);
+    assert!(loaded.player_hotkey_squad_ids(0, 9).is_empty());
+    assert_eq!(source.command_queue.len(), 2);
+    source.set_paused(false);
+}

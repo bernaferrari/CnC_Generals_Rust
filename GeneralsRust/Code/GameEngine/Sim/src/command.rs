@@ -547,7 +547,7 @@ pub enum CommandEvaluateType {
 }
 
 /// A complete game command with metadata
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameCommand {
     pub command_type: CommandType,
     pub player_id: u32,
@@ -558,7 +558,7 @@ pub struct GameCommand {
 }
 
 /// Mouse/keyboard modifier keys
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct ModifierKeys {
     pub shift: bool,
     pub ctrl: bool,

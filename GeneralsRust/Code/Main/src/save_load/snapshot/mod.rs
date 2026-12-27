@@ -78,6 +78,7 @@ mod carpet_bomb_persist;
 mod client_drawable;
 mod game_client_save;
 mod hotkey_squad_persist;
+mod pending_commands;
 pub mod object_lifecycle;
 #[cfg(test)]
 mod object_definition_persist_tests;
