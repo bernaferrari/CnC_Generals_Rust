@@ -698,6 +698,7 @@ impl PresentationFrame {
         let mut ghost_capacity = 0usize;
         let mut pose_capacity = 0usize;
         let mut disabled_only_underpowered = std::collections::HashSet::new();
+        let mut all_ownerless = true;
         let mut superweapon_candidates = Vec::new();
         let mut emoticon_candidates = Vec::new();
         // Freeze terrain FOW grid once for this presentation frame (local player only).
@@ -714,6 +715,7 @@ impl PresentationFrame {
             let facts = ObjectShroudFrame::new(manager.as_deref(), local_player_id).keeping_fallen(enhanced);
             let mut objects = Vec::with_capacity(registered_len);
             for (serial, obj) in logic.host_objects().presentation_order() {
+                all_ownerless &= obj.owner_player_id.is_none();
                 let status = &obj.status;
                 if status.disabled_underpowered
                     && !(status.under_construction
@@ -2879,14 +2881,7 @@ impl PresentationFrame {
         // the Object-side `selected` flags for the player selection list.
         let mut can_make_cameos: Vec<PresentationCanMakeCameo> = Vec::new();
         let mut can_make_producer_id: Option<u32> = None;
-        let scope_team = local.map(|p| p.team).or_else(|| {
-            logic
-                .host_objects()
-                .registered()
-                .all(|(_, o)| o.owner_player_id.is_none())
-                .then_some(local_team)
-        });
-        if let Some(scope_team) = scope_team {
+        if local.is_some() || all_ownerless {
             use crate::game_logic::KindOf;
             use crate::game_logic::host_production_buildable_command_residual::{
                 CANMAKE_OK, factory_command_set_for_producer,
@@ -2896,7 +2891,9 @@ impl PresentationFrame {
                 o.is_kind_of(KindOf::Dozer) || o.is_kind_of(KindOf::Worker)
             };
             let is_producer = |o: &crate::game_logic::Object| {
-                o.team == scope_team
+                // Use the same authority as selection even after a capture.
+                // An opponent may play the same faction as the local player.
+                (o.owner_player_id == Some(local_player_id) || (all_ownerless && o.team == local_team))
                     && o.is_alive()
                     && !o.status.destroyed
                     && (o.building_data.is_some() || is_builder(o))

@@ -1951,6 +1951,27 @@ fn radar_messages_freeze_into_presentation_events() {
 }
 
 #[test]
+fn production_preview_skips_a_same_faction_rival_after_capture() {
+    use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
+    let mut world = GameLogic::new();
+    world.add_player(Player::new(0, Team::USA, "Local", true));
+    world.add_player(Player::new(1, Team::USA, "Rival", false));
+    let mut template = ThingTemplate::new("Builder");
+    template.set_health(100.);
+    template.add_kind_of(KindOf::Dozer).add_kind_of(KindOf::Vehicle);
+    world.templates.insert("Builder".into(), template);
+    let mine = world.create_object_for_player("Builder", 0, glam::Vec3::ZERO).unwrap();
+    let rival = world.create_object_for_player("Builder", 1, glam::Vec3::X * 10.).unwrap();
+    world.get_player_mut(0).unwrap().selected_objects = vec![rival, mine];
+    let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    assert_eq!(frame.can_make_producer_id, Some(mine.0));
+    world.host_object_mut(mine).unwrap().owner_player_id = Some(1);
+    let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    assert_eq!(frame.can_make_producer_id, None);
+    assert!(frame.can_make_cameos.is_empty());
+}
+
+#[test]
 fn select_all_uses_locally_controlled_not_faction_team() {
     // C++ kindOfUnitSelection requires isLocallyControlled. Same-faction
     // 2v2 ally units must not enter SELECT_ALL.
