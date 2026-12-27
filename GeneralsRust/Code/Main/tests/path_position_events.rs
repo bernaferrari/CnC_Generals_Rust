@@ -60,20 +60,19 @@ fn same_cell_keeps_old_footprint_until_the_actor_changes_cells() {
 }
 
 #[test]
-fn negative_previous_cell_does_not_remove_edge_claims() {
+fn driving_back_onto_the_map_releases_only_the_drivers_old_edge_cells() {
     let mut grid = PathfindingGrid::new(100.0, 100.0, 10.0);
-    let previous =
-        grid.update_path_position_cell(&footprint(7, 20.0), (-1, -1), Vec3::new(-10.0, 0.0, 20.0));
-    assert!(previous.0 < 0);
+    let truck = footprint(7, 20.0);
+    let previous = grid.update_path_position_cell(&truck, (-1, -1), Vec3::new(-10.0, 0.0, 20.0));
+    assert_eq!(previous, (-1, 2));
     assert_eq!(grid.ground_position_unit(GridPos::new(0, 2)), 7);
-    grid.clear_path_position_square(7, 20.0, previous, 1);
-    assert_eq!(
-        grid.ground_position_unit(GridPos::new(0, 2)),
-        7,
-        "the original does not visit a negative old cell"
-    );
-    grid.clear_dynamic_blocks();
+    assert_eq!(grid.ground_position_unit(GridPos::new(0, 3)), 7);
+    grid.update_path_position_cell(&footprint(8, 1.0), (-1, -1), Vec3::new(0.0, 0.0, 30.0));
+    let current = grid.update_path_position_cell(&truck, previous, Vec3::new(50.0, 0.0, 20.0));
+    assert_eq!(current, (5, 2));
     assert_eq!(grid.ground_position_unit(GridPos::new(0, 2)), 0);
+    assert_eq!(grid.ground_position_unit(GridPos::new(0, 3)), 8);
+    assert_eq!(grid.ground_position_unit(GridPos::new(5, 2)), 7);
 }
 
 #[test]
