@@ -95,6 +95,10 @@ The main menu’s **Options → Mods** page shows the current profile’s Mods f
 
 ### Modern play
 
+An ordinary **Attack** order applies to each selected unit that can engage the target. An unarmed builder keeps working when the tanks beside it receive an attack order. Changing a worker’s stance or weapon setting also leaves construction in progress. **Stop** still cancels the worker’s task.
+
+Native saves use a single v1 format. A saved match includes its custom map. Two maps with the same filename can coexist because the game caches each distinct map under its own directory in `Save/.maps`. If the active map cannot be read, the save fails and the previous slot stays intact.
+
 **Options → Gameplay** controls autosave interval and retention, ground orders, simulation speed, tactical pause, contextual tips, edge scrolling, drag tolerance, wheel sensitivity, trackpad sensitivity and keyboard layout. GPUI uses a five-minute interval for profiles without an explicit setting. Choosing Off keeps it disabled. If the game is interrupted and the latest save matches its automatic checkpoint, the main menu offers **Recover Game**. Its intervals use elapsed simulation time and rotate only designated autosave slots. Frame rate remains a separate Display preference.
 
 **Key bindings** swaps letter shortcuts in Classic shortcuts mode. The same swap applies to modified letter shortcuts. Grid follows the two visible command rows from left to right with QWERTYU and ASDFGHJ. WASD swaps those four letters with the arrow keys for camera movement. The original actions remain accessible on the arrows. Text entry retains the normal keyboard layout.
@@ -115,7 +119,7 @@ In offline games a steep uphill step or a rising cliff blocks a ground scout’s
 
 ### Planning and recovery
 
-Use Modern controls and the native GPUI HUD in offline matches. A new match clears the in-game clipboard and staged orders. Loading a save restores its matching plan file. Named layouts and the four shortcut slots are stored in your profile in `BuildLibrary.json`.
+Use Modern controls and the native GPUI HUD in offline matches. A new match clears the in-game clipboard and staged orders. The v1 save contains the active plan, future orders and factory repeat settings. Named layouts and the four shortcut slots are stored in your profile in `BuildLibrary.json`.
 
 | Action | Control |
 | --- | --- |
@@ -159,7 +163,7 @@ In Modern offline play, select units and click **+ Group** to assign the first f
 
 Click a group or press its number to recall it. Double-tap to center the camera. The gold digit is the shortcut, the adjacent number counts surviving members and the bar shows average health. Ctrl + number replaces a group, Ctrl + Shift + number reinforces it, and Shift + number adds the group to the current selection. The selection tray groups mixed selections by type, showing count and average health. Click a type to see individual portraits and health, or Shift-click to remove that type. Within a type, click an individual to isolate it or Shift-click to remove it. Click the page indicator to advance or Shift-click to go back. Multiple selected factories share a training batch across available queues.
 
-Click the cash display to review production across your base. In supported offline matches, use the up arrow to swap waiting units, or **Repeat** to keep one extra batch queued at that factory. Active work keeps its place. Canceling an order stops repeat. The income figure estimates recent earnings in simulation time.
+Click the cash display to review production across your base. In supported offline matches, use the up arrow to swap waiting units, or **Repeat** to keep one extra batch queued at that factory. Active work keeps its place. Canceling an order stops repeat. Reloading keeps repeat active at a factory you still own while the matching unit is in its paid queue. The next purchase waits for the saved retry time. The income figure estimates recent earnings in simulation time.
 
 Recordings that use the new factory-specific queue actions require a Rust build with the `PRD1` replay extension. Existing retail command IDs and the network protocol are unchanged.
 
