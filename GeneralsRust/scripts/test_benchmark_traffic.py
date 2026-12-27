@@ -1,0 +1,51 @@
+import io
+import json
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from unittest.mock import patch
+
+import benchmark_traffic as traffic
+
+
+def trial(**changes):
+    result = dict(digest="023456789abcdef0", counts=dict(moved=100, near_goal=80, stalled=3),
+                  mean_ms=2, p95_ms=3, p99_ms=5, frame_ms=0.5, over_budget=0)
+    result.update(changes)
+    return result
+
+
+class TrafficTest(unittest.TestCase):
+    def test_timing_noise_is_allowed_but_changed_routes_are_reported(self):
+        summary = traffic.summarize([trial(), trial(p95_ms=7, over_budget=2), trial(p95_ms=4)])
+        self.assertEqual((summary["p95_ms"], summary["over_budget"]), (4, 2))
+        for other in (trial(digest="123456789abcdef0"), trial(counts={"moved": 100})):
+            with self.assertRaisesRegex(ValueError, "diverged"):
+                traffic.summarize([trial(), other])
+
+    def test_older_results_without_routes_can_be_compared_but_cannot_pass_a_route_limit(self):
+        old = traffic.summarize([trial(counts={"moved": 100})])
+        self.assertEqual(list(traffic.violations(old)), [])
+        missing = list(traffic.violations(old, min_near_goal=0, max_stalled=0))
+        self.assertEqual(len(missing), 2)
+        self.assertIn("missing stalled", missing[1])
+
+    def test_only_current_results_are_checked_and_failures_keep_all_json_rows(self):
+        options = ["benchmark", "--binary", "new", "--baseline", "old", "--units", "100", "200",
+                   "--repeats", "1", "--min-near-goal", "80", "--max-stalled", "3", "--max-p95-ms", "3"]
+        old = trial(counts={"moved": 100}, p95_ms=9)
+        poor = trial(counts=dict(moved=200, near_goal=79, stalled=4), p95_ms=4)
+        stream = io.StringIO()
+        with (patch("sys.argv", options), patch.object(traffic, "measure", side_effect=[old, trial(), old, poor]),
+              redirect_stdout(stream), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error):
+            traffic.main()
+        self.assertEqual([json.loads(line)["units"] for line in stream.getvalue().splitlines()], [100, 200])
+        messages = str(error.exception).splitlines()
+        self.assertEqual(len(messages), 3)
+        self.assertTrue(all(message.startswith("200 movers:") for message in messages))
+
+    def test_nonsensical_limits_fail_before_building(self):
+        for option, value in [("--min-near-goal", "401"), ("--max-stalled", "-1"), ("--max-p95-ms", "nan")]:
+            with (patch("sys.argv", ["benchmark", option, value]), patch.object(traffic, "build") as build,
+                  redirect_stderr(io.StringIO()), self.assertRaises(SystemExit)):
+                traffic.main()
+            build.assert_not_called()

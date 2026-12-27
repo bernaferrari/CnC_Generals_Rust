@@ -2,12 +2,14 @@
 
     python3 scripts/benchmark_traffic.py
     python3 scripts/benchmark_traffic.py --baseline /tmp/previous --units 1024 --ticks 1500
+    python3 scripts/benchmark_traffic.py --units 1024 --ticks 3600 --min-near-goal 800 --max-stalled 20
 
 Use an existing Main test executable with --binary, or build it with Cargo.
 Copy the executable printed on stderr before rebuilding another revision.
 """
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -92,6 +94,22 @@ def summarize(samples):
                 over_budget=sum(row["over_budget"] for row in samples))
 
 
+def violations(current, *, min_near_goal=None, max_stalled=None, max_p95_ms=None):
+    """A fast tick can hide stalled orders. Check both on the current build."""
+    for key, lower, limit in [
+        ("near_goal", True, min_near_goal),
+        ("stalled", False, max_stalled),
+        ("p95_ms", False, max_p95_ms),
+    ]:
+        if limit is None:
+            continue
+        value = current.get(key)
+        if value is None:
+            yield f"missing {key} in current executable"
+        elif (value < limit if lower else value > limit):
+            yield f"{key} was {value}, expected {'at least' if lower else 'at most'} {limit}"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path)
@@ -99,13 +117,23 @@ def main():
     parser.add_argument("--units", nargs="+", type=int, default=[400, 1024])
     parser.add_argument("--ticks", type=int, default=300)
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--min-near-goal", type=int, help="minimum movers within five units of their goal")
+    parser.add_argument("--max-stalled", type=int, help="maximum active orders stalled for three seconds")
+    parser.add_argument("--max-p95-ms", type=float, help="maximum median p95 simulation tick in milliseconds")
     args = parser.parse_args()
     if min(args.ticks, args.repeats, *args.units) < 1:
         parser.error("ticks, repeats and unit counts must be positive")
+    if args.min_near_goal is not None and not 0 <= args.min_near_goal <= min(args.units):
+        parser.error("--min-near-goal must be between zero and the smallest crowd size")
+    if args.max_stalled is not None and args.max_stalled < 0:
+        parser.error("--max-stalled must be nonnegative")
+    if args.max_p95_ms is not None and not (math.isfinite(args.max_p95_ms) and args.max_p95_ms > 0):
+        parser.error("--max-p95-ms must be a positive finite duration")
     binaries = [("baseline", args.baseline)] if args.baseline else []
     binaries.append(("current", args.binary or build()))
     for label, path in binaries:
         print(label, path, file=sys.stderr)
+    failures = []
     for units in args.units:
         trials = {name: [] for name, _ in binaries}
         for i in range(args.repeats):
@@ -113,6 +141,11 @@ def main():
                 trials[name].append(measure(binary, units, args.ticks))
         report = {name: summarize(rows) for name, rows in trials.items()}
         print(json.dumps(dict(units=units, ticks=args.ticks, repeats=args.repeats, **report)), flush=True)
+        for failure in violations(report["current"], min_near_goal=args.min_near_goal,
+                                  max_stalled=args.max_stalled, max_p95_ms=args.max_p95_ms):
+            failures.append(f"{units} movers: {failure}")
+    if failures:
+        sys.exit("\n".join(failures))
 
 
 if __name__ == "__main__":

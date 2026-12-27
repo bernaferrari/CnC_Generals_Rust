@@ -50,13 +50,16 @@ def main():
                 if not os.getenv(variable) or not (Path(os.environ[variable]) / "Data" / archive).is_file():
                     parser.error(f"Set {variable} to the directory containing Data/{archive}")
     run("generals-sim", "", [
-        "pathfinding::", "environment::blast::", "environment::atmosphere::",
+        "body::tests::", "pathfinding::", "environment::blast::", "environment::atmosphere::",
         "fire_spread::residual_heat_", "airflow::tests::", "surface_motion::tests::",
         "environment::tests::", "material::tests::", "world_rules::tests::",
     ])
     run("generals_main", "gpui-menu,network", [
         "partition_manager::", "render_limit::tests::", "fire_and_flammability::", "world_combat::fire_spread::tests::",
         "projectile_callback_owner_tests::", "contact_geometry::", "motion_sweep::", "world_contacts::", "world_tick::movement::tests::",
+        "world_tick::crowd::", "world_tick::doorways::tests::", "world_objects::hotkey_squads::",
+        "snapshot::pending_commands::", "paused_pending_commands_survive_quicksave_once_and_in_fifo_order",
+        "modern_orders::continuation::", "opponent_behavior_tests::", "visible_inventory_keeps_every_seat",
         "game_logic::atmosphere::tests::", "game_logic::reactions::tests::",
         "world_tick::shock::scheduling_tests::", "team_guard_at_an_off_grid_post",
         "live_flight_tests::", "aircraft_goal_ownership::", "physics_visual_host_tests::",
