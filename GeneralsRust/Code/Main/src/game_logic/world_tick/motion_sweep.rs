@@ -149,9 +149,29 @@ pub(in crate::game_logic) struct TravelPass {
 #[derive(Default)]
 struct WalkerCells {
     clear: game_engine::common::fast_hash::FxHashMap<usize, u32>,
+    ranks: game_engine::common::fast_hash::FxHashMap<usize, (u32, u32, u8)>,
 }
 
 impl WalkerCells {
+    // Cache an all-friendly cell only for this pass. Registration of
+    // another actor invalidates the stamp. Previously processed ranks
+    // can move from marching to parked without ceasing to share space.
+    fn ranks_only(
+        &mut self, world: &GameLogic, mover: &Object, key: (i32, i32),
+        rows: &[crate::game_logic::partition_manager::CellOccupant],
+    ) -> bool {
+        let Some(owner) = mover.owner_player_id else { return false };
+        let Some((slot, generation)) = world.partition_manager.admission_stamp(key.0, key.1) else {
+            return false;
+        };
+        let stamp = (generation, owner, mover.pathfind_layer);
+        if self.ranks.get(&slot) == Some(&stamp) { return true; }
+        if rows.len() < 2 || !rows.iter().all(|r| world.objects.get(&ObjectId(r.id))
+            .is_some_and(|b| world.yielding_rank_peer(mover, b))) { return false; }
+        self.ranks.insert(slot, stamp);
+        true
+    }
+
     fn walkers_only(
         &mut self,
         world: &GameLogic,
@@ -382,6 +402,7 @@ impl TravelPass {
         let range = extent.x + self.widest;
         let mut first = 1.;
         let mut normal = Vec3::ZERO;
+        let ranks = world.fieldcraft.room.marching(o);
         for (_, segments) in self.bands.range(band(mid.x - range)..=band(mid.x + range)) {
             for index in segments.iter().flat_map(|group| group.overlaps(mid, extent)) {
                 let prev = &self.segments[index];
@@ -392,6 +413,7 @@ impl TravelPass {
                     prev.birth.as_ptr(),
                     std::sync::Arc::as_ptr(&other.visual_draw_identity_token),
                 ) || other.get_position() != prev.end
+                    || (ranks && world.yielding_rank_peer(o, other))
                     || !solid_pair(o, other, world.frame)
                     || !separate_traffic(world, o, other)
                     || super::contact_policy::shoulders_aside(o, other)
@@ -715,6 +737,15 @@ impl GameLogic {
         self.sweep_geometry_in_pass(o, to, velocity, owner, None, false)
     }
 
+    // Friendly ranks resolve their spacing together, once, in the
+    // partition. Individual hard stops here would lock two streams together.
+    pub(super) fn yielding_rank_peer(&self, o: &Object, other: &Object) -> bool {
+        o.owner_player_id.is_some() && o.owner_player_id == other.owner_player_id
+            && other.pathfind_layer == o.pathfind_layer
+            && GroundRole::active(other).is_some() && !other.is_kind_of(KindOf::Structure)
+            && !other.is_kind_of(KindOf::Hulk) && self.fieldcraft.room.in_rank(other)
+    }
+
     fn sweep_geometry_in_pass(
         &self,
         o: &Object,
@@ -760,6 +791,7 @@ impl GameLogic {
         // Allow both guns to reach outside their partition boxes.
         let chassis = ground == Some(GroundRole::Vehicle);
         let armed = chassis && TrafficShape::has_gun(o);
+        let ranks = !fast && ground.is_some() && self.fieldcraft.room.marching(o);
         let mut traffic = armed.then(|| TrafficShape::new(hull, o));
         let size = if chassis {
             let own = traffic.map_or(size, |shape| shape.extent().with_y(0.).length());
@@ -791,9 +823,12 @@ impl GameLogic {
         // visit O(length) cells instead of O(length^2).
         let capsule_radius = size + margin;
         let partition = &self.partition_manager;
-        let mut cells = cells.filter(|_| !fast && ground == Some(GroundRole::Walker));
+        let mut cells = cells.filter(|_| ranks || (!fast && ground == Some(GroundRole::Walker)));
         partition.visit_swept_contacts(from, to, capsule_radius, bounds.position, bounds.radius,
-            |x, z, rows| cells.as_mut().is_some_and(|cells| cells.walkers_only(self, (x, z), rows)),
+            |x, z, rows| cells.as_mut().is_some_and(|cells| {
+                if ranks { cells.ranks_only(self, o, (x, z), rows) }
+                else { cells.walkers_only(self, (x, z), rows) }
+            }),
             |occupant| {
             let id = occupant.id;
             if seen[id as usize & 63].replace(id) == Some(id) {
@@ -806,7 +841,7 @@ impl GameLogic {
             let Some(other) = self.objects.get(&id) else {
                 return;
             };
-            if !bounds.may_touch(other) {
+            if !bounds.may_touch(other) || (ranks && self.yielding_rank_peer(o, other)) {
                 return;
             }
             if shoved && other.is_alive() && other.owner_player_id == o.owner_player_id
@@ -1772,6 +1807,107 @@ mod tests {
         assert!((85.9..86.).contains(&end.x), "{end:?}");
         assert!(blocked);
         assert_eq!(speed, Vec3::ZERO);
+    }
+
+    #[test]
+    fn approaching_ranks_share_the_gap_and_keep_their_sideways_motion() {
+        let mut w = GameLogic::new();
+        for (id, x, sign) in [(1, 100., 1.), (2, 106., -1.)] {
+            let mut o = actor(id, KindOf::Vehicle, Vec3::new(x, 0., 100.));
+            o.owner_player_id = Some(1);
+            o.loco_appearance = LocomotorAppearance::Treads;
+            o.movement.velocity = Vec3::new(60., 0., 10.) * sign;
+            register_body(&mut w, o);
+        }
+        let crowd = super::super::crowd::Crowd::survey(&w);
+        for (id, sign) in [(1, 1.), (2, -1.)] {
+            let o = &w.objects[&ObjectId(id)];
+            let slide = crowd.rank_stride(o, o.movement.velocity, 0.1);
+            assert!(slide.abs_diff_eq(Vec3::new(10., 0., 10.) * sign, 0.001), "{slide:?}");
+            let retreat = -o.movement.velocity;
+            assert!(crowd.rank_stride(o, retreat, 0.1).abs_diff_eq(retreat, 0.001));
+        }
+    }
+
+    #[test]
+    fn opposing_ranks_take_opposite_sides_and_a_third_neighbor_cannot_lock_the_lane() {
+        let mut w = GameLogic::new();
+        let tank = |id, x, z, sign: f32| {
+            let mut o = actor(id, KindOf::Vehicle, Vec3::new(x, 0., z));
+            o.owner_player_id = Some(1);
+            o.loco_appearance = LocomotorAppearance::Treads;
+            o.movement.velocity = Vec3::X * (40. * sign);
+            o
+        };
+        register_body(&mut w, tank(1, 100., 100., 1.));
+        register_body(&mut w, tank(2, 104., 100., -1.));
+        let stride = |world: &GameLogic, id| {
+            let o = &world.objects[&ObjectId(id)];
+            super::super::crowd::Crowd::survey(world).rank_stride(o, o.movement.velocity, 0.1)
+        };
+        let a = stride(&w, 1);
+        let b = stride(&w, 2);
+        assert!(a.z * b.z < 0. && a.x == 0. && b.x == 0.);
+        register_body(&mut w, tank(3, 102., 104., -1.));
+        for (id, sign) in [(1, 1.), (2, -1.)] {
+            let v = stride(&w, id);
+            assert!(v.x * sign > 0. && v.length() <= 40.);
+        }
+    }
+
+    #[test]
+    fn fast_tread_cannot_skip_over_a_friendly_pedestrian() {
+        let mut w = GameLogic::new();
+        w.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        let mut tank = actor(1, KindOf::Vehicle, Vec3::new(30., 0., 100.));
+        tank.owner_player_id = Some(1);
+        tank.loco_appearance = LocomotorAppearance::Treads;
+        tank.crusher_level = 3;
+        let mut man = actor(2, KindOf::Infantry, Vec3::new(130., 0., 100.));
+        man.owner_player_id = Some(1);
+        man.loco_appearance = LocomotorAppearance::LegsTwo;
+        man.crushable_level = 0;
+        man.has_squish_collide = true;
+        register_body(&mut w, man);
+        let step = w.sweep_travel(&tank, Vec3::new(280., 0., 100.), Vec3::X * 250.);
+        assert!(step.blocked && step.end.x <= 126.);
+    }
+
+    #[test]
+    fn armor_right_of_way_is_directional_and_never_overrides_ownership() {
+        for (driver, parked, same_owner, crush) in [
+            (2, 2, false, false),
+            (2, 3, false, false),
+            (3, 2, false, true),
+            (3, 2, true, false),
+        ] {
+            let mut w = GameLogic::new();
+            w.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+            w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+            let mut a = actor(1, KindOf::Vehicle, Vec3::new(30., 0., 100.));
+            a.loco_appearance = LocomotorAppearance::Treads;
+            a.owner_player_id = Some(1);
+            a.crusher_level = driver;
+            a.crushable_level = driver;
+            a.movement.velocity = Vec3::X * 250.;
+            let mut b = actor(2, KindOf::Vehicle, Vec3::new(130., 0., 100.));
+            b.loco_appearance = LocomotorAppearance::Treads;
+            b.owner_player_id = Some(if same_owner { 1 } else { 2 });
+            b.crusher_level = parked;
+            b.crushable_level = parked;
+            // Bad content should never make a tank behave like a pedestrian.
+            b.has_squish_collide = true;
+            assert_eq!(a.can_crush_or_squish(&b, false), crush);
+            register_body(&mut w, b);
+            let step = w.sweep_travel(&a, Vec3::new(280., 0., 100.), a.movement.velocity);
+            assert_eq!(step.blocked, !crush, "{driver} vs {parked}, same owner {same_owner}");
+            if crush {
+                assert!((130.0..134.0).contains(&step.end.x), "{:?}", step.end);
+            } else {
+                assert!(step.end.x <= 126., "{:?}", step.end);
+            }
+        }
     }
 
     #[test]

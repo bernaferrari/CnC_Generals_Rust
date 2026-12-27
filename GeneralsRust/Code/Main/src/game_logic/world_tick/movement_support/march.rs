@@ -1148,6 +1148,61 @@ impl GameLogic {
         };
         let footing =
             obj.ground_footing(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
+        // A field of ranks shares one snapshot. Use a bounded, continuous
+        // local correction instead of solving fifteen independent sweeps
+        // for every pair. Static terrain and hostile contacts still go
+        // through the ordinary chassis and physics steps.
+        if angle_position_goal.is_none() && goal.allow_2d_motive && self.motion_rules.enhanced()
+            && obj.pathfind_layer == PathfindLayerEnum::Ground as u8
+            && !obj.waiting_for_path && self.fieldcraft.room.marching(obj)
+            && let Some(course) = travel_pass.crowd.rank_course(obj, direction)
+        {
+            let final_leg = !obj.movement.has_next_path_node();
+            let stop = if obj.is_kind_of(KindOf::Infantry) { 1.6 } else { 3. };
+            let arrived = if final_leg {
+                obj.movement.path.last().is_some_and(|end| horiz(*end, current_pos) <= stop)
+            } else { dist < 4. };
+            let speed = obj.effective_max_speed().min(obj.desired_speed).max(0.) * footing;
+            let pace = (dist / goal.dt.max(0.001)).min(speed);
+            // A blocked column must not orbit its next corner. As
+            // progress slows, give the planned lane priority over drift.
+            let recover = (obj.standstill.1 as f32 / 24.).min(0.9);
+            let mut velocity = course.lerp(direction, recover) * pace;
+            if final_leg && dist < 18. {
+                velocity = (direction * pace).lerp(velocity, dist / 18.);
+            }
+            let step = (velocity - obj.movement.velocity.with_y(0.))
+                .clamp_length_max(goal.dt * (obj.heft(self.motion_rules).0 * grip).max(speed * 2.5));
+            let v = obj.movement.velocity.with_y(0.) + step;
+            let v = if final_leg { v.clamp_length_max(pace) } else { v };
+            let v = travel_pass.crowd.rank_stride(obj, v, goal.dt);
+            // Face down the lane, with small lateral corrections absorbed
+            // by the suspension instead of steering left and right each tick.
+            let facing = direction * 0.75 + v.normalize_or_zero() * 0.25;
+            let mut aim = current_pos + facing * 80.;
+            // Back into the last parking space without circling the post.
+            if final_leg && dist < 25. && !obj.is_kind_of(KindOf::Infantry)
+                && obj.unit_direction_vector_2d().dot(glam::Vec2::new(direction.x, direction.z)) < 0. {
+                aim = current_pos - facing * 80.;
+            }
+            if !arrived && v.length_squared() > 4. && obj.standstill.1 < 12
+                && self.rotate_owned_towards_position_with_effects(id, aim, goal.dt, pose_frame, effects).is_none()
+            {
+                return Ok(false);
+            }
+            let Some(unit) = self.objects.get_mut(&id) else { return Ok(false) };
+            unit.is_braking = false;
+            unit.maintain_pos_valid = false;
+            unit.movement.velocity = v.with_y(unit.movement.velocity.y);
+            unit.invalidate_velocity_magnitude();
+            outcome.blocked = false;
+            if !self.apply_owned_locomotor_z_with_effects(id, None, pose_frame, effects)?
+                || !self.advance_chassis(id, &goal, current_pos, false, travel_pass, effects)
+            {
+                return Ok(false);
+            }
+            return Ok(!arrived || self.arrive_at_goal(id, &goal, Arrival::Travel, outcome, travel_pass, effects));
+        }
         let traffic = if angle_position_goal.is_none() {
             let left = if obj.movement.has_next_path_node() { f32::INFINITY } else { dist };
             self.find_way(&mut travel_pass.crowd, obj, direction, left)

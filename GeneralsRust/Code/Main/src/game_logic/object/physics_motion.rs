@@ -247,13 +247,19 @@ impl Object {
         // Object::new from the parsed template.
     }
 
+    // Ownership survives a missing player record and takes precedence over
+    // temporary team overrides, disguises and weapon friendly-fire settings.
+    fn protected_from_crushing(&self, other: &Object, is_ally: bool) -> bool {
+        is_ally || (self.owner_player_id.is_some() && self.owner_player_id == other.owner_player_id)
+    }
+
     /// C++ Object::canCrushOrSquish TEST_CRUSH_ONLY.
     pub fn can_crush_only(&self, other: &Object, is_ally: bool) -> bool {
         use crate::game_logic::host_partition_collision_physics_residual::can_crush_only_residual;
         can_crush_only_residual(
             self.crusher_level,
             other.crushable_level,
-            is_ally,
+            self.protected_from_crushing(other, is_ally),
             self.status.disabled_unmanned,
         )
     }
@@ -261,10 +267,12 @@ impl Object {
     /// C++ Object::canCrushOrSquish default TEST_CRUSH_OR_SQUISH
     /// (Object.cpp:1109-1137): SquishCollide module OR crusherLevel > crushableLevel.
     pub fn can_crush_or_squish(&self, other: &Object, is_ally: bool) -> bool {
-        if is_ally || self.status.disabled_unmanned || self.crusher_level == 0 {
+        if self.crusher_level == 0 || self.status.disabled_unmanned
+            || self.protected_from_crushing(other, is_ally)
+        {
             return false;
         }
-        if other.has_squish_collide {
+        if other.has_squish_collide && !other.is_kind_of(KindOf::Vehicle) {
             return true;
         }
         self.crusher_level > other.crushable_level

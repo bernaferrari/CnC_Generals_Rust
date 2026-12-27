@@ -479,6 +479,7 @@ pub struct PathfindingGrid {
 mod ground;
 pub use ground::PathfindingGround;
 mod camp;
+pub(in crate::game_logic) mod rank_routes;
 mod closest_cost;
 mod crowd_routes;
 mod grid_bridge_owner;

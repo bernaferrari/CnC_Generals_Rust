@@ -512,7 +512,8 @@ impl GameLogic {
             }).collect();
             self.mark_parked_hulls();
         }
-        while self.pathfinding_system.pathfind_budget_remaining() {
+        let mut ranks = crate::game_logic::pathfinding::rank_routes::RankRoutes::default();
+        while self.pathfinding_system.pathfind_budget_remaining() && ranks.searches < 128 && ranks.expanded < 16_384 {
             let Some(mut queued) = self.pathfinding_system.pop_pending_path() else {
                 break;
             };
@@ -532,6 +533,24 @@ impl GameLogic {
             };
             req.waypoints = std::mem::take(&mut queued.waypoints);
             let appends = std::mem::take(&mut queued.follow_path_appends);
+            let actor = &self.objects[&unit];
+            if self.motion_rules.enhanced() && req.waypoints.is_empty() && appends.is_empty()
+                && actor.can_move() && !actor.is_blocked_and_stuck && actor.ignored_obstacle_id.is_none()
+                && actor.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+                && (actor.locomotor_surfaces == 0 || actor.locomotor_surfaces & generals_sim::pathfinding::SURFACE_GROUND != 0)
+                && self.fieldcraft.room.marching(actor)
+                && let Some(goal) = actor.requested_destination
+                && self.path_layer_for_point(goal) == actor.pathfind_layer
+                && let Some(points) = ranks.route(&self.pathfinding_system.grid, actor.get_position(), goal, !actor.is_kind_of(KindOf::Infantry))
+            {
+                let start = actor.get_position();
+                let path = self.route_for_points(points);
+                if self.apply_computed_unit_path(unit, start, goal, path, false) {
+                    if let Some(o) = self.objects.get_mut(&unit) { o.retry_path = false; }
+                    self.on_waited_path_arrived(unit);
+                    continue;
+                }
+            }
             let _resolved = self.resolve_initialized_path_request(req)?;
             for goal in appends {
                 self.append_unit_waypoint_impl(unit, goal, true);

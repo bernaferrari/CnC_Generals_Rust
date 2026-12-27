@@ -289,6 +289,100 @@ pub struct Bystander {
     pub infantry: bool,
 }
 
+/// At this size, laying out a connected field of ranks costs less than
+/// relaxing every soldier against every parked hull.
+pub const MASS_ORDER: usize = 144;
+
+/// Partition both clouds on the same axis. Each half receives exactly as
+/// many places as it has movers. No pairwise assignment matrix or swaps.
+fn match_ranks(rows: &mut [&GroupMovementFacts], slots: &mut [Vec2]) {
+    if rows.len() < 2 { return; }
+    let (lo, hi) = slots.iter().fold((slots[0], slots[0]), |(lo, hi), &p| (lo.min(p), hi.max(p)));
+    let axis = usize::from(hi.y - lo.y > hi.x - lo.x);
+    let mid = rows.len() / 2;
+    rows.select_nth_unstable_by(mid, |a, b| {
+        let (x, y) = (a.position.xz(), b.position.xz());
+        x[axis].total_cmp(&y[axis]).then(x[1-axis].total_cmp(&y[1-axis])).then(a.id.cmp(&b.id))
+    });
+    slots.select_nth_unstable_by(mid, |a, b| {
+        a[axis].total_cmp(&b[axis]).then(a[1-axis].total_cmp(&b[1-axis]))
+    });
+    let (left, right) = rows.split_at_mut(mid);
+    let (a, b) = slots.split_at_mut(mid);
+    match_ranks(left, a);
+    match_ranks(right, b);
+}
+
+/// Fill staggered ranks outwards from the click, skipping buildings, cliffs
+/// and existing reservations. Give infantry the near edge before the much
+/// wider vehicle ranks surround them and cut off the approach.
+fn mass_ranks(
+    members: &[GroupMovementFacts],
+    goal: Vec2,
+    y: f32,
+    bystanders: &[Bystander],
+    clear: &impl Fn(ObjectId, Vec2, bool) -> bool,
+) -> Option<Vec<(ObjectId, Vec3)>> {
+    let (mut foot, mut armor): (Vec<_>, Vec<_>) = members.iter().partition(|m| m.infantry);
+    let center = |group: &[&GroupMovementFacts]| {
+        group.iter().map(|m| m.position.xz()).sum::<Vec2>() / group.len().max(1) as f32
+    };
+    let (foot_from, armor_from) = (center(&foot) - goal, center(&armor) - goal);
+    let pitch = armor.iter().map(|m| 2. * m.bounding_radius + 2.).fold(MAN_ROOM, f32::max);
+    let radius = |n: usize, spacing: f32| (n as f32).sqrt() * spacing * 0.53;
+    let (vehicles, men) = (radius(armor.len(), pitch), radius(foot.len(), MAN_ROOM));
+    let width = bystanders.iter().map(|b| 2. * b.radius).fold(pitch, f32::max);
+    let cell = |p: Vec2| { let v = (p / width).floor(); (v.x as i32, v.y as i32) };
+    let mut occupied = HashMap::<_, Vec<(Vec2, f32)>>::new();
+    for b in bystanders {
+        occupied.entry(cell(b.at)).or_default().push((b.at, b.radius));
+    }
+    let mut goals = Vec::with_capacity(members.len());
+    for (group, spacing, offset, hull) in [
+        (&mut foot, MAN_ROOM, foot_from.clamp_length_max(vehicles * 0.75), false),
+        (&mut armor, pitch, armor_from.clamp_length_max((vehicles + men) * 0.32), true),
+    ] {
+        if group.is_empty() { continue; }
+        let origin = goal + offset;
+        let mut places = Vec::with_capacity(group.len());
+        let mut ring = Vec::new();
+        // Enumerate concentric hexagonal shells, in order of actual distance
+        // within each shell. The lattice itself guarantees mutual clearance.
+        let limit = 16 + 2 * ((members.len() + bystanders.len()) as f32).sqrt().ceil() as i32;
+        'fill: for r in 0..=limit {
+            ring.clear();
+            for i in -r..=r {
+                let (lo, hi) = ((-r).max(-r - i), r.min(r - i));
+                let step = if i.abs() == r { 1 } else { (hi - lo).max(1) };
+                for j in (lo..=hi).step_by(step as usize) {
+                    ring.push(Vec2::new(i as f32 + 0.5 * j as f32, 0.8660254 * j as f32) * spacing);
+                }
+            }
+            ring.sort_unstable_by(|a, b| a.length_squared().total_cmp(&b.length_squared()));
+            for delta in &ring {
+                let at = origin + *delta;
+                let (x, z) = cell(at);
+                if !clear(group[places.len()].id, at, hull) { continue; }
+                if (z-1..=z+1).any(|j| (x-1..=x+1).any(|i| {
+                    occupied.get(&(i,j)).is_some_and(|v| v.iter().any(|&(other, r)|
+                        at.distance_squared(other) < (r + spacing * 0.5).powi(2)))
+                })) { continue; }
+                places.push(at);
+                if places.len() == group.len() { break 'fill; }
+            }
+        }
+        if places.len() != group.len() { return None; }
+        match_ranks(group, &mut places);
+        for (m, at) in group.iter().zip(places) {
+            // Mixed surface permissions can differ even within the same rank.
+            if !clear(m.id, at, hull) { return None; }
+            if !hull { occupied.entry(cell(at)).or_default().push((at, spacing * 0.5)); }
+            goals.push((m.id, Vec3::new(at.x, y, at.y)));
+        }
+    }
+    Some(goals)
+}
+
 /// Where every ground member of a group ends up when the player sends them
 /// somewhere. The group keeps the shape it has: whoever was in front or on the
 /// left stays there, so hardly anybody has to cross another's way. A straggling
@@ -303,6 +397,11 @@ pub fn plan_own_ground(
     clear: impl Fn(ObjectId, Vec2, bool) -> bool,
 ) -> Vec<(ObjectId, Vec3)> {
     let goal = settle(destination.xz(), members.iter().any(|m| !m.infantry));
+    if members.len() >= MASS_ORDER {
+        if let Some(goals) = mass_ranks(members, goal, destination.y, bystanders, &clear) {
+            return goals;
+        }
+    }
     let count = members.len().max(1) as f32;
     let center = members.iter().fold(Vec2::ZERO, |sum, m| sum + m.position.xz()) / count;
     // Between two parked hulls a third one can still drive through.
@@ -1385,6 +1484,33 @@ mod tests {
 
     fn lane_of(goal: Vec3, destination: Vec3) -> i32 {
         -((goal.x - destination.x) / 22.0).round() as i32
+    }
+
+    #[test]
+    fn two_thousand_mixed_ranks_avoid_reservations_and_preserve_order() {
+        let mut group: Vec<_> = (0..2000).map(|i| {
+            let mut m = member(i+1, (i % 50) as f32 * 16., (i / 50) as f32 * 15.);
+            m.infantry = i >= 1000;
+            m.vehicle = !m.infantry;
+            m.bounding_radius = if m.infantry { 3. } else { 12. };
+            m
+        }).collect();
+        let goal = Vec2::new(1200., 1200.);
+        let parked = [Bystander { at: goal, radius: 66., infantry: false }];
+        let plan = |group: &[GroupMovementFacts]| {
+            mass_ranks(group, goal, 0., &parked, &|_, at, _| at.x < 1530.).unwrap()
+        };
+        let places = plan(&group);
+        assert_eq!(places.len(), group.len());
+        group.reverse();
+        assert_eq!(places, plan(&group));
+        // One unit of clearance beyond the 12-unit hull and a ten-unit
+        // infantry pitch. Allow for float roundoff in the staggered rows.
+        let radius = |id: ObjectId| if id.0 > 1000 { MAN_ROOM * 0.5 } else { 12. + 1. };
+        for (i, &(id, pos)) in places.iter().enumerate() {
+            assert!(pos.x < 1530. && pos.xz().distance(goal) >= radius(id) + 66.);
+            assert!(places[..i].iter().all(|&(other, at)| pos.distance_squared(at) >= (radius(id) + radius(other) - 0.001).powi(2)));
+        }
     }
 
     #[test]

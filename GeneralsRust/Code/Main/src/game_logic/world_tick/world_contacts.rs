@@ -195,6 +195,27 @@ impl WorldContacts {
             _ => (a, b, left, right),
         };
         let delta = (b.get_position() - a.get_position()).with_y(0.);
+        // The parked member has already arrived. Repeated half-corrections
+        // from a passing column would carry it hundreds of units away.
+        // Still dispatch collision callbacks, and separate two stationary
+        // neighbours normally if a previous force pushed them together.
+        if matches!(left, Walker(_) | Chassis) && matches!(right, Walker(_) | Chassis)
+            && (a.ai_state() == AIState::Idle) != (b.ai_state() == AIState::Idle)
+            && world.fieldcraft.room.in_rank(a) && world.yielding_rank_peer(a, b)
+            && separate_traffic(world, a, b)
+        {
+            let push = match (&left, &right) {
+                (Walker(r), Walker(s)) => delta.normalize_or_zero() * (r + s - delta.length()).max(0.),
+                (Walker(r), Chassis) => -Hull::of(b).push_disc(-delta, *r),
+                _ => separation(a, b, delta),
+            };
+            if a.ai_state() == AIState::Idle {
+                self.add(b, push, 0.65);
+            } else {
+                self.add(a, -push, 0.65);
+            }
+            return false;
+        }
         match (left, right) {
             (Flying, Flying) => {
                 self.split(a, b, air_separation(a, b, delta), 1.6);
@@ -209,7 +230,12 @@ impl WorldContacts {
             // passive push would move the victim out of that interaction.
             (Walker(_) | Chassis, Chassis) if !separate_traffic(world, a, b) => {}
             (Chassis, Chassis) if a.allow_collide_force && b.allow_collide_force => {
-                self.split(a, b, separation(a, b, delta), 0.8);
+                // Accelerated columns can travel several units per tick.
+                // Allow a larger separation while both hulls are moving.
+                let rolling = world.fieldcraft.room.marching(a)
+                    && a.owner_player_id.is_some() && a.owner_player_id == b.owner_player_id
+                    && world.fieldcraft.room.marching(b);
+                self.split(a, b, separation(a, b, delta), if rolling { 1.8 } else { 0.8 });
             }
             (Walker(r), Walker(s)) => {
                 let overlap = r + s - delta.length();
@@ -220,7 +246,8 @@ impl WorldContacts {
                 }
             }
             (Walker(r), Chassis) => {
-                self.add(a, Hull::of(b).push_disc(-delta, r), 0.8);
+                let limit = if world.fieldcraft.room.marching(b) { 1.8 } else { 0.8 };
+                self.add(a, Hull::of(b).push_disc(-delta, r), limit);
             }
             (Walker(r), FixedStone(s)) => {
                 self.add(
@@ -279,6 +306,7 @@ impl WorldContacts {
         let margin = world.partition_manager.sweep_cell_margin()
             + max_reach.max(TrafficShape::EXTRA_REACH);
         for a in active {
+            let ranks = world.fieldcraft.room.in_rank(a);
             let shape = TrafficShape::new(Hull::of(a), a);
             let extent = shape.extent();
             let radius = extent + Vec3::splat(margin);
@@ -289,7 +317,8 @@ impl WorldContacts {
                 }
                 let Some(b) = world.objects.get(&ObjectId(id)) else { return };
                 let fixed = b.is_kind_of(KindOf::Structure);
-                if !fixed && GroundRole::of(b) != Some(GroundRole::Vehicle) {
+                if !fixed && (GroundRole::of(b) != Some(GroundRole::Vehicle)
+                    || (ranks && world.yielding_rank_peer(a,b))) {
                     return;
                 }
                 if !super::contact_policy::solid_pair(a, b, world.frame)

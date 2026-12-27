@@ -136,6 +136,106 @@ impl Crowd {
             .map(|&i| &self.bodies[i as usize])
     }
 
+    /// The steering radius stays local even at high speed. Neighbours
+    /// pushing in the same direction only need elbow room. Crossing streams
+    /// choose a consistent passing side before their noses meet.
+    pub(super) fn rank_course(&self, o: &Object, direction: Vec3) -> Option<Vec3> {
+        let me = self.bodies.get(*self.places.get(&o.id)? as usize)?;
+        if self.queue.contains_key(&o.id) || self.bays.contains_key(&o.id) || self.leads.contains_key(&o.id) {
+            return None;
+        }
+        let forward = direction.xz();
+        let side = forward.perp();
+        let mut push = Vec2::ZERO;
+        let mut bend = 0_f32;
+        let mut throttle = 1_f32;
+        let reach = me.radius + me.half + self.widest + if me.man { 12. } else { 28. };
+        for b in self.near(me.at, reach) {
+            if b.id == me.id || b.layer != me.layer || (!me.man && b.man) { continue; }
+            let offset = b.at - me.at;
+            let dist2 = offset.length_squared();
+            if dist2 >= reach * reach || dist2 < 1.0e-6 { continue; }
+            let gap = dist2.sqrt();
+            let normal = offset / gap;
+            let ahead = offset.dot(forward);
+            let room = me.radius + b.radius + me.half * normal.dot(me.axis).abs()
+                + b.half * normal.dot(b.axis).abs() + if me.man { 1. } else { 4. };
+            if gap < room {
+                push -= normal * ((room - gap) / room);
+            }
+            if ahead < 0. || ahead > room + 24. { continue; }
+            let lateral = offset.dot(side);
+            let across = me.radius + b.radius + b.half * b.axis.dot(side).abs() + 2.;
+            if lateral.abs() > across { continue; }
+            let opposing = b.going.dot(forward) < -2.;
+            if !me.man && b.moving && lateral.abs() < across * 0.82 && ahead < room + 12. {
+                let closing = ((room + 12. - ahead) / 14.).clamp(0., 1.);
+                let leader = (b.going.dot(forward) / o.effective_max_speed().max(1.)).clamp(0.35, 1.);
+                throttle = throttle.min(1. - closing * (1. - leader));
+            }
+            if !opposing && b.moving && b.going.dot(forward) > 0.6 * me.going.length() { continue; }
+            let weight = (1. - lateral.abs() / across) * (1. - ahead / (room + 24.));
+            let turn = if (opposing && lateral < across * 0.4) || lateral <= 0. { weight } else { -weight };
+            if turn.abs() > bend.abs() { bend = turn; }
+        }
+        // A pressure gradient should separate lanes, never reverse the
+        // whole rank just because another column is thicker.
+        let offset = (push * 2.4).clamp_length_max(0.85);
+        let advance = (throttle + offset.dot(forward)).max(0.32);
+        let drift = (1.45 * bend + offset.dot(side)).clamp(-0.88, 0.88);
+        let velocity = (forward * advance + side * drift).clamp_length_max(1.);
+        Some(Vec3::new(velocity.x, 0., velocity.y))
+    }
+
+    /// Brake only the closing component of the actual step, after acceleration
+    /// and corner smoothing. Each moving partner can spend half the gap. Use
+    /// the inscribed discs here, leaving corners to the oriented contact pass.
+    pub(super) fn rank_stride(&self, o: &Object, velocity: Vec3, dt: f32) -> Vec3 {
+        let Some(me) = self.places.get(&o.id).map(|&i| &self.bodies[i as usize]) else {
+            return velocity;
+        };
+        let step = velocity.xz() * dt;
+        if me.owner.is_none() || step.length_squared() < 1e-8 { return velocity; }
+        let stride = step.length();
+        let reach = me.radius + self.widest + 2. * stride;
+        let mut closing = 0.;
+        let mut axis = Vec2::ZERO;
+        let mut neighbours = 0;
+        for b in self.near(me.at, reach) {
+            if b.layer != me.layer || me.owner != b.owner || (me.man && b.man) || b.id == me.id { continue; }
+            let to = b.at - me.at;
+            let core = me.radius + b.radius;
+            let square = to.length_squared();
+            if square > (core + 2. * stride + 4.).powi(2) || square < 1e-6 { continue; }
+            neighbours += 1;
+            if to.dot(step) <= 0. { continue; }
+            let d = square.sqrt();
+            let free = (d - core).max(0.) * if b.moving { 0.5 } else { 1. };
+            let normal = to / d;
+            let excess = step.dot(normal) - free;
+            if excess > closing {
+                closing = excess;
+                axis = normal;
+            }
+        }
+        if closing <= 0. { return velocity; }
+        // Resolve one limiting contact. Projecting against every vehicle
+        // in turn locks the crossing and traps the entire column behind it.
+        // In a pack, share the correction with the passive separation pass.
+        let crowded = neighbours > 1;
+        let brake = if crowded { 0.24 } else { 1. };
+        let mut slide = step - axis * (closing * brake);
+        // Square-on, either driver chooses the same hand relative to its
+        // own heading. Preserve lateral momentum once the pass has begun.
+        let side = axis.perp();
+        let across = step.dot(side);
+        if across.abs() < 0.15 * stride && closing > 0.45 * stride {
+            let turn = if across < -0.04 * stride { -1. } else { 1. };
+            slide += side * (turn * closing * if crowded { 0.24 } else { 0.6 });
+        }
+        Vec3::new(slide.x, 0., slide.y) / dt
+    }
+
     /// Standing vehicles and men here, but for one.
     fn standing(&self, at: Vec2, radius: f32, but: ObjectId) -> bool {
         self.near(at, radius + self.widest).any(|b| b.id != but && !b.moving && !b.man
@@ -178,6 +278,19 @@ impl Sight<'_> {
     fn course(&self, crowd: &Crowd, o: &Object, want: Vec3, left: f32) -> Option<Plan> {
         let me = *crowd.bodies.get(*crowd.places.get(&o.id)? as usize)?;
         let mut want = want.xz().try_normalize()?;
+        // Packed infantry attack-moves have no individual reserved posts.
+        // Reuse the short-range field while ranks are dense. Keep the long
+        // look-ahead for mixed traffic and for the final approach.
+        if me.man && left > 28. && o.ai_state() == AIState::AttackMoving
+            && crowd.cells.get(&cell(me.at)).is_some_and(|ids| ids.len() >= 8)
+            && crowd.near(me.at, 24.).all(|b| b.man || b.at.distance_squared(me.at) > 24. * 24.)
+            && let Some(v) = crowd.rank_course(o, Vec3::new(want.x, 0., want.y))
+        {
+            return Some(Plan { course: Some(Course {
+                heading: v.normalize_or_zero(),
+                speed_limit: o.effective_max_speed() * v.length(),
+            }), ..Plan::default() });
+        }
         let mut left = left;
         let mut plan = Plan::default();
         let mut unsure = false;
@@ -206,11 +319,12 @@ impl Sight<'_> {
         let (dx, dy) = (directions.map(|dir| dir.x), directions.map(|dir| dir.y));
         // A man who has been stuck for a while squeezes past his own, or two
         // streams meeting in a narrow place would wait for each other for good.
-        let wedged = me.man && self.room.stalled(me.id, self.frame);
+        let stalled = self.room.stalled(me.id, self.frame);
+        let wedged = me.man && stalled;
         // Nose to nose with nobody giving way, both back out to the same hand
         // and pass as closely as it takes.
         let fed_up = !me.man && !waits && !crowd.queue.contains_key(&me.id) && me.going.length_squared() < 4.
-            && self.room.stalled(me.id, self.frame);
+            && stalled;
         // Friends in the way who would move if asked.
         let mut asked: Vec<(f32, ObjectId, bool)> = Vec::new();
         for peer in crowd.near(at, look + me.half + me.radius + crowd.widest + 20.) {
@@ -224,7 +338,7 @@ impl Sight<'_> {
             if wedged && peer.man && peer.moving && peer.owner == me.owner { continue; }
             // Colleagues at a dock squeeze by when they cannot get around.
             if peer.owner == me.owner
-                && (self.room.stalled(me.id, self.frame) || to.length() < me.radius + peer.radius)
+                && (stalled || to.length_squared() < (me.radius + peer.radius).powi(2))
                 && self.objects.get(&peer.id).is_some_and(|other| o.works_beside(other)) { continue; }
             // Nobody drives around men he can run over, or waits for them.
             if !me.man && peer.man && peer.owner != me.owner && o.rams()
@@ -251,7 +365,7 @@ impl Sight<'_> {
                 }
             } else if self.objects.get(&peer.id).is_some_and(|other| {
                 wreck_response(o, other).is_some_and(|r| !matches!(r, super::contact_policy::Response::Block))
-                    || (me.owner != peer.owner && o.can_crush_or_squish(other, false))
+                    || (o.can_crush_or_squish(other, false) && self.may_ram(o, other, &mut unsure))
             }) {
                 continue;
             }
@@ -403,7 +517,8 @@ impl GameLogic {
             if !b.moving { return None; }
             let sight = Sight { objects, room, grid, frame, rams: None };
             let o = objects.get(&b.id)?;
-            if o.moving_backwards || GroundRole::active(o).is_none() { return None; }
+            // Ranks steer by their own rule.
+            if o.moving_backwards || GroundRole::active(o).is_none() || room.marching(o) { return None; }
             let to = (o.movement.target_position? - o.get_position()).with_y(0.);
             let want = to.try_normalize()?;
             let left = if o.movement.has_next_path_node() { f32::INFINITY } else { to.length() };

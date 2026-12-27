@@ -103,7 +103,7 @@ impl crate::game_logic::elbow_room::ElbowRoom {
         // Queue spacing and swept terrain contacts still limit each step.
         let near_gap = !unit.is_kind_of(KindOf::Infantry)
             && self.gaps.iter().any(|gap| gap.within_approach(at.xz()));
-        let pace = if near_gap { 3.5 } else { 2.2 };
+        let pace = if near_gap { 3.5 } else if self.marching(unit) { 3.2 } else { 2.2 };
         // Ease back to normal speed for final alignment and braking.
         1. + (pace - 1.) * (horiz(at, end) / 64.).min(1.)
     }
@@ -473,9 +473,28 @@ impl GameLogic {
                     }
                     // AIUpdate.cpp:2185-2189 projects the raw/optimized path
                     // once, then updates the layer before the locomotor runs.
+                    // A redirect can wait behind an entire preceding army.
+                    // The old route must not finish or steer in the meantime.
+                    if enhanced && obj.waiting_for_path && self.fieldcraft.room.marching(obj) {
+                        obj.movement.velocity = Vec3::Y * obj.movement.velocity.y;
+                        obj.invalidate_velocity_magnitude();
+                        let _ = obj;
+                        self.apply_owned_locomotor_z_with_effects(id, None, pose_frame, effects)?;
+                        break 'unit;
+                    }
                     let mut ground_path_lead = None;
                     let mut ground_progress = None;
-                    if angle_position_goal.is_none()
+                    // Follow the actual clearance corners. A projected lead
+                    // beyond a turn can sit across a cliff from the driver.
+                    if enhanced && angle_position_goal.is_none()
+                        && self.fieldcraft.room.marching(obj) && !obj.waiting_for_path
+                        && obj.locomotor_goal_type == LocoGoalType::PositionOnPath
+                        && obj.movement.path_cursor.previous().is_some()
+                        && obj.movement.path.nodes().iter().all(|n| n.layer == Some(PathfindLayerEnum::Ground as u8))
+                    {
+                        ground_progress = Some(obj.movement.path_cursor);
+                        ground_path_lead = obj.movement.current_path_position();
+                    } else if angle_position_goal.is_none()
                         && !obj.host_skip_dead_locomotor()
                         && obj.locomotor_goal_type == LocoGoalType::PositionOnPath
                         && !obj.movement.path.is_empty()
