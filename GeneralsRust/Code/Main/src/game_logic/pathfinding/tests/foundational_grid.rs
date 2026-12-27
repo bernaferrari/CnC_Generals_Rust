@@ -751,8 +751,8 @@ fn long_chassis_reaches_a_low_bridge_from_either_bank_without_clipping_its_rails
     let march = |grid: &PathfindingGrid, mover: &Object, a, b| {
         grid.march_contact(mover, a, b, MotionRules::Enhanced)
     };
-    for (bank, sign) in [(100., 1.), (200., -1.)] {
-        let at = |distance| Vec3::new(bank + sign * distance, 0., 100.);
+    for (bank, sign) in [(100_f32, 1_f32), (200., -1.)] {
+        let at = |distance: f32| Vec3::new(bank + sign * distance, 0., 100.);
         let nose = grid.world_to_grid(at(5.));
         assert_eq!(grid.cell_type(nose), PathfindCellType::BridgeImpassable);
         assert_eq!(grid.layer_cell_type(layer, nose), Some(PathfindCellType::Clear));
