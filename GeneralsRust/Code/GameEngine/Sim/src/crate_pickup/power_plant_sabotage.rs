@@ -1,11 +1,6 @@
 //! Authored power plant sabotage and its receiving pickup policy.
 
-use super::{
-    CrateCollideDataAdapter, CrateCollideModuleData, first_token, parse_building_pickup,
-    parse_execute_animation, parse_execute_animation_fades, parse_execute_animation_time,
-    parse_execute_animation_z_rise, parse_execute_fx, parse_forbid_owner_player, parse_human_only,
-    parse_pickup_science,
-};
+use super::{CrateCollideDataAdapter, CrateCollideModuleData, first_token};
 use crate::kind_of::classic::kindof_from_name;
 use game_engine::common::ini::{FieldParse as IniFieldParse, INI, INIError};
 use game_engine::common::rts::science::{SCIENCE_INVALID, ScienceNameFacts};
@@ -171,7 +166,7 @@ fn parse_sabotage_power_duration(
 const SABOTAGE_POWER_PLANT_CRATE_COLLIDE_FIELDS: &[IniFieldParse<
     SabotagePowerPlantCrateCollideModuleData,
 >] = crate_fields![
-    kind_of = (parse_required_kind_of, parse_forbidden_kind_of);
+    base; kind_of = (parse_required_kind_of, parse_forbidden_kind_of);
     "SabotagePowerDuration" => parse_sabotage_power_duration,
 ];
 

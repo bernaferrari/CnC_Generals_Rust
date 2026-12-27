@@ -197,7 +197,7 @@ impl CnCGameEngine {
     }
 
     pub(in super::super) fn load_camera_rules_baseline(
-        sources: Vec<(&'static str, String)>,
+        sources: &[(&str, String)],
         user_data_root: &Path,
     ) -> Result<
         (
@@ -217,29 +217,26 @@ impl CnCGameEngine {
         let mut movement = game_engine::common::ini::ini_game_data::CameraMovementRules::default();
         let mut input = game_engine::common::ini::ini_game_data::CameraInputRules::default();
         let (_, replay_fast_forward) = crate::config::GlobalData::startup_options_from_texts(
-            &sources
-                .iter()
-                .map(|(_, text)| text.clone())
-                .collect::<Vec<_>>(),
+            sources.iter().map(|(_, text)| text),
             Some(user_data_root),
         )
         .map_err(|e| e.to_string())?;
         let options_path = user_data_root.join("Options.ini");
         for (path, text) in sources {
             rules = rules
-                .overlay_ini_text(&text)
+                .overlay_ini_text(text)
                 .map_err(|err| format!("{path}: {err}"))?;
             clip = clip
-                .overlay_ini_text(&text)
+                .overlay_ini_text(text)
                 .map_err(|err| format!("{path}: {err}"))?;
             shake = shake
-                .overlay_ini_text(&text)
+                .overlay_ini_text(text)
                 .map_err(|err| format!("{path}: {err}"))?;
             input = input
-                .overlay_ini_text(&text)
+                .overlay_ini_text(text)
                 .map_err(|err| format!("{path}: {err}"))?;
             movement = movement
-                .overlay_ini_text(&text)
+                .overlay_ini_text(text)
                 .map_err(|err| format!("{path}: {err}"))?;
         }
         Ok((

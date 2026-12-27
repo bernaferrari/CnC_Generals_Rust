@@ -99,11 +99,6 @@ pub fn primary_weapon_name_for_unit(template_name: &str) -> Option<&'static str>
         "ChinaJetMIG" | "China_MiG" | "TestMiG" | "Tank_ChinaJetMIG" | "Infa_ChinaJetMIG"
         | "Boss_JetMIG" => Some(NAPALM_MISSILE_WEAPON),
         "Nuke_ChinaJetMIG" => Some(NUKE_MIG_MISSILE_WEAPON),
-        "AmericaJetRaptor" | "USA_Raptor" | "TestRaptor" | "SupW_AmericaJetRaptor"
-        | "Lazr_AmericaJetRaptor" => Some(crate::game_logic::host_raptor::RAPTOR_JET_MISSILE_WEAPON),
-        "AirF_AmericaJetRaptor" => {
-            Some(crate::game_logic::host_raptor::AIRF_RAPTOR_JET_MISSILE_WEAPON)
-        }
         // America Fire Base residual howitzer.
         "AmericaFireBase"
         | "USA_FireBase"

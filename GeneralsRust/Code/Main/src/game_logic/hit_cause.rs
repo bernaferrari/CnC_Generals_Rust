@@ -5,7 +5,7 @@ use super::combat::DamageType;
 use glam::Vec3;
 
 /// From the gentlest to the most violent.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Cause {
     /// Rifles, machine guns, knives, and whatever leaves no mark of its own.
     #[default]

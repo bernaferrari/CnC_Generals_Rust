@@ -85,29 +85,9 @@ pub mod prelude;
 // #[cfg(test)]
 // mod integration_tests;
 
-#[inline]
-pub(crate) fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-#[inline]
-pub(crate) fn read_or_recover<T: ?Sized>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
-    lock.read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-#[inline]
-pub(crate) fn write_or_recover<T: ?Sized>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
-    lock.write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-#[inline]
-pub(crate) fn unwrap_lock_result<T>(result: std::sync::LockResult<T>) -> T {
-    result.unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+pub(crate) use game_engine::common::system::critical_section::{
+    lock_or_recover, read_or_recover, unwrap_lock_result, write_or_recover,
+};
 
 #[cfg(test)]
 pub mod test_sync {

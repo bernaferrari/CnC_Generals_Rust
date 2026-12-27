@@ -321,14 +321,9 @@ impl GameMessageTranslator for PlaceEventTranslator {
         client_ui: &mut dyn std::any::Any,
         drawable_owner: Option<&mut dyn std::any::Any>,
     ) -> GameMessageDisposition {
-        let ui = &mut crate::message_stream::ReceivingUi::new_with_owner(
-            client_ui,
-            drawable_owner,
-            pick_view,
-            client.logic_frame,
-            client.frame,
-        )
-        .with_emitter(_emitted);
+        let ui = &mut crate::message_stream::ReceivingUi::for_translation(
+            client, client_ui, drawable_owner, pick_view, _emitted,
+        );
         self.translate_receiving_ui(msg, ui, None)
     }
 
@@ -343,14 +338,9 @@ impl GameMessageTranslator for PlaceEventTranslator {
         drawable_owner: Option<&mut dyn std::any::Any>,
         eva: Option<&mut dyn game_engine::common::message_stream::ReceivingEvaFeedback>,
     ) -> GameMessageDisposition {
-        let ui = &mut crate::message_stream::ReceivingUi::new_with_owner(
-            client_ui,
-            drawable_owner,
-            pick_view,
-            client.logic_frame,
-            client.frame,
-        )
-        .with_emitter(_emitted);
+        let ui = &mut crate::message_stream::ReceivingUi::for_translation(
+            client, client_ui, drawable_owner, pick_view, _emitted,
+        );
         self.translate_receiving_ui(msg, ui, eva)
     }
 }

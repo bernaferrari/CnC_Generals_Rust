@@ -144,18 +144,6 @@ fn finish_single_player_load_screen_audio_prelude(runtime: &mut LoadScreenOperat
     );
 }
 
-fn single_player_prelude_outcome(state: LoadScreenPreludeState) -> LoadScreenPreludeOutcome {
-    match state {
-        LoadScreenPreludeState::NotRequired => LoadScreenPreludeOutcome::NotRequired,
-        LoadScreenPreludeState::Complete => LoadScreenPreludeOutcome::Complete,
-        LoadScreenPreludeState::Failed => LoadScreenPreludeOutcome::Failed,
-        LoadScreenPreludeState::Skipped => LoadScreenPreludeOutcome::Skipped,
-        LoadScreenPreludeState::Movie => {
-            LoadScreenPreludeOutcome::Complete
-        }
-    }
-}
-
 fn complete_single_player_load_screen_prelude(
     wm: &mut WindowManager,
     outcome: LoadScreenPreludeOutcome,
@@ -166,12 +154,7 @@ fn complete_single_player_load_screen_prelude(
             if state.prelude_state == LoadScreenPreludeState::Failed {
                 return false;
             }
-            state.prelude_state = match outcome {
-                LoadScreenPreludeOutcome::Complete => LoadScreenPreludeState::Complete,
-                LoadScreenPreludeOutcome::Skipped => LoadScreenPreludeState::Skipped,
-                LoadScreenPreludeOutcome::Failed => LoadScreenPreludeState::Failed,
-                LoadScreenPreludeOutcome::NotRequired => LoadScreenPreludeState::NotRequired,
-            };
+            state.prelude_state = completed_prelude_state(outcome);
             state.movie_prelude_active = false;
             state.movie_label.clear();
             matches!(
@@ -202,26 +185,20 @@ fn advance_single_player_load_screen_prelude(
         runtime,
     );
 
-    match prelude_state {
-        LoadScreenPreludeState::NotRequired
-        | LoadScreenPreludeState::Complete
-        | LoadScreenPreludeState::Failed
-        | LoadScreenPreludeState::Skipped => {
-            LoadScreenPreludeStep::Finished(single_player_prelude_outcome(prelude_state))
-        }
-        LoadScreenPreludeState::Movie => {
-            with_window_video_manager(runtime.videos(), |manager| manager.update());
-            if is_single_player_movie_playing(&movie_label, runtime) {
-                LoadScreenPreludeStep::Pending(LOAD_SCREEN_PRELUDE_MOVIE_IDLE_INTERVAL)
-            } else {
-                complete_single_player_load_screen_prelude(
-                    wm,
-                    LoadScreenPreludeOutcome::Complete,
-                    runtime,
-                );
-                LoadScreenPreludeStep::Finished(LoadScreenPreludeOutcome::Complete)
-            }
-        }
+    if let Some(outcome) = finished_prelude_outcome(prelude_state) {
+        return LoadScreenPreludeStep::Finished(outcome);
+    }
+
+    with_window_video_manager(runtime.videos(), |manager| manager.update());
+    if is_single_player_movie_playing(&movie_label, runtime) {
+        LoadScreenPreludeStep::Pending(LOAD_SCREEN_PRELUDE_MOVIE_IDLE_INTERVAL)
+    } else {
+        complete_single_player_load_screen_prelude(
+            wm,
+            LoadScreenPreludeOutcome::Complete,
+            runtime,
+        );
+        LoadScreenPreludeStep::Finished(LoadScreenPreludeOutcome::Complete)
     }
 }
 

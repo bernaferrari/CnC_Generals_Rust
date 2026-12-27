@@ -1206,16 +1206,6 @@ mod os_wnd_tests {
         operation(&mut effects);
     }
 
-    fn install_named_button(name: &str, x: i32, y: i32, effects: &mut WindowEventEffects<'_>) {
-        effects.with_manager(|manager, effects| {
-            let button = manager
-                .create_window(None, x, y, 80, 24, effects)
-                .expect(name);
-            button.borrow_mut().set_name(name);
-            button.borrow_mut().hide(false, manager);
-        });
-    }
-
     #[test]
     fn retail_quit_options_click_opens_defaults_and_closes_the_live_layout() {
         if crate::gui::window_manager::resolve_window_script_path("Menus/QuitMenu.wnd").is_err()

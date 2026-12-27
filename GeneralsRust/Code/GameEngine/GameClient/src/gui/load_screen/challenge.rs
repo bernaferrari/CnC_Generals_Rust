@@ -99,18 +99,6 @@ fn with_challenge_load_screen_state<R>(
     f(&mut runtime.state.challenge)
 }
 
-fn challenge_prelude_outcome(state: LoadScreenPreludeState) -> LoadScreenPreludeOutcome {
-    match state {
-        LoadScreenPreludeState::NotRequired => LoadScreenPreludeOutcome::NotRequired,
-        LoadScreenPreludeState::Complete => LoadScreenPreludeOutcome::Complete,
-        LoadScreenPreludeState::Failed => LoadScreenPreludeOutcome::Failed,
-        LoadScreenPreludeState::Skipped => LoadScreenPreludeOutcome::Skipped,
-        LoadScreenPreludeState::Movie => {
-            LoadScreenPreludeOutcome::Complete
-        }
-    }
-}
-
 fn complete_challenge_load_screen_prelude(
     outcome: LoadScreenPreludeOutcome,
     runtime: &mut LoadScreenOperation<'_>,
@@ -120,12 +108,7 @@ fn complete_challenge_load_screen_prelude(
             if state.prelude_state == LoadScreenPreludeState::Failed {
                 return false;
             }
-            state.prelude_state = match outcome {
-                LoadScreenPreludeOutcome::Complete => LoadScreenPreludeState::Complete,
-                LoadScreenPreludeOutcome::Skipped => LoadScreenPreludeState::Skipped,
-                LoadScreenPreludeOutcome::Failed => LoadScreenPreludeState::Failed,
-                LoadScreenPreludeOutcome::NotRequired => LoadScreenPreludeState::NotRequired,
-            };
+            state.prelude_state = completed_prelude_state(outcome);
             state.high_spec_prelude_active = false;
             state.background_movie_label.clear();
             matches!(
@@ -170,35 +153,29 @@ fn advance_challenge_load_screen_prelude(
             runtime,
         );
 
-    match prelude_state {
-        LoadScreenPreludeState::NotRequired
-        | LoadScreenPreludeState::Complete
-        | LoadScreenPreludeState::Failed
-        | LoadScreenPreludeState::Skipped => {
-            LoadScreenPreludeStep::Finished(challenge_prelude_outcome(prelude_state))
-        }
-        LoadScreenPreludeState::Movie => {
-            let advance = advance_challenge_background_movie(&movie_label, runtime);
-            let Some(advance) = advance else {
-                // A successfully-opened one-shot disappearing before an
-                // observed frame is still a completed/skipped presentation,
-                // not the open failure handled during initialization.
-                complete_challenge_load_screen_prelude(LoadScreenPreludeOutcome::Complete, runtime);
-                return LoadScreenPreludeStep::Finished(LoadScreenPreludeOutcome::Complete);
-            };
+    if let Some(outcome) = finished_prelude_outcome(prelude_state) {
+        return LoadScreenPreludeStep::Finished(outcome);
+    }
 
-            let frame = advance.frame_index.max(current_frame);
-            if advance.frame_index > current_frame {
-                activate_challenge_pieces_through_windows(wm, current_frame, frame, runtime);
-                with_challenge_load_screen_state(|state| state.current_frame = frame, runtime);
-            }
-            if advance.completed {
-                complete_challenge_load_screen_prelude(LoadScreenPreludeOutcome::Complete, runtime);
-                LoadScreenPreludeStep::Finished(LoadScreenPreludeOutcome::Complete)
-            } else {
-                LoadScreenPreludeStep::Pending(LOAD_SCREEN_PRELUDE_MOVIE_IDLE_INTERVAL)
-            }
-        }
+    let advance = advance_challenge_background_movie(&movie_label, runtime);
+    let Some(advance) = advance else {
+        // A successfully-opened one-shot disappearing before an
+        // observed frame is still a completed/skipped presentation,
+        // not the open failure handled during initialization.
+        complete_challenge_load_screen_prelude(LoadScreenPreludeOutcome::Complete, runtime);
+        return LoadScreenPreludeStep::Finished(LoadScreenPreludeOutcome::Complete);
+    };
+
+    let frame = advance.frame_index.max(current_frame);
+    if advance.frame_index > current_frame {
+        activate_challenge_pieces_through_windows(wm, current_frame, frame, runtime);
+        with_challenge_load_screen_state(|state| state.current_frame = frame, runtime);
+    }
+    if advance.completed {
+        complete_challenge_load_screen_prelude(LoadScreenPreludeOutcome::Complete, runtime);
+        LoadScreenPreludeStep::Finished(LoadScreenPreludeOutcome::Complete)
+    } else {
+        LoadScreenPreludeStep::Pending(LOAD_SCREEN_PRELUDE_MOVIE_IDLE_INTERVAL)
     }
 }
 

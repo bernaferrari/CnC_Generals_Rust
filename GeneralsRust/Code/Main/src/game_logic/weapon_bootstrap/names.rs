@@ -137,9 +137,7 @@ pub const SCORPION_MISSILE_WEAPON: &str = "ScorpionMissileWeapon";
 /// Retail America Tomahawk residual weapon.
 pub const TOMAHAWK_MISSILE_WEAPON: &str = "TomahawkMissileWeapon";
 
-/// USA Raptor jet.
-pub const RAPTOR_JET_MISSILE_WEAPON: &str = "RaptorJetMissileWeapon";
-pub const AIRF_RAPTOR_JET_MISSILE_WEAPON: &str = "AirF_RaptorJetMissileWeapon";
+pub use crate::game_logic::host_raptor::{AIRF_RAPTOR_JET_MISSILE_WEAPON, RAPTOR_JET_MISSILE_WEAPON};
 
 /// USA Battle Drone.
 pub const BATTLE_DRONE_MACHINE_GUN: &str = "BattleDroneMachineGun";

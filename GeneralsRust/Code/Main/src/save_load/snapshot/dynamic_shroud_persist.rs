@@ -50,50 +50,45 @@ pub(super) fn apply(
     saved: Option<&DynamicShroudRegistrySnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(payload) = saved else {
+    if let Some(payload) = saved {
+        validate_typed_payload(payload)?;
+        game_logic.radar_scans = HostRadarScanRegistry::from_snapshot(&payload.radar);
+        game_logic.spy_satellites = HostSpySatelliteRegistry::from_snapshot(&payload.satellites);
+        game_logic.spy_drones = HostSpyDroneRegistry::from_snapshot(&payload.drones);
+    } else {
         game_logic.radar_scans.clear();
         game_logic.spy_satellites.clear();
         game_logic.spy_drones.clear();
-        return Ok(());
-    };
-    validate_typed_payload(payload)?;
-    game_logic.radar_scans = HostRadarScanRegistry::from_snapshot(&payload.radar);
-    game_logic.spy_satellites = HostSpySatelliteRegistry::from_snapshot(&payload.satellites);
-    game_logic.spy_drones = HostSpyDroneRegistry::from_snapshot(&payload.drones);
+    }
+    #[cfg(feature = "game_client")]
+    {
+        game_logic.spy_grid_decals = Default::default();
+    }
     Ok(())
 }
 
 pub(super) fn validate_typed_payload(
     payload: &DynamicShroudRegistrySnapshot,
 ) -> SaveLoadResult<()> {
-    validate_scans(
-        payload.radar.active.iter().map(|s| {
-            (
-                s.id,
-                s.location_bits,
-                s.radius_bits,
-                s.last_applied_radius_bits,
-                s.caster_id,
-                None,
-            )
-        }),
-        "radar",
-        0,
-    )?;
-    validate_scans(
-        payload.satellites.active.iter().map(|s| {
-            (
-                s.id,
-                s.location_bits,
-                s.radius_bits,
-                s.last_applied_radius_bits,
-                s.caster_id,
-                None,
-            )
-        }),
-        "spy-satellite",
-        0,
-    )?;
+    for (family, records) in [
+        ("radar", &payload.radar.active),
+        ("spy-satellite", &payload.satellites.active),
+    ] {
+        validate_scans(
+            records.iter().map(|s| {
+                (
+                    s.id,
+                    s.location_bits,
+                    s.radius_bits,
+                    s.last_applied_radius_bits,
+                    s.caster_id,
+                    None,
+                )
+            }),
+            family,
+            0,
+        )?;
+    }
     validate_scans(
         payload.drones.activations.iter().map(|s| {
             (

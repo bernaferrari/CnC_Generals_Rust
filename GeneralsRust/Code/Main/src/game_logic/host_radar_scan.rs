@@ -1,6 +1,8 @@
 //! Host integration for radar van scans.
 
-pub use generals_sim::shroud::radar_scan::*;
+pub use generals_sim::shroud::radar_scan::{
+    RevealScan as HostRadarScan, RevealScanRegistry as HostRadarScanRegistry, *,
+};
 
 #[cfg(test)]
 mod tests {

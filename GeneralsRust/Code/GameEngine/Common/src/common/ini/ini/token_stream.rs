@@ -3,7 +3,28 @@
 use super::{INI, INIError, INIResult};
 
 impl INI {
-    // Instance methods for parsing from current token stream
+    /// Read one CommandMap or FX field. Empty lines have no field and
+    /// End closes the current block even when its spelling is mixed case.
+    pub fn read_block_field(&mut self) -> INIResult<Option<(String, Vec<String>)>> {
+        self.read_line()?;
+        if self.is_eof() {
+            return Err(INIError::EndOfFile);
+        }
+        let tokens = self.get_line_tokens();
+        let Some(key) = tokens.first() else {
+            return Ok(None);
+        };
+        if key.eq_ignore_ascii_case("End") {
+            return Ok(Some((String::from("End"), Vec::new())));
+        }
+        let values: Vec<String> = tokens
+            .iter()
+            .skip(1)
+            .filter(|token| **token != "=")
+            .map(|token| (*token).to_string())
+            .collect();
+        Ok(Some((key.to_string(), values)))
+    }
 
     /// Get next token from the current line, advancing the internal position.
     ///

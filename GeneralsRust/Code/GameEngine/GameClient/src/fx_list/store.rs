@@ -332,7 +332,7 @@ fn parse_fx_list_entry(
         let kind = kind.to_string();
         let mut fields = HashMap::new();
         loop {
-            let Some((key, values)) = parse_block_field(ini)? else {
+            let Some((key, values)) = ini.read_block_field()? else {
                 continue;
             };
             if key.eq_ignore_ascii_case("End") {
@@ -352,27 +352,6 @@ pub(super) fn parse_fx_list_definition(ini: &mut INI) -> INIResult<()> {
     let (_name, definition) = parse_fx_list_entry(ini)?;
     game_engine::common::ini::ini_fx_list::get_fx_list_store_mut().add_fx_list(definition);
     Ok(())
-}
-
-fn parse_block_field(ini: &mut INI) -> INIResult<Option<(String, Vec<String>)>> {
-    ini.read_line()?;
-    if ini.is_eof() {
-        return Err(INIError::EndOfFile);
-    }
-    let tokens = ini.get_line_tokens();
-    let Some(key) = tokens.first() else {
-        return Ok(None);
-    };
-    if key.eq_ignore_ascii_case("End") {
-        return Ok(Some((String::from("End"), Vec::new())));
-    }
-    let values: Vec<String> = tokens
-        .iter()
-        .skip(1)
-        .filter(|token| **token != "=")
-        .map(|token| (*token).to_string())
-        .collect();
-    Ok(Some((key.to_string(), values)))
 }
 
 /// Compile immutable authored data into existing renderer/audio execution adapters.

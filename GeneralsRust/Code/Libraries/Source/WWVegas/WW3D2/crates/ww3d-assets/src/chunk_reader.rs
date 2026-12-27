@@ -18,8 +18,8 @@
 //! - Automatic position tracking and bounds checking
 //! - Error handling for malformed data
 
-use glam::{Quat, Vec2, Vec3, Vec4};
-use std::io::{self, Cursor, Read, Seek, SeekFrom};
+use glam::{Quat, Vec2, Vec3};
+use std::io::{self, Read, Seek, SeekFrom};
 use thiserror::Error;
 
 /// Maximum chunk recursion depth

@@ -579,8 +579,11 @@ fn check_ready_teams_execute_actions_requires_production_condition_action() {
     let mut team = AITeamQueue::new("W21_NoCondTeam".into(), vec![order], false, 0);
     team.execute_actions = true;
     let mut ai = ai_for_world(&logic, 1, Team::USA, AIDifficulty::Medium);
+    install_ready_roster(&mut logic, 1, &mut team);
     ai.team_ready_queue.push_back(team);
-    ai.check_ready_teams(&mut logic, 1.0);
+    logic.ai_manager.ai_players.insert(1, ai);
+    logic.check_owned_ai_ready_teams(1);
+    let ai = &logic.ai_manager.ai_players[&1];
     assert_eq!(
         ai.team_ready_queue.len(),
         1,
@@ -629,8 +632,11 @@ fn check_ready_teams_reinforcement_idles_only_reinforcement_unit() {
     team.reinforcement = true;
     team.reinforcement_id = Some(reinforce);
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
+    install_ready_roster(&mut logic, 1, &mut team);
     ai.team_ready_queue.push_back(team);
-    ai.check_ready_teams(&mut logic, 1.0);
+    logic.ai_manager.ai_players.insert(1, ai);
+    logic.check_owned_ai_ready_teams(1);
+    let ai = &logic.ai_manager.ai_players[&1];
     assert!(
         ai.team_ready_queue.is_empty(),
         "idle reinforcement unit activates even if fielded teammates are busy"

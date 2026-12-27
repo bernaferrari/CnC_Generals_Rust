@@ -189,12 +189,13 @@ impl ReplayPendingState {
     pub(crate) fn record_new_game_owned(
         &mut self,
         mode: GameMode,
+        rules: generals_sim::world_rules::MotionRules,
         seed: u32,
         difficulty: i32,
         rank: i32,
         max_fps: i32,
     ) {
-        self.recorder.set_recording_seed(seed);
+        self.recorder.set_recording_match(seed, rules.enhanced());
         let mut message = GameMessage::new(GameMessageType::NewGame);
         for argument in [game_mode_to_new_game_code(mode), difficulty, rank, max_fps] {
             message.append_integer_argument(argument);

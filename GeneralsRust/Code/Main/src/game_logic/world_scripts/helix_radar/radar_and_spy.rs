@@ -57,29 +57,19 @@ impl GameLogic {
         let frame = self.frame;
 
         let fow_reveal_ok = {
-            let shroud = std::sync::Arc::clone(self.world_services.shroud());
-            let mut shroud_mgr = match shroud.lock() {
+            let mut shroud_mgr = match self.world_services.shroud().lock() {
                 Ok(mgr) => mgr,
                 Err(_) => return false,
             };
 
             // C++ RadarVanPing: instant full VisionRange, then shrink after delay.
-            // Do not queue_undo at the full radius — apply_radar_scan_dynamic_shroud
+            // Do not queue_undo at the full radius — apply_radii
             // undoes/re-reveals as ShrinkDelay/ShrinkTime contract the disk.
             shroud_mgr.do_shroud_reveal(&center, radius, player_mask);
 
-            let mut visible = shroud_mgr.is_position_visible(player_id.min(31), &center);
-            if !visible {
-                for bit in 0..32u32 {
-                    if (player_mask & (1u32 << bit)) != 0
-                        && shroud_mgr.is_position_visible(bit, &center)
-                    {
-                        visible = true;
-                        break;
-                    }
-                }
-            }
-            visible
+            generals_sim::shroud::radar_scan::scan_center_visible(
+                &shroud_mgr, player_id, player_mask, &center,
+            )
         };
 
         let scan_id = self.radar_scans.alloc_id();
@@ -125,14 +115,16 @@ impl GameLogic {
         &mut self,
         _effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
+        let mut shroud = crate::lock_or_recover(self.world_services.shroud());
         if !self.radar_scans.active_scans().is_empty() {
-            self.apply_radar_scan_dynamic_shroud();
-            self.undo_expired_radar_scan_shroud();
-            self.radar_scans.prune_expired(self.frame);
+            self.radar_scans.apply_radii(
+                &mut shroud,
+                self.frame,
+                generals_sim::shroud::radar_scan::radar_scan_dynamic_shroud_radius_at_elapsed,
+            );
+            self.radar_scans.expire(&mut shroud, self.frame);
         }
-        if let Ok(mut shroud_mgr) = self.world_services.shroud().lock() {
-            shroud_mgr.process_pending_undo_shroud_reveals(self.frame);
-        }
+        shroud.process_pending_undo_shroud_reveals(self.frame);
     }
 
     // -----------------------------------------------------------------------
@@ -435,174 +427,19 @@ impl GameLogic {
     ) {
         #[cfg(feature = "game_client")]
         self.update_spy_grid_decals(effects);
-        let has_scans = !self.spy_satellites.active_scans().is_empty();
-        if has_scans {
-            self.apply_spy_satellite_dynamic_shroud();
-            self.undo_expired_spy_satellite_shroud();
-            self.spy_satellites.prune_expired(self.frame);
+        if self.spy_satellites.active_scans().is_empty() {
+            self.spy_drones.prune_expired(self.frame);
+            return;
         }
+        let mut shroud = crate::lock_or_recover(self.world_services.shroud());
+        self.spy_satellites.apply_radii(
+            &mut shroud,
+            self.frame,
+            crate::game_logic::host_spy_satellite::spy_satellite_dynamic_shroud_radius_at_elapsed,
+        );
+        self.spy_satellites.confirm_reveals(&shroud);
+        self.spy_satellites.expire(&mut shroud, self.frame);
         self.spy_drones.prune_expired(self.frame);
-        if has_scans {
-            if let Ok(mut shroud_mgr) = self.world_services.shroud().lock() {
-                shroud_mgr.process_pending_undo_shroud_reveals(self.frame);
-            }
-        }
-    }
-
-    /// C++ DynamicShroudClearingRangeUpdate::update → setShroudClearingRange.
-    fn apply_spy_satellite_dynamic_shroud(&mut self) {
-        use glam::Vec3 as Coord3D;
-        let frame = self.frame;
-        let work: Vec<(u32, Vec3, f32, f32, u32)> = self
-            .spy_satellites
-            .active_scans()
-            .iter()
-            .map(|s| {
-                let new_r = s.dynamic_shroud_radius(frame);
-                (
-                    s.player_id,
-                    s.location,
-                    s.last_applied_radius,
-                    new_r,
-                    s.player_mask,
-                )
-            })
-            .collect();
-        if work.is_empty() {
-            return;
-        }
-        let shroud_manager = std::sync::Arc::clone(self.world_services.shroud());
-        let Ok(mut shroud_mgr) = shroud_manager.lock() else {
-            return;
-        };
-        for (player_id, location, old_r, new_r, player_mask) in &work {
-            let center = Coord3D::new(location.x, location.z, location.y);
-            if (*new_r - *old_r).abs() <= 0.01 {
-                continue;
-            }
-            if *old_r > 0.01 {
-                shroud_mgr.undo_shroud_reveal(&center, *old_r, *player_mask);
-            }
-            if *new_r > 0.01 {
-                shroud_mgr.do_shroud_reveal(&center, *new_r, *player_mask);
-            }
-            let _ = player_id;
-        }
-        drop(shroud_mgr);
-        let mut newly_visible = 0u32;
-        if let Ok(shroud_mgr) = std::sync::Arc::clone(self.world_services.shroud()).lock() {
-            for scan in self.spy_satellites.active_scans_mut() {
-                let new_r = scan.dynamic_shroud_radius(frame);
-                scan.last_applied_radius = new_r;
-                scan.radius = new_r;
-                if scan.fow_reveal_ok || new_r <= 0.01 {
-                    continue;
-                }
-                let center = Coord3D::new(scan.location.x, scan.location.z, scan.location.y);
-                let mut visible = shroud_mgr.is_position_visible(scan.player_id.min(31), &center);
-                if !visible {
-                    for bit in 0..32u32 {
-                        if (scan.player_mask & (1u32 << bit)) != 0
-                            && shroud_mgr.is_position_visible(bit, &center)
-                        {
-                            visible = true;
-                            break;
-                        }
-                    }
-                }
-                if visible {
-                    scan.fow_reveal_ok = true;
-                    newly_visible = newly_visible.saturating_add(1);
-                }
-            }
-        }
-        for _ in 0..newly_visible {
-            self.spy_satellites.record_fow_reveal();
-        }
-    }
-
-    fn undo_expired_spy_satellite_shroud(&mut self) {
-        use glam::Vec3 as Coord3D;
-        let frame = self.frame;
-        let expired: Vec<(Vec3, f32, u32)> = self
-            .spy_satellites
-            .active_scans()
-            .iter()
-            .filter(|s| s.is_expired(frame) && s.last_applied_radius > 0.01)
-            .map(|s| (s.location, s.last_applied_radius, s.player_mask))
-            .collect();
-        if expired.is_empty() {
-            return;
-        }
-        if let Ok(mut shroud_mgr) = std::sync::Arc::clone(self.world_services.shroud()).lock() {
-            for (location, radius, player_mask) in expired {
-                let center = Coord3D::new(location.x, location.z, location.y);
-                shroud_mgr.undo_shroud_reveal(&center, radius, player_mask);
-            }
-        }
-    }
-
-    /// C++ RadarVanPing DynamicShroudClearingRangeUpdate shrink curve.
-    fn apply_radar_scan_dynamic_shroud(&mut self) {
-        use glam::Vec3 as Coord3D;
-        let frame = self.frame;
-        let work: Vec<(Vec3, f32, f32, u32, u32)> = self
-            .radar_scans
-            .active_scans()
-            .iter()
-            .map(|s| {
-                let new_r = s.dynamic_shroud_radius(frame);
-                (
-                    s.location,
-                    s.last_applied_radius,
-                    new_r,
-                    s.player_mask,
-                    s.player_id,
-                )
-            })
-            .collect();
-        if work.is_empty() {
-            return;
-        }
-        if let Ok(mut shroud_mgr) = std::sync::Arc::clone(self.world_services.shroud()).lock() {
-            for (location, old_r, new_r, player_mask, _) in &work {
-                let center = Coord3D::new(location.x, location.z, location.y);
-                if (*new_r - *old_r).abs() <= 0.01 {
-                    continue;
-                }
-                if *old_r > 0.01 {
-                    shroud_mgr.undo_shroud_reveal(&center, *old_r, *player_mask);
-                }
-                if *new_r > 0.01 {
-                    shroud_mgr.do_shroud_reveal(&center, *new_r, *player_mask);
-                }
-            }
-        }
-        for scan in self.radar_scans.active_scans_mut() {
-            let new_r = scan.dynamic_shroud_radius(frame);
-            scan.last_applied_radius = new_r;
-            scan.radius = new_r;
-        }
-    }
-
-    fn undo_expired_radar_scan_shroud(&mut self) {
-        use glam::Vec3 as Coord3D;
-        let frame = self.frame;
-        let expired: Vec<(Vec3, f32, u32)> = self
-            .radar_scans
-            .active_scans()
-            .iter()
-            .filter(|s| s.is_expired(frame) && s.last_applied_radius > 0.01)
-            .map(|s| (s.location, s.last_applied_radius, s.player_mask))
-            .collect();
-        if expired.is_empty() {
-            return;
-        }
-        if let Ok(mut shroud_mgr) = std::sync::Arc::clone(self.world_services.shroud()).lock() {
-            for (location, radius, player_mask) in expired {
-                let center = Coord3D::new(location.x, location.z, location.y);
-                shroud_mgr.undo_shroud_reveal(&center, radius, player_mask);
-            }
-        }
+        shroud.process_pending_undo_shroud_reveals(self.frame);
     }
 }

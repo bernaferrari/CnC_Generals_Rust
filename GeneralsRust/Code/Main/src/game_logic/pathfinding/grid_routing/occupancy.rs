@@ -511,6 +511,20 @@ impl PathfindingGrid {
             .collect()
     }
 
+    /// AIUpdateInterface::loadPostProcess uses the center of every saved
+    /// cell. Classic then rounds a wide footprint up again in updateGoal.
+    /// Enhanced restores wide units at the corner to preserve their anchor.
+    fn saved_goal_position(&self, cell: GridPos, radius: f32) -> Vec3 {
+        let corner = self.cell_corner_xz(cell);
+        let (_, centered) = Self::radius_and_center(radius, self.grid_size);
+        let offset = if !self.courtesy || centered {
+            self.grid_size * 0.5
+        } else {
+            0.0
+        };
+        Vec3::new(corner.x + offset, 0.0, corner.y + offset)
+    }
+
     /// Reconstruct transient pathfinder cells after the receiving objects load.
     pub(crate) fn restore_path_goals(
         &mut self,
@@ -554,12 +568,7 @@ impl PathfindingGrid {
                 if (x, y) == (-1, -1) {
                     continue;
                 }
-                // Invert the same centering rule used to stamp the original
-                // footprint. A wide unit straddles its anchor cell's corner.
-                let corner = self.cell_corner_xz(GridPos::new(x, y));
-                let (_, centered) = Self::radius_and_center(radius, self.grid_size);
-                let offset = if centered { self.grid_size * 0.5 } else { 0.0 };
-                Vec3::new(corner.x + offset, 0.0, corner.y + offset)
+                self.saved_goal_position(GridPos::new(x, y), radius)
             } else {
                 // An idle AI instead registers its current object position.
                 object.get_position()

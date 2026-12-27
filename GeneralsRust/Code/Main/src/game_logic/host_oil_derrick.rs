@@ -5,8 +5,8 @@
 //!   (retail CivilianBuilding.ini TechOilDerrick AutoDepositUpdate).
 //! - DepositAmount residual **200**, DepositTiming residual **12000 ms → 360 frames**
 //!   at 30 FPS logic.
-//! - InitialCaptureBonus residual **1000** once when a neutral derrick first becomes
-//!   non-neutral owned (Player::gainObject → awardInitialCaptureBonus residual).
+//! - A newly constructed module starts ineligible. The first due update arms
+//!   InitialCaptureBonus, which a subsequent non-neutral gain can collect once.
 //! - UpgradedBoost residual: `Upgrade_AmericaSupplyLines` **+20** (C++ getUpgradedSupplyBoost).
 //! - AutoDeposit floating cash text: host `+$N` at building pos + Z **10**,
 //!   player color RGB + alpha **230** (presentation state, not full InGameUI draw).
@@ -318,6 +318,11 @@ pub struct HostOilDerrickRegistry {
     /// Last non-neutral owner player id. C++ becomingTeamMember / awardInitialCaptureBonus
     /// always re-arms depositOnFrame on recapture even when the $1000 bonus is spent.
     last_non_neutral_owner: BTreeMap<ObjectId, u32>,
+    // C++ m_initialized && m_awardInitialCaptureBonus. An early capture
+    // resets the timer without ever entering this set. Older saves have
+    // only the spent set, which remains authoritative.
+    #[serde(default)]
+    capture_bonus_armed: BTreeSet<ObjectId>,
 }
 
 impl HostOilDerrickRegistry {
@@ -334,6 +339,11 @@ impl HostOilDerrickRegistry {
             || self.capture_bonus_awarded.contains(&ObjectId(0))
         {
             return Err("invalid oil-derrick object id");
+        }
+        if self.capture_bonus_armed.iter().any(|id| {
+            !self.next_deposit_frame.contains_key(id) || self.capture_bonus_awarded.contains(id)
+        }) {
+            return Err("invalid oil-derrick capture eligibility");
         }
         Ok(())
     }
@@ -416,6 +426,11 @@ impl HostOilDerrickRegistry {
         if current_frame < next {
             return 0;
         }
+        // AutoDepositUpdate.cpp:126-141 initializes even a neutral or
+        // unfinished structure before testing whether it can pay income.
+        if !self.capture_bonus_awarded.contains(&derrick_id) {
+            self.capture_bonus_armed.insert(derrick_id);
+        }
         self.next_deposit_frame.insert(
             derrick_id,
             current_frame.saturating_add(deposit_interval_frames),
@@ -451,7 +466,7 @@ impl HostOilDerrickRegistry {
         self.geometry_scatter_applications = self.geometry_scatter_applications.saturating_add(1);
     }
 
-    /// Award InitialCaptureBonus once when derrick first becomes non-neutral.
+    /// Award InitialCaptureBonus on the first eligible non-neutral gain.
     /// Returns bonus amount awarded (0 if already awarded / not eligible).
     ///
     /// Residual of Player::gainObject → AutoDepositUpdate::awardInitialCaptureBonus.
@@ -459,20 +474,16 @@ impl HostOilDerrickRegistry {
     /// re-armed separately via `note_non_neutral_gain` (C++ always resets
     /// `m_depositOnFrame` before the bonus early-out).
     pub fn try_capture_bonus(&mut self, derrick_id: ObjectId, amount: u32) -> u32 {
-        if amount == 0 {
+        if amount == 0 || !self.capture_bonus_armed.remove(&derrick_id) {
             return 0;
         }
-        if self.capture_bonus_awarded.contains(&derrick_id) {
-            return 0;
-        }
-        // First time this instance is non-neutral controlled.
         self.capture_bonus_awarded.insert(derrick_id);
         self.capture_bonuses = self.capture_bonuses.saturating_add(1);
         self.capture_bonus_cash_total = self.capture_bonus_cash_total.saturating_add(amount);
         amount
     }
 
-    /// C++ `m_awardInitialCaptureBonus` after first non-neutral gain.
+    /// Whether a non-neutral gain has already spent the bonus.
     pub fn has_capture_bonus_awarded(&self, derrick_id: ObjectId) -> bool {
         self.capture_bonus_awarded.contains(&derrick_id)
     }
@@ -509,7 +520,23 @@ impl HostOilDerrickRegistry {
     pub fn forget(&mut self, derrick_id: ObjectId) {
         self.next_deposit_frame.remove(&derrick_id);
         self.capture_bonus_awarded.remove(&derrick_id);
+        self.capture_bonus_armed.remove(&derrick_id);
         self.last_non_neutral_owner.remove(&derrick_id);
+    }
+
+    pub(in crate::game_logic) fn write_crc(&self, crc: &mut game_engine::common::crc::WordCrc) {
+        if self.next_deposit_frame.is_empty() {
+            return;
+        }
+        crc.write_ascii("MARKER:OilDerricks");
+        crc.write_u32(self.next_deposit_frame.len() as u32);
+        for (&id, &next) in &self.next_deposit_frame {
+            crc.write_u32(id.0);
+            crc.write_u32(next);
+            crc.write_bool(self.capture_bonus_armed.contains(&id));
+            crc.write_bool(self.capture_bonus_awarded.contains(&id));
+            crc.write_u32(self.last_non_neutral_owner.get(&id).copied().unwrap_or(u32::MAX));
+        }
     }
 
     /// Snapshot of currently tracked derrick object ids (for stale cleanup).
@@ -603,10 +630,16 @@ mod tests {
     fn capture_bonus_once_per_instance() {
         let mut reg = HostOilDerrickRegistry::new();
         let id = ObjectId(7);
+        assert_eq!(reg.try_capture_bonus(id, OIL_DERRICK_INITIAL_CAPTURE_BONUS), 0);
+        reg.ensure_scheduled(id, 0, 360);
+        assert_eq!(reg.try_deposit(id, 359, 360, 0, 0), 0);
+        assert_eq!(reg.try_capture_bonus(id, OIL_DERRICK_INITIAL_CAPTURE_BONUS), 0);
+        assert_eq!(reg.try_deposit(id, 360, 360, 0, 0), 0);
         assert_eq!(
             reg.try_capture_bonus(id, OIL_DERRICK_INITIAL_CAPTURE_BONUS),
             1000
         );
+        reg.try_deposit(id, 720, 360, 0, 0);
         assert_eq!(
             reg.try_capture_bonus(id, OIL_DERRICK_INITIAL_CAPTURE_BONUS),
             0,

@@ -136,56 +136,22 @@ impl RadarPresentation {
     pub fn shroud_revision(&self) -> u64 {
         self.shroud_revision
     }
-    fn terrain_height_for_cell(&self, x: i32, y: i32) -> f32 {
-        if self.terrain_samples.len() == (RADAR_CELL_WIDTH * RADAR_CELL_HEIGHT) as usize {
-            let ux = x.clamp(0, (RADAR_CELL_WIDTH - 1) as i32) as u32;
-            let uy = y.clamp(0, (RADAR_CELL_HEIGHT - 1) as i32) as u32;
-            let idx = (uy * RADAR_CELL_WIDTH + ux) as usize;
-            return self.terrain_samples[idx].height;
+
+    pub fn projection(&self) -> RadarProjection<'_> {
+        RadarProjection {
+            map_extent: self.map_extent,
+            x_sample: self.x_sample,
+            y_sample: self.y_sample,
+            terrain_average_z: self.terrain_average_z,
+            terrain_samples: &self.terrain_samples,
+            local_object_list: &self.local_object_list,
         }
-        self.terrain_average_z
     }
-    fn world_to_radar_unclamped(&self, world: &Coord3D) -> Option<ICoord2D> {
-        if self.x_sample <= f32::EPSILON || self.y_sample <= f32::EPSILON {
-            return None;
-        }
 
-        Some(ICoord2D {
-            x: ((world.x - self.map_extent.lo.x) / self.x_sample) as i32,
-            y: ((world.y - self.map_extent.lo.y) / self.y_sample) as i32,
-        })
-    }
-    pub fn radar_to_world(&self, radar: &ICoord2D) -> Option<Coord3D> {
-        let x = radar.x.clamp(0, (RADAR_CELL_WIDTH - 1) as i32);
-        let y = radar.y.clamp(0, (RADAR_CELL_HEIGHT - 1) as i32);
-
-        Some(Coord3D {
-            x: self.map_extent.lo.x + x as f32 * self.x_sample,
-            y: self.map_extent.lo.y + y as f32 * self.y_sample,
-            z: self.terrain_height_for_cell(x, y),
-        })
-    }
-    pub fn world_to_radar(&self, world: &Coord3D) -> Option<ICoord2D> {
-        if self.x_sample <= f32::EPSILON || self.y_sample <= f32::EPSILON {
-            return None;
-        }
-
-        let mut x = ((world.x - self.map_extent.lo.x) / self.x_sample) as i32;
-        let mut y = ((world.y - self.map_extent.lo.y) / self.y_sample) as i32;
-
-        // Clamp to radar bounds
-        x = x.clamp(0, (RADAR_CELL_WIDTH - 1) as i32);
-        y = y.clamp(0, (RADAR_CELL_HEIGHT - 1) as i32);
-
-        Some(ICoord2D { x, y })
-    }
     pub fn build_hero_reticle_object_ids(&self) -> Vec<u32> {
-        self.local_object_list
-            .iter()
-            .filter(|obj| obj.is_hero && !obj.is_temporarily_hidden())
-            .map(|obj| obj.object_id)
-            .collect()
+        self.projection().build_hero_reticle_object_ids()
     }
+
     pub fn build_hero_reticle_rects_for_objects(
         &self,
         object_ids: &[u32],
@@ -196,27 +162,11 @@ impl RadarPresentation {
         icon_width: i32,
         icon_height: i32,
     ) -> Vec<RadarHeroReticleRect> {
-        object_ids
-            .iter()
-            .filter_map(|object_id| {
-                self.local_object_list
-                    .iter()
-                    .find(|obj| obj.object_id == *object_id)
-            })
-            .filter_map(|obj| {
-                let radar_point = self.world_to_radar(&obj.world_pos)?;
-                let offset_screen = radar_to_pixel(&radar_point, pixel_x, pixel_y, width, height);
-                let x1 = offset_screen.x - (icon_width / 2) + 1;
-                let y1 = offset_screen.y - (icon_height / 2);
-                Some(RadarHeroReticleRect {
-                    x1,
-                    y1,
-                    x2: x1 + icon_width,
-                    y2: y1 + icon_height,
-                })
-            })
-            .collect()
+        self.projection().build_hero_reticle_rects_for_objects(
+            object_ids, pixel_x, pixel_y, width, height, icon_width, icon_height,
+        )
     }
+
     pub fn build_view_box_lines(
         &self,
         origin_world: Coord3D,
@@ -230,69 +180,18 @@ impl RadarPresentation {
         clip_width: i32,
         clip_height: i32,
     ) -> Vec<RadarViewBoxLine> {
-        let Some(ul_radar) = self.world_to_radar_unclamped(&origin_world) else {
-            return Vec::new();
-        };
+        self.projection().build_view_box_lines(
+            origin_world, corner_world, pixel_x, pixel_y, width, height,
+            clip_x, clip_y, clip_width, clip_height,
+        )
+    }
 
-        let mut corners = [ICoord2D::new(0, 0); 4];
-        for (index, world) in corner_world.iter().enumerate() {
-            let Some(radar) = self.world_to_radar_unclamped(world) else {
-                return Vec::new();
-            };
-            corners[index] = radar;
-        }
+    pub fn radar_to_world(&self, radar: &ICoord2D) -> Option<Coord3D> {
+        self.projection().radar_to_world(radar)
+    }
 
-        let mut view_box_offsets = [ICoord2D::new(0, 0); 4];
-        for index in 1..4 {
-            view_box_offsets[index] = ICoord2D::new(
-                corners[index].x - corners[index - 1].x,
-                corners[index].y - corners[index - 1].y,
-            );
-        }
-
-        let top_color = radar_view_box_top_color();
-        let bottom_color = radar_view_box_bottom_color();
-        let mut lines = Vec::with_capacity(4);
-        let mut start = radar_to_pixel(&ul_radar, pixel_x, pixel_y, width, height);
-        let mut radar = ICoord2D::new(
-            ul_radar.x + view_box_offsets[1].x,
-            ul_radar.y + view_box_offsets[1].y,
-        );
-        let mut end = radar_to_pixel(&radar, pixel_x, pixel_y, width, height);
-
-        let mut push_line =
-            |start: ICoord2D, end: ICoord2D, start_color: RGBAColorInt, end_color: RGBAColorInt| {
-                if let Some((start, end)) =
-                    clip_line_to_rect(start, end, clip_x, clip_y, clip_width, clip_height)
-                {
-                    lines.push(RadarViewBoxLine {
-                        start,
-                        end,
-                        start_color,
-                        end_color,
-                    });
-                }
-            };
-
-        push_line(start, end, top_color, top_color);
-
-        start = end;
-        radar.x += view_box_offsets[2].x;
-        radar.y += view_box_offsets[2].y;
-        end = radar_to_pixel(&radar, pixel_x, pixel_y, width, height);
-        push_line(start, end, top_color, bottom_color);
-
-        start = end;
-        radar.x += view_box_offsets[3].x;
-        radar.y += view_box_offsets[3].y;
-        end = radar_to_pixel(&radar, pixel_x, pixel_y, width, height);
-        push_line(start, end, bottom_color, bottom_color);
-
-        start = end;
-        end = radar_to_pixel(&ul_radar, pixel_x, pixel_y, width, height);
-        push_line(start, end, bottom_color, top_color);
-
-        lines
+    pub fn world_to_radar(&self, world: &Coord3D) -> Option<ICoord2D> {
+        self.projection().world_to_radar(world)
     }
 }
 

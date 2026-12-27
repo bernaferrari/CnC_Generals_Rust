@@ -465,7 +465,7 @@ fn occupied_observer_random_color_survives_save_and_actual_rep_header_admission(
             };
             let mut recorder = Recorder::new_owned(inputs.clone());
             recorder.set_recording_lobby(recorded, local);
-            recorder.set_recording_seed(47);
+            recorder.set_recording_match(47, false);
             recorder.start_recording(1, 2, 0, 30).unwrap();
             let filename = format!(
                 "{}{}",

@@ -1,5 +1,5 @@
 {
-  "input_digest": "1ac8c366b99927aa576b45fc27f51a34413d2e97c53d2440e1574f344ce928ce",
+  "input_digest": "085c790a280b5b2b0dba4f3f0f782b8a7f42530bf7dd55d7fc697a486d7444a7",
   "metric_contract": {
     "behavior_requires_explicit_evidence": true,
     "candidate_mapping_is_reviewed": false,
@@ -12,16 +12,16 @@
     "all_inventory_entries": 2961,
     "behavior_evidence": {
       "by_confidence": {
-        "exact": 1,
+        "exact": 4,
         "tolerance": 0
       },
       "by_evidence_scope": {
-        "original_cpp": 1
+        "original_cpp": 4
       },
       "by_provenance_scope": {
         "game_engine": {
           "units_with_records": 5,
-          "verified_units": 1
+          "verified_units": 4
         },
         "game_engine_device": {
           "units_with_records": 2,
@@ -40,13 +40,13 @@
           "verified_units": 0
         }
       },
-      "informational_records": 0,
-      "rejected_records": 22,
+      "informational_records": 6,
+      "rejected_records": 0,
       "units_with_records": 7,
       "unmatched_units": [],
-      "verified_units": 1
+      "verified_units": 4
     },
-    "behavior_verified": 1,
+    "behavior_verified": 4,
     "blockers_by_kind": {
       "duplicate_implementation_destination": 281,
       "missing_mapping": 856,
@@ -61,7 +61,7 @@
     "by_scope": {
       "game_engine": {
         "behavior_evidence_units": 5,
-        "behavior_verified": 1,
+        "behavior_verified": 4,
         "deferred_network": 47,
         "reachable_implementation_candidates": 362,
         "required": 539,

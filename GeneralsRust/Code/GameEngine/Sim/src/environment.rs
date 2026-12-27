@@ -20,6 +20,21 @@ use generals_game_domain::math::PortableMath as _;
 use crate::material::Material;
 pub mod blast;
 pub mod relief;
+
+/// Inclusive contiguous ranges for partial terrain and surface uploads.
+fn changed_row_ranges(revisions: &[u64], since: u64) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for (row, &rev) in revisions.iter().enumerate() {
+        if rev > since {
+            match out.last_mut() {
+                Some((_, end)) if *end + 1 == row => *end = row,
+                _ => out.push((row, row)),
+            }
+        }
+    }
+    out
+}
+
 pub mod atmosphere;
 pub mod transport;
 pub mod landscape;
@@ -490,16 +505,7 @@ impl EnvironmentField {
 
     /// Rows changed after revision `since`, as inclusive contiguous ranges.
     pub fn changed_cell_rows(&self, since: u64) -> Vec<(usize, usize)> {
-        let mut out: Vec<(usize, usize)> = Vec::new();
-        for (row, &rev) in self.row_revision.iter().enumerate() {
-            if rev > since {
-                match out.last_mut() {
-                    Some((_, end)) if *end + 1 == row => *end = row,
-                    _ => out.push((row, row)),
-                }
-            }
-        }
-        out
+        changed_row_ranges(&self.row_revision, since)
     }
 
     /// Append rows `r0..=r1` as packed RGBA8 words (same byte layout as

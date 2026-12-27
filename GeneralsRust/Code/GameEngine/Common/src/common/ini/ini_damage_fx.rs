@@ -78,12 +78,7 @@ pub const FX_LIST_AT_BONE_POS_MAX_BONE_POINTS: usize = 40;
 pub type FxBonePosQuery =
     fn(object_id: u32, bone_name: &str, start: i32, max_bones: usize) -> Vec<([f32; 3], [f32; 16])>;
 
-#[inline]
-fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+use crate::common::system::critical_section::lock_or_recover;
 
 pub fn fx_bone_pos_runtime() -> Option<FxBonePosQuery> {
     fx_bone_pos_runtime_on(&common_services())

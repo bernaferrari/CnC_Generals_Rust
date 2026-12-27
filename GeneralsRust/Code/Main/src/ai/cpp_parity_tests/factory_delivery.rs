@@ -291,8 +291,10 @@ fn work_order_waits_for_live_factory_output_before_completing() {
     // real idle state. Delivery finishes its work order before its factory
     // exit path finishes; the ready team must wait for that path, not 60s.
     let unit = ai.team_ready_queue[0].work_orders[0].observed_unit_ids[0];
-    let now = logic.get_frame() as f32 / LOGIC_FRAMES_PER_SECOND;
-    ai.check_ready_teams(&mut logic, now);
+    install_ready_roster(&mut logic, 1, ai.team_ready_queue.front_mut().unwrap());
+    logic.ai_manager.ai_players.insert(1, ai);
+    logic.check_owned_ai_ready_teams(1);
+    let ai = &logic.ai_manager.ai_players[&1];
     assert_eq!(
         ai.team_ready_queue.len(),
         1,
@@ -327,7 +329,8 @@ fn work_order_waits_for_live_factory_output_before_completing() {
         now < 60.0,
         "this must exercise idle activation, not forced timeout"
     );
-    ai.check_ready_teams(&mut logic, now);
+    logic.check_owned_ai_ready_teams(1);
+    let ai = &logic.ai_manager.ai_players[&1];
     assert!(
         ai.team_ready_queue.is_empty(),
         "idle ready team activates without waiting 60s"

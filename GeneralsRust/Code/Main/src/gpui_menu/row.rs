@@ -25,6 +25,221 @@ pub(super) struct RowScope<'a> {
 }
 
 impl MenuView {
+    fn render_checkbox(
+        revision: u64,
+        index: usize,
+        event: &MenuAction,
+        text: &str,
+        enabled: bool,
+        checked: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let indicator = div()
+            .size(px(18.))
+            .flex_shrink_0()
+            .rounded(px(2.))
+            .border_1()
+            .border_color(rgba(if checked {
+                super::console::GOLD_EDGE
+            } else if enabled {
+                0x000000ff
+            } else {
+                0x00000080
+            }))
+            .bg(if checked {
+                rgb(0xe6bc76)
+            } else {
+                rgb(0x061017)
+            })
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_xs()
+            .font_weight(FontWeight::BOLD)
+            .text_color(rgb(0x1a1205))
+            .when(enabled && !checked, |socket| {
+                socket.group_hover("console-check", |style| {
+                    style.border_color(rgba(super::console::CYAN_EDGE))
+                })
+            })
+            .children(checked.then_some("✓"));
+        let toggle = div()
+            .id(event.element_id())
+            .role(gpui::accesskit::Role::CheckBox)
+            .aria_label(text.to_owned())
+            .aria_toggled(if checked {
+                gpui::accesskit::Toggled::True
+            } else {
+                gpui::accesskit::Toggled::False
+            })
+            .flex()
+            .items_center()
+            .gap_3()
+            .w_full()
+            .min_h(px(36.))
+            .px_3()
+            .py_2()
+            .rounded(px(2.))
+            .border_1()
+            .border_color(rgba(0x00000000))
+            .child(indicator)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgba(if enabled { 0xc9dde6ff } else { 0x5f7884ff }))
+                    .when(enabled, |label| {
+                        label.group_hover("console-check", |style| {
+                            style.text_color(rgba(super::console::TEXT))
+                        })
+                    })
+                    .child(SharedString::from(text.to_owned())),
+            );
+        if enabled {
+            let event = event.clone();
+            toggle
+                .tab_index(index as isize)
+                .cursor_pointer()
+                .group("console-check")
+                .focus(|style| style.border_color(rgba(super::console::CYAN_EDGE)))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    activate(cx, revision, event.clone(), view.text_edits(cx));
+                }))
+                .into_any_element()
+        } else {
+            toggle.opacity(0.55).into_any_element()
+        }
+    }
+
+    fn file_row_label(
+        &self,
+        scope: &RowScope<'_>,
+        control: &MenuControl,
+        text: &str,
+        selected: bool,
+    ) -> gpui_kit::Div {
+        let RowScope { colors, compact, save_browser, .. } = *scope;
+        let (title, detail, new_save) = match control {
+            MenuControl::ReplayRow { detail, .. } => (text, detail.as_str(), false),
+            MenuControl::SaveRow {
+                detail, new_save, ..
+            } => (text, detail.as_str(), *new_save),
+            _ => {
+                let (title, detail) = text.split_once(" · ").unwrap_or((text, ""));
+                (title, detail, false)
+            }
+        };
+        let replay = self.frame.screen.layout.contains("replay");
+        let clock = self.frame.screen.elapsed_seconds.filter(|_| new_save);
+        div()
+            .flex()
+            .w_full()
+            .min_w(px(0.))
+            .items_center()
+            .gap_3()
+            .child(
+                gpui_kit::component::Icon::default()
+                    .path(if new_save {
+                        "icons/plus.svg"
+                    } else if replay {
+                        "icons/play.svg"
+                    } else {
+                        "icons/save.svg"
+                    })
+                    .size(px(18.))
+                    .text_color(if selected {
+                        rgba(0xffd489ff).into()
+                    } else {
+                        colors.muted_foreground
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .flex_col()
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .when(new_save, |label| label.text_color(rgb(0xffda94)))
+                            .child(SharedString::from(title.to_owned())),
+                    )
+                    .children(
+                        (!detail.is_empty() && (new_save || replay || compact)).then(|| {
+                            div()
+                                .truncate()
+                                .text_xs()
+                                .text_color(colors.muted_foreground)
+                                .child(SharedString::from(detail.to_owned()))
+                        }),
+                    ),
+            )
+            .children(
+                matches!(control, MenuControl::ReplayRow { mismatch: true, .. }).then(|| {
+                    div()
+                        .flex_shrink_0()
+                        .rounded_sm()
+                        .px_2()
+                        .py_1()
+                        .text_xs()
+                        .bg(rgba(0xffbd5820))
+                        .text_color(rgb(0xffd58e))
+                        .child("Version mismatch")
+                }),
+            )
+            .children(clock.map(|seconds| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_sm()
+                    .text_color(rgb(0xffda94))
+                    .child(
+                        gpui_kit::component::Icon::default()
+                            .path("icons/clock.svg")
+                            .size(px(15.)),
+                    )
+                    .child(SharedString::from(match_clock(seconds)))
+            }))
+            .children((save_browser && !new_save && !compact).then(|| {
+                div()
+                    .text_sm()
+                    .text_color(colors.muted_foreground)
+                    .child(SharedString::from(detail.to_owned()))
+            }))
+            .child(
+                div()
+                    .w(px(16.))
+                    .flex_shrink_0()
+                    .children((selected).then(|| {
+                        gpui_kit::component::Icon::default()
+                            .path("icons/check.svg")
+                            .size(px(16.))
+                    })),
+            )
+    }
+
+    fn action_aria_label(control: &MenuControl, text: &str) -> String {
+        let (detail, mismatch) = match control {
+            MenuControl::ReplayRow { detail, mismatch, .. } => (detail, *mismatch),
+            MenuControl::SaveRow { detail, .. } => (detail, false),
+            _ => return text.to_owned(),
+        };
+        let mut label = text.to_owned();
+        if !detail.is_empty() {
+            label.push_str(", ");
+            label.push_str(detail);
+        }
+        if mismatch {
+            label.push_str(", Version mismatch");
+        }
+        label
+    }
+
     // GPUI sends Enter and Space through on_click on key release. A second
     // activation on key down would submit twice or toggle a checkbox back.
     pub(super) fn render_row(
@@ -273,107 +488,28 @@ impl MenuView {
                 checkbox,
             } => (action, alternate, text, enabled, selected, *checkbox),
         };
-        let event = event.clone();
         if checkbox {
-            let checked = *selected == Some(true);
-            // A console switch: a sunken black socket that lights gold with
-            // a dark check when on.
-            let indicator = div()
-                .size(px(18.))
-                .flex_shrink_0()
-                .rounded(px(2.))
-                .border_1()
-                .border_color(rgba(if checked {
-                    super::console::GOLD_EDGE
-                } else if *enabled {
-                    0x000000ff
-                } else {
-                    0x00000080
-                }))
-                .bg(if checked {
-                    rgb(0xe6bc76)
-                } else {
-                    rgb(0x061017)
-                })
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_xs()
-                .font_weight(FontWeight::BOLD)
-                .text_color(rgb(0x1a1205))
-                .when(*enabled && !checked, |socket| {
-                    socket.group_hover("console-check", |style| {
-                        style.border_color(rgba(super::console::CYAN_EDGE))
-                    })
-                })
-                .children(checked.then_some("✓"));
-            let toggle = div()
-                .id(event.element_id())
-                .role(gpui::accesskit::Role::CheckBox)
-                .aria_label(text.clone())
-                .aria_toggled(if checked {
-                    gpui::accesskit::Toggled::True
-                } else {
-                    gpui::accesskit::Toggled::False
-                })
-                .flex()
-                .items_center()
-                .gap_3()
-                .w_full()
-                .min_h(px(36.))
-                .px_3()
-                .py_2()
-                .rounded(px(2.))
-                .border_1()
-                .border_color(rgba(0x00000000))
-                .child(indicator)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgba(if *enabled { 0xc9dde6ff } else { 0x5f7884ff }))
-                        .when(*enabled, |label| {
-                            label.group_hover("console-check", |style| {
-                                style.text_color(rgba(super::console::TEXT))
-                            })
-                        })
-                        .child(SharedString::from(text.clone())),
-                );
-            return if *enabled {
-                toggle
-                    .tab_index(index as isize)
-                    .cursor_pointer()
-                    .group("console-check")
-                    .focus(|style| style.border_color(rgba(super::console::CYAN_EDGE)))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        activate(cx, revision, event.clone(), view.text_edits(cx));
-                    }))
-                    .into_any_element()
-            } else {
-                toggle.opacity(0.55).into_any_element()
-            };
+            return Self::render_checkbox(
+                revision, index, event, text, *enabled, *selected == Some(true), cx,
+            );
         }
 
         let list_row = matches!(event, MenuAction::Select { .. });
         let radio_button = !list_row && selected.is_some();
-        let map_filter = matches!(&event, MenuAction::Press(name)
+        let map_filter = matches!(event, MenuAction::Press(name)
             if name.ends_with("SkirmishMapSelectMenu.wnd:RadioButtonSystemMaps")
             || name.ends_with("SkirmishMapSelectMenu.wnd:RadioButtonUserMaps")
             || name.ends_with("SkirmishMapSelectMenu.wnd:RadioButtonFavoriteMaps")
             || name.ends_with("SkirmishMapSelectMenu.wnd:RadioButtonRecentMaps"));
-        let button_short_name = match &event {
+        let button_short_name = match event {
             MenuAction::Press(name) => name.rsplit(':').next().unwrap_or(name.as_str()),
             _ => "",
         };
         let report_button = score.is_some() && !self.classic;
-        let command;
         let text = if report_button && matches!(button_short_name, "ButtonContinue" | "ButtonOk") {
-            command = score::action_label(text).to_owned();
-            &command
+            score::action_label(text)
         } else {
-            text
+            text.as_str()
         };
         let confirm_destructive = destructive_dialog
             && matches!(button_short_name, "ButtonYes" | "ButtonOk" | "ButtonOK");
@@ -416,7 +552,7 @@ impl MenuView {
                     | "ButtonDeleteConfirm"
                     | "ButtonOverwriteConfirm"
             );
-        let skirmish_action = matches!(&event, MenuAction::Press(name)
+        let skirmish_action = matches!(event, MenuAction::Press(name)
         if matches!(name.as_str(),
             "SkirmishGameOptionsMenu.wnd:ButtonStart"
             | "SkirmishGameOptionsMenu.wnd:ButtonBack"
@@ -426,7 +562,7 @@ impl MenuView {
         ));
         // Sidebar keys beside the skirmish map share the console glass.
         let console_key = !self.classic
-            && matches!(&event, MenuAction::Press(name)
+            && matches!(event, MenuAction::Press(name)
             if matches!(name.as_str(),
                 "SkirmishGameOptionsMenu.wnd:ButtonSelectMap"
             ));
@@ -444,7 +580,7 @@ impl MenuView {
                     )));
         // Clearing the career record is rare: a small text link, not a key.
         let reset_link = !self.classic
-            && matches!(&event, MenuAction::Press(name)
+            && matches!(event, MenuAction::Press(name)
             if name == "SkirmishGameOptionsMenu.wnd:ButtonReset");
         let button_art =
             (self.classic && selected.is_none() && matches!(event, MenuAction::Press(_)))
@@ -480,7 +616,7 @@ impl MenuView {
                         .path("icons/save.svg")
                         .size(px(16.)),
                 )
-                .child(SharedString::from(text.clone()))
+                .child(SharedString::from(text.to_owned()))
         } else if shell_command {
             shell_style::command_label(
                 button_short_name,
@@ -494,106 +630,7 @@ impl MenuView {
                     .map(PathBuf::as_path),
             )
         } else if (file_browser && list_row) || matches!(control, MenuControl::ReplayRow { .. }) {
-            let (title, detail, new_save) = match control {
-                MenuControl::ReplayRow { detail, .. } => (text.as_str(), detail.as_str(), false),
-                MenuControl::SaveRow {
-                    detail, new_save, ..
-                } => (text.as_str(), detail.as_str(), *new_save),
-                _ => {
-                    let (title, detail) = text.split_once(" · ").unwrap_or((text.as_str(), ""));
-                    (title, detail, false)
-                }
-            };
-            let replay = self.frame.screen.layout.contains("replay");
-            let clock = self.frame.screen.elapsed_seconds.filter(|_| new_save);
-            div()
-                .flex()
-                .w_full()
-                .min_w(px(0.))
-                .items_center()
-                .gap_3()
-                .child(
-                    gpui_kit::component::Icon::default()
-                        .path(if new_save {
-                            "icons/plus.svg"
-                        } else if replay {
-                            "icons/play.svg"
-                        } else {
-                            "icons/save.svg"
-                        })
-                        .size(px(18.))
-                        .text_color(if *selected == Some(true) {
-                            rgba(0xffd489ff).into()
-                        } else {
-                            colors.muted_foreground
-                        }),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .flex_col()
-                        .child(
-                            div()
-                                .truncate()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .when(new_save, |label| label.text_color(rgb(0xffda94)))
-                                .child(SharedString::from(title.to_owned())),
-                        )
-                        .children(
-                            (!detail.is_empty() && (new_save || replay || compact)).then(|| {
-                                div()
-                                    .truncate()
-                                    .text_xs()
-                                    .text_color(colors.muted_foreground)
-                                    .child(SharedString::from(detail.to_owned()))
-                            }),
-                        ),
-                )
-                .children(
-                    matches!(control, MenuControl::ReplayRow { mismatch: true, .. }).then(|| {
-                        div()
-                            .flex_shrink_0()
-                            .rounded_sm()
-                            .px_2()
-                            .py_1()
-                            .text_xs()
-                            .bg(rgba(0xffbd5820))
-                            .text_color(rgb(0xffd58e))
-                            .child("Version mismatch")
-                    }),
-                )
-                .children(clock.map(|seconds| {
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .text_sm()
-                        .text_color(rgb(0xffda94))
-                        .child(
-                            gpui_kit::component::Icon::default()
-                                .path("icons/clock.svg")
-                                .size(px(15.)),
-                        )
-                        .child(SharedString::from(match_clock(seconds)))
-                }))
-                .children((save_browser && !new_save && !compact).then(|| {
-                    div()
-                        .text_sm()
-                        .text_color(colors.muted_foreground)
-                        .child(SharedString::from(detail.to_owned()))
-                }))
-                .child(
-                    div()
-                        .w(px(16.))
-                        .flex_shrink_0()
-                        .children((*selected == Some(true)).then(|| {
-                            gpui_kit::component::Icon::default()
-                                .path("icons/check.svg")
-                                .size(px(16.))
-                        })),
-                )
+            self.file_row_label(scope, control, text, *selected == Some(true))
         } else if back {
             div()
                 .flex()
@@ -605,7 +642,7 @@ impl MenuView {
                         .path("icons/arrow-left.svg")
                         .size(px(18.)),
                 )
-                .child(SharedString::from(text.clone()))
+                .child(SharedString::from(text.to_owned()))
         } else if radio_button && !map_filter {
             let is_on = *selected == Some(true);
             div()
@@ -626,14 +663,14 @@ impl MenuView {
                             is_on.then(|| div().size(px(6.)).rounded_full().bg(colors.primary)),
                         ),
                 )
-                .child(SharedString::from(text.clone()))
+                .child(SharedString::from(text.to_owned()))
         } else {
             div()
                 .relative()
                 .when(!list_row && !map_filter, |d| {
                     d.font_weight(FontWeight::SEMIBOLD)
                 })
-                .child(SharedString::from(text.clone()))
+                .child(SharedString::from(text.to_owned()))
         };
 
         let action = div()
@@ -645,24 +682,7 @@ impl MenuView {
             } else {
                 gpui::accesskit::Role::Button
             })
-            .aria_label(match control {
-                MenuControl::ReplayRow {
-                    detail, mismatch, ..
-                } => {
-                    let mut label = text.clone();
-                    if !detail.is_empty() {
-                        label.push_str(&format!(", {detail}"));
-                    }
-                    if *mismatch {
-                        label.push_str(", Version mismatch");
-                    }
-                    label
-                }
-                MenuControl::SaveRow { detail, .. } if !detail.is_empty() => {
-                    format!("{text}, {detail}")
-                }
-                _ => text.clone(),
-            })
+            .aria_label(Self::action_aria_label(control, text))
             .when_some(*selected, |item, active| item.aria_selected(active))
             .flex()
             .items_center()
@@ -922,6 +942,7 @@ impl MenuView {
             .child(label_content);
 
         if *enabled {
+            let event = event.clone();
             let alternate = alternate.clone();
             let replay_row =
                 replay_scroll.is_some() && matches!(control, MenuControl::ReplayRow { .. });

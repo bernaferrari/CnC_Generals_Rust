@@ -20,7 +20,7 @@ pub(crate) const ROUND_TICKS: u32 = 40;
 const MOST: usize = 400;
 
 /// One round fired, in world space with Y up.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Round {
     pub from: Vec3,
     pub to: Vec3,
@@ -32,11 +32,17 @@ pub(crate) struct Round {
     pub struck: Option<Material>,
 }
 
+/// Signed distance between nearby combat frames, including across frame zero.
+/// All effect lifetimes and scheduled bursts are shorter than half a counter.
+pub(super) fn tick_age(now: u32, tick: u32) -> i32 {
+    now.wrapping_sub(tick) as i32
+}
+
 impl Round {
     /// Rotary bursts include a few shots scheduled just beyond this tick.
     /// A signed relative age keeps those shots pending across frame wrap.
     pub(crate) fn age_ticks(&self, now: u32) -> i32 {
-        now.wrapping_sub(self.tick) as i32
+        tick_age(now, self.tick)
     }
 
     pub(crate) fn pending_or_visible(&self, now: u32) -> bool {
@@ -46,7 +52,7 @@ impl Round {
 
 /// Energy released at one point: propellant at a muzzle or a warhead going off.
 /// The renderer sizes the smoke, fire and dust from it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Charge {
     pub at: Vec3,
     pub tick: u32,
@@ -55,7 +61,7 @@ pub(crate) struct Charge {
     pub kind: ChargeKind,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum ChargeKind {
     Gun,
     Rocket,
@@ -195,7 +201,7 @@ impl Object {
 }
 
 /// A building that was brought down.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Fall {
     pub id: ObjectId,
     pub at: Vec3,
@@ -207,7 +213,7 @@ pub(crate) struct Fall {
 }
 
 /// A hit that cost a standing building health: the point, and what is left.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Knock {
     pub id: ObjectId,
     pub at: Vec3,

@@ -1,5 +1,6 @@
 //! PopupSaveLoad.cpp callback port.
 
+use game_engine::System::SaveGame::normalize_default_save_description_from_map_name;
 use crate::game_text::GameText;
 
 use crate::gui::control_bar::HostControlBarInputProvenance;
@@ -252,21 +253,6 @@ fn load_controls(state: &mut SaveLoadMenuState, layout: &WindowLayout, prefix: &
     state.delete_confirm = control("DeleteConfirmParent");
     state.edit_desc = control("EntryDesc");
     state.listbox_games_window = control("ListboxGames");
-}
-
-fn normalize_default_save_description_from_map_name(mut default_desc: String) -> String {
-    if let Some(pos) = default_desc.rfind('\\') {
-        default_desc = default_desc[pos + 1..].to_string();
-    }
-
-    let char_len = default_desc.chars().count();
-    if char_len >= 4 && default_desc.chars().nth(char_len - 4) == Some('.') {
-        for _ in 0..4 {
-            let _ = default_desc.pop();
-        }
-    }
-
-    default_desc
 }
 
 // PopupSaveLoad.cpp::setEditDescription uses the current campaign's

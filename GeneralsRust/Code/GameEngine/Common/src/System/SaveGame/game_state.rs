@@ -114,6 +114,18 @@ pub fn format_save_list_date_time(time: std::time::SystemTime) -> (String, Strin
     (time, date)
 }
 
+/// PopupSaveLoad.cpp:438–452 strips the last backslash prefix and a
+/// three-character extension. Forward slashes remain part of the label.
+pub fn normalize_default_save_description_from_map_name(mut name: String) -> String {
+    if let Some(separator) = name.rfind('\\') {
+        name.drain(..=separator);
+    }
+    if let Some((dot, '.')) = name.char_indices().rev().nth(3) {
+        name.truncate(dot);
+    }
+    name
+}
+
 /// C++ `UnicodeString::format(TheGameText->fetch("GUI:MissionSave"), label, n)`.
 pub fn format_mission_save_description(
     format: &str,

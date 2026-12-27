@@ -361,7 +361,7 @@ pub struct CarryoverUnit {
 
 impl CampaignManager {
     pub fn new() -> Self {
-        Self::with_campaign_directory(SaveLoadManager::default_save_directory().join("Campaign"))
+        Self::with_campaign_directory(crate::subsystem_manager::resolve_save_directory().join("Campaign"))
     }
 
     pub fn with_campaign_directory(campaign_dir: std::path::PathBuf) -> Self {

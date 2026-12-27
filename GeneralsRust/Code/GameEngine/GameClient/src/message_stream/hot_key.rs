@@ -55,14 +55,9 @@ impl GameMessageTranslator for HotKeyTranslator {
         client_ui: &mut dyn std::any::Any,
         drawable_owner: Option<&mut dyn std::any::Any>,
     ) -> GameMessageDisposition {
-        let ui = &mut crate::message_stream::ReceivingUi::new_with_owner(
-            client_ui,
-            drawable_owner,
-            pick_view,
-            client.logic_frame,
-            client.frame,
-        )
-        .with_emitter(emitted);
+        let ui = &mut crate::message_stream::ReceivingUi::for_translation(
+            client, client_ui, drawable_owner, pick_view, emitted,
+        );
 
         let GameMessageType::RawKeyUp(key_code) = msg.get_type() else {
             return GameMessageDisposition::KeepMessage;

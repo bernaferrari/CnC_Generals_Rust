@@ -35,22 +35,9 @@ impl ControlBar {
             source,
             special_power_id,
             weapon_slot,
-            Self::command_needs_target(button.options),
+            CommandOption::needs_target(button.options),
         );
         super::publish_host_control_bar_request(input_provenance, request, ui)
-    }
-
-    fn command_needs_target(options: u32) -> bool {
-        let mut mask = CommandOption::NeedTargetEnemyObject as u32
-            | CommandOption::NeedTargetNeutralObject as u32
-            | CommandOption::NeedTargetAllyObject as u32
-            | CommandOption::NeedTargetPos as u32
-            | CommandOption::ContextmodeCommand as u32;
-        #[cfg(feature = "allow_surrender")]
-        {
-            mask |= CommandOption::NeedTargetPrisoner as u32;
-        }
-        options & mask != 0
     }
 
     fn enter_targeting_mode(

@@ -6,7 +6,6 @@
 //!
 //! Original C++ Author: Kris Morness, May 2002
 
-use crate::upgrade::modules::upgrade_mux::UpgradeMuxRuntime;
 use super::super::UpgradeMask;
 use super::upgrade_mux::{UpgradeModuleInterface, UpgradeMux};
 use crate::common::*;
@@ -41,7 +40,7 @@ impl StealthUpgrade {
 
     /// Apply the stealth upgrade
     /// Matches C++ StealthUpgrade::upgradeImplementation (lines 27-42)
-    fn upgrade_implementation(&mut self, object: &mut Object) {
+    fn upgrade_implementation(object: &mut Object) {
         // The logic that does the stealthupdate will notice this and start stealthing
         // Matches C++ StealthUpgrade.cpp line 31: me->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_CAN_STEALTH ) );
         object.set_status(
@@ -67,16 +66,10 @@ impl UpgradeModuleInterface for StealthUpgrade {
     }
 
     fn attempt_upgrade(&mut self, key_mask: UpgradeMask, object: &mut Object) -> bool {
-        if self.mux.would_upgrade(key_mask) {
-            let data = self.mux.data_snapshot();
-            data.perform_upgrade_fx(object);
-            data.process_upgrade_removal(object);
-            self.upgrade_implementation(object);
-            self.mux.set_upgrade_executed(true);
-            true
-        } else {
-            false
-        }
+        self.mux
+            .attempt_upgrade_with(key_mask, object, |_, object| {
+                Self::upgrade_implementation(object);
+            })
     }
 
     fn would_upgrade(&self, key_mask: UpgradeMask) -> bool {
@@ -93,7 +86,7 @@ impl UpgradeModuleInterface for StealthUpgrade {
 
     fn force_refresh_upgrade(&mut self, object: &mut Object) {
         if self.is_already_upgraded() {
-            self.upgrade_implementation(object);
+            Self::upgrade_implementation(object);
         }
     }
 }

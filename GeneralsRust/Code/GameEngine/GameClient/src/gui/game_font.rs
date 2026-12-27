@@ -9,17 +9,11 @@
 // Rust already has the full implementation in gui/font.rs (FontLibrary, GameFont, FontDesc,
 // FontMetrics, FontData trait, DefaultFontData). This file provides C++-style compat wrappers.
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 
 use super::font::{FontDesc, FontMetrics, GameFont, get_font_library};
 
-#[inline]
-fn lock_or_recover<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
-    match lock.lock() {
-        Ok(guard) => guard,
-        Err(poisoned) => poisoned.into_inner(),
-    }
-}
+use game_engine::common::system::critical_section::lock_or_recover;
 
 // ---------------------------------------------------------------------------
 // FontLibrary global singleton accessor  (C++: TheFontLibrary)

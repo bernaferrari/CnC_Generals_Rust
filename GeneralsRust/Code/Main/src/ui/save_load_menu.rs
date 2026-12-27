@@ -8,10 +8,7 @@ use super::{
     layout, utils,
 };
 use crate::localization;
-use crate::save_load::{
-    SaveFileType, SaveLoadManager, get_save_load_manager, init_save_load_system,
-};
-use log::info;
+use crate::save_load::{SaveFileManager, SaveFileType};
 use game_engine::System::SaveGame::format_save_list_date_time;
 use std::time::SystemTime;
 
@@ -52,6 +49,7 @@ pub struct SaveLoadMenu {
     game_text: Option<std::sync::Arc<dyn super::GameTextLookup>>,
     /// Current mode (save or load)
     mode: SaveLoadMode,
+    save_directory: Option<std::path::PathBuf>,
     /// List of available save games
     save_files: Vec<SaveGameEntry>,
     /// Currently selected entry
@@ -91,6 +89,7 @@ impl SaveLoadMenu {
         Self {
             game_text: None,
             mode,
+            save_directory: None,
             save_files: Vec::new(),
             selected_entry: None,
             save_name_input: String::new(),
@@ -466,7 +465,10 @@ impl SaveLoadMenu {
         else {
             return;
         };
-        self.remove_save_file(&filename);
+        if let Err(err) = self.files().delete_save(&filename) {
+            log::warn!("Failed to delete save {filename}: {err}");
+            return;
+        }
         self.scan_save_files();
         if self.save_files.is_empty() {
             self.selected_entry = None;
@@ -480,22 +482,15 @@ impl SaveLoadMenu {
         }
     }
 
-    fn remove_save_file(&self, filename: &str) {
-        let remove = |manager: &SaveLoadManager| {
-            let path = manager.get_save_path(filename);
-            if path.exists() {
-                if let Err(err) = std::fs::remove_file(&path) {
-                    info!("Failed to delete save {}: {err}", path.display());
-                }
-            }
-        };
-        if let Some(manager_arc) = get_save_load_manager() {
-            if let Ok(manager) = manager_arc.lock() {
-                remove(&manager);
-                return;
-            }
+    pub(super) fn admit_save_directory(&mut self, directory: &std::path::Path) {
+        self.save_directory = Some(directory.to_owned());
+    }
+
+    fn files(&self) -> SaveFileManager {
+        match &self.save_directory {
+            Some(directory) => SaveFileManager::with_save_directory(directory),
+            None => SaveFileManager::new(),
         }
-        remove(&SaveLoadManager::new());
     }
 
     fn overwrite_target_index(&self) -> Option<usize> {
@@ -623,50 +618,19 @@ impl SaveLoadMenu {
     fn scan_save_files(&mut self) {
         self.save_files.clear();
         self.entry_clicks.clear();
-        let _ = init_save_load_system();
-
-        if let Some(manager_arc) = get_save_load_manager() {
-            if let Ok(mut manager) = manager_arc.lock() {
-                let _ = manager.refresh_save_list();
-                self.add_save_entries_from_manager(&manager);
+        let mut files = self.files();
+        let entries = match files.init().and_then(|()| files.list_saves()) {
+            Ok(entries) => entries,
+            Err(error) => {
+                log::warn!("Could not list saves at {}: {error}", files.save_directory().display());
                 return;
             }
-        }
-
-        // Fallback for contexts where the global manager is not set up yet.
-        let mut manager = SaveLoadManager::new();
-        if manager.init().is_ok() {
-            let _ = manager.refresh_save_list();
-            self.add_save_entries_from_manager(&manager);
-        } else {
-            info!(
-                "{}",
-                Self::text("save_load.log.no_manager", "Save system unavailable")
-            );
-        }
-
-        info!(
-            "{}",
-            localization::localize_with_args(
-                "save_load.log.scanned",
-                "Found {count} save files",
-                &[("count", &self.save_files.len().to_string())],
-            )
-        );
-    }
-
-    /// Bind the owning engine's GameClient text catalog.
-    #[cfg(feature = "game_client")]
-    pub(crate) fn admit_game_text(&mut self, text: std::sync::Arc<std::sync::RwLock<game_client::game_text::GameText>>) {
-        self.game_text = Some(text);
-    }
-
-    fn add_save_entries_from_manager(&mut self, manager: &SaveLoadManager) {
+        };
         let game_text = self.game_text.clone();
-        for entry in manager.get_available_saves() {
+        for entry in entries {
             let save = &entry.save_info;
             self.save_files.push(SaveGameEntry {
-                filename: save.filename.clone(),
+                filename: entry.filename,
                 // C++ populateSaveGameListbox uses description, then mapLabel.
                 display_name: Self::list_display_label(game_text.as_deref(), save),
                 timestamp: save.save_date,
@@ -677,6 +641,11 @@ impl SaveLoadMenu {
             });
             self.entry_clicks.push(ClickSpring::new());
         }
+    }
+
+    #[cfg(feature = "game_client")]
+    pub(crate) fn admit_game_text(&mut self, text: std::sync::Arc<std::sync::RwLock<game_client::game_text::GameText>>) {
+        self.game_text = Some(text);
     }
 
     /// C++ `populateSaveGameListbox` (`GameState.cpp:1182-1191`).
@@ -977,6 +946,39 @@ impl SaveLoadMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn renamed_campaign_slots_use_the_active_profile_and_delete_only_the_selected_file() {
+        let profile = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let files = SaveFileManager::with_save_directory(profile.path());
+        let (original, result) = files.save_campaign_checkpoint(
+            "Maps/Challenge/Challenge.map",
+            "Challenge checkpoint",
+            &Default::default(),
+        );
+        result.unwrap();
+        let alpha = files.get_save_path("alpha");
+        let zulu = files.get_save_path("zulu");
+        std::fs::rename(original, &zulu).unwrap();
+        std::fs::copy(&zulu, &alpha).unwrap();
+        let other_alpha = SaveFileManager::with_save_directory(other.path()).get_save_path("alpha");
+        std::fs::copy(&alpha, &other_alpha).unwrap();
+
+        let mut menu = SaveLoadMenu::new(SaveLoadMode::Load);
+        menu.admit_save_directory(profile.path());
+        menu.initialize().unwrap();
+        let names: Vec<_> = menu.save_files.iter().map(|entry| entry.filename.as_str()).collect();
+        assert_eq!(names, ["alpha", "zulu"]);
+        menu.selected_entry = Some(0);
+        menu.delete_selected_save();
+        assert!(!alpha.exists());
+        assert!(zulu.exists() && other_alpha.exists());
+        assert_eq!(menu.save_files.len(), 1);
+        assert_eq!(menu.save_files[0].filename, "zulu");
+        assert_eq!(menu.selected_entry, Some(0));
+    }
 
     #[test]
     fn save_existing_row_opens_overwrite_confirm() {

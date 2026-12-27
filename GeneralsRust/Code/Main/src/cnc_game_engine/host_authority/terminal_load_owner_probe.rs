@@ -409,6 +409,10 @@ pub(crate) fn run() -> anyhow::Result<()> {
             "no score/menu/loading layout admission on rejected InGame boundary"
         );
     };
+    let rejection = engine
+        .rejected_native_worlds
+        .validate_admission()
+        .expect_err("expected retained candidate admission rejection");
     // Exercise the actual UI Quit-to-menu request, including its outer event
     // drain. A queued later event must not run after terminal handling.
     engine.current_state = GameState::InGame;
@@ -418,7 +422,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
     engine
         .ui_manager
         .queue_event(crate::ui::UIEvent::TogglePause);
-    engine.process_ui_events();
+    assert_eq!(engine.process_ui_events(), Err(rejection.clone()));
     verify(&engine);
     assert!(matches!(
         engine.ui_manager.pop_event(),
@@ -433,14 +437,10 @@ pub(crate) fn run() -> anyhow::Result<()> {
             map: "Lone Eagle".into(),
             skirmish: None,
         });
-    engine.process_ui_events();
+    assert_eq!(engine.process_ui_events(), Err(rejection.clone()));
     verify(&engine);
     // New-match park must reject before load-screen/seed/GUI side effects.
     engine.current_state = GameState::InGame;
-    let rejection = engine
-        .rejected_native_worlds
-        .validate_admission()
-        .expect_err("expected retained candidate admission rejection");
     assert_eq!(
         engine.host_start_game_from_command_phase(HostStartRequest::without_player_template(
             GameMode::Skirmish,
@@ -455,7 +455,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
     engine.current_state = GameState::InGame;
     assert_eq!(
         engine.complete_parked_match_start(deferred_before_failure),
-        Err(rejection)
+        Err(rejection.clone())
     );
     verify(&engine);
     for score in [false, true] {
@@ -491,9 +491,13 @@ pub(crate) fn run() -> anyhow::Result<()> {
         .get_current_replay_filename()
         .to_owned();
     engine.current_state = GameState::InGame;
-    game_client::gui::callbacks::replay_menu::ingress::ReplayMenuReceiver::playback_file(
-        &mut engine,
-        "retained-boundary-must-not-open.rep".into(),
+    use game_client::gui::callbacks::replay_menu::ingress::ReplayMenuReceiver;
+    assert_eq!(
+        ReplayMenuReceiver::playback_file(
+            &mut engine,
+            "retained-boundary-must-not-open.rep".into(),
+        ),
+        Err(rejection.clone())
     );
     verify(&engine);
     assert_eq!(
@@ -505,7 +509,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
         replay_file
     );
     engine.current_state = GameState::InGame;
-    game_client::gui::callbacks::replay_menu::ingress::ReplayMenuReceiver::restart(&mut engine);
+    assert_eq!(ReplayMenuReceiver::restart(&mut engine), Err(rejection));
     verify(&engine);
     assert_eq!(
         receiver.calls.len(),

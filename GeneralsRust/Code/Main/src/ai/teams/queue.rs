@@ -377,23 +377,6 @@ impl AIPlayer {
             .unwrap_or_default()
     }
 
-    /// C++ `TheScriptEngine->findScriptByName(m_productionCondition)` + `getAction()`.
-    pub(in super::super) fn production_condition_has_action(
-        &self,
-        team_name: &str,
-        game_logic: &GameLogic,
-    ) -> bool {
-        let cond = self.prototype_production_condition(team_name);
-        if cond.is_empty() {
-            return false;
-        }
-        game_logic
-            .script_interpreter()
-            .and_then(|engine| engine.find_script_clone_by_name(&cond))
-            .and_then(|script| script.get_action().cloned())
-            .is_some()
-    }
-
     pub(in super::super) fn execute_production_condition_actions(
         &mut self,
         game_logic: &mut GameLogic,

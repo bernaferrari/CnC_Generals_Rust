@@ -7,12 +7,27 @@
 //! and `CrateCollideDataAdapter` live in `crate::crate_pickup` and are
 //! re-exported here so callers have a single module-data entry point.
 
+use crate::crate_pickup::crate_fields;
 pub use crate::crate_pickup::power_plant_sabotage::SabotagePowerPlantCrateCollideModuleData;
 pub use crate::crate_pickup::{
     CrateCollideDataAdapter, CrateCollideModuleData, KindOfMaskType, MoneyCrateCollideModuleData,
     SalvageCrateCollideModuleData, UpgradePair, parse_crate_pickup_science,
 };
-use crate::kind_of::classic::kindof_from_name;
+
+// Retain the original collision-module entry points for callers.
+pub use crate::crate_pickup::{
+    first_token as crate_first_token, parse_building_pickup as crate_parse_building_pickup,
+    parse_execute_animation as crate_parse_execute_animation,
+    parse_execute_animation_fades as crate_parse_execute_animation_fades,
+    parse_execute_animation_time as crate_parse_execute_animation_time,
+    parse_execute_animation_z_rise as crate_parse_execute_animation_z_rise,
+    parse_execute_fx as crate_parse_execute_fx,
+    parse_forbid_owner_player as crate_parse_forbid_owner_player,
+    parse_forbidden_kind_of as crate_parse_forbidden_kind_of,
+    parse_human_only as crate_parse_human_only, parse_kind_of_mask as crate_parse_kind_of_mask,
+    parse_pickup_science as crate_parse_pickup_science,
+    parse_required_kind_of as crate_parse_required_kind_of,
+};
 use crate::object::ObjectStatusMaskType;
 use crate::object::collision_weapon::CollisionWeapon;
 use game_engine::common::ini::ini_fx_list::get_fx_list_store;
@@ -57,7 +72,6 @@ pub struct FireWeaponCollideModuleData {
 impl_module_data!(FireWeaponCollideModuleData);
 
 impl FireWeaponCollideModuleData {
-
     /// Record the authored weapon identity and clear any explicit override.
     pub fn set_weapon_template_name<S: Into<String>>(&mut self, name: S) {
         self.weapon.weapon_name = Some(name.into());
@@ -184,264 +198,6 @@ impl SquishCollideModuleData {
 impl_module_data!(SquishCollideModuleData);
 
 // ---------------------------------------------------------------------------
-// Shared CrateCollide INI parsing helpers + macro
-// ---------------------------------------------------------------------------
-
-pub fn crate_parse_kind_of_mask(tokens: &[&str]) -> Result<u128, INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-
-    let mut mask = 0u128;
-    for token in tokens
-        .iter()
-        .filter(|token| **token != "=")
-        .flat_map(|token| token.split('|'))
-    {
-        let token = token.trim();
-        if token.is_empty() {
-            continue;
-        }
-        let Some(kind) = kindof_from_name(token) else {
-            return Err(INIError::InvalidData);
-        };
-        mask |= kind.cpp_mask();
-    }
-    Ok(mask)
-}
-
-pub fn crate_first_token<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
-
-pub fn crate_parse_required_kind_of(
-    _ini: &mut INI,
-    data: &mut CrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.required_kind_of = crate_parse_kind_of_mask(tokens)?;
-    Ok(())
-}
-
-pub fn crate_parse_forbidden_kind_of(
-    _ini: &mut INI,
-    data: &mut CrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.forbidden_kind_of = crate_parse_kind_of_mask(tokens)?;
-    Ok(())
-}
-
-pub fn crate_parse_forbid_owner_player(
-    _ini: &mut INI,
-    data: &mut CrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.is_forbid_owner_player = INI::parse_bool(crate_first_token(tokens)?)?;
-    Ok(())
-}
-
-pub fn crate_parse_building_pickup(
-    _ini: &mut INI,
-    data: &mut CrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.is_building_pickup = INI::parse_bool(crate_first_token(tokens)?)?;
-    Ok(())
-}
-
-pub fn crate_parse_human_only(
-    _ini: &mut INI,
-    data: &mut CrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.is_human_only_pickup = INI::parse_bool(crate_first_token(tokens)?)?;
-    Ok(())
-}
-
-pub fn crate_parse_pickup_science(
-    ini: &mut INI,
-    data: &mut CrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_crate_pickup_science(ini, data, crate_first_token(tokens)?)
-}
-
-pub fn crate_parse_execute_fx(
-    _ini: &mut INI,
-    data: &mut CrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.execute_fx = Some(crate_first_token(tokens)?.to_string());
-    Ok(())
-}
-
-pub fn crate_parse_execute_animation(
-    _ini: &mut INI,
-    data: &mut CrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.execution_animation_template = crate_first_token(tokens)?.to_string();
-    Ok(())
-}
-
-pub fn crate_parse_execute_animation_time(
-    _ini: &mut INI,
-    data: &mut CrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.execute_animation_display_time_seconds = INI::parse_real(crate_first_token(tokens)?)?;
-    Ok(())
-}
-
-pub fn crate_parse_execute_animation_z_rise(
-    _ini: &mut INI,
-    data: &mut CrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.execute_animation_z_rise_per_second = INI::parse_real(crate_first_token(tokens)?)?;
-    Ok(())
-}
-
-pub fn crate_parse_execute_animation_fades(
-    _ini: &mut INI,
-    data: &mut CrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.execute_animation_fades = INI::parse_bool(crate_first_token(tokens)?)?;
-    Ok(())
-}
-
-/// Shared INI field parser table for `CrateCollide` subclasses that embed a
-/// `CrateCollideModuleData` field (`base`, or `crate_data` in `ShroudCrateCollide`).
-macro_rules! crate_collide_field_parse {
-    ($field:ident $(, $token:expr => $parse:expr )* $(,)?) => {
-        &[
-            FieldParse {
-                token: "RequiredKindOf",
-                parse: |ini, data, tokens| {
-                    $crate::object::collide_data::crate_parse_required_kind_of(
-                        ini,
-                        &mut data.$field,
-                        tokens,
-                    )
-                },
-            },
-            FieldParse {
-                token: "ForbiddenKindOf",
-                parse: |ini, data, tokens| {
-                    $crate::object::collide_data::crate_parse_forbidden_kind_of(
-                        ini,
-                        &mut data.$field,
-                        tokens,
-                    )
-                },
-            },
-            FieldParse {
-                token: "ForbidOwnerPlayer",
-                parse: |ini, data, tokens| {
-                    $crate::object::collide_data::crate_parse_forbid_owner_player(
-                        ini,
-                        &mut data.$field,
-                        tokens,
-                    )
-                },
-            },
-            FieldParse {
-                token: "BuildingPickup",
-                parse: |ini, data, tokens| {
-                    $crate::object::collide_data::crate_parse_building_pickup(
-                        ini,
-                        &mut data.$field,
-                        tokens,
-                    )
-                },
-            },
-            FieldParse {
-                token: "HumanOnly",
-                parse: |ini, data, tokens| {
-                    $crate::object::collide_data::crate_parse_human_only(
-                        ini,
-                        &mut data.$field,
-                        tokens,
-                    )
-                },
-            },
-            FieldParse {
-                token: "PickupScience",
-                parse: |ini, data, tokens| {
-                    $crate::object::collide_data::crate_parse_pickup_science(
-                        ini,
-                        &mut data.$field,
-                        tokens,
-                    )
-                },
-            },
-            FieldParse {
-                token: "ExecuteFX",
-                parse: |ini, data, tokens| {
-                    $crate::object::collide_data::crate_parse_execute_fx(
-                        ini,
-                        &mut data.$field,
-                        tokens,
-                    )
-                },
-            },
-            FieldParse {
-                token: "ExecuteAnimation",
-                parse: |ini, data, tokens| {
-                    $crate::object::collide_data::crate_parse_execute_animation(
-                        ini,
-                        &mut data.$field,
-                        tokens,
-                    )
-                },
-            },
-            FieldParse {
-                token: "ExecuteAnimationTime",
-                parse: |ini, data, tokens| {
-                    $crate::object::collide_data::crate_parse_execute_animation_time(
-                        ini,
-                        &mut data.$field,
-                        tokens,
-                    )
-                },
-            },
-            FieldParse {
-                token: "ExecuteAnimationZRise",
-                parse: |ini, data, tokens| {
-                    $crate::object::collide_data::crate_parse_execute_animation_z_rise(
-                        ini,
-                        &mut data.$field,
-                        tokens,
-                    )
-                },
-            },
-            FieldParse {
-                token: "ExecuteAnimationFades",
-                parse: |ini, data, tokens| {
-                    $crate::object::collide_data::crate_parse_execute_animation_fades(
-                        ini,
-                        &mut data.$field,
-                        tokens,
-                    )
-                },
-            },
-            $(
-                FieldParse {
-                    token: $token,
-                    parse: $parse,
-                },
-            )*
-        ]
-    };
-}
-
-// ---------------------------------------------------------------------------
 // ConvertToCarBombCrateCollideModuleData
 // ---------------------------------------------------------------------------
 
@@ -483,7 +239,7 @@ fn parse_conversion_fx_list(
 
 const CONVERT_TO_CAR_BOMB_CRATE_COLLIDE_FIELDS: &[FieldParse<
     ConvertToCarBombCrateCollideModuleData,
->] = crate_collide_field_parse!(
+>] = crate_fields!(
     base,
     "FXList" => parse_conversion_fx_list,
 );
@@ -513,7 +269,7 @@ impl ConvertToHijackedVehicleCrateCollideModuleData {
 
 const CONVERT_TO_HIJACKED_VEHICLE_CRATE_COLLIDE_FIELDS: &[FieldParse<
     ConvertToHijackedVehicleCrateCollideModuleData,
->] = crate_collide_field_parse!(base);
+>] = crate_fields!(base);
 
 // ---------------------------------------------------------------------------
 // HealCrateCollideModuleData
@@ -537,8 +293,7 @@ impl HealCrateCollideModuleData {
     }
 }
 
-const HEAL_CRATE_COLLIDE_FIELDS: &[FieldParse<HealCrateCollideModuleData>] =
-    crate_collide_field_parse!(base);
+const HEAL_CRATE_COLLIDE_FIELDS: &[FieldParse<HealCrateCollideModuleData>] = crate_fields!(base);
 
 // ---------------------------------------------------------------------------
 // SabotageCommandCenterCrateCollideModuleData
@@ -563,7 +318,7 @@ impl SabotageCommandCenterCrateCollideModuleData {
 
 const SABOTAGE_COMMAND_CENTER_CRATE_COLLIDE_FIELDS: &[FieldParse<
     SabotageCommandCenterCrateCollideModuleData,
->] = crate_collide_field_parse!(base);
+>] = crate_fields!(base);
 
 // ---------------------------------------------------------------------------
 // SabotageFakeBuildingCrateCollideModuleData
@@ -588,7 +343,7 @@ impl SabotageFakeBuildingCrateCollideModuleData {
 
 const SABOTAGE_FAKE_BUILDING_CRATE_COLLIDE_FIELDS: &[FieldParse<
     SabotageFakeBuildingCrateCollideModuleData,
->] = crate_collide_field_parse!(base);
+>] = crate_fields!(base);
 
 // ---------------------------------------------------------------------------
 // SabotageInternetCenterCrateCollideModuleData
@@ -624,7 +379,7 @@ pub fn parse_sabotage_internet_center_duration(
 
 const SABOTAGE_INTERNET_CENTER_CRATE_COLLIDE_FIELDS: &[FieldParse<
     SabotageInternetCenterCrateCollideModuleData,
->] = crate_collide_field_parse!(
+>] = crate_fields!(
     base,
     "SabotageDuration" => parse_sabotage_internet_center_duration,
 );
@@ -663,7 +418,7 @@ pub fn parse_sabotage_military_factory_duration(
 
 const SABOTAGE_MILITARY_FACTORY_CRATE_COLLIDE_FIELDS: &[FieldParse<
     SabotageMilitaryFactoryCrateCollideModuleData,
->] = crate_collide_field_parse!(
+>] = crate_fields!(
     base,
     "SabotageDuration" => parse_sabotage_military_factory_duration,
 );
@@ -691,7 +446,7 @@ impl SabotageSuperweaponCrateCollideModuleData {
 
 const SABOTAGE_SUPERWEAPON_CRATE_COLLIDE_FIELDS: &[FieldParse<
     SabotageSuperweaponCrateCollideModuleData,
->] = crate_collide_field_parse!(base);
+>] = crate_fields!(base);
 
 // ---------------------------------------------------------------------------
 // SabotageSupplyCenterCrateCollideModuleData
@@ -727,7 +482,7 @@ pub fn parse_sabotage_supply_center_steal_cash_amount(
 
 const SABOTAGE_SUPPLY_CENTER_CRATE_COLLIDE_FIELDS: &[FieldParse<
     SabotageSupplyCenterCrateCollideModuleData,
->] = crate_collide_field_parse!(
+>] = crate_fields!(
     base,
     "StealCashAmount" => parse_sabotage_supply_center_steal_cash_amount,
 );
@@ -766,7 +521,7 @@ pub fn parse_sabotage_supply_dropzone_steal_cash_amount(
 
 const SABOTAGE_SUPPLY_DROPZONE_CRATE_COLLIDE_FIELDS: &[FieldParse<
     SabotageSupplyDropzoneCrateCollideModuleData,
->] = crate_collide_field_parse!(
+>] = crate_fields!(
     base,
     "StealCashAmount" => parse_sabotage_supply_dropzone_steal_cash_amount,
 );
@@ -811,7 +566,6 @@ impl ShroudCrateCollideModuleData {
             execute_animation_fades: self.crate_data.execute_animation_fades,
         }
     }
-
 }
 
 impl ModuleData for ShroudCrateCollideModuleData {
@@ -833,7 +587,7 @@ impl ModuleData for ShroudCrateCollideModuleData {
 }
 
 const SHROUD_CRATE_COLLIDE_FIELDS: &[FieldParse<ShroudCrateCollideModuleData>] =
-    crate_collide_field_parse!(crate_data);
+    crate_fields!(crate_data);
 
 // ---------------------------------------------------------------------------
 // UnitCrateCollideModuleData
@@ -876,7 +630,7 @@ pub fn parse_unit_crate_unit_name(
     Ok(())
 }
 
-const UNIT_CRATE_COLLIDE_FIELDS: &[FieldParse<UnitCrateCollideModuleData>] = crate_collide_field_parse!(
+const UNIT_CRATE_COLLIDE_FIELDS: &[FieldParse<UnitCrateCollideModuleData>] = crate_fields!(
     base,
     "UnitCount" => parse_unit_crate_unit_count,
     "UnitName" => parse_unit_crate_unit_name,
@@ -934,7 +688,7 @@ fn parse_is_pilot(
     Ok(())
 }
 
-const VETERANCY_CRATE_COLLIDE_FIELDS: &[FieldParse<VeterancyCrateCollideModuleData>] = crate_collide_field_parse!(
+const VETERANCY_CRATE_COLLIDE_FIELDS: &[FieldParse<VeterancyCrateCollideModuleData>] = crate_fields!(
     base,
     "EffectRange" => parse_effect_range,
     "AddsOwnerVeterancy" => parse_adds_owner_veterancy,

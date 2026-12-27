@@ -155,18 +155,62 @@ fn strike_aim_refines_both_ground_axes_independently() {
 }
 
 #[test]
+fn owned_ai_review_buys_from_the_factory_only_in_enhanced_skirmish() {
+    use generals_sim::world_rules::MotionRules;
+
+    for rules in [MotionRules::Enhanced, MotionRules::Classic] {
+        let (mut world, barracks) = world(5_000);
+        world.motion_rules = rules;
+        world.get_player_mut(AI).unwrap().map_side.is_skirmish_ai = true;
+        let mut ai = opponent(&world);
+        // Isolate the general's decision between scripted team and base reviews.
+        ai.skirmish_new_map_applied = true;
+        ai.next_building_time = 10.;
+        ai.next_team_queue_time = 10.;
+        world.ai_manager.ai_players.insert(AI, ai);
+        on_review_frame(&mut world);
+        world.frame -= 1;
+        let now = world.frame as f32 / 30.;
+        AIManager::update_owned(&mut world, now);
+        assert!(queue(&world, barracks).is_empty());
+        assert_eq!(world.get_player(AI).unwrap().resources.supplies, 5_000);
+
+        world.frame += 1;
+        let now = world.frame as f32 / 30.;
+        AIManager::update_owned(&mut world, now);
+        let cash = world.get_player(AI).unwrap().resources.supplies;
+        if rules == MotionRules::Enhanced {
+            assert_eq!(queue(&world, barracks), ["ChestRifle"]);
+            assert_eq!(cash, 4_700);
+        } else {
+            assert!(queue(&world, barracks).is_empty());
+            assert_eq!(cash, 5_000);
+        }
+    }
+}
+
+#[test]
 fn spare_money_buys_fighters_but_the_reserve_stays() {
+    use generals_sim::world_rules::MotionRules;
+
     let (mut rich, barracks) = world(5_000);
+    rich.motion_rules = MotionRules::Enhanced;
     on_review_frame(&mut rich);
     opponent(&rich).spend_surplus(&mut rich);
     assert_eq!(queue(&rich, barracks), ["ChestRifle"], "a fighter, never a builder");
     assert_eq!(rich.get_player(AI).unwrap().resources.supplies, 4_700);
 
-    let (mut thrifty, barracks) = world(1_400);
-    on_review_frame(&mut thrifty);
-    opponent(&thrifty).spend_surplus(&mut thrifty);
-    assert!(queue(&thrifty, barracks).is_empty());
-    assert_eq!(thrifty.get_player(AI).unwrap().resources.supplies, 1_400);
+    // The hard player's reserve is 1,500. Even 1,799 cannot pay for a 300 rifle.
+    for rules in [MotionRules::Enhanced, MotionRules::Classic] {
+        for savings in [1_400, 1_799] {
+            let (mut thrifty, barracks) = world(savings);
+            thrifty.motion_rules = rules;
+            on_review_frame(&mut thrifty);
+            opponent(&thrifty).spend_surplus(&mut thrifty);
+            assert!(queue(&thrifty, barracks).is_empty());
+            assert_eq!(thrifty.get_player(AI).unwrap().resources.supplies, savings);
+        }
+    }
 }
 
 fn riflemen(world: &mut GameLogic, owner: u32, count: usize, at: Vec3) -> Vec<ObjectId> {

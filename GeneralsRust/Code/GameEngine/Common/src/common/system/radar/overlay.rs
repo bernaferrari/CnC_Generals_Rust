@@ -368,17 +368,18 @@ pub fn clip_line_to_rect(
     }
 }
 
-impl RadarSystem {
-    fn terrain_height_for_cell(&self, x: i32, y: i32) -> f32 {
-        if self.terrain_samples.len() == (RADAR_CELL_WIDTH * RADAR_CELL_HEIGHT) as usize {
-            let ux = x.clamp(0, (RADAR_CELL_WIDTH - 1) as i32) as u32;
-            let uy = y.clamp(0, (RADAR_CELL_HEIGHT - 1) as i32) as u32;
-            let idx = (uy * RADAR_CELL_WIDTH + ux) as usize;
-            return self.terrain_samples[idx].height;
-        }
-        self.terrain_average_z
-    }
+/// Borrow either the live map or one completed UI frame. Projection never
+/// reads mutable event state or allocates a new copy of the terrain.
+pub struct RadarProjection<'a> {
+    pub(super) map_extent: Region3D,
+    pub(super) x_sample: f32,
+    pub(super) y_sample: f32,
+    pub(super) terrain_average_z: f32,
+    pub(super) terrain_samples: &'a [RadarTerrainSample],
+    pub(super) local_object_list: &'a [RadarObject],
+}
 
+impl RadarProjection<'_> {
     fn world_to_radar_unclamped(&self, world: &Coord3D) -> Option<ICoord2D> {
         if self.x_sample <= f32::EPSILON || self.y_sample <= f32::EPSILON {
             return None;
@@ -398,64 +399,22 @@ impl RadarSystem {
         Some(Coord3D {
             x: self.map_extent.lo.x + x as f32 * self.x_sample,
             y: self.map_extent.lo.y + y as f32 * self.y_sample,
-            z: self.terrain_height_for_cell(x, y),
+            z: if self.terrain_samples.len() == (RADAR_CELL_WIDTH * RADAR_CELL_HEIGHT) as usize {
+                self.terrain_samples[(y as u32 * RADAR_CELL_WIDTH + x as u32) as usize].height
+            } else {
+                self.terrain_average_z
+            },
         })
     }
 
     /// Translate world coordinates to radar coordinates (matches C++ Radar::worldToRadar)
     #[inline]
     pub fn world_to_radar(&self, world: &Coord3D) -> Option<ICoord2D> {
-        if self.x_sample <= f32::EPSILON || self.y_sample <= f32::EPSILON {
-            return None;
-        }
-
-        let mut x = ((world.x - self.map_extent.lo.x) / self.x_sample) as i32;
-        let mut y = ((world.y - self.map_extent.lo.y) / self.y_sample) as i32;
-
-        // Clamp to radar bounds
-        x = x.clamp(0, (RADAR_CELL_WIDTH - 1) as i32);
-        y = y.clamp(0, (RADAR_CELL_HEIGHT - 1) as i32);
-
-        Some(ICoord2D { x, y })
-    }
-
-    /// Build the W3D radar object overlay as RGBA pixels.
-    ///
-    /// Matches the core `W3DRadar::renderObjectList` raster shape: each visible
-    /// object draws four legal radar-cell pixels in a 2x2 block before the texture
-    /// is scaled into the HUD radar rectangle.
-    pub fn build_object_overlay_texture_rgba(&self) -> Vec<u8> {
-        self.build_object_overlay_texture_rgba_at_frame(self.current_frame)
-    }
-
-    pub fn build_object_overlay_texture_rgba_at_frame(&self, current_frame: u32) -> Vec<u8> {
-        let expected_len = (RADAR_CELL_WIDTH * RADAR_CELL_HEIGHT) as usize;
-        let mut texture = vec![0; expected_len * 4];
-
-        // C++ W3DRadar draws the regular list first, then the local list so
-        // local blips overwrite enemy blips on a shared cell.
-        for obj in self.object_list.iter().chain(self.local_object_list.iter()) {
-            if !self.should_render_object_overlay_blip(obj) {
-                continue;
-            }
-
-            let Some(radar_point) = self.world_to_radar(&obj.world_pos) else {
-                continue;
-            };
-            let mut color = argb_to_rgba_bytes(obj.color);
-            if obj.is_stealth {
-                color[3] = radar_stealth_blip_alpha(current_frame);
-            }
-
-            for point in radar_object_blip_cells(radar_point) {
-                if legal_radar_point(point.x, point.y) {
-                    let idx = ((point.y as u32 * RADAR_CELL_WIDTH + point.x as u32) * 4) as usize;
-                    texture[idx..idx + 4].copy_from_slice(&color);
-                }
-            }
-        }
-
-        texture
+        let point = self.world_to_radar_unclamped(world)?;
+        Some(ICoord2D {
+            x: point.x.clamp(0, RADAR_CELL_WIDTH as i32 - 1),
+            y: point.y.clamp(0, RADAR_CELL_HEIGHT as i32 - 1),
+        })
     }
 
     pub fn build_hero_reticle_object_ids(&self) -> Vec<u32> {
@@ -574,6 +533,66 @@ impl RadarSystem {
         push_line(start, end, bottom_color, top_color);
 
         lines
+    }
+}
+
+impl RadarSystem {
+    pub fn projection(&self) -> RadarProjection<'_> {
+        RadarProjection {
+            map_extent: self.map_extent,
+            x_sample: self.x_sample,
+            y_sample: self.y_sample,
+            terrain_average_z: self.terrain_average_z,
+            terrain_samples: &self.terrain_samples,
+            local_object_list: &self.local_object_list,
+        }
+    }
+
+    pub fn radar_to_world(&self, radar: &ICoord2D) -> Option<Coord3D> {
+        self.projection().radar_to_world(radar)
+    }
+
+    pub fn world_to_radar(&self, world: &Coord3D) -> Option<ICoord2D> {
+        self.projection().world_to_radar(world)
+    }
+
+    /// Build the W3D radar object overlay as RGBA pixels.
+    ///
+    /// Matches the core `W3DRadar::renderObjectList` raster shape: each visible
+    /// object draws four legal radar-cell pixels in a 2x2 block before the texture
+    /// is scaled into the HUD radar rectangle.
+    pub fn build_object_overlay_texture_rgba(&self) -> Vec<u8> {
+        self.build_object_overlay_texture_rgba_at_frame(self.current_frame)
+    }
+
+    pub fn build_object_overlay_texture_rgba_at_frame(&self, current_frame: u32) -> Vec<u8> {
+        let expected_len = (RADAR_CELL_WIDTH * RADAR_CELL_HEIGHT) as usize;
+        let mut texture = vec![0; expected_len * 4];
+
+        // C++ W3DRadar draws the regular list first, then the local list so
+        // local blips overwrite enemy blips on a shared cell.
+        for obj in self.object_list.iter().chain(self.local_object_list.iter()) {
+            if !self.should_render_object_overlay_blip(obj) {
+                continue;
+            }
+
+            let Some(radar_point) = self.world_to_radar(&obj.world_pos) else {
+                continue;
+            };
+            let mut color = argb_to_rgba_bytes(obj.color);
+            if obj.is_stealth {
+                color[3] = radar_stealth_blip_alpha(current_frame);
+            }
+
+            for point in radar_object_blip_cells(radar_point) {
+                if legal_radar_point(point.x, point.y) {
+                    let idx = ((point.y as u32 * RADAR_CELL_WIDTH + point.x as u32) * 4) as usize;
+                    texture[idx..idx + 4].copy_from_slice(&color);
+                }
+            }
+        }
+
+        texture
     }
 
     fn should_render_object_overlay_blip(&self, obj: &RadarObject) -> bool {

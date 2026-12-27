@@ -1,5 +1,24 @@
 // Split from `gui/load_screen.rs` dump. Included by `load_screen/mod.rs`.
 
+fn finished_prelude_outcome(state: LoadScreenPreludeState) -> Option<LoadScreenPreludeOutcome> {
+    match state {
+        LoadScreenPreludeState::NotRequired => Some(LoadScreenPreludeOutcome::NotRequired),
+        LoadScreenPreludeState::Complete => Some(LoadScreenPreludeOutcome::Complete),
+        LoadScreenPreludeState::Failed => Some(LoadScreenPreludeOutcome::Failed),
+        LoadScreenPreludeState::Skipped => Some(LoadScreenPreludeOutcome::Skipped),
+        LoadScreenPreludeState::Movie => None,
+    }
+}
+
+fn completed_prelude_state(outcome: LoadScreenPreludeOutcome) -> LoadScreenPreludeState {
+    match outcome {
+        LoadScreenPreludeOutcome::Complete => LoadScreenPreludeState::Complete,
+        LoadScreenPreludeOutcome::Skipped => LoadScreenPreludeState::Skipped,
+        LoadScreenPreludeOutcome::Failed => LoadScreenPreludeState::Failed,
+        LoadScreenPreludeOutcome::NotRequired => LoadScreenPreludeState::NotRequired,
+    }
+}
+
 fn play_single_player_movie(
     wm: &mut WindowManager,
     window_name: &str,

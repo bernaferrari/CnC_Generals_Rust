@@ -1,5 +1,26 @@
 use super::*;
+use smallvec::SmallVec;
 use std::collections::BTreeMap;
+
+fn player_slots<'a>(
+    players: impl Iterator<Item = &'a u32>,
+    ai: impl Iterator<Item = &'a u32>,
+) -> SmallVec<[u32; 32]> {
+    let mut ids: SmallVec<[_; 32]> = players.chain(ai).copied().collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+#[test]
+fn overlapping_slots_run_once_in_numeric_order_even_when_spilled() {
+    for count in [0, 15, 16, 17, 33] {
+        let players: Vec<u32> = (0..count).rev().collect();
+        let ai: Vec<u32> = (1..=count).collect();
+        let expected: Vec<u32> = (0..count).chain(ai.last().copied()).collect();
+        assert_eq!(player_slots(players.iter(), ai.iter()).as_slice(), expected);
+    }
+}
 
 /// AI Manager coordinates all AI players
 #[derive(Debug)]
@@ -78,12 +99,6 @@ impl AIManager {
         }
     }
 
-    /// Update all AI players
-    pub fn update(&mut self, game_logic: &mut GameLogic, current_time: f32) {
-        let ai_data = AiDataView::from_world(game_logic);
-        Self::update_players(&mut self.ai_players, game_logic, current_time, &ai_data);
-    }
-
     /// Borrow the driving match through player callbacks without constructing
     /// a replacement manager/team factory on every frame. Player state remains
     /// owned by the same manager before and after the synchronous pass.
@@ -102,40 +117,10 @@ impl AIManager {
         // C++ PlayerList::update visits numeric player slots, including human
         // and inactive-AI players. Generic Team hooks are a Player::update
         // tail, so iterating only AIManager keys silently omits those slots.
-        let mut stack_ids = [0u32; 32];
-        let mut stack_len = 0usize;
-        let mut overflow_ids: Vec<u32> = Vec::new();
-        for &pid in game_logic
-            .get_players()
-            .keys()
-            .chain(game_logic.ai_manager.ai_players.keys())
-        {
-            if stack_len < stack_ids.len() {
-                stack_ids[stack_len] = pid;
-                stack_len += 1;
-            } else {
-                if overflow_ids.is_empty() {
-                    overflow_ids.extend_from_slice(&stack_ids[..stack_len]);
-                }
-                overflow_ids.push(pid);
-            }
-        }
-        let ids: &[u32] = if overflow_ids.is_empty() {
-            stack_ids[..stack_len].sort_unstable();
-            // Deduplicate in place on the stack slice.
-            let mut write = 0usize;
-            for read in 0..stack_len {
-                if write == 0 || stack_ids[read] != stack_ids[write - 1] {
-                    stack_ids[write] = stack_ids[read];
-                    write += 1;
-                }
-            }
-            &stack_ids[..write]
-        } else {
-            overflow_ids.sort_unstable();
-            overflow_ids.dedup();
-            &overflow_ids
-        };
+        let ids = player_slots(
+            game_logic.get_players().keys(),
+            game_logic.ai_manager.ai_players.keys(),
+        );
         let destroyed = game_logic.take_ai_team_destroy_notifications();
         if !destroyed.is_empty() {
             for ai in game_logic.ai_manager.ai_players.values_mut() {
@@ -144,7 +129,7 @@ impl AIManager {
                 }
             }
         }
-        for &id in ids {
+        for id in ids {
             if game_logic.ai_manager.ai_players.contains_key(&id) {
                 game_logic.initialize_owned_skirmish_ai_with_effects(id, &ai_data, ui);
                 if game_logic.team_creation_error().is_some() {
@@ -203,7 +188,7 @@ impl AIManager {
                             return Ok(());
                         }
                         game_logic.update_owned_ai_postmilitary(id, current_time, &ai_data);
-                        if !ordinary
+                        if !ordinary && game_logic.motion_rules.enhanced()
                             && let Some(mut ai) = game_logic.ai_manager.ai_players.remove(&id)
                         {
                             ai.spend_surplus(game_logic);
@@ -240,47 +225,6 @@ impl AIManager {
             game_logic.expire_player_power_sabotage(id);
         }
         Ok(())
-    }
-
-    fn update_players(
-        players: &mut BTreeMap<u32, AIPlayer>,
-        game_logic: &mut GameLogic,
-        current_time: f32,
-        ai_data: &AiDataView,
-    ) {
-        // GameLogic calls the AI once per advanced fixed logic frame, matching
-        // C++ GameLogic::update -> TheAI->UPDATE. Do not re-gate that cadence
-        // with accumulated f32 seconds: rounding can silently skip a frame.
-        // C++ PlayerList.cpp:221-228 visits ascending player slots. Commands,
-        // object admissions and random draws must not depend on HashMap order.
-        let destroyed = game_logic.take_ai_team_destroy_notifications();
-        let mut ordered: Vec<_> = players.values_mut().collect();
-        for slot in 0..ordered.len() {
-            let (before, remaining) = ordered.split_at_mut(slot);
-            let (ai_player, after) = remaining.split_first_mut().expect("current AI slot");
-            for (team_id, team_name) in &destroyed {
-                ai_player.ai_pre_team_destroy(Some(*team_id), team_name);
-            }
-            let mut notify = |current: &mut AIPlayer, _world: &mut GameLogic, id, name: &str| {
-                for peer in before.iter_mut() {
-                    peer.ai_pre_team_destroy(Some(id), name);
-                }
-                current.ai_pre_team_destroy(Some(id), name);
-                for peer in after.iter_mut() {
-                    peer.ai_pre_team_destroy(Some(id), name);
-                }
-            };
-            // Existing Core player-class compatibility input, resolved at the
-            // outer phase. hq-tctn5 tracks admitting this class into Main state.
-            let skirmish = ai_player.receiving_is_skirmish_ai(game_logic);
-            ai_player.update_with_ai_data_and_team_owner(
-                game_logic,
-                current_time,
-                ai_data,
-                skirmish,
-                &mut notify,
-            );
-        }
     }
 
     /// Set AI difficulty for a player

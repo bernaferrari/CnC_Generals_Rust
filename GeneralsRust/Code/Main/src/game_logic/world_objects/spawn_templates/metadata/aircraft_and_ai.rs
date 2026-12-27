@@ -211,7 +211,7 @@ pub(super) fn apply_authored_auto_acquire_metadata(
             })
             .unwrap_or(crate::game_logic::object::default_mood_attack_check_rate());
         if let Some(text) = module.attribute("AutoAcquireEnemiesWhenIdle") {
-            bits |= parse_auto_acquire_idle_bits_from_ini(text);
+            bits |= crate::game_logic::object::parse_auto_acquire_idle_bits(text);
         }
         if module
             .attribute("ForbidPlayerCommands")

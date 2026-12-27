@@ -1126,6 +1126,42 @@ mod tests {
     }
 
     #[test]
+    fn presentation_regression_requires_a_complete_square_of_terrain_tiles() {
+        crate::test_support::ensure_ambient_host();
+        let class = TerrainSourceTileClass {
+            first_tile: 0,
+            num_tiles: 4,
+            width: 2,
+            name: "SquareSheet".into(),
+        };
+        for (width, height, expected) in [(256, 64, 0), (64, 256, 0), (192, 128, 4)] {
+            let image = image::RgbaImage::from_fn(width, height, |x, y| {
+                image::Rgba([(x / 64) as u8, (y / 64) as u8, 7, 255])
+            });
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            image.write_to(&mut bytes, image::ImageFormat::Tga).unwrap();
+            let mut visual = TerrainVisualImpl::new();
+            let loaded = visual
+                .load_source_tiles_from_texture_classes_with_reader(
+                    std::slice::from_ref(&class),
+                    |_| Some(bytes.get_ref().clone()),
+                )
+                .unwrap();
+            assert_eq!(loaded, expected);
+            if expected == 0 {
+                assert!(visual.source_tiles[..4].iter().all(Option::is_none));
+            } else {
+                for (i, tile) in visual.source_tiles[..4].iter().enumerate() {
+                    assert_eq!(
+                        &tile.as_ref().unwrap().data[..4],
+                        &[7, (i / 2) as u8, (i % 2) as u8, 255]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn source_tile_reader_maps_independent_class_results_by_index() {
         let encode_tga = |color: [u8; 4]| {
             let image = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(

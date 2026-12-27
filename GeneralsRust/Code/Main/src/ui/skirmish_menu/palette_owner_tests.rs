@@ -112,7 +112,7 @@ End
             };
             let mut recorder = Recorder::new_owned(inputs.clone());
             recorder.set_recording_lobby(recorded, local);
-            recorder.set_recording_seed(713);
+            recorder.set_recording_match(713, false);
             recorder.start_recording(1, 2, 0, 30).unwrap();
             assert!(recorder.is_recording());
             // current_replay_filename names playback, not the recording file.

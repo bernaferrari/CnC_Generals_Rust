@@ -236,10 +236,7 @@ impl ApplicationServices {
         // manager that has no receiving game world.
         crate::save_load::SaveFileManager::with_save_directory(root.join("Save"))
             .init()
-            .and_then(|()| {
-                crate::save_load::ReplayManager::with_replay_directory(root.join("Save/Replays"))
-                    .init()
-            })
+            .and_then(|()| crate::save_load::prepare_replay_directory(&root.join("Save/Replays")))
             .map_err(|error| anyhow!("Game state system init failed: {error}"))?;
         self.save_load_initialized = true;
         Ok(())

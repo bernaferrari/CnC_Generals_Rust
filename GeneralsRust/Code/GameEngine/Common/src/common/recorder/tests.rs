@@ -671,7 +671,7 @@ fn test_start_recording_preserves_lobby_slots() {
             writer.set_recording_lobby(lobby, 0);
             // Zero is a selected match seed, not an absent value that may inherit
             // the lobby/process seed (42) during Recorder::reset.
-            writer.set_recording_seed(0);
+            writer.set_recording_match(0, false);
             writer.start_recording(1, 2, 0, 30).unwrap();
             assert_eq!(writer.get_game_info().seed, 0);
             writer.stop_recording();

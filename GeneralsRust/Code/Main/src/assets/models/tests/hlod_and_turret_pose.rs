@@ -575,15 +575,69 @@ fn w3d_hlod_weapon_barrel_topology_rejects_invalid_source_and_unsupported_hlods(
         "malformed source WeaponSlotType data cannot fall through to an empty/guessed topology"
     );
 
-    let mut multi_lod = model.clone();
-    let second_lod = multi_lod.hlods[0].lods[0].clone();
-    multi_lod.hlods[0].lods.push(second_lod);
+    let mut malformed = model.clone();
+    let mut second_lod = malformed.hlods[0].lods[0].clone();
+    second_lod.max_screen_size = f32::NAN;
+    malformed.hlods[0].lods.push(second_lod);
     assert!(
-            multi_lod
-                .weapon_barrel_topology_for_authored_bindings(&AuthoredDrawWeaponBoneBindings::default())
-                .is_none(),
-            "until C++ LOD selection exists, even empty valid bindings may not authorize a multi-LOD model"
-        );
+        malformed
+            .weapon_barrel_topology_for_authored_bindings(&AuthoredDrawWeaponBoneBindings::default())
+            .is_none(),
+        "an invalid LOD threshold cannot authorize weapon controls"
+    );
+}
+
+#[test]
+fn presentation_regression_multi_lod_controls_share_the_tree_but_not_muzzle_children() {
+    let reference = primary_turret_hlod_model();
+    let mut model = reference.clone();
+    let mut low = model.hlods[0].lods[0].clone();
+    low.max_screen_size = 0.5;
+    model.hlods[0].lods.insert(0, low);
+
+    let bindings = AuthoredDrawWeaponBoneBindings {
+        slots: std::sync::Arc::new([
+            AuthoredDrawWeaponBoneSlot {
+                recoil_bone_base: Some("Pitch_Pivot".into()),
+                muzzle_flash_bone_base: Some("Muzzle_Pivot".into()),
+                ..Default::default()
+            },
+            AuthoredDrawWeaponBoneSlot::default(),
+            AuthoredDrawWeaponBoneSlot::default(),
+        ]),
+        source_fields_valid: true,
+    };
+    let topology = model.weapon_barrel_topology_for_authored_bindings(&bindings).unwrap();
+    let barrel = &topology.slot(0).unwrap()[0];
+    assert_eq!(barrel.recoil_pivot_index, Some(3));
+    assert_eq!(barrel.muzzle_flash_pivot_index, Some(4));
+    let controls = [W3dWeaponVisualControl {
+        recoil_pivot_index: barrel.recoil_pivot_index,
+        recoil_shift: 2.5,
+        muzzle_flash_pivot_index: barrel.muzzle_flash_pivot_index,
+        muzzle_flash_visible: false,
+    }];
+    let turret = AuthoredDrawPrimaryTurret {
+        yaw_bone: Some("yaw_pivot".into()),
+        pitch_bone: Some("pitch_pivot".into()),
+        ..Default::default()
+    };
+    let binding = W3dAnimationBinding::local(0);
+    let controlled = |asset: &W3DModel| {
+        asset.mesh_local_transform_and_visibility_for_primary_turret_and_weapon_controls(
+            2, Some(&binding), 1., &turret, 45., 30., (0., 0.), &controls,
+        ).unwrap()
+    };
+    let expected = controlled(&reference);
+    let resting = reference.mesh_local_transform_and_visibility_for_binding(2, Some(&binding), 1.).unwrap();
+    assert_ne!(expected, resting);
+    assert_eq!(controlled(&model), expected);
+
+    // Get_Sub_Object_On_Bone(0, 4) finds the low level's FlashMesh first.
+    // Removing it makes the visible high-detail child the first match.
+    assert_eq!(model.muzzle_flash_visibility_override_for_mesh(3, &controls), None);
+    model.hlods[0].lods[0].subobjects.remove(3);
+    assert_eq!(model.muzzle_flash_visibility_override_for_mesh(3, &controls), Some(false));
 }
 
 #[test]

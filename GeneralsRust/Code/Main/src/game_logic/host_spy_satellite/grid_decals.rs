@@ -92,7 +92,7 @@ impl GameLogic {
             change_interval: module.change_interval,
             grow_interval: module.grow_interval,
         };
-        self.spy_satellites.grid_decals.0.push(SpyGrid {
+        self.spy_grid_decals.0.push(SpyGrid {
             ping,
             identity: Arc::downgrade(&ping_object.visual_draw_identity_token),
             start_frame: self.frame,
@@ -125,7 +125,7 @@ impl GameLogic {
             .view
             .as_deref_mut()
             .and_then(|view| view.projected_radius_allocator());
-        self.spy_satellites.grid_decals.0.retain_mut(|grid| {
+        self.spy_grid_decals.0.retain_mut(|grid| {
             let Some(object) = objects.get(&grid.ping) else {
                 return false;
             };

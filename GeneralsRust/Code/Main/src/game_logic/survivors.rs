@@ -11,10 +11,21 @@ use glam::{Vec2, Vec3, Vec3Swizzles};
 const ROOM: f32 = 5.;
 
 /// Where the walls of a building stood.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(in crate::game_logic) struct Walls { id: ObjectId, at: Vec3, half: Vec2, turn: f32 }
 
 impl Walls {
+    pub(super) fn valid(&self, known: impl Fn(ObjectId) -> bool) -> bool {
+        known(self.id) && self.at.is_finite() && self.half.is_finite()
+            && self.half.min_element() >= 0. && self.turn.is_finite()
+    }
+
+    pub(super) fn write_crc(&self, crc: &mut game_engine::common::crc::WordCrc) {
+        crc.write_u32(self.id.0);
+        for v in self.at.to_array().into_iter().chain(self.half.to_array()) { crc.write_f32(v); }
+        crc.write_f32(self.turn);
+    }
+
     pub(in crate::game_logic) fn of(o: &Object) -> Self {
         let info = o.geometry_info();
         let half = if info.geom_type == HostGeometryType::Box { Vec2::new(info.major_radius, info.minor_radius) } else { Vec2::splat(info.major_radius) };
@@ -88,7 +99,7 @@ impl GameLogic {
             if let Some(o) = self.objects.get_mut(id) {
                 o.set_physical_velocity(Vec3::ZERO);
             }
-            self.crews.spare(*id, now + 40);
+            self.crews.spare(*id, now.wrapping_add(40));
             self.stroll(*id, walls.id, at + away * (16. + 14. * noise(id.0, 121)));
         }
     }

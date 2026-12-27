@@ -180,6 +180,27 @@ fn turret_only_spawns_on_units_that_author_one() {
 }
 
 #[test]
+fn raw_auto_acquire_flags_follow_the_ai_update_bit_order() {
+    use game_engine::common::thing::ai_update_data::{
+        AUTO_ACQUIRE_IDLE, AUTO_ACQUIRE_IDLE_ATTACK_BUILDINGS, AUTO_ACQUIRE_IDLE_NO,
+        AUTO_ACQUIRE_IDLE_NOT_WHILE_ATTACKING, AUTO_ACQUIRE_IDLE_STEALTHED,
+    };
+
+    assert_eq!(
+        super::parse_auto_acquire_idle_bits("= Yes+STEALTHED|notWhileAttacking, attack_buildings"),
+        AUTO_ACQUIRE_IDLE
+            | AUTO_ACQUIRE_IDLE_STEALTHED
+            | AUTO_ACQUIRE_IDLE_NOT_WHILE_ATTACKING
+            | AUTO_ACQUIRE_IDLE_ATTACK_BUILDINGS
+    );
+    assert_eq!(
+        super::parse_auto_acquire_idle_bits("NO No unknown"),
+        AUTO_ACQUIRE_IDLE_NO
+    );
+    assert_eq!(super::parse_auto_acquire_idle_bits("= unknown"), 0);
+}
+
+#[test]
 fn construct_defaults_auto_acquire_idle_bits_off() {
     let obj = Object::new(ThingTemplate::new("NoAcquireUnit"), ObjectId(9), Team::USA);
     assert_eq!(obj.auto_acquire_idle_bits, 0);

@@ -3,7 +3,6 @@
 //! Increases weapon damage when upgrade is researched.
 //! Matches C++ WeaponBonusUpgrade from WeaponBonusUpgrade.h/.cpp
 
-use crate::upgrade::modules::upgrade_mux::UpgradeMuxRuntime;
 use super::super::UpgradeMask;
 use super::upgrade_mux::{UpgradeModuleInterface, UpgradeMux};
 use crate::common::*;
@@ -33,13 +32,13 @@ impl WeaponBonusUpgrade {
         }
     }
 
-    fn upgrade_implementation(&mut self, object: &mut Object) {
+    fn upgrade_implementation(object_id: ObjectID, object: &mut Object) {
         // Very simple; just need to flag the Object as having the player upgrade, and the WeaponSet chooser
         // will do the work of picking the right one from ini.
         // Matches C++ WeaponBonusUpgrade.cpp lines 62-68
         log::info!(
             "WeaponBonusUpgrade: Applying weapon bonus to object {}",
-            self.object_id
+            object_id
         );
 
         // Set the weapon bonus condition flag on the object
@@ -50,7 +49,7 @@ impl WeaponBonusUpgrade {
 
         log::debug!(
             "Set WEAPONBONUSCONDITION_PLAYER_UPGRADE on object {}",
-            self.object_id
+            object_id
         );
     }
 }
@@ -60,16 +59,11 @@ impl UpgradeModuleInterface for WeaponBonusUpgrade {
         self.mux.is_already_upgraded()
     }
     fn attempt_upgrade(&mut self, key_mask: UpgradeMask, object: &mut Object) -> bool {
-        if self.mux.would_upgrade(key_mask) {
-            let data = self.mux.data_snapshot();
-            data.perform_upgrade_fx(object);
-            data.process_upgrade_removal(object);
-            self.upgrade_implementation(object);
-            self.mux.set_upgrade_executed(true);
-            true
-        } else {
-            false
-        }
+        let id = self.object_id;
+        self.mux
+            .attempt_upgrade_with(key_mask, object, |_, object| {
+                Self::upgrade_implementation(id, object);
+            })
     }
     fn would_upgrade(&self, key_mask: UpgradeMask) -> bool {
         self.mux.would_upgrade(key_mask)
@@ -82,7 +76,7 @@ impl UpgradeModuleInterface for WeaponBonusUpgrade {
     }
     fn force_refresh_upgrade(&mut self, object: &mut Object) {
         if self.is_already_upgraded() {
-            self.upgrade_implementation(object);
+            Self::upgrade_implementation(self.object_id, object);
         }
     }
 }

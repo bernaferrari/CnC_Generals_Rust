@@ -91,11 +91,7 @@ pub enum GameMessageDisposition {
 /// Append sink for survivors of `propagateMessages` (was process COMMAND_LIST_APPEND_FN).
 pub type CommandListAppendFn = dyn Fn(Vec<GameMessage>) + Send + Sync + 'static;
 
-#[inline]
-fn read_or_recover<T: ?Sized>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
-    lock.read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+use crate::common::system::critical_section::read_or_recover;
 
 fn deliver_surviving_messages_to_command_list(messages: &[GameMessage]) {
     if messages.is_empty() {
@@ -797,6 +793,13 @@ impl MessageStream {
     /// Check if the stream contains a message of the specified type
     pub fn contains_message_of_type(&self, message_type: &GameMessageType) -> bool {
         self.base.contains_message_of_type(message_type)
+    }
+
+    /// Visit messages in order and unlink only those handled by the caller.
+    /// As with C++ MessageStream::removeMessage, other messages keep their
+    /// original sender, arguments and launch data. Returns whether any were consumed.
+    pub fn consume_messages(&mut self, mut consume: impl FnMut(&GameMessage) -> bool) -> bool {
+        self.base.messages.extract_if(|message| consume(message)).count() != 0
     }
 
     /// Clear all messages from the stream

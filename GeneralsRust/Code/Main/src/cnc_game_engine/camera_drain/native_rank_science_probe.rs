@@ -41,7 +41,6 @@ fn fixture(world: &mut GameLogic, suffix: &str, cap: i32, second_points: u32) ->
         rank.sciences_granted.push(science);
         ranks.add_rank(rank)?;
     }
-    drop(ranks);
     drop(gameplay);
     world.clear_all_players();
     world.add_player(Player::new(0, Team::USA, suffix, true).with_script_identity(suffix));

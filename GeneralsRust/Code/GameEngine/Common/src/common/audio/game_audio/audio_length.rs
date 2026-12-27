@@ -56,46 +56,53 @@ impl AudioManager {
             let source = RodioPlaybackHook::decode_source(&name, bytes).ok()?;
             return source.total_duration().map(|duration| duration.as_secs_f32() * 1000.0);
         }
-        let bytes = Self::read_audio_file_bytes(normalized)?;
+        let bytes = Self::build_path_candidates(normalized)
+            .iter()
+            .find_map(|path| Self::read_audio_candidate(path))?;
+        #[cfg(feature = "audio")]
+        if crate::common::audio::retail_adpcm::is_ima_wave(&bytes) {
+            // Count the same decoded frames as playback, excluding final block
+            // padding via the WAV fact chunk. Hound accepts PCM, not IMA ADPCM.
+            let wave = crate::common::audio::retail_adpcm::decode(Arc::new(bytes)).ok()?;
+            let frames = wave.samples.len() / wave.channels as usize;
+            return Some((frames as f64 * 1000.0 / f64::from(wave.sample_rate)) as Real);
+        }
         Self::duration_ms_from_audio_data(&bytes)
     }
 
-    pub(super) fn read_audio_file_bytes(file_path: &str) -> Option<Vec<u8>> {
-        let mut candidates: Vec<String> = Vec::new();
-        let trimmed = file_path.trim();
+    /// Preserve the same candidate order for script timing and playback.
+    pub(super) fn build_path_candidates(filename: &str) -> Vec<String> {
+        let trimmed = filename.trim();
         if trimmed.is_empty() {
-            return None;
+            return Vec::new();
         }
 
-        candidates.push(trimmed.to_string());
-        let slash_variant = trimmed.replace('\\', "/");
-        if slash_variant != trimmed {
-            candidates.push(slash_variant.clone());
+        #[cfg(not(target_arch = "wasm32"))]
+        let extracted = crate::common::audio::audio_event_rts::resolve_extracted_audiozh_path(trimmed);
+        #[cfg(not(target_arch = "wasm32"))]
+        let trimmed = extracted.as_deref().unwrap_or(trimmed);
+        let normalized = trimmed.replace('\\', "/");
+        let mut candidates = vec![trimmed.to_string()];
+        if normalized != trimmed {
+            candidates.push(normalized.clone());
         }
 
         if std::path::Path::new(trimmed).extension().is_none() {
             for ext in [".wav", ".mp3", ".ogg"] {
                 candidates.push(format!("{trimmed}{ext}"));
-                if slash_variant != trimmed {
-                    candidates.push(format!("{slash_variant}{ext}"));
+                if normalized != trimmed {
+                    candidates.push(format!("{normalized}{ext}"));
                 }
             }
         }
 
         candidates.sort();
         candidates.dedup();
+        candidates
+    }
 
-        for candidate in candidates {
-            if let Some(data) = Self::read_from_virtual_file_system(&candidate) {
-                return Some(data);
-            }
-
-            if let Ok(data) = std::fs::read(&candidate) {
-                return Some(data);
-            }
-        }
-
-        None
+    pub(super) fn read_audio_candidate(path: &str) -> Option<Vec<u8>> {
+        Self::read_from_virtual_file_system(path).or_else(|| std::fs::read(path).ok())
     }
 
     pub(super) fn read_from_virtual_file_system(path: &str) -> Option<Vec<u8>> {

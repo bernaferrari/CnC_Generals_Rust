@@ -24,18 +24,7 @@ use parking_lot::Mutex;
 use std::error::Error;
 use std::sync::Arc;
 
-#[inline]
-fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-#[inline]
-fn write_or_recover<T: ?Sized>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
-    lock.write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+use game_engine::common::system::critical_section::{lock_or_recover, write_or_recover};
 
 impl BasicDrawable {
 

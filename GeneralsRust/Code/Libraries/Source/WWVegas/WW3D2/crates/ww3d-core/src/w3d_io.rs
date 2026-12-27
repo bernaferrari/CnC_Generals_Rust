@@ -5,8 +5,8 @@
 use crate::chunks::W3DChunkType;
 use crate::errors::{W3DError, W3DResult};
 use crate::w3d_format::*;
-use binrw::{BinRead, BinWrite};
-use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+use binrw::BinRead;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 /// W3D file reader
@@ -26,6 +26,28 @@ impl<R: Read + Seek> W3DReader<R> {
     pub fn read_chunk_header(&mut self) -> W3DResult<W3dChunkHeader> {
         W3dChunkHeader::read(&mut self.reader)
             .map_err(|e| W3DError::IoError(format!("Failed to read chunk header: {}", e)))
+    }
+
+    /// Read the children of one container, stopping before the next sibling.
+    fn read_subchunks(&mut self, size: u32) -> W3DResult<Vec<W3DChunk>> {
+        let end_pos = self
+            .reader
+            .stream_position()
+            .map_err(|e| W3DError::IoError(e.to_string()))?
+            + size as u64;
+
+        let mut chunks = Vec::new();
+
+        while self
+            .reader
+            .stream_position()
+            .map_err(|e| W3DError::IoError(e.to_string()))?
+            < end_pos
+        {
+            chunks.push(self.read_chunk()?);
+        }
+
+        Ok(chunks)
     }
 
     /// Read a chunk and its data
@@ -88,7 +110,7 @@ impl<R: Read + Seek> W3DReader<R> {
             }
             W3DChunkType::BitChannel => W3DChunk::BitChannel(self.read_bit_channel(chunk_size)?),
             W3DChunkType::MorphAnimation => {
-                W3DChunk::MorphAnimation(self.read_morph_animation(chunk_size)?)
+                W3DChunk::MorphAnimation(self.read_subchunks(chunk_size)?)
             }
             W3DChunkType::MorphanimHeader => {
                 W3DChunk::MorphAnimHeader(self.read_morph_anim_header()?)
@@ -98,7 +120,7 @@ impl<R: Read + Seek> W3DReader<R> {
             W3DChunkType::Node => W3DChunk::HModelNode(self.read_hmodel_node()?),
             W3DChunkType::CollisionNode => W3DChunk::HModelNode(self.read_hmodel_node()?),
             W3DChunkType::SkinNode => W3DChunk::HModelNode(self.read_hmodel_node()?),
-            W3DChunkType::Aabtree => W3DChunk::AABTree(self.read_aabtree(chunk_size)?),
+            W3DChunkType::Aabtree => W3DChunk::AABTree(self.read_subchunks(chunk_size)?),
             W3DChunkType::AabtreeHeader => W3DChunk::AABTreeHeader(self.read_aabtree_header()?),
             W3DChunkType::AabtreePolyindices => {
                 W3DChunk::AABTreePolyindices(self.read_aabtree_polyindices(chunk_size)?)
@@ -106,8 +128,8 @@ impl<R: Read + Seek> W3DReader<R> {
             W3DChunkType::AabtreeNodes => {
                 W3DChunk::AABTreeNodes(self.read_aabtree_nodes(chunk_size)?)
             }
-            W3DChunkType::Light => W3DChunk::Light(self.read_light(chunk_size)?),
-            W3DChunkType::Emitter => W3DChunk::Emitter(self.read_emitter(chunk_size)?),
+            W3DChunkType::Light => W3DChunk::Light(self.read_subchunks(chunk_size)?),
+            W3DChunkType::Emitter => W3DChunk::Emitter(self.read_subchunks(chunk_size)?),
             W3DChunkType::EmitterHeader => W3DChunk::EmitterHeader(self.read_emitter_header()?),
             W3DChunkType::EmitterUserData => {
                 W3DChunk::EmitterUserData(self.read_emitter_user_data(chunk_size)?)
@@ -130,7 +152,7 @@ impl<R: Read + Seek> W3DReader<R> {
             W3DChunkType::EmitterExtraInfo => {
                 W3DChunk::EmitterExtraInfo(self.read_emitter_extra_info()?)
             }
-            W3DChunkType::Aggregate => W3DChunk::Aggregate(self.read_aggregate(chunk_size)?),
+            W3DChunkType::Aggregate => W3DChunk::Aggregate(self.read_subchunks(chunk_size)?),
             W3DChunkType::Box => W3DChunk::Box(self.read_box()?),
             W3DChunkType::Sphere => W3DChunk::Sphere(self.read_sphere()?),
             W3DChunkType::Ring => W3DChunk::Ring(self.read_ring()?),
@@ -614,24 +636,7 @@ impl<R: Read + Seek> W3DReader<R> {
     }
 
     pub fn read_compressed_animation(&mut self, size: u32) -> W3DResult<Vec<W3DChunk>> {
-        let end_pos = self
-            .reader
-            .stream_position()
-            .map_err(|e| W3DError::IoError(e.to_string()))?
-            + size as u64;
-
-        let mut chunks = Vec::new();
-
-        while self
-            .reader
-            .stream_position()
-            .map_err(|e| W3DError::IoError(e.to_string()))?
-            < end_pos
-        {
-            chunks.push(self.read_chunk()?);
-        }
-
-        Ok(chunks)
+        self.read_subchunks(size)
     }
 
     fn read_compressed_animation_header(&mut self) -> W3DResult<W3dCompressedAnimHeaderStruct> {
@@ -748,27 +753,6 @@ impl<R: Read + Seek> W3DReader<R> {
         Ok((header, data))
     }
 
-    fn read_morph_animation(&mut self, size: u32) -> W3DResult<Vec<W3DChunk>> {
-        let end_pos = self
-            .reader
-            .stream_position()
-            .map_err(|e| W3DError::IoError(e.to_string()))?
-            + size as u64;
-
-        let mut chunks = Vec::new();
-
-        while self
-            .reader
-            .stream_position()
-            .map_err(|e| W3DError::IoError(e.to_string()))?
-            < end_pos
-        {
-            chunks.push(self.read_chunk()?);
-        }
-
-        Ok(chunks)
-    }
-
     fn read_morph_anim_header(&mut self) -> W3DResult<W3dMorphAnimHeaderStruct> {
         W3dMorphAnimHeaderStruct::read(&mut self.reader)
             .map_err(|e| W3DError::IoError(format!("Failed to read morph animation header: {}", e)))
@@ -776,24 +760,7 @@ impl<R: Read + Seek> W3DReader<R> {
 
     // HModel reading functions
     pub fn read_hmodel(&mut self, size: u32) -> W3DResult<Vec<W3DChunk>> {
-        let end_pos = self
-            .reader
-            .stream_position()
-            .map_err(|e| W3DError::IoError(e.to_string()))?
-            + size as u64;
-
-        let mut chunks = Vec::new();
-
-        while self
-            .reader
-            .stream_position()
-            .map_err(|e| W3DError::IoError(e.to_string()))?
-            < end_pos
-        {
-            chunks.push(self.read_chunk()?);
-        }
-
-        Ok(chunks)
+        self.read_subchunks(size)
     }
 
     fn read_hmodel_header(&mut self) -> W3DResult<W3dHModelHeaderStruct> {
@@ -807,27 +774,6 @@ impl<R: Read + Seek> W3DReader<R> {
     }
 
     // AABTree reading functions
-    fn read_aabtree(&mut self, size: u32) -> W3DResult<Vec<W3DChunk>> {
-        let end_pos = self
-            .reader
-            .stream_position()
-            .map_err(|e| W3DError::IoError(e.to_string()))?
-            + size as u64;
-
-        let mut chunks = Vec::new();
-
-        while self
-            .reader
-            .stream_position()
-            .map_err(|e| W3DError::IoError(e.to_string()))?
-            < end_pos
-        {
-            chunks.push(self.read_chunk()?);
-        }
-
-        Ok(chunks)
-    }
-
     fn read_aabtree_header(&mut self) -> W3DResult<W3dAABTreeHeader> {
         let header = W3dAABTreeHeader::read(&mut self.reader)
             .map_err(|e| W3DError::IoError(format!("Failed to read aabtree header: {}", e)))?;
@@ -863,50 +809,7 @@ impl<R: Read + Seek> W3DReader<R> {
         Ok(nodes)
     }
 
-    // Light reading functions
-    fn read_light(&mut self, size: u32) -> W3DResult<Vec<W3DChunk>> {
-        let end_pos = self
-            .reader
-            .stream_position()
-            .map_err(|e| W3DError::IoError(e.to_string()))?
-            + size as u64;
-
-        let mut chunks = Vec::new();
-
-        while self
-            .reader
-            .stream_position()
-            .map_err(|e| W3DError::IoError(e.to_string()))?
-            < end_pos
-        {
-            chunks.push(self.read_chunk()?);
-        }
-
-        Ok(chunks)
-    }
-
     // Emitter reading functions
-    fn read_emitter(&mut self, size: u32) -> W3DResult<Vec<W3DChunk>> {
-        let end_pos = self
-            .reader
-            .stream_position()
-            .map_err(|e| W3DError::IoError(e.to_string()))?
-            + size as u64;
-
-        let mut chunks = Vec::new();
-
-        while self
-            .reader
-            .stream_position()
-            .map_err(|e| W3DError::IoError(e.to_string()))?
-            < end_pos
-        {
-            chunks.push(self.read_chunk()?);
-        }
-
-        Ok(chunks)
-    }
-
     fn read_emitter_header(&mut self) -> W3DResult<W3dEmitterHeaderStruct> {
         W3dEmitterHeaderStruct::read(&mut self.reader)
             .map_err(|e| W3DError::IoError(format!("Failed to read emitter header: {}", e)))
@@ -1001,28 +904,6 @@ impl<R: Read + Seek> W3DReader<R> {
             .map_err(|e| W3DError::IoError(format!("Failed to read emitter extra info: {}", e)))
     }
 
-    // Aggregate reading functions
-    fn read_aggregate(&mut self, size: u32) -> W3DResult<Vec<W3DChunk>> {
-        let end_pos = self
-            .reader
-            .stream_position()
-            .map_err(|e| W3DError::IoError(e.to_string()))?
-            + size as u64;
-
-        let mut chunks = Vec::new();
-
-        while self
-            .reader
-            .stream_position()
-            .map_err(|e| W3DError::IoError(e.to_string()))?
-            < end_pos
-        {
-            chunks.push(self.read_chunk()?);
-        }
-
-        Ok(chunks)
-    }
-
     // Primitive reading functions
     fn read_box(&mut self) -> W3DResult<W3dBoxStruct> {
         W3dBoxStruct::read(&mut self.reader)
@@ -1110,3 +991,37 @@ pub fn load_w3d_file<P: AsRef<Path>>(path: P) -> W3DResult<Vec<W3DChunk>> {
     w3d_reader.read_all_chunks()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn chunk_containers_keep_siblings_and_propagate_errors() {
+        let mut bytes = Vec::new();
+        for (kind, size) in [
+            (W3DChunkType::Aggregate, 0x8000_0010u32),
+            (W3DChunkType::Light, 0),
+            (W3DChunkType::Emitter, 0),
+            (W3DChunkType::MorphAnimation, 0),
+            (W3DChunkType::Aabtree, 8),
+        ] {
+            bytes.extend_from_slice(&(kind as u32).to_le_bytes());
+            bytes.extend_from_slice(&size.to_le_bytes());
+        }
+        let mut reader = W3DReader::new(Cursor::new(bytes));
+        let W3DChunk::Aggregate(children) = reader.read_chunk().unwrap() else {
+            panic!("expected aggregate");
+        };
+        assert!(matches!(
+            children.as_slice(),
+            [W3DChunk::Light(light), W3DChunk::Emitter(emitter)]
+                if light.is_empty() && emitter.is_empty()
+        ));
+        assert!(matches!(
+            reader.read_chunk().unwrap(),
+            W3DChunk::MorphAnimation(children) if children.is_empty()
+        ));
+        assert!(matches!(reader.read_chunk(), Err(W3DError::IoError(_))));
+    }
+}

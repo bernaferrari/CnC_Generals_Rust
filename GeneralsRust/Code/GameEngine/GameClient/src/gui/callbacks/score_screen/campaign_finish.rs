@@ -124,65 +124,7 @@ fn update_final_victory_movie_wait(effects: &mut WindowEventEffects<'_>) {
     finalize_single_player_init(effects);
 }
 
-/// C++ `GameState::missionSave` (GameState.cpp:616-618):
-/// `desc.format(TheGameText->fetch("GUI:MissionSave"), campaignLabel, missionNumber)`.
-fn format_mission_save_description(
-    format: &str,
-    campaign_label: &str,
-    mission_number: i32,
-) -> String {
-    let mut out = String::with_capacity(format.len() + campaign_label.len() + 8);
-    let mut chars = format.chars().peekable();
-    let mut used_s = false;
-    let mut used_d = false;
-    while let Some(ch) = chars.next() {
-        if ch != '%' {
-            out.push(ch);
-            continue;
-        }
-        match chars.peek().copied() {
-            Some('%') => {
-                chars.next();
-                out.push('%');
-            }
-            Some('s') | Some('S') => {
-                chars.next();
-                out.push_str(campaign_label);
-                used_s = true;
-            }
-            Some('d') | Some('i') | Some('u') => {
-                chars.next();
-                out.push_str(&mission_number.to_string());
-                used_d = true;
-            }
-            Some('l') => {
-                chars.next();
-                if matches!(chars.peek().copied(), Some('s') | Some('S')) {
-                    chars.next();
-                    out.push_str(campaign_label);
-                    used_s = true;
-                } else {
-                    out.push('%');
-                    out.push('l');
-                }
-            }
-            Some(_) | None => out.push('%'),
-        }
-    }
-    if !used_s && !used_d {
-        if !campaign_label.is_empty() {
-            if !out.is_empty() {
-                out.push(' ');
-            }
-            out.push_str(campaign_label);
-        }
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        out.push_str(&mission_number.to_string());
-    }
-    out
-}
+use game_engine::System::SaveGame::format_mission_save_description;
 
 /// Localized between-mission save description (not `GUI:AutoSave`).
 fn current_mission_save_description(manager: &CampaignManager) -> String {

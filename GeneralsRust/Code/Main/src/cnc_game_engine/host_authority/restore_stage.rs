@@ -195,7 +195,7 @@ impl CnCGameEngine {
         &mut self,
         staged: StagedRestoreWorld,
         entry: SaveLoadEntry,
-    ) -> Result<(), String> {
+    ) -> Result<(), HostLoadFailure> {
         // Reject unexplained Core callbacks before invalidating the old UI,
         // replacing its world, or admitting the candidate camera continuation.
         if let Err(reason) = self.acquire_host_world("install restored world")
@@ -206,7 +206,7 @@ impl CnCGameEngine {
                 staged.native_map,
                 reason.clone(),
             );
-            return Err(reason);
+            return Err(HostLoadFailure::Staging(reason));
         }
         let StagedRestoreWorld {
             mut native_map,
@@ -228,20 +228,10 @@ impl CnCGameEngine {
         let runtime_world = match runtime_world.preflight_native(&logic.world_services) {
             Ok(world) => world,
             Err(error) => {
-                #[cfg(feature = "game_client")]
-                {
-                    let cleanup = self.reject_receiving_world_candidate(logic, native_map);
-                    return Err(format!(
-                        "{error}; rejecting saved native preflight: {cleanup:?}"
-                    ));
-                }
-                #[cfg(not(feature = "game_client"))]
-                {
-                    let cleanup = self.reject_receiving_world_candidate(logic, native_map);
-                    return Err(format!(
-                        "{error}; rejecting saved logical preflight: {cleanup:?}"
-                    ));
-                }
+                let cleanup = self.reject_receiving_world_candidate(logic, native_map);
+                return Err(HostLoadFailure::Staging(format!(
+                    "{error}; rejecting saved candidate during preflight: {cleanup:?}"
+                )));
             }
         };
         #[cfg(feature = "game_client")]
@@ -252,16 +242,13 @@ impl CnCGameEngine {
             Some(epoch) => epoch,
             None => {
                 let cleanup = self.reject_receiving_world_candidate(logic, native_map);
-                return Err(format!(
+                return Err(HostLoadFailure::Staging(format!(
                     "saved native candidate epoch missing/stale; cleanup={cleanup:?}"
-                ));
+                )));
             }
         };
         #[cfg(not(feature = "game_client"))]
         let epoch = self.next_native_world_epoch();
-        if epoch != self.next_native_world_epoch() {
-            return Err("saved native candidate epoch is stale".into());
-        }
         // The retail ControlBar keeps its scheme manager through loadGame.
         // Capture the current UI binding before publishing the receiving world.
         #[cfg(feature = "game_client")]
@@ -297,20 +284,10 @@ impl CnCGameEngine {
             })
         })();
         if let Err(error) = retire_outgoing {
-            #[cfg(feature = "game_client")]
-            {
-                let cleanup = self.reject_receiving_world_candidate(logic, native_map);
-                return Err(format!(
-                    "outgoing saved-world retirement failed: {error}; candidate cleanup={cleanup:?}"
-                ));
-            }
-            #[cfg(not(feature = "game_client"))]
-            {
-                let cleanup = self.reject_receiving_world_candidate(logic, native_map);
-                return Err(format!(
-                    "outgoing saved-world retirement failed: {error}; candidate cleanup={cleanup:?}"
-                ));
-            }
+            let cleanup = self.reject_receiving_world_candidate(logic, native_map);
+            return Err(HostLoadFailure::Committed(format!(
+                "outgoing saved-world retirement failed: {error}; candidate cleanup={cleanup:?}"
+            )));
         }
         // Destroy the previous client's Drawables while its own world and the
         // C++-style ambient module callbacks still refer to that old world.
@@ -322,10 +299,10 @@ impl CnCGameEngine {
             Ok(audio) => audio,
             Err((error, mut rejected)) => {
                 let cleanup = self.reject_receiving_world_candidate(logic, rejected);
-                return Err(match cleanup {
+                return Err(HostLoadFailure::Committed(match cleanup {
                     Ok(()) => error,
                     Err(cleanup) => format!("{error}; rejected candidate cleanup: {cleanup}"),
-                });
+                }));
             }
         };
         #[cfg(not(feature = "game_client"))]
@@ -385,7 +362,7 @@ impl CnCGameEngine {
                     game_client::gui::callbacks::diplomacy::reset_diplomacy(manager, effects)
                         .map_err(|error| error.to_string())
                 })
-            })?;
+            }).map_err(HostLoadFailure::Committed)?;
         }
         let old_logic = self.game_logic.replace(logic);
         if let Some(assets) = self.game_logic.application_assets() {
@@ -401,7 +378,7 @@ impl CnCGameEngine {
             .get_mut::<crate::subsystem_manager::AudioManagerSubsystem>()
         {
             crate::subsystem_manager::SubsystemInterface::reset(audio)
-                .map_err(|err| format!("failed to reset receiving audio before restore: {err}"))?;
+                .map_err(|err| format!("failed to reset receiving audio before restore: {err}")).map_err(HostLoadFailure::Committed)?;
         }
         #[cfg(feature = "game_client")]
         self.game_client.retire_native_direct_audio();
@@ -413,7 +390,7 @@ impl CnCGameEngine {
         }
         #[cfg(feature = "game_client")]
         if entry == SaveLoadEntry::UserInterface && !self.runtime_host_headless {
-            self.show_accepted_saved_load_screen()?;
+            self.show_accepted_saved_load_screen().map_err(HostLoadFailure::Committed)?;
         }
         self.host_admit_snow_for_world();
         #[cfg(feature = "game_client")]
@@ -440,7 +417,7 @@ impl CnCGameEngine {
                 );
             restore_result.map_err(|err| {
                 format!("failed to restore CHUNK_GameClient after world commit: {err}")
-            })?;
+            }).map_err(HostLoadFailure::Committed)?;
         }
         #[cfg(feature = "game_client")]
         crate::save_load::snapshot::world_runtime_persist::apply_drawable_xfer_to_client(
@@ -468,13 +445,13 @@ impl CnCGameEngine {
                     policy,
                     &mut retirement,
                 );
-                view.adopt_saved_supply_warehouse_drawables(&self.game_logic)?;
+                view.adopt_saved_supply_warehouse_drawables(&self.game_logic).map_err(HostLoadFailure::Committed)?;
                 self.game_logic.post_process_restored_supply_warehouses(
                     &mut crate::game_logic::ScriptPresentationEffects {
                         view: Some(&mut view),
                         ..Default::default()
                     },
-                )?;
+                ).map_err(HostLoadFailure::Committed)?;
             }
         }
         // XferLoad registers ScriptEngine before GameClient and its
@@ -483,7 +460,7 @@ impl CnCGameEngine {
             &mut self.game_logic,
             super::super::native_audio_effects::NativeAudioService::receiving(&mut self.subsystem_manager)
                 .as_mut(),
-        )?;
+        ).map_err(HostLoadFailure::Committed)?;
         #[cfg(feature = "game_client")]
         if restore_drawable_postprocess {
             let logic = &self.game_logic;
@@ -509,7 +486,7 @@ impl CnCGameEngine {
                 )
                 .map_err(|err| {
                     format!("failed Drawable loadPostProcess audio after restore: {err}")
-                })?;
+                }).map_err(HostLoadFailure::Committed)?;
         }
         // Restore GameClient/View before exposing the candidate world. No
         // Core callback is replayed: native map admission already executed its
@@ -594,7 +571,7 @@ impl CnCGameEngine {
         self.last_tick_meta = None;
         self.sim_feedback.clear();
         self.render_pipeline.set_presentation_frame(None);
-        self.ensure_presentation_env_seeded()?;
+        self.ensure_presentation_env_seeded().map_err(HostLoadFailure::Committed)?;
         if !has_camera_continuation {
             self.game_logic.session_view.camera.invalidate_constraints();
             (

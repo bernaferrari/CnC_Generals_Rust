@@ -13,62 +13,24 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use self::effects::{ControlBarArrowTransition, ReverseSoundTransition, TextOnFrameTransition};
-use self::fade::{FadeTransition, FullFadeTransition, ScreenFadeTransition};
-use self::flash::{ButtonFlashTransition, FlashTransition};
+use self::fade::{FadeStyle, FadeTransition, FullFadeTransition, ScreenFadeTransition};
 use self::scale::{
-    MainMenuMediumScaleUpTransition, MainMenuScaleUpTransition, MainMenuSmallScaleDownTransition,
-    ScaleUpTransition, ScoreScaleUpTransition,
+    CenteredMenuScale, MainMenuScaleUpTransition, MenuScaleTarget, ScaleUpTransition,
+    ScoreScaleUpTransition,
 };
 use self::text::{CountUpTransition, TextTypeTransition};
 use super::game_window::{Color, GameWindow};
+use super::game_window_transitions_styles::{
+    BUTTON_TRANSITION_FLASH, CONTROL_BAR_ARROW_TRANSITION, COUNT_UP_TRANSITION,
+    FULL_FADE_TRANSITION, MAINMENU_MEDIUM_SCALE_UP_TRANSITION, MAINMENU_SCALE_UP_TRANSITION,
+    MAINMENU_SMALL_SCALE_DOWN_TRANSITION, REVERSE_SOUND_TRANSITION, SCORE_SCALE_UP_TRANSITION,
+    SCREEN_FADE_TRANSITION, TEXT_ON_FRAME_TRANSITION, TEXT_TYPE_TRANSITION, TRANSITION_FLASH,
+    WIN_FADE_TRANSITION, WIN_SCALE_UP_TRANSITION, parse_bool_token, transition_style_from_name,
+};
 use super::ui_renderer::UIRect;
 use super::window_draw_context::WindowDrawContext;
 use super::window_manager::TransitionWindowAccess;
 use crate::display::image::get_mapped_image_collection;
-
-const TRANSITION_FLASH: i32 = 0;
-const BUTTON_TRANSITION_FLASH: i32 = 1;
-const WIN_FADE_TRANSITION: i32 = 2;
-const WIN_SCALE_UP_TRANSITION: i32 = 3;
-const MAINMENU_SCALE_UP_TRANSITION: i32 = 4;
-const TEXT_TYPE_TRANSITION: i32 = 5;
-const SCREEN_FADE_TRANSITION: i32 = 6;
-const COUNT_UP_TRANSITION: i32 = 7;
-const FULL_FADE_TRANSITION: i32 = 8;
-const TEXT_ON_FRAME_TRANSITION: i32 = 9;
-const MAINMENU_MEDIUM_SCALE_UP_TRANSITION: i32 = 10;
-const MAINMENU_SMALL_SCALE_DOWN_TRANSITION: i32 = 11;
-const CONTROL_BAR_ARROW_TRANSITION: i32 = 12;
-const SCORE_SCALE_UP_TRANSITION: i32 = 13;
-const REVERSE_SOUND_TRANSITION: i32 = 14;
-
-fn transition_style_from_name(token: &str) -> Option<i32> {
-    match token.trim().to_ascii_uppercase().as_str() {
-        "FLASH" => Some(TRANSITION_FLASH),
-        "BUTTONFLASH" => Some(BUTTON_TRANSITION_FLASH),
-        "WINFADE" => Some(WIN_FADE_TRANSITION),
-        "WINSCALEUP" => Some(WIN_SCALE_UP_TRANSITION),
-        "MAINMENUSCALEUP" => Some(MAINMENU_SCALE_UP_TRANSITION),
-        "TYPETEXT" => Some(TEXT_TYPE_TRANSITION),
-        "SCREENFADE" => Some(SCREEN_FADE_TRANSITION),
-        "COUNTUP" => Some(COUNT_UP_TRANSITION),
-        "FULLFADE" => Some(FULL_FADE_TRANSITION),
-        "TEXTONFRAME" => Some(TEXT_ON_FRAME_TRANSITION),
-        "MAINMENUMEDIUMSCALEUP" => Some(MAINMENU_MEDIUM_SCALE_UP_TRANSITION),
-        "MAINMENUSMALLSCALEDOWN" => Some(MAINMENU_SMALL_SCALE_DOWN_TRANSITION),
-        "CONTROLBARARROW" => Some(CONTROL_BAR_ARROW_TRANSITION),
-        "SCORESCALEUP" => Some(SCORE_SCALE_UP_TRANSITION),
-        "REVERSESOUND" => Some(REVERSE_SOUND_TRANSITION),
-        _ => None,
-    }
-}
-
-fn parse_bool_token(value: &str) -> bool {
-    matches!(
-        value.trim().to_ascii_lowercase().as_str(),
-        "yes" | "true" | "1"
-    )
-}
 
 fn rgba_from_color(color: Color, alpha_override: Option<u8>) -> [f32; 4] {
     let a = alpha_override.unwrap_or(((color >> 24) & 0xFF) as u8);
@@ -109,26 +71,64 @@ fn draw_mapped_image(
     name: &str,
     color: [f32; 4],
     rect: UIRect,
+    clip_right: Option<f32>,
     draw_context: &mut WindowDrawContext<'_>,
 ) -> bool {
-    let mut drawn = false;
-    let _ = draw_context.with_renderer(|renderer, _display_facts| {
-        let collection = get_mapped_image_collection();
-        let mut collection = collection.write();
-        if let Some(mapped) = collection.find_image_by_name_mut(name) {
-            if mapped.get_gpu_texture().is_none() {
-                let _ = mapped.create_gpu_texture(renderer.device(), renderer.queue());
-            }
-            if let Some(gpu) = mapped.get_gpu_texture() {
-                let uv = mapped.get_uv();
-                let texture = Arc::new(gpu.view().clone());
-                let tex_rect = UIRect::new(uv.min.x, uv.min.y, uv.width(), uv.height());
-                renderer.draw_textured_rect(rect, texture, color, Some(tex_rect), 0.0);
-                drawn = true;
-            }
+    use crate::display::{DrawImageMode, display_fx::queue_draw_image_mesh_on, image::ImageStatus};
+    let Some(renderer) = draw_context.renderer.as_deref_mut() else {
+        return false;
+    };
+    let mut display = draw_context.display.clone();
+    // A partial final tile still uses the full source rectangle. Let the
+    // normal display clipper remap UVs, including rotated atlas entries.
+    if let Some(right) = clip_right {
+        let clip = display
+            .clip_region
+            .get_or_insert([rect.x, rect.y, right, rect.y + rect.height]);
+        clip[2] = clip[2].min(right);
+    }
+    let mut submit = |mapped: &mut crate::display::image::Image| {
+        if mapped.get_gpu_texture().is_none() {
+            let _ = mapped.create_gpu_texture(renderer.device(), renderer.queue());
         }
-    });
-    drawn
+        let Some(gpu) = mapped.get_gpu_texture() else {
+            return false;
+        };
+        let uv = mapped.get_uv();
+        queue_draw_image_mesh_on(
+            renderer,
+            &display,
+            Arc::new(gpu.view().clone()),
+            rect.x,
+            rect.y,
+            rect.x + rect.width,
+            rect.y + rect.height,
+            uv.min.x,
+            uv.min.y,
+            uv.max.x,
+            uv.max.y,
+            color,
+            DrawImageMode::Alpha,
+            mapped
+                .get_status()
+                .contains(ImageStatus::ROTATED_90_CLOCKWISE),
+        );
+        // Clipping a valid image is still a handled draw, so callers do not
+        // paint a fallback over the clipped area.
+        true
+    };
+    if let Some(mapped) = draw_context
+        .receiving_images
+        .as_deref_mut()
+        .and_then(|images| images.find_image_by_name_mut(name))
+    {
+        return submit(mapped);
+    }
+    let collection = get_mapped_image_collection();
+    collection
+        .write()
+        .find_image_by_name_mut(name)
+        .is_some_and(submit)
 }
 
 fn draw_window_image(
@@ -148,7 +148,7 @@ fn draw_window_image(
     } else {
         rgba_from_components(255, 255, 255, alpha)
     };
-    draw_mapped_image(&image.name, color, rect, draw_context)
+    draw_mapped_image(&image.name, color, rect, None, draw_context)
 }
 
 fn draw_named_image(
@@ -161,6 +161,7 @@ fn draw_named_image(
         name,
         rgba_from_components(255, 255, 255, alpha),
         rect,
+        None,
         draw_context,
     )
 }
@@ -192,9 +193,9 @@ struct ICoord2D {
 
 fn get_transition_for_style(style: i32) -> Option<Box<dyn Transition>> {
     match style {
-        TRANSITION_FLASH => Some(Box::new(FlashTransition::new())),
-        BUTTON_TRANSITION_FLASH => Some(Box::new(ButtonFlashTransition::new())),
-        WIN_FADE_TRANSITION => Some(Box::new(FadeTransition::new())),
+        TRANSITION_FLASH => Some(Box::new(FadeTransition::new(FadeStyle::Flash))),
+        BUTTON_TRANSITION_FLASH => Some(Box::new(FadeTransition::new(FadeStyle::ButtonFlash))),
+        WIN_FADE_TRANSITION => Some(Box::new(FadeTransition::new(FadeStyle::Window))),
         WIN_SCALE_UP_TRANSITION => Some(Box::new(ScaleUpTransition::new())),
         MAINMENU_SCALE_UP_TRANSITION => Some(Box::new(MainMenuScaleUpTransition::new())),
         TEXT_TYPE_TRANSITION => Some(Box::new(TextTypeTransition::new())),
@@ -203,10 +204,10 @@ fn get_transition_for_style(style: i32) -> Option<Box<dyn Transition>> {
         FULL_FADE_TRANSITION => Some(Box::new(FullFadeTransition::new())),
         TEXT_ON_FRAME_TRANSITION => Some(Box::new(TextOnFrameTransition::new())),
         MAINMENU_MEDIUM_SCALE_UP_TRANSITION => {
-            Some(Box::new(MainMenuMediumScaleUpTransition::new()))
+            Some(Box::new(CenteredMenuScale::new(MenuScaleTarget::Medium)))
         }
         MAINMENU_SMALL_SCALE_DOWN_TRANSITION => {
-            Some(Box::new(MainMenuSmallScaleDownTransition::new()))
+            Some(Box::new(CenteredMenuScale::new(MenuScaleTarget::Small)))
         }
         CONTROL_BAR_ARROW_TRANSITION => Some(Box::new(ControlBarArrowTransition::new())),
         SCORE_SCALE_UP_TRANSITION => Some(Box::new(ScoreScaleUpTransition::new())),

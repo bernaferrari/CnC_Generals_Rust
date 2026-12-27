@@ -66,52 +66,6 @@ impl CnCGameEngine {
 }
 
 impl CnCGameEngine {
-    pub(super) fn append_message_argument_to_common_stream(
-        target: &mut game_engine::common::message_stream::GameMessage,
-        arg: &game_engine::common::message_stream::GameMessageArgumentType,
-    ) {
-        use game_engine::common::message_stream::GameMessageArgumentType;
-        match arg {
-            GameMessageArgumentType::Integer(v) => target.append_integer_argument(*v),
-            GameMessageArgumentType::Real(v) => target.append_real_argument(*v),
-            GameMessageArgumentType::Boolean(v) => target.append_boolean_argument(*v),
-            GameMessageArgumentType::ObjectID(v) => target.append_object_id_argument(*v),
-            GameMessageArgumentType::DrawableID(v) => target.append_drawable_id_argument(*v),
-            GameMessageArgumentType::TeamID(v) => target.append_team_id_argument(*v),
-            GameMessageArgumentType::SquadID(v) => target.append_team_id_argument(*v),
-            GameMessageArgumentType::Location(v) => target.append_location_argument(v.clone()),
-            GameMessageArgumentType::Pixel(v) => target.append_pixel_argument(v.clone()),
-            GameMessageArgumentType::PixelRegion(v) => {
-                target.append_pixel_region_argument(v.clone())
-            }
-            GameMessageArgumentType::Timestamp(v) => target.append_timestamp_argument(*v),
-            GameMessageArgumentType::WideChar(v) => target.append_wide_char_argument(*v),
-            GameMessageArgumentType::String(v) => target.append_string_argument(v.clone()),
-        }
-    }
-
-    pub(super) fn append_common_message_to_stream(
-        stream: &mut game_engine::common::message_stream::MessageStream,
-        message: &game_engine::common::message_stream::GameMessage,
-    ) {
-        let forwarded = stream.append_message(message.get_type().clone());
-        if let Some(descriptor) = message.shell_map_launch() {
-            forwarded.set_shell_map_launch(descriptor.clone());
-        }
-        if let Some(descriptor) = message.campaign_launch() {
-            forwarded.set_campaign_launch(descriptor.clone());
-        }
-        if let Some(descriptor) = message.skirmish_launch() {
-            forwarded.set_skirmish_launch(descriptor.clone());
-        }
-        if let Some(map) = message.owned_new_game_map() {
-            forwarded.set_owned_new_game_map(map.to_string());
-        }
-        for arg in message.get_arguments() {
-            Self::append_message_argument_to_common_stream(forwarded, &arg.data);
-        }
-    }
-
     pub(super) fn legacy_game_mode_from_new_game_code(mode: i32) -> Option<GameMode> {
         match mode {
             0 => Some(GameMode::SinglePlayer), // GAME_SINGLE_PLAYER
@@ -392,61 +346,32 @@ impl CnCGameEngine {
         dispatch
     }
 
-    /// Remove every `NewGame` message from the common stream, keeping others.
+    /// Remove valid `NewGame` messages, leaving malformed requests untouched.
     /// Returns the last NewGame dispatch (C++ prefers the latest enqueue).
     pub(super) fn take_new_game_dispatch_from_common_stream(
         stream: &mut game_engine::common::message_stream::MessageStream,
     ) -> Option<StartupNewGameDispatch> {
-        let messages: Vec<_> = stream.get_messages().iter().cloned().collect();
-        if messages.is_empty() {
-            return None;
-        }
-
         let mut dispatch = None;
-        let mut kept = Vec::with_capacity(messages.len());
-        for message in messages {
-            if let Some(d) = Self::startup_new_game_dispatch_from_message(&message) {
-                // Prefer the last NewGame (matches startup_new_game_dispatch_from_messages).
-                dispatch = Some(d);
-            } else {
-                kept.push(message);
-            }
-        }
-
-        let Some(dispatch) = dispatch else {
-            return None;
-        };
-
-        // Drop leftover NewGame after host start if pump did not consume it.
-        stream.clear_messages();
-        for message in &kept {
-            Self::append_common_message_to_stream(stream, message);
-        }
-        Some(dispatch)
+        stream.consume_messages(|message| {
+            let Some(request) = Self::startup_new_game_dispatch_from_message(message) else {
+                return false;
+            };
+            dispatch = Some(request);
+            true
+        });
+        dispatch
     }
 
     /// Drop leftover GAME_SHELL NewGame only. Keep GAME_SKIRMISH / campaign.
     pub(super) fn take_shell_new_game_messages_from_common_stream(
         stream: &mut game_engine::common::message_stream::MessageStream,
     ) {
-        let messages: Vec<_> = stream.get_messages().iter().cloned().collect();
-        if messages.is_empty() {
-            return;
-        }
-        let mut kept = Vec::with_capacity(messages.len());
-        for message in messages {
-            match Self::startup_new_game_dispatch_from_message(&message) {
-                Some(d)
-                    if matches!(d.game_mode, GameMode::Shell)
-                        && message.shell_map_launch().is_none()
-                        && message.skirmish_launch().is_none() => {}
-                _ => kept.push(message),
-            }
-        }
-        stream.clear_messages();
-        for message in &kept {
-            Self::append_common_message_to_stream(stream, message);
-        }
+        stream.consume_messages(|message| {
+            Self::startup_new_game_dispatch_from_message(message)
+                .is_some_and(|request| matches!(request.game_mode, GameMode::Shell))
+                && message.shell_map_launch().is_none()
+                && message.skirmish_launch().is_none()
+        });
     }
 
     /// Consume MSG_CLEAR_GAME_DATA from TheMessageStream.
@@ -458,30 +383,12 @@ impl CnCGameEngine {
     pub(super) fn take_clear_game_data_from_common_stream(
         stream: &mut game_engine::common::message_stream::MessageStream,
     ) -> bool {
-        let messages: Vec<_> = stream.get_messages().iter().cloned().collect();
-
-        let mut found = false;
-        let mut kept = Vec::with_capacity(messages.len());
-        for message in messages {
-            if matches!(
+        stream.consume_messages(|message| {
+            matches!(
                 message.get_type(),
                 game_engine::common::message_stream::GameMessageType::ClearGameData
-            ) {
-                found = true;
-            } else {
-                kept.push(message);
-            }
-        }
-
-        if !found {
-            return false;
-        }
-
-        stream.clear_messages();
-        for message in &kept {
-            Self::append_common_message_to_stream(stream, message);
-        }
-        true
+            )
+        })
     }
 
     /// C++ GameLogicDispatch leftover MSG_* from TheMessageStream:

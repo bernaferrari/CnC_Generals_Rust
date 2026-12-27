@@ -687,24 +687,25 @@ impl SliderBase {
     }
 }
 
-// ============================================================================
-// Horizontal Slider Implementation
-// ============================================================================
+/// Left-to-right value selection.
+pub type HorizontalSlider = Slider<false>;
+/// Top-to-bottom value selection.
+pub type VerticalSlider = Slider<true>;
 
-/// Horizontal slider control for left-to-right value selection
-pub struct HorizontalSlider {
+/// Keep the two orientations distinct while sharing the same gadget behavior.
+pub struct Slider<const VERTICAL: bool> {
     base: SliderBase,
 }
 
-impl HorizontalSlider {
-    /// Create a new horizontal slider
+impl<const VERTICAL: bool> Slider<VERTICAL> {
     pub fn new(id: GadgetId, x: i32, y: i32, width: u32, height: u32) -> Self {
+        let orientation = if VERTICAL {
+            SliderOrientation::Vertical
+        } else {
+            SliderOrientation::Horizontal
+        };
         Self {
-            base: SliderBase::new(
-                id,
-                Rect::new(x, y, width, height),
-                SliderOrientation::Horizontal,
-            ),
+            base: SliderBase::new(id, Rect::new(x, y, width, height), orientation),
         }
     }
 
@@ -783,222 +784,7 @@ impl HorizontalSlider {
     }
 }
 
-impl Gadget for HorizontalSlider {
-    fn id(&self) -> GadgetId {
-        self.base.id
-    }
-
-    fn bounds(&self) -> Rect {
-        self.base.bounds
-    }
-
-    fn set_position(&mut self, x: i32, y: i32) {
-        self.base.bounds.x = x;
-        self.base.bounds.y = y;
-    }
-
-    fn set_size(&mut self, width: u32, height: u32) {
-        self.base.bounds.width = width;
-        self.base.bounds.height = height;
-        self.base.update_thumb_position();
-    }
-
-    fn state(&self) -> GadgetState {
-        self.base.state
-    }
-
-    fn is_enabled(&self) -> bool {
-        self.base.enabled
-    }
-
-    fn set_enabled(&mut self, enabled: bool) {
-        self.base.enabled = enabled;
-        if !enabled {
-            self.base.state = GadgetState::Disabled;
-            self.base.thumb_dragging = false;
-            self.base.thumb_state = ThumbState::Normal;
-        }
-    }
-
-    fn is_visible(&self) -> bool {
-        self.base.visible
-    }
-
-    fn set_visible(&mut self, visible: bool) {
-        self.base.visible = visible;
-    }
-
-    fn can_focus(&self) -> bool {
-        true
-    }
-
-    fn has_focus(&self) -> bool {
-        self.base.focused
-    }
-
-    fn set_focus(&mut self, focused: bool) {
-        self.base.focused = focused;
-        if focused && self.base.enabled {
-            self.base.state = GadgetState::Focused;
-        } else if !focused {
-            self.base.state = GadgetState::Normal;
-        }
-    }
-
-    fn handle_input(&mut self, event: &InputEvent) -> Vec<GadgetMessage> {
-        if !self.base.enabled || !self.base.visible {
-            return Vec::new();
-        }
-
-        let prev_value = self.base.current_value;
-        let mut messages = match event {
-            InputEvent::MouseDown { x, y, button } => self.base.handle_mouse_press(*x, *y, *button),
-
-            InputEvent::MouseUp { x, y, button } => self.base.handle_mouse_release(*x, *y, *button),
-
-            InputEvent::MouseMove { x, y } | InputEvent::MouseDrag { x, y, .. } => {
-                self.base.handle_mouse_move(*x, *y)
-            }
-
-            InputEvent::MouseEnter { .. } => self.base.handle_mouse_enter(),
-
-            InputEvent::MouseLeave { .. } => self.base.handle_mouse_leave(),
-
-            InputEvent::KeyDown { key, modifiers } => self.base.handle_key_press(*key, *modifiers),
-
-            InputEvent::FocusGained => {
-                self.set_focus(true);
-                vec![GadgetMessage::FocusChanged {
-                    gadget_id: self.base.id,
-                    has_focus: true,
-                }]
-            }
-
-            InputEvent::FocusLost => {
-                self.set_focus(false);
-                vec![GadgetMessage::FocusChanged {
-                    gadget_id: self.base.id,
-                    has_focus: false,
-                }]
-            }
-
-            _ => Vec::new(),
-        };
-
-        if self.base.current_value != prev_value {
-            messages.push(GadgetMessage::ValueChanged {
-                gadget_id: self.base.id,
-                value: GadgetValue::Integer(self.base.current_value),
-            });
-        }
-
-        messages
-    }
-
-    fn update(&mut self, delta_time: f32) {
-        self.base.update_animation(delta_time);
-    }
-
-    fn render(&self, theme: &GadgetTheme) {
-        let _commands = self.render_commands(theme);
-    }
-
-    fn handle_tab(&mut self, _direction: TabDirection) -> bool {
-        true
-    }
-}
-
-// ============================================================================
-// Vertical Slider Implementation
-// ============================================================================
-
-/// Vertical slider control for top-to-bottom value selection
-pub struct VerticalSlider {
-    base: SliderBase,
-}
-
-impl VerticalSlider {
-    /// Create a new vertical slider
-    pub fn new(id: GadgetId, x: i32, y: i32, width: u32, height: u32) -> Self {
-        Self {
-            base: SliderBase::new(
-                id,
-                Rect::new(x, y, width, height),
-                SliderOrientation::Vertical,
-            ),
-        }
-    }
-
-    /// Set the value range
-    pub fn with_range(mut self, min_value: i32, max_value: i32) -> Self {
-        self.base.set_range(min_value, max_value);
-        self
-    }
-
-    /// Set the current value
-    pub fn with_value(mut self, value: i32) -> Self {
-        self.base.set_value(value);
-        self
-    }
-
-    /// Set step size for discrete values
-    pub fn with_step_size(mut self, step_size: i32) -> Self {
-        self.base.set_step_size(Some(step_size));
-        self
-    }
-
-    /// Enable smooth scrolling animation
-    pub fn with_smooth_scrolling(mut self, enabled: bool) -> Self {
-        self.base.config.smooth_scrolling = enabled;
-        self
-    }
-
-    /// Set change callback
-    pub fn with_change_callback(mut self, callback: SliderCallback) -> Self {
-        self.base.change_callback = Some(callback);
-        self
-    }
-
-    pub fn set_change_callback<F>(&mut self, callback: F)
-    where
-        F: Fn(GadgetId, i32) + 'static,
-    {
-        self.base.change_callback = Some(Box::new(callback));
-    }
-
-    /// Set custom styling
-    pub fn with_style(mut self, style: SliderStyle) -> Self {
-        self.base.style = style;
-        self
-    }
-
-    /// Get the current value
-    pub fn value(&self) -> i32 {
-        self.base.value()
-    }
-
-    /// Set the current value
-    pub fn set_value(&mut self, value: i32) {
-        self.base.set_value(value);
-    }
-
-    /// Get the value range
-    pub fn range(&self) -> (i32, i32) {
-        (self.base.config.min_value, self.base.config.max_value)
-    }
-
-    /// Set the value range
-    pub fn set_range(&mut self, min_value: i32, max_value: i32) {
-        self.base.set_range(min_value, max_value);
-    }
-
-    /// Build renderer-facing commands for the current slider state.
-    pub fn render_commands(&self, theme: &GadgetTheme) -> Vec<SliderRenderCommand> {
-        self.base.render_commands(theme)
-    }
-}
-
-impl Gadget for VerticalSlider {
+impl<const VERTICAL: bool> Gadget for Slider<VERTICAL> {
     fn id(&self) -> GadgetId {
         self.base.id
     }

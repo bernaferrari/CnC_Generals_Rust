@@ -40,7 +40,7 @@ impl AssetManager {
             archive_system: ArchiveFileSystem::new(),
             audio_manager: AudioManager::new()?,
             model_loader: W3DLoader::for_game(),
-            texture_manager: TextureManager::for_game(),
+            texture_manager: TextureManager::for_game_language(&language),
             ww3d_manager: WW3DAssetManager::new(),
             weapon_definitions: Default::default(),
             upgrade_definitions: None,
@@ -216,16 +216,28 @@ impl AssetManager {
         Ok(())
     }
 
-    fn runtime_overrides() -> (String, Option<PathBuf>) {
-        let mut language = "English".to_string();
-        let mut mod_path = None;
-
-        let global = game_engine::common::global_data::read();
-        if let Some(lang) = global.get_override("language").and_then(|v| v.as_str()) {
-            if !lang.trim().is_empty() {
-                language = lang.to_string();
+    /// The host loads its initial backdrop before the full asset manager.
+    /// Both stages must resolve the same configured language.
+    pub(crate) fn runtime_language() -> String {
+        {
+            let global = game_engine::common::global_data::read();
+            if let Some(lang) = global.get_override("language").and_then(|v| v.as_str())
+                && !lang.trim().is_empty()
+            {
+                return lang.trim().to_owned();
             }
         }
+        if game_engine::common::common_services::published_common_services().is_some() {
+            game_engine::common::ini::ini_webpage_url::get_registry_language().as_str().to_owned()
+        } else {
+            "English".to_string()
+        }
+    }
+
+    fn runtime_overrides() -> (String, Option<PathBuf>) {
+        let language = Self::runtime_language();
+        let mut mod_path = None;
+        let global = game_engine::common::global_data::read();
         if let Some(mod_str) = global.get_override("active_mod").and_then(|v| v.as_str()) {
             if !mod_str.trim().is_empty() {
                 let candidate = PathBuf::from(mod_str);

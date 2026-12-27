@@ -374,46 +374,6 @@ impl AIPlayer {
         self.setup_base_layout();
     }
 
-    /// Main AI update — C++ `AIPlayer::update` (`AIPlayer.cpp:2987-3002`):
-    /// doBaseBuilding → checkReadyTeams → checkQueuedTeams → doTeamBuilding
-    /// → doUpgradesAndSkills → updateBridgeRepair.
-    /// `AISkirmishPlayer::update` just calls this (`AISkirmishPlayer.cpp:932-935`).
-    pub fn update(&mut self, game_logic: &mut GameLogic, current_time: f32) {
-        let ai_data = AiDataView::from_world(game_logic);
-        self.update_with_ai_data(game_logic, current_time, &ai_data);
-    }
-
-    pub(super) fn update_with_ai_data(
-        &mut self,
-        game_logic: &mut GameLogic,
-        current_time: f32,
-        ai_data: &AiDataView,
-    ) {
-        let skirmish = self.receiving_is_skirmish_ai(game_logic);
-        self.update_with_ai_data_and_team_owner(
-            game_logic,
-            current_time,
-            ai_data,
-            skirmish,
-            &mut super::team_lifecycle::notify_installed_team_destroy,
-        );
-    }
-
-    pub(super) fn update_with_ai_data_and_team_owner(
-        &mut self,
-        game_logic: &mut GameLogic,
-        current_time: f32,
-        ai_data: &AiDataView,
-        skirmish: bool,
-        notify: &mut super::team_lifecycle::TeamDestroyObserver<'_>,
-    ) {
-        if self.update_before_queued_teams(game_logic, current_time, ai_data) {
-            self.check_ready_teams(game_logic, current_time);
-            self.check_queued_teams_with_owner(game_logic, current_time, skirmish, notify);
-            self.update_after_queued_teams(game_logic, current_time, ai_data);
-        }
-    }
-
     pub(super) fn update_before_queued_teams(
         &mut self,
         game_logic: &mut GameLogic,
@@ -685,10 +645,11 @@ impl AIPlayer {
         for (mut building, initially_built) in pads {
             if initially_built {
                 building.is_built = true;
-                building.object_id = game_logic.create_object_for_player(
+                building.object_id = game_logic.build_initial_skirmish_structure(
                     &building.template_name,
                     self.player_id,
                     building.position,
+                    &mut Default::default(),
                 );
             }
             self.building_queue.push(building);

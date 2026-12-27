@@ -813,21 +813,8 @@ impl ParticleRenderer {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
+    use super::super::tests::try_headless_renderer;
     use super::*;
-
-    fn try_headless_renderer() -> Option<ParticleRenderer> {
-        let instance = wgpu::Instance::default();
-        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&Default::default())).ok()?;
-        ParticleRenderer::new_with_depth_format(
-            Arc::new(device),
-            Arc::new(queue),
-            wgpu::TextureFormat::Rgba8Unorm,
-            wgpu::TextureFormat::Depth32Float,
-        )
-        .ok()
-    }
 
     #[test]
     fn write_upload_deduplicates_only_when_requested_and_bit_identical() {

@@ -323,12 +323,7 @@ impl Default for ResourceManager {
     }
 }
 
-#[inline]
-fn lock_or_recover<T: ?Sized>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+use crate::common::system::critical_section::lock_or_recover;
 
 /// Get the resource manager owned by the published CommonServices.
 pub fn get_resource_manager() -> Arc<Mutex<ResourceManager>> {

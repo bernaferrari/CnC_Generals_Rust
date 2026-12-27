@@ -9,7 +9,7 @@ use ww3d_assets::loaders::{AnimationLoader, HierarchyLoader, MeshLoader};
 use ww3d_core::W3DChunkType;
 
 mod support;
-use support::chunk;
+use support::{chunk, hierarchy_header, pivot};
 
 #[test]
 fn test_mesh_loader_integration() {
@@ -79,51 +79,15 @@ fn test_mesh_loader_integration() {
 
 #[test]
 fn test_hierarchy_loader_integration() {
-    let mut hierarchy_data = Vec::new();
-
-    // Header
-    let mut header_data = Vec::new();
-    header_data.extend_from_slice(&0x00040000u32.to_le_bytes());
-    let mut name = b"Biped\0\0\0\0\0\0\0\0\0\0\0".to_vec();
-    header_data.append(&mut name);
-    header_data.extend_from_slice(&2u32.to_le_bytes());
-
-    let header_chunk = chunk(W3DChunkType::HierarchyHeader, false, &header_data);
-    hierarchy_data.extend_from_slice(&header_chunk);
-
-    // Pivots
-    let mut pivots_data = Vec::new();
-
-    // Root pivot
-    let mut root_name = b"Bip01\0\0\0\0\0\0\0\0\0\0\0".to_vec();
-    pivots_data.append(&mut root_name);
-    pivots_data.extend_from_slice(&(-1i32).to_le_bytes());
-    // Position
-    for _ in 0..3 {
-        pivots_data.extend_from_slice(&0.0f32.to_le_bytes());
-    }
-    // Rotation (quaternion w,x,y,z)
-    pivots_data.extend_from_slice(&1.0f32.to_le_bytes());
-    for _ in 0..3 {
-        pivots_data.extend_from_slice(&0.0f32.to_le_bytes());
-    }
-
-    // Child pivot
-    let mut child_name = b"Bip01Spine\0\0\0\0\0\0".to_vec();
-    pivots_data.append(&mut child_name);
-    pivots_data.extend_from_slice(&0i32.to_le_bytes());
-    // Position
-    pivots_data.extend_from_slice(&0.0f32.to_le_bytes());
-    pivots_data.extend_from_slice(&1.0f32.to_le_bytes());
-    pivots_data.extend_from_slice(&0.0f32.to_le_bytes());
-    // Rotation
-    pivots_data.extend_from_slice(&1.0f32.to_le_bytes());
-    for _ in 0..3 {
-        pivots_data.extend_from_slice(&0.0f32.to_le_bytes());
-    }
-
-    let pivots_chunk = chunk(W3DChunkType::Pivots, false, &pivots_data);
-    hierarchy_data.extend_from_slice(&pivots_chunk);
+    let mut hierarchy_data = chunk(
+        W3DChunkType::HierarchyHeader,
+        false,
+        hierarchy_header("Biped", 0x00040000, 2),
+    );
+    let identity = [0., 0., 0., 1.];
+    let mut pivots = pivot("Bip01", -1, [0.; 3], identity);
+    pivots.extend(pivot("Bip01Spine", 0, [0., 1., 0.], identity));
+    hierarchy_data.extend(chunk(W3DChunkType::Pivots, false, pivots));
 
     // Load
     let mut reader = ChunkReader::new(Cursor::new(&hierarchy_data));
@@ -134,6 +98,8 @@ fn test_hierarchy_loader_integration() {
     assert_eq!(hierarchy.pivots[0].name, "Bip01");
     assert_eq!(hierarchy.pivots[1].name, "Bip01Spine");
     assert_eq!(hierarchy.pivots[1].parent_idx, 0);
+    assert_eq!(hierarchy.pivots[1].translation.to_array(), [0., 1., 0.]);
+    assert_eq!(hierarchy.pivots[1].rotation.to_array(), identity);
 }
 
 #[test]

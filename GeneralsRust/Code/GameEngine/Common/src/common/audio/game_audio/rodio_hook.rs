@@ -70,10 +70,31 @@ pub(super) fn live_audio_file_cache() -> Arc<AudioFileCache> {
 
 /// C++ `AudioFileCache::openFile` stereo-positional reject (MilesAudioManager.cpp:3147-3152).
 pub(super) fn wav_channel_count(data: &[u8]) -> Option<u16> {
-    if data.len() < 24 || &data[0..4] != b"RIFF" {
-        return None;
+    let fmt = crate::common::audio::audio_cache::wave_chunk(data, b"fmt ")?;
+    Some(u16::from_le_bytes(fmt.get(2..4)?.try_into().ok()?))
+}
+
+/// One successful sample open. MilesAudioManager::releasePlayingAudio
+/// closes it when playback ends. Failed setup and rejected samples release
+/// it at the same boundary, even if the caller has changed game instances.
+struct PlaybackFile {
+    name: String,
+    bytes: Arc<Vec<u8>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    cache: Arc<AudioFileCache>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for PlaybackFile {
+    fn drop(&mut self) {
+        self.cache.release_playback(&self.name, &self.bytes);
     }
-    Some(u16::from_le_bytes([data[22], data[23]]))
+}
+
+#[cfg(any(not(target_arch = "wasm32"), all(target_os = "unknown", feature = "browser-audio")))]
+struct EventSource {
+    samples: Box<dyn Source<Item = f32> + Send>,
+    file: Option<PlaybackFile>,
 }
 
 pub(super) struct CachedAudioBytes(Arc<Vec<u8>>);
@@ -287,6 +308,8 @@ pub(super) struct RodioPlaybackHook {
     // THREAD: kept as Mutex - the hook is published as `Arc<dyn SoundPlaybackHook>`
     // (Send + Sync) and is reachable from the rodio callback thread.
     sinks: Mutex<HashMap<AudioHandle, RodioSinkState>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    cache: Arc<AudioFileCache>,
     listener_position: Mutex<Coord3D>,
     listener_orientation: Mutex<Coord3D>,
     #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -299,6 +322,7 @@ pub(super) struct RodioPlaybackHook {
 pub(super) struct RodioSinkState {
     // Each voice is owned by its registry; rodio shares its internal player controls.
     sink: RodioVoice,
+    file: Option<PlaybackFile>,
     base_volume: Real,
     position: Option<Coord3D>,
     min_distance: Real,
@@ -318,6 +342,7 @@ impl RodioSinkState {
         let (min_distance, max_distance) = ranges;
         Self {
             sink,
+            file: None,
             base_volume,
             position,
             min_distance,
@@ -330,8 +355,9 @@ impl RodioSinkState {
 #[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
 impl RodioPlaybackHook {
     #[cfg(not(target_arch = "wasm32"))]
-    fn new() -> Self {
+    fn new(cache: Arc<AudioFileCache>) -> Self {
         Self {
+            cache,
             sinks: Mutex::new(HashMap::new()),
             listener_position: Mutex::new(Coord3D::ZERO),
             listener_orientation: Mutex::new(Coord3D {
@@ -358,32 +384,6 @@ impl RodioPlaybackHook {
         }
     }
 
-    fn build_path_candidates(filename: &str) -> Vec<String> {
-        let trimmed = filename.trim();
-        if trimmed.is_empty() {
-            return Vec::new();
-        }
-
-        let normalized = trimmed.replace('\\', "/");
-        let mut candidates = vec![trimmed.to_string()];
-        if normalized != trimmed {
-            candidates.push(normalized.clone());
-        }
-
-        if std::path::Path::new(trimmed).extension().is_none() {
-            for ext in [".wav", ".mp3", ".ogg"] {
-                candidates.push(format!("{trimmed}{ext}"));
-                if normalized != trimmed {
-                    candidates.push(format!("{normalized}{ext}"));
-                }
-            }
-        }
-
-        candidates.sort();
-        candidates.dedup();
-        candidates
-    }
-
     fn portion_filename(event: &AudioEventRts) -> &str {
         match event.get_next_play_portion() {
             PortionToPlay::Attack if !event.get_attack_filename().is_empty() => {
@@ -397,7 +397,7 @@ impl RodioPlaybackHook {
     }
 
     #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
-    fn resolve_audio_data(&self, event: &AudioEventRts) -> Option<(String, Arc<Vec<u8>>)> {
+    fn resolve_audio_data(&self, event: &AudioEventRts) -> Option<PlaybackFile> {
         for name in [Self::portion_filename(event), event.get_filename()] {
             if let Some((name, data)) = Self::read_browser_audio(&self.browser.content, name) {
                 if event.is_positional_audio()
@@ -405,7 +405,7 @@ impl RodioPlaybackHook {
                 {
                     return None;
                 }
-                return Some((name, data));
+                return Some(PlaybackFile { name, bytes: data });
             }
         }
         None
@@ -416,37 +416,34 @@ impl RodioPlaybackHook {
         content: &BrowserAudioContent,
         name: &str,
     ) -> Option<(String, Arc<Vec<u8>>)> {
-        Self::build_path_candidates(name)
+        AudioManager::build_path_candidates(name)
             .into_iter()
             .find_map(|candidate| content.file(&candidate).map(|bytes| (candidate, bytes)))
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn resolve_audio_data(&self, event: &AudioEventRts) -> Option<(String, Arc<Vec<u8>>)> {
+    fn resolve_audio_data(&self, event: &AudioEventRts) -> Option<PlaybackFile> {
         let portion = Self::portion_filename(event);
         let fallback = event.get_filename();
-        let cache = live_audio_file_cache();
         for name in std::iter::once(portion).chain((fallback != portion).then_some(fallback)) {
-            let candidates = cache.playback_paths(name, |name| {
-                let resolved = crate::common::audio::audio_event_rts::resolve_extracted_audiozh_path(name);
-                Self::build_path_candidates(resolved.as_deref().unwrap_or(name))
-            });
+            let candidates = self.cache.playback_paths(name, AudioManager::build_path_candidates);
             for candidate in candidates.iter() {
-                let Some(data) = cache.get_or_insert_named(candidate, || {
-                    AudioManager::read_from_virtual_file_system(candidate)
-                        .or_else(|| std::fs::read(candidate).ok())
+                let Some(bytes) = self.cache.get_or_insert_named(candidate, || {
+                    AudioManager::read_audio_candidate(candidate)
                 }) else {
                     continue;
                 };
-                if event.is_positional_audio() {
-                    if let Some(channels) = wav_channel_count(data.as_ref()) {
-                        if channels > 1 {
-                            cache.close_named(candidate);
-                            return None;
-                        }
-                    }
+                let file = PlaybackFile {
+                    name: candidate.clone(),
+                    bytes,
+                    cache: Arc::clone(&self.cache),
+                };
+                if event.is_positional_audio()
+                    && wav_channel_count(&file.bytes).is_some_and(|channels| channels > 1)
+                {
+                    return None;
                 }
-                return Some((candidate.clone(), data));
+                return Some(file);
             }
         }
         None
@@ -530,7 +527,7 @@ impl RodioPlaybackHook {
         event.playback_slider_observation().unwrap_or_default()
     }
 
-    fn event_source(&self, event: &AudioEventRts) -> Result<Option<Box<dyn Source<Item = f32> + Send>>, String> {
+    fn event_source(&self, event: &AudioEventRts) -> Result<Option<EventSource>, String> {
         #[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
         if std::env::var_os("GENERALS_LITE_TONES").as_deref() == Some(std::ffi::OsStr::new("1")) {
             let name = event.get_event_name();
@@ -540,16 +537,19 @@ impl RodioPlaybackHook {
                 log::trace!(target: "sprite_lite_audio", "Synthesized {name}");
                 let sample_rate = rodio::SampleRate::new(22050)
                     .ok_or_else(|| "Invalid sample rate 22050".to_string())?;
-                return Ok(Some(Box::new(rodio::buffer::SamplesBuffer::new(
-                    rodio::ChannelCount::MIN,
-                    sample_rate,
-                    samples,
-                ))));
+                return Ok(Some(EventSource {
+                    samples: Box::new(rodio::buffer::SamplesBuffer::new(
+                        rodio::ChannelCount::MIN,
+                        sample_rate,
+                        samples,
+                    )),
+                    file: None,
+                }));
             }
             // Omitted speech, ambient loops and music must not open the retail archives.
             return Ok(None);
         }
-        let (file_path, audio_data) = self.resolve_audio_data(event).ok_or_else(|| {
+        let file = self.resolve_audio_data(event).ok_or_else(|| {
             format!(
                 "Could not resolve audio data for event '{}' (filename '{}')",
                 event.get_event_name(),
@@ -557,12 +557,12 @@ impl RodioPlaybackHook {
             )
         })?;
         #[cfg(feature = "audio")]
-        let source = Self::decode_source(&file_path, audio_data)?;
+        let samples = Self::decode_source(&file.name, Arc::clone(&file.bytes))?;
         #[cfg(not(feature = "audio"))]
-        let source = Decoder::new(Cursor::new(CachedAudioBytes(audio_data)))
+        let samples = Decoder::new(Cursor::new(CachedAudioBytes(Arc::clone(&file.bytes))))
             .map(|decoder| Box::new(decoder) as Box<dyn Source<Item = f32> + Send>)
-            .map_err(|error| format!("Failed to decode audio file '{file_path}': {error}"))?;
-        Ok(Some(source))
+            .map_err(|error| format!("Failed to decode audio file '{}': {error}", file.name))?;
+        Ok(Some(EventSource { samples, file: Some(file) }))
     }
 
     fn play_with_observation(
@@ -574,7 +574,9 @@ impl RodioPlaybackHook {
         if handle == 0 {
             return Err("No handle assigned".to_string());
         }
-        let Some(mut source) = self.event_source(event)? else { return Ok(()); };
+        let Some(EventSource { samples: mut source, file }) = self.event_source(event)? else {
+            return Ok(());
+        };
         #[cfg(all(test, not(target_arch = "wasm32")))]
         let stream_handle = if self.offline_mixer.is_some() {
             None
@@ -692,13 +694,14 @@ impl RodioPlaybackHook {
             sliders.global_min_range,
             sliders.global_max_range,
         );
-        let state = RodioSinkState::new(
+        let mut state = RodioSinkState::new(
             voice,
             volume,
             position,
             (min_distance, max_distance),
             completed_music_loops,
         );
+        state.file = file;
         self.refresh_sink_volume(&state);
         self.sinks.lock().insert(handle, state);
         Ok(())
@@ -812,7 +815,7 @@ impl SoundPlaybackHook for RodioPlaybackHook {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn register_rodio_playback_hook() -> bool {
-    let hook = Arc::new(RodioPlaybackHook::new());
+    let hook = Arc::new(RodioPlaybackHook::new(live_audio_file_cache()));
     register_sound_playback_hook(hook)
 }
 

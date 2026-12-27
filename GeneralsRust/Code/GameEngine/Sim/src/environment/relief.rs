@@ -314,16 +314,7 @@ impl GroundRelief {
 
     /// Rows changed after revision `since`, as inclusive contiguous ranges.
     pub fn changed_rows(&self, since: u64) -> Vec<(usize, usize)> {
-        let mut out: Vec<(usize, usize)> = Vec::new();
-        for (row, &rev) in self.row_revision.iter().enumerate() {
-            if rev > since {
-                match out.last_mut() {
-                    Some((_, end)) if *end + 1 == row => *end = row,
-                    _ => out.push((row, row)),
-                }
-            }
-        }
-        out
+        super::changed_row_ranges(&self.row_revision, since)
     }
 
     /// One word per cell for rows `r0..=r1`: `pack2x16snorm(crater / CRATER_RANGE, rut / RUT_RANGE)`.

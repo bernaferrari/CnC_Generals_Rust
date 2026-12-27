@@ -722,8 +722,6 @@ mod tests {
     }
 
     #[test]
-
-    #[test]
     fn popup_message_appends_diplomacy_briefing_identifier() {
         crate::test_support::ensure_ambient_host();
         use crate::core::game_client::ClientInputAuthority;

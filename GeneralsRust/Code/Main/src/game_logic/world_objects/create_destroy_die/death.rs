@@ -1811,6 +1811,20 @@ impl GameLogic {
 }
 
 #[cfg(test)]
+fn start_normal_death(world: &mut GameLogic, id: ObjectId) {
+    let input = crate::game_logic::object::OnDieInput {
+        source: None,
+        damage_type: crate::game_logic::combat::DamageType::Unresistable,
+        death_type: crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+        actual_damage_dealt: 100.0,
+        actual_damage_clipped: 100.0,
+    };
+    world
+        .mark_object_for_destruction_with_topple(id, None, input, None)
+        .expect("death start");
+}
+
+#[cfg(test)]
 mod fire_death_attribution_tests {
     use super::*;
     use glam::Vec3;

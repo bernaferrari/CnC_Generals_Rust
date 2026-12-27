@@ -582,7 +582,7 @@ mod tests {
     use crate::common::system::big_file_system::BigArchiveBackend;
     use std::collections::HashSet;
     use std::fs;
-    use std::io::{Seek, Write};
+    use crate::common::system::big_file_system::write_test_big;
 
     // Mock file system backend for testing
     struct MockFileSystemBackend {
@@ -737,45 +737,6 @@ mod tests {
         assert_eq!(info.timestamp_low, 0);
     }
 
-    fn create_single_file_big(path: &std::path::Path) -> Result<(), std::io::Error> {
-        let mut file = fs::File::create(path)?;
-
-        file.write_all(b"BIGF")?;
-        file.write_all(&100u32.to_le_bytes())?;
-        file.write_all(&1u32.to_be_bytes())?;
-        file.write_all(&50u32.to_be_bytes())?;
-
-        file.write_all(&50u32.to_be_bytes())?;
-        file.write_all(&11u32.to_be_bytes())?;
-        file.write_all(b"test.txt\0")?;
-
-        let current_pos = file.stream_position()? as usize;
-        file.write_all(&vec![0u8; 50 - current_pos])?;
-        file.write_all(b"Hello World")?;
-
-        Ok(())
-    }
-
-    fn create_named_single_file_big(
-        path: &std::path::Path,
-        virtual_path: &str,
-        data: &[u8],
-    ) -> Result<(), std::io::Error> {
-        let mut file = fs::File::create(path)?;
-        let data_offset = 16 + 8 + virtual_path.len() + 1;
-        let archive_size = data_offset + data.len();
-        file.write_all(b"BIGF")?;
-        file.write_all(&(archive_size as u32).to_le_bytes())?;
-        file.write_all(&1u32.to_be_bytes())?;
-        file.write_all(&(data_offset as u32).to_be_bytes())?;
-        file.write_all(&(data_offset as u32).to_be_bytes())?;
-        file.write_all(&(data.len() as u32).to_be_bytes())?;
-        file.write_all(virtual_path.as_bytes())?;
-        file.write_all(&[0])?;
-        file.write_all(data)?;
-        Ok(())
-    }
-
     #[test]
     fn selected_mod_reaches_common_serial_mounted_and_snapshot_reads() {
         const MEMBER: &str = "Data/INI/SelectedModFixture.ini";
@@ -784,8 +745,8 @@ mod tests {
         let pack = temp.path().join("pack");
         fs::create_dir_all(&base).unwrap();
         fs::create_dir_all(&pack).unwrap();
-        create_named_single_file_big(&base.join("retail.big"), MEMBER, b"retail").unwrap();
-        create_named_single_file_big(&pack.join("mod.big"), MEMBER, b"mod").unwrap();
+        write_test_big(base.join("retail.big"), &[(MEMBER, b"retail")]).unwrap();
+        write_test_big(pack.join("mod.big"), &[(MEMBER, b"mod")]).unwrap();
         let access = FileAccess::READ.combine(FileAccess::BINARY);
 
         for (selection, expected) in [
@@ -816,7 +777,7 @@ mod tests {
         let temp_dir = tempfile::tempdir().unwrap();
         let root = temp_dir.path();
         let virtual_name = "zz-local-archive-snapshot-probe.bin";
-        create_named_single_file_big(&root.join("owner.big"), virtual_name, b"archive bytes")
+        write_test_big(root.join("owner.big"), &[(virtual_name, b"archive bytes")])
             .unwrap();
 
         let application = crate::common::common_services::ApplicationChannels::new();
@@ -854,11 +815,7 @@ mod tests {
         fs::create_dir_all(&loose_root).unwrap();
         fs::create_dir_all(&archive_root).unwrap();
         let virtual_name = "zz-big-backend-snapshot-probe.bin";
-        create_named_single_file_big(
-            &archive_root.join("owner.big"),
-            virtual_name,
-            b"big backend bytes",
-        )
+        write_test_big(archive_root.join("owner.big"), &[(virtual_name, b"big backend bytes")])
         .unwrap();
 
         let application = crate::common::common_services::ApplicationChannels::new();
@@ -898,7 +855,7 @@ mod tests {
         fs::create_dir_all(&loose_dir).unwrap();
         fs::create_dir_all(&archive_dir).unwrap();
         fs::write(loose_dir.join("test.txt"), b"Loose Override").unwrap();
-        create_single_file_big(&archive_dir.join("Data.big")).unwrap();
+        write_test_big(archive_dir.join("Data.big"), &[("test.txt", b"Hello World")]).unwrap();
 
         let mut local = crate::common::system::local_file_system::LocalFileSystem::new();
         local.add_search_path(&loose_dir);
@@ -942,18 +899,7 @@ mod tests {
         .unwrap();
 
         let member = b"GameData\r\n  MapName = NoName.map\r\nEnd\r\n";
-        let name = b"Data/INI/ZzFallbackProbe.ini\0";
-        let header_len = 16 + 8 + name.len();
-        let mut big = fs::File::create(archive_dir.join("INIZH.big")).unwrap();
-        big.write_all(b"BIGF").unwrap();
-        big.write_all(&100u32.to_le_bytes()).unwrap();
-        big.write_all(&1u32.to_be_bytes()).unwrap();
-        big.write_all(&(header_len as u32).to_be_bytes()).unwrap();
-        big.write_all(&(header_len as u32).to_be_bytes()).unwrap();
-        big.write_all(&(member.len() as u32).to_be_bytes()).unwrap();
-        big.write_all(name).unwrap();
-        big.write_all(member).unwrap();
-        drop(big);
+        write_test_big(archive_dir.join("INIZH.big"), &[(virtual_name, member)]).unwrap();
 
         let mut local = crate::common::system::local_file_system::LocalFileSystem::new();
         local.add_search_path(&loose_dir);

@@ -15,16 +15,12 @@ mod slide_from_left;
 use slide_from_left::ProcessAnimateWindowSlideFromLeft;
 mod slide_from_top;
 use slide_from_top::ProcessAnimateWindowSlideFromTop;
-mod slide_from_top_fast;
-use slide_from_top_fast::ProcessAnimateWindowSlideFromTopFast;
 mod slide_from_bottom;
 use slide_from_bottom::ProcessAnimateWindowSlideFromBottom;
 mod slide_from_bottom_timed;
 use slide_from_bottom_timed::ProcessAnimateWindowSlideFromBottomTimed;
 mod spiral;
 use spiral::ProcessAnimateWindowSpiral;
-mod slide_from_right_fast;
-use slide_from_right_fast::ProcessAnimateWindowSlideFromRightFast;
 mod manager;
 pub use manager::AnimateWindowManager;
 
@@ -93,6 +89,22 @@ impl<T: AnimationTarget> AnimateWindow<T> {
         self.vel = vel;
         self.start_time = start_time;
         self.end_time = end_time;
+    }
+
+    fn set_reverse_delay(&mut self, max_delay_ms: u64) {
+        if self.delay_ms > 0 {
+            // Optional windows reverse with maxDelay = 0. Their start time is
+            // already due, even when their forward animation had a delay.
+            let delay = max_delay_ms.saturating_sub(self.delay_ms);
+            self.start_time = Instant::now() + Duration::from_millis(delay);
+        }
+    }
+
+    fn reverse_slide(&mut self, max_delay_ms: u64) {
+        self.set_reverse_delay(max_delay_ms);
+        self.vel.x = -self.vel.x;
+        self.vel.y = -self.vel.y;
+        self.finished = false;
     }
 
     pub fn set_delay(&mut self, delay_ms: u64) {

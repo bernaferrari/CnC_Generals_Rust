@@ -48,29 +48,6 @@ fn locomotor_member_names_from_raw(raw: &str) -> Vec<String> {
     names
 }
 
-fn parse_auto_acquire_idle_bits_from_ini(text: &str) -> u32 {
-    use game_engine::common::thing::ai_update_data::{
-        AUTO_ACQUIRE_IDLE, AUTO_ACQUIRE_IDLE_ATTACK_BUILDINGS, AUTO_ACQUIRE_IDLE_NO,
-        AUTO_ACQUIRE_IDLE_NOT_WHILE_ATTACKING, AUTO_ACQUIRE_IDLE_STEALTHED,
-    };
-    let mut bits = 0u32;
-    for tok in text.split(|c: char| c.is_whitespace() || matches!(c, '+' | '|' | ',')) {
-        let t = tok.trim();
-        if t.is_empty() || t == "=" {
-            continue;
-        }
-        match t.to_ascii_uppercase().as_str() {
-            "YES" => bits |= AUTO_ACQUIRE_IDLE,
-            "STEALTHED" => bits |= AUTO_ACQUIRE_IDLE_STEALTHED,
-            "NO" => bits |= AUTO_ACQUIRE_IDLE_NO,
-            "NOTWHILEATTACKING" => bits |= AUTO_ACQUIRE_IDLE_NOT_WHILE_ATTACKING,
-            "ATTACK_BUILDINGS" => bits |= AUTO_ACQUIRE_IDLE_ATTACK_BUILDINGS,
-            _ => {}
-        }
-    }
-    bits
-}
-
 fn object_definition_for_live(
     name: &str,
     reskin_from: &str,

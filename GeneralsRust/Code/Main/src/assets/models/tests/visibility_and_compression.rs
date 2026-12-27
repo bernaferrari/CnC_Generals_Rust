@@ -161,12 +161,12 @@ fn w3d_hlod_turret_retail_scorpion_retains_exact_primary_turret_binding_when_ava
     let model = W3DLoader::new()
         .load_model_from_path(&w3d_path)
         .expect("retail UVLiteTank W3D should parse");
-    let (hlod, hierarchy) = model
-        .rigid_hlod_context()
+    let (hlod, lod, hierarchy) = model
+        .static_hlod_parent_context()
         .expect("retail Scorpion body must use the currently supported single HLOD path");
     let turret_pivot_index = W3DModel::primary_turret_pivot_index(hierarchy, "turret01")
         .expect("retail source Turret01 must resolve to a non-root exact HTree pivot");
-    let turret_child = hlod.lods[0]
+    let turret_child = lod
         .subobjects
         .iter()
         .find(|child| child.bone_index == turret_pivot_index as u32)

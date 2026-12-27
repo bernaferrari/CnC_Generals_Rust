@@ -30,24 +30,11 @@ pub struct Mission {
 
 impl Mission {
     pub fn new() -> Self {
-        Self {
-            name: String::new(),
-            map_name: String::new(),
-            next_mission: String::new(),
-            movie_label: String::new(),
-            mission_objectives_label: Default::default(),
-            briefing_voice: AudioEventRTS::default(),
-            location_name_label: String::new(),
-            unit_names: Default::default(),
-            voice_length: 0,
-            general_name: String::new(),
-        }
+        Self::default()
     }
 
     pub fn with_name(name: String) -> Self {
-        let mut mission = Self::new();
-        mission.name = name.to_lowercase();
-        mission
+        Self { name: name.to_lowercase(), ..Self::default() }
     }
 }
 
@@ -65,21 +52,11 @@ pub struct Campaign {
 
 impl Campaign {
     pub fn new() -> Self {
-        Self {
-            name: String::new(),
-            first_mission: String::new(),
-            campaign_name_label: String::new(),
-            missions: Vec::new(),
-            final_movie_name: String::new(),
-            is_challenge_campaign: false,
-            player_faction_name: String::new(),
-        }
+        Self::default()
     }
 
     pub fn with_name(name: String) -> Self {
-        let mut campaign = Self::new();
-        campaign.name = name.to_lowercase();
-        campaign
+        Self { name: name.to_lowercase(), ..Self::default() }
     }
 
     /// Create or replace a mission with the given name
@@ -92,7 +69,7 @@ impl Campaign {
 
         // Add new mission
         let index = self.missions.len();
-        self.missions.push(Mission::with_name(name_lower));
+        self.missions.push(Mission { name: name_lower, ..Mission::default() });
         &mut self.missions[index]
     }
 

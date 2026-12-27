@@ -21,6 +21,7 @@ pub enum RecorderMode {
 }
 
 mod codec;
+pub use codec::keep_command_during_playback;
 use codec::{read_fixed_width_time_t, read_system_time_from_file};
 
 mod core;
@@ -118,7 +119,7 @@ pub struct Recorder {
     pending_lobby: Option<ReplayGameInfo>,
     pending_local_index: Option<i32>,
     /// Selected seed supplied by the owning Main match, including valid zero.
-    pending_recording_seed: Option<u32>,
+    pending_recording_match: Option<(u32, bool)>,
     /// Optional live lobby provider consulted after reset.
     lobby_info_provider: Option<Arc<dyn Fn() -> Option<(ReplayGameInfo, i32)> + Send + Sync>>,
     /// C++ `TheWindowManager->winHide` hook for ReplayControl.wnd.

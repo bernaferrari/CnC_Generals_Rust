@@ -80,7 +80,7 @@ impl W3DModel {
             }
             (RenderObjectClass::Mesh, Vec::new())
         } else {
-            let (hlod, lod, hierarchy) = self.rigid_hlod_static_lod_context()?;
+            let (hlod, lod, hierarchy) = self.static_hlod_parent_context()?;
             if hlod
                 .aggregates
                 .as_ref()

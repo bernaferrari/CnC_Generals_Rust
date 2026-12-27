@@ -108,6 +108,8 @@ impl GameLogic {
         // about Enhanced motion desynchronize on the first frame.
         if self.motion_rules.enhanced() {
             crc.write_ascii("MARKER:EnhancedMotion");
+            self.write_crew_crc(&mut crc);
+            self.oil_derricks.write_crc(&mut crc);
             if !self.landscape.is_empty() {
                 crc.write_u32(u32::from_le_bytes(*b"LAND"));
                 self.landscape.fingerprint(|word| crc.write_u32(word));

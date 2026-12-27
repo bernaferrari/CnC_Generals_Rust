@@ -75,20 +75,7 @@ impl TeamFactory {
 
     /// Initialize team factory
     pub fn init(&mut self) {
-        let mut host = CompatibilityTeamCatalogHost;
-        self.init_with_host(&mut host);
-    }
-
-    /// Initialize through the owning world's explicit catalog port.
-    fn init_with_host(&mut self, host: &mut dyn TeamCatalogHost) {
-        self.catalog.clear_with_host(host);
-        self.teams.clear();
-        self.team_ids.reset();
-        self.pending_create_action_scripts.clear();
-        self.pending_generic_script_evals.clear();
-        self.host_pre_team_destroy.clear();
-        self.has_relationship_overrides
-            .store(false, std::sync::atomic::Ordering::Release);
+        self.reset();
     }
 
     /// Reset team factory

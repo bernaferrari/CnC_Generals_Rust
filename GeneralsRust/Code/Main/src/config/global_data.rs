@@ -291,8 +291,8 @@ impl GlobalData {
 
     /// Resolve the admitted application root without publishing or reading preferences.
     /// Ordered INI overlays precede the already decoded native CLI value.
-    pub(crate) fn startup_options_from_texts(
-        texts: &[String],
+    pub(crate) fn startup_options_from_texts<'a>(
+        texts: impl IntoIterator<Item = &'a String>,
         user_data_override: Option<&Path>,
     ) -> Result<(PathBuf, bool)> {
         let mut draft = Self::new();

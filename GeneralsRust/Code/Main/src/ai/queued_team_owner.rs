@@ -100,6 +100,16 @@ impl GameLogic {
                 && self.object_owned_by_player(object, player))
             .then_some((id, object.get_position()))
         })?;
+        // Player::onStructureUndone removes the starter from ScoreKeeper
+        // before the footprint is released. Spending is not reversed.
+        if self.is_scoring_enabled() {
+            let object = self.host_object(id)?;
+            let name = object.template_name.clone();
+            let kind = crate::game_logic::game_logic::score_kind_of(object.get_template());
+            if let Some(owner) = self.get_player_mut(player) {
+                owner.statistics.undo_structure_built(&name, &kind);
+            }
+        }
         self.unclassify_object_path(id);
         let _ = self.destroy_object_with_effects(id, ui);
         Some(position)
@@ -232,11 +242,10 @@ impl GameLogic {
         for (mut building, initially_built) in pads {
             if initially_built {
                 building.is_built = true;
-                building.object_id = self.create_object_for_player_with_effects(
+                building.object_id = self.build_initial_skirmish_structure(
                     &building.template_name,
                     player,
                     building.position,
-                    None,
                     ui,
                 );
             }

@@ -1,57 +1,14 @@
 //! Authored AI definitions, separated from per-match AI orchestration.
 //! C++ AI.cpp TAiData/SkillSet/AISideInfo; mutations require the owning AI borrow.
-use super::{MAX_AI_UPGRADES, Real, ScienceType};
+use super::Real;
 use crate::build_list_info::BuildListInfo;
 mod ini_adapter;
 mod snapshot;
 pub(super) use ini_adapter::convert_ai_data;
 
-#[derive(Debug, Clone)]
-pub struct SkillSet {
-    pub num_skills: i32,
-    pub skills: [ScienceType; MAX_AI_UPGRADES],
-}
-
-impl Default for SkillSet {
-    fn default() -> Self {
-        Self {
-            num_skills: 0,
-            skills: [0; MAX_AI_UPGRADES],
-        }
-    }
-}
-
-// AI side information
-#[derive(Debug, Clone)]
-pub struct AiSideInfo {
-    pub side: String,
-    pub easy: i32,
-    pub normal: i32,
-    pub hard: i32,
-    pub skill_set_1: SkillSet,
-    pub skill_set_2: SkillSet,
-    pub skill_set_3: SkillSet,
-    pub skill_set_4: SkillSet,
-    pub skill_set_5: SkillSet,
-    pub base_defense_structure_1: String,
-}
-
-impl Default for AiSideInfo {
-    fn default() -> Self {
-        Self {
-            side: String::new(),
-            easy: 0,
-            normal: 1,
-            hard: 2,
-            skill_set_1: SkillSet::default(),
-            skill_set_2: SkillSet::default(),
-            skill_set_3: SkillSet::default(),
-            skill_set_4: SkillSet::default(),
-            skill_set_5: SkillSet::default(),
-            base_defense_structure_1: String::new(),
-        }
-    }
-}
+// Parsed side definitions already own all five skill sets. AIPlayer.cpp:2963
+// consumes only the populated prefix of each set.
+pub use game_engine::common::ini::{AiSideInfo, SkillSet};
 
 // AI side build list
 #[derive(Debug, Clone)]

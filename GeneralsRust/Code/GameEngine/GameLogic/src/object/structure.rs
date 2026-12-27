@@ -492,17 +492,7 @@ impl Structure {
 
     /// Get current health percentage
     pub fn get_health_percentage(&self) -> Real {
-        if let Some(base_arc) = self.get_base_object() {
-            if let Ok(obj_guard) = base_arc.read() {
-                let current = obj_guard.get_health();
-                let max = obj_guard.get_max_health();
-                if max > 0.0 { current / max } else { 0.0 }
-            } else {
-                0.0
-            }
-        } else {
-            0.0
-        }
+        super::base_health_percentage(self.get_base_object())
     }
 
     /// Check if structure is destroyed

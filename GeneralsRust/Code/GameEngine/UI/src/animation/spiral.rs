@@ -22,10 +22,7 @@ impl<T: AnimationTarget> ProcessAnimateWindow<T> for ProcessAnimateWindowSpiral 
         max_delay_ms: u64,
         _screen_size: (i32, i32),
     ) {
-        if anim_win.get_delay() > 0 {
-            anim_win.start_time =
-                Instant::now() + Duration::from_millis(max_delay_ms - anim_win.get_delay());
-        }
+        anim_win.set_reverse_delay(max_delay_ms);
         anim_win.vel.x = 0.0;
         anim_win.vel.y = 0.0;
     }

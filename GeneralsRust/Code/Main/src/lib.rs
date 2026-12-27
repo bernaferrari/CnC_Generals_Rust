@@ -10,7 +10,6 @@
 #![allow(unexpected_cfgs)]
 #![allow(private_interfaces)]
 #![allow(unused_parens)]
-#![allow(unreachable_patterns)]
 #![allow(ambiguous_glob_reexports)]
 #![allow(unused_doc_comments)]
 #![cfg_attr(test, deny(unnameable_test_items))]
@@ -44,11 +43,7 @@ pub mod command_executor;
 pub mod command_integration;
 pub mod command_system;
 pub mod config;
-pub mod input_integration;
 pub mod input_system;
-pub mod input_system_simple;
-#[cfg(test)]
-pub mod input_test;
 pub mod live_multiplayer;
 #[cfg(feature = "network")]
 pub mod network;
@@ -108,9 +103,7 @@ pub mod network {
 }
 pub mod pick_ray;
 pub mod save_load;
-pub mod selection_renderer;
 pub mod unit_control;
-pub mod unit_input_handler;
 pub mod visual_dispatch;
 
 // Playability integration
@@ -160,16 +153,10 @@ pub use win_main::*;
 pub use ai::*;
 pub use ai_decisions::*;
 pub use config::*;
-pub use input_integration::*;
 pub use input_system::*;
-pub use input_system_simple::*;
-#[cfg(test)]
-pub use input_test::*;
 pub use network::*;
 pub use save_load::*;
-pub use selection_renderer::*;
 pub use unit_control::*;
-pub use unit_input_handler::*;
 
 // Re-export new modules
 pub use command_line::*;
@@ -180,27 +167,9 @@ pub use single_instance::*;
 pub use subsystem_manager::*;
 pub use version::*;
 
-/// Shared lock-poison recovery helpers for cross-crate `std::sync` locks so
-/// modules do not duplicate identical local `*_or_recover` definitions.
-#[inline]
-pub(crate) fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|error| error.into_inner())
-}
-
-#[inline]
-pub(crate) fn read_or_recover<T: ?Sized>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
-    lock.read().unwrap_or_else(|error| error.into_inner())
-}
-
-#[inline]
-pub(crate) fn write_or_recover<T: ?Sized>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
-    lock.write().unwrap_or_else(|error| error.into_inner())
-}
-
-#[inline]
-pub(crate) fn unwrap_lock_result<T>(result: std::sync::LockResult<T>) -> T {
-    result.unwrap_or_else(|error| error.into_inner())
-}
+pub(crate) use game_engine::common::system::critical_section::{
+    lock_or_recover, read_or_recover, unwrap_lock_result, write_or_recover,
+};
 
 #[inline]
 pub(crate) fn lock_factory(

@@ -766,7 +766,7 @@ impl W3DModel {
         let Some(mesh_bone_index) = self.rigid_hlod_bone_index_for_mesh(mesh_index) else {
             return Some((fallback_transform, visible));
         };
-        let Some((_hlod, hierarchy)) = self.rigid_hlod_context() else {
+        let Some((_, _, hierarchy)) = self.static_hlod_parent_context() else {
             return Some((fallback_transform, visible));
         };
         let Some(local_transforms) =
@@ -837,7 +837,7 @@ impl W3DModel {
         // HLOD/HTree topology that supplied their source pivot indices. A
         // hierarchy alone is insufficient: accepting a stale index against a
         // flattened or aggregate model can move unrelated geometry.
-        let (_hlod, hierarchy) = self.rigid_hlod_context()?;
+        let (_, _, hierarchy) = self.static_hlod_parent_context()?;
         let local_transforms =
             self.local_transforms_for_animation_binding(animation_binding, animation_frame)?;
 
@@ -1007,12 +1007,11 @@ impl W3DModel {
                         None => hierarchy.pivots.iter().map(mat4_from_pivot).collect(),
                     };
 
-                    // The authored controls support one LOD. When a selected
-                    // binding is incompatible, the old path displays bare bind
-                    // pose. Malformed recoil retains valid turret positioning.
+                    // HLodClass::Update_Sub_Object_Transforms shares one
+                    // controlled HTree across every LOD. An incompatible
+                    // binding still uses the bare bind pose.
                     let mut controls = Vec::new();
-                    if hlod.lods.len() == 1
-                        && (animation.is_some() || animation_binding.is_none())
+                    if (animation.is_some() || animation_binding.is_none())
                         && (primary_turret.has_any_turret_bone() || !weapon_controls.is_empty())
                     {
                         let capture = self
@@ -1070,8 +1069,9 @@ impl W3DModel {
     /// Return C++ `setMuzzleFlashHidden`'s direct visibility override for one
     /// rigid HLOD mesh.  `W3DModelDraw` changes only
     /// `Get_Sub_Object_On_Bone(0, muzzle_bone)`: the first child in the
-    /// selected HLOD level on that exact pivot, not every sibling sharing the
-    /// bone.  Controls are evaluated in slot/barrel order, so a malformed
+    /// entire HLOD on that exact pivot (hlod.cpp:2360). A lower level
+    /// can own this child even when a higher level is drawn. Controls are
+    /// evaluated in slot/barrel order, so a malformed
     /// later alias intentionally wins just like sequential C++ calls.
     ///
     /// This is kept independent of HTree transforms.  The collector applies
@@ -1086,33 +1086,18 @@ impl W3DModel {
             return None;
         }
         let (mesh_subobject, mesh_bone_index) = self.rigid_hlod_subobject_for_mesh(mesh_index)?;
-        let (hlod, _hierarchy) = self.rigid_hlod_context()?;
         let mesh_bone_index = u32::try_from(mesh_bone_index).ok()?;
-        let first_child_for_pivot = |pivot_index: u32| {
-            hlod.lods.first().and_then(|lod| {
-                lod.subobjects
-                    .iter()
-                    .find(|child| child.bone_index == pivot_index)
-            })
-        };
-
-        let mut override_visibility = None;
-        for control in weapon_controls {
-            let Some(pivot_index) = control.muzzle_flash_pivot_index else {
-                continue;
-            };
-            if mesh_bone_index != pivot_index {
-                continue;
-            }
-            if first_child_for_pivot(pivot_index).is_some_and(|child| {
-                child
-                    .name
-                    .eq_ignore_ascii_case(mesh_subobject.name.as_str())
-            }) {
-                override_visibility = Some(control.muzzle_flash_visible);
-            }
-        }
-        override_visibility
+        let control = weapon_controls.iter().rev().find(|control| {
+            control.muzzle_flash_pivot_index == Some(mesh_bone_index)
+        })?;
+        let (hlod, _, _) = self.static_hlod_parent_context()?;
+        let first_child = hlod
+            .lods
+            .iter()
+            .flat_map(|level| &level.subobjects)
+            .find(|child| child.bone_index == mesh_bone_index)?;
+        // Equal names in different levels are distinct C++ render objects.
+        std::ptr::eq(first_child, mesh_subobject).then_some(control.muzzle_flash_visible)
     }
 
     /// Return the source-space HTree transform for one rigid HLOD mesh after
@@ -1133,11 +1118,9 @@ impl W3DModel {
             return None;
         }
 
-        // This is intentionally the same one-HLOD/one-LOD/compatible-HTree
-        // gate as the normal rigid-child transform path. A bare mesh or a
-        // flattened multi-LOD name cannot become an implicit turret target.
+        // Only the exact selected HLOD child can receive its pivot pose.
         let mesh_bone_index = self.rigid_hlod_bone_index_for_mesh(mesh_index)?;
-        let (_hlod, hierarchy) = self.rigid_hlod_context()?;
+        let (_, _, hierarchy) = self.static_hlod_parent_context()?;
         let turret_controls = Self::turret_capture_controls(
             hierarchy,
             primary_turret,
@@ -1248,9 +1231,8 @@ impl W3DModel {
     /// selected Draw state using only its exact authored bases and this exact
     /// active W3D hierarchy.
     ///
-    /// The bounded Main renderer supports only the same rigid single-HLOD
-    /// topology used by its transform path. Missing/malformed Draw data,
-    /// malformed HLODs, multi-LOD/aggregate content, or an incompatible
+    /// Barrel pivots belong to the same HTree as all levels of one HLOD.
+    /// Missing/malformed Draw data, malformed HLODs, or an incompatible
     /// hierarchy return `None`; callers must leave recoil idle instead of
     /// inferring a barrel from a mesh/model name. A valid source state with no
     /// retained bones returns `Some` with empty vectors, matching C++'s lack
@@ -1262,7 +1244,7 @@ impl W3DModel {
         if !bindings.source_fields_valid || self.hlod_parse_failed {
             return None;
         }
-        let (_hlod, hierarchy) = self.rigid_hlod_context()?;
+        let (_, _, hierarchy) = self.static_hlod_parent_context()?;
         Some(W3dWeaponBarrelTopology {
             slots: std::array::from_fn(|slot| {
                 Self::weapon_barrels_for_authored_slot(hierarchy, &bindings.slots[slot])
@@ -1407,7 +1389,7 @@ impl W3DModel {
         else {
             return default_visible;
         };
-        let Some((hlod, lod, hierarchy)) = self.rigid_hlod_static_lod_context() else {
+        let Some((hlod, lod, hierarchy)) = self.static_hlod_parent_context() else {
             return default_visible;
         };
 
@@ -1454,7 +1436,7 @@ impl W3DModel {
     /// spellings for the same target must share its latest visibility write.
     #[cfg(feature = "game_client")]
     pub(crate) fn rigid_render_child_name(&self, name: &str) -> Option<&str> {
-        let (hlod, lod, _) = self.rigid_hlod_static_lod_context()?;
+        let (hlod, lod, _) = self.static_hlod_parent_context()?;
         Self::rigid_hlod_subobject_for_authored_directive(hlod, lod, name)
             .map(|child| child.name.as_str())
     }
@@ -1463,7 +1445,7 @@ impl W3DModel {
     /// them in W3DSupplyDraw's numeric order even for an extreme signed count.
     #[cfg(feature = "game_client")]
     pub(crate) fn supply_child_indices(&self, prefix: &str) -> Vec<(i32, String)> {
-        let Some((hlod, lod, _)) = self.rigid_hlod_static_lod_context() else {
+        let Some((hlod, lod, _)) = self.static_hlod_parent_context() else {
             return Vec::new();
         };
         let mut names = lod.subobjects.iter().filter_map(|child| {
@@ -1545,7 +1527,7 @@ impl W3DModel {
         &self,
         mesh_index: usize,
     ) -> Option<(&W3dHlodSubObject, usize)> {
-        let (hlod, lod, hierarchy) = self.rigid_hlod_static_lod_context()?;
+        let (hlod, lod, hierarchy) = self.static_hlod_parent_context()?;
 
         let (child_index, bone_index) = Self::find_rigid_hlod_child_for_mesh_hint(
             hlod,
@@ -1628,7 +1610,8 @@ impl W3DModel {
     }
 
     /// The source-valid parent HLOD/HTree topology shared by normal rigid
-    /// children and C++ `AdditionalModels`. Aggregate entries are deliberately
+    /// children, turret and weapon controls, and C++ `AdditionalModels`.
+    /// Aggregate entries are deliberately
     /// allowed here so their parent-bone poses can be prepared without
     /// pretending their external geometry is already rendered.
     ///
@@ -1652,32 +1635,6 @@ impl W3DModel {
 
         let hierarchy = self.source_hierarchy_for_hlod(hlod)?;
         Some((hlod, lod, hierarchy))
-    }
-
-    /// The bounded rigid geometry topology that can safely use the C++
-    /// constructor-selected static level: one source HLOD, an exact matching
-    /// source hierarchy, and an intact selected level.
-    ///
-    /// `HLodClass` creates every aggregate independently. A missing aggregate
-    /// render object or an aggregate with an invalid parent bone does not
-    /// invalidate the selected parent LOD, so retained aggregate metadata must
-    /// never hide otherwise-valid parent geometry. Proxies likewise remain
-    /// non-rendering application data.
-    /// Every caller must preserve this gate rather than treating flattened
-    /// mesh names as a substitute.
-    pub(super) fn rigid_hlod_static_lod_context(
-        &self,
-    ) -> Option<(&W3dHlod, &W3dHlodLod, &W3dHierarchy)> {
-        self.static_hlod_parent_context()
-    }
-
-    /// The deliberately narrower topology required by current turret/recoil
-    /// state.  Static multi-LOD geometry is safe above, but visual controls
-    /// still require a separately validated one-level HLOD rather than being
-    /// projected onto a selected level by inference.
-    pub(super) fn rigid_hlod_context(&self) -> Option<(&W3dHlod, &W3dHierarchy)> {
-        let (hlod, _lod, hierarchy) = self.rigid_hlod_static_lod_context()?;
-        (hlod.lods.len() == 1).then_some((hlod, hierarchy))
     }
 
     /// Resolve C++ `RenderObjClass::Get_Sub_Object_By_Name` only through a

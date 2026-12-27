@@ -14,7 +14,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(capture_target_id) = target_id else {
-            self.abort_capture_channel(object_id)?;
+            self.end_capture_channel(object_id)?;
             return Ok(());
         };
 
@@ -53,7 +53,7 @@ impl GameLogic {
                 false,
             ));
         let Some(power_type) = capture_power.special_power_type() else {
-            self.abort_capture_channel(object_id)?;
+            self.end_capture_channel(object_id)?;
             return Ok(());
         };
 
@@ -72,7 +72,7 @@ impl GameLogic {
                         });
                     }
                 } else {
-                    self.finish_capture_channel(object_id)?;
+                    self.end_capture_channel(object_id)?;
                 }
                 return Ok(());
             }
@@ -90,7 +90,7 @@ impl GameLogic {
                 )
             )
         {
-            self.abort_capture_channel(object_id)?;
+            self.end_capture_channel(object_id)?;
             return Ok(());
         }
 
@@ -99,7 +99,7 @@ impl GameLogic {
             .get(&capture_target_id)
             .map(|target| (target.get_position(), target.team))
         else {
-            self.abort_capture_channel(object_id)?;
+            self.end_capture_channel(object_id)?;
             return Ok(());
         };
 
@@ -107,19 +107,19 @@ impl GameLogic {
         // SpecialAbilityUpdate module.  A partial/unsupported
         // parse must not invent a zero-duration capture ability.
         let Some(authored_range) = capture_start_range else {
-            self.abort_capture_channel(object_id)?;
+            self.end_capture_channel(object_id)?;
             return Ok(());
         };
         let Some(unpack_time_ms) = capture_unpack_time_ms else {
-            self.abort_capture_channel(object_id)?;
+            self.end_capture_channel(object_id)?;
             return Ok(());
         };
         let Some(preparation_time_ms) = capture_preparation_time_ms else {
-            self.abort_capture_channel(object_id)?;
+            self.end_capture_channel(object_id)?;
             return Ok(());
         };
         let Some(pack_time_ms) = capture_pack_time_ms else {
-            self.abort_capture_channel(object_id)?;
+            self.end_capture_channel(object_id)?;
             return Ok(());
         };
 
@@ -128,7 +128,7 @@ impl GameLogic {
         // target is no longer legal.  Do not re-demand readiness:
         // the timer begins only below in start_capture_preparation.
         if !self.can_unit_capture_building(object_id, capture_target_id, false) {
-            self.abort_capture_channel(object_id)?;
+            self.end_capture_channel(object_id)?;
             return Ok(());
         }
 
@@ -196,7 +196,7 @@ impl GameLogic {
                     preparation_time_ms,
                     effects,
                 )? {
-                    self.abort_capture_channel(object_id)?;
+                    self.end_capture_channel(object_id)?;
                     return Ok(());
                 }
                 preparation_complete = preparation_time_ms == 0;
@@ -219,7 +219,7 @@ impl GameLogic {
                     preparation_time_ms,
                     effects,
                 )? {
-                    self.abort_capture_channel(object_id)?;
+                    self.end_capture_channel(object_id)?;
                     return Ok(());
                 }
                 preparation_complete = preparation_time_ms == 0;
@@ -367,7 +367,7 @@ impl GameLogic {
         }
 
         if pack_time_ms == 0 {
-            self.finish_capture_channel(object_id)?;
+            self.end_capture_channel(object_id)?;
         }
 
         if did_capture {

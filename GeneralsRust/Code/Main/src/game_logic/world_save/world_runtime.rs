@@ -99,6 +99,9 @@ impl GameLogic {
     /// Finish C++ clearGameData without performing a second reset.
     pub(crate) fn finish_clear_game_data_after_reset(&mut self) {
         self.game_mode = GameMode::None;
+        // A replay or restored world can override the build's new-match rules.
+        self.motion_rules = Default::default();
+        self.pathfinding_system.grid.courtesy = self.motion_rules.enhanced();
         self.map_name.clear();
         self.last_map_settings = None;
         self.map_loaded = false;
@@ -270,6 +273,7 @@ impl GameLogic {
         if !self.replay_pending.recorder_owned().is_playback() {
             self.replay_pending.record_new_game_owned(
                 mode,
+                self.motion_rules,
                 self.logic_base_seed,
                 difficulty,
                 rank,
@@ -533,6 +537,13 @@ mod clear_finalization_tests {
         let mut receiving = GameLogic::new();
         let mut foreign = GameLogic::new();
         receiving.game_mode = GameMode::Replay;
+        use generals_sim::world_rules::MotionRules;
+        receiving.motion_rules = if MotionRules::default().enhanced() {
+            MotionRules::Classic
+        } else {
+            MotionRules::Enhanced
+        };
+        receiving.pathfinding_system.grid.courtesy = receiving.motion_rules.enhanced();
         receiving.map_name = "receiving.map".into();
         receiving.map_loaded = true;
         receiving.frame = 41;
@@ -542,6 +553,8 @@ mod clear_finalization_tests {
         foreign.frame = 93;
         receiving.finish_clear_game_data_after_reset();
         assert_eq!(receiving.game_mode(), GameMode::None);
+        assert_eq!(receiving.motion_rules, MotionRules::default());
+        assert_eq!(receiving.pathfinding_system.grid.courtesy, MotionRules::default().enhanced());
         assert!(receiving.map_name.is_empty());
         assert!(!receiving.map_loaded);
         assert_eq!(receiving.frame, 41, "finalization must not reset twice");

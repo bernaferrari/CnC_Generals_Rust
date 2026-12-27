@@ -37,7 +37,7 @@ mod pathfinder_attack_view;
 pub(crate) mod target_acquisition;
 
 // Constants
-pub const MAX_AI_UPGRADES: usize = 20;
+pub use game_engine::common::ini::ini_ai_data::MAX_AI_UPGRADES;
 pub const NO_FORMATION_ID: FormationId = 0xFFFFFFFF;
 
 // Vision factor flags

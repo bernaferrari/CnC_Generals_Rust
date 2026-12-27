@@ -106,11 +106,11 @@ pub(crate) fn read_map_text_companion(
         .transpose()
 }
 
-fn selected_map_definition_companion(
+fn selected_map_definition_companion<'a>(
     directory: &Path,
     names: &[&str],
-    admitted_sources: Option<&[(PathBuf, String)]>,
-) -> Option<(PathBuf, String)> {
+    admitted_sources: Option<&'a [(PathBuf, String)]>,
+) -> Option<std::borrow::Cow<'a, str>> {
     if let Some(sources) = admitted_sources {
         sources
             .iter()
@@ -123,9 +123,10 @@ fn selected_map_definition_companion(
                             .any(|candidate| name.eq_ignore_ascii_case(candidate))
                     })
             })
-            .cloned()
+            .map(|(_, text)| std::borrow::Cow::Borrowed(text.as_str()))
     } else {
         first_readable_map_ini_companion(directory, names)
+            .map(|(_, text)| std::borrow::Cow::Owned(text))
     }
 }
 
@@ -415,113 +416,10 @@ pub(crate) fn parse_map_settings_from_chunky_with_ai_data(
     draft: &mut game_engine::common::ini::ini_ai_data::AIDataStore,
 ) -> LoaderResult<MapMetadata> {
     let map_name = chunky.source.to_string_lossy();
-    parse_map_settings_from_chunky_with_ai_data_from_source(chunky, draft, map_name.as_ref(), None)
-}
-
-/// Decode the supplied CKMP body, while resolving companion files explicitly.
-#[cfg(test)]
-pub(crate) fn parse_map_settings_from_chunky_with_ai_data_from_source(
-    chunky: &ChunkyMap,
-    draft: &mut game_engine::common::ini::ini_ai_data::AIDataStore,
-    definition_source: &str,
-    production_energy: Option<game_engine::common::ini::ini_game_data::ProductionEnergyRules>,
-) -> LoaderResult<MapMetadata> {
-    parse_map_settings_from_chunky_with_content_rules(
-        chunky,
-        draft,
-        definition_source,
-        production_energy,
-        None,
-    )
-}
-
-#[cfg(test)]
-pub(crate) fn parse_map_settings_from_chunky_with_content_rules(
-    chunky: &ChunkyMap,
-    draft: &mut game_engine::common::ini::ini_ai_data::AIDataStore,
-    definition_source: &str,
-    production_energy: Option<game_engine::common::ini::ini_game_data::ProductionEnergyRules>,
-    physics_rules: Option<game_engine::common::ini::ini_game_data::PhysicsContentRules>,
-) -> LoaderResult<MapMetadata> {
-    parse_map_settings_from_chunky_with_camera_rules(
-        chunky,
-        draft,
-        definition_source,
-        production_energy,
-        physics_rules,
-        None,
-    )
-}
-
-#[cfg(test)]
-pub(crate) fn parse_map_settings_from_chunky_with_camera_rules(
-    chunky: &ChunkyMap,
-    draft: &mut game_engine::common::ini::ini_ai_data::AIDataStore,
-    definition_source: &str,
-    production_energy: Option<game_engine::common::ini::ini_game_data::ProductionEnergyRules>,
-    physics_rules: Option<game_engine::common::ini::ini_game_data::PhysicsContentRules>,
-    camera_rules: Option<game_engine::common::ini::ini_game_data::CameraContentRules>,
-) -> LoaderResult<MapMetadata> {
-    parse_map_settings_from_chunky_with_camera_and_clip_rules(
-        chunky,
-        draft,
-        definition_source,
-        production_energy,
-        physics_rules,
-        camera_rules,
-        None,
-        None,
-    )
-}
-
-#[cfg(test)]
-pub(crate) fn parse_map_settings_from_chunky_with_camera_and_clip_rules(
-    chunky: &ChunkyMap,
-    draft: &mut game_engine::common::ini::ini_ai_data::AIDataStore,
-    definition_source: &str,
-    production_energy: Option<game_engine::common::ini::ini_game_data::ProductionEnergyRules>,
-    physics_rules: Option<game_engine::common::ini::ini_game_data::PhysicsContentRules>,
-    camera_rules: Option<game_engine::common::ini::ini_game_data::CameraContentRules>,
-    camera_clip_rules: Option<game_engine::common::ini::ini_game_data::CameraClipRules>,
-    camera_shake_rules: Option<game_engine::common::ini::ini_game_data::CameraShakeRules>,
-) -> LoaderResult<MapMetadata> {
-    parse_map_settings_from_chunky_with_owned_terrain_definitions(
-        chunky,
-        draft,
-        definition_source,
-        production_energy,
-        physics_rules,
-        camera_rules,
-        camera_clip_rules,
-        camera_shake_rules,
-        std::sync::Arc::new(game_engine::common::ini::ini_terrain::TerrainTypes::new()),
-    )
-}
-
-#[cfg(test)]
-pub(crate) fn parse_map_settings_from_chunky_with_owned_terrain_definitions(
-    chunky: &ChunkyMap,
-    draft: &mut game_engine::common::ini::ini_ai_data::AIDataStore,
-    definition_source: &str,
-    production_energy: Option<game_engine::common::ini::ini_game_data::ProductionEnergyRules>,
-    physics_rules: Option<game_engine::common::ini::ini_game_data::PhysicsContentRules>,
-    camera_rules: Option<game_engine::common::ini::ini_game_data::CameraContentRules>,
-    camera_clip_rules: Option<game_engine::common::ini::ini_game_data::CameraClipRules>,
-    camera_shake_rules: Option<game_engine::common::ini::ini_game_data::CameraShakeRules>,
-    terrain_definitions: std::sync::Arc<game_engine::common::ini::ini_terrain::TerrainTypes>,
-) -> LoaderResult<MapMetadata> {
     parse_map_settings_from_loaded_chunky(
-        definition_source,
+        map_name.as_ref(),
         chunky,
-        MapMetadata {
-            terrain_definitions: Some(terrain_definitions),
-            camera_clip_rules,
-            camera_shake_rules,
-            camera_rules,
-            production_energy,
-            physics_rules,
-            ..MapMetadata::default()
-        },
+        MapMetadata::default(),
         Some(draft),
         None,
         None,
@@ -531,56 +429,7 @@ pub(crate) fn parse_map_settings_from_chunky_with_owned_terrain_definitions(
     )
 }
 
-pub(crate) fn parse_map_settings_from_chunky_with_owned_definition_catalogs(
-    chunky: &ChunkyMap,
-    draft: &mut game_engine::common::ini::ini_ai_data::AIDataStore,
-    definition_source: &str,
-    production_energy: Option<game_engine::common::ini::ini_game_data::ProductionEnergyRules>,
-    power_bar_rules: Option<game_engine::common::ini::ini_game_data::PowerBarRules>,
-    body_auto_particle_rules: Option<
-        game_engine::common::ini::ini_game_data::BodyAutoParticleRules,
-    >,
-    physics_rules: Option<game_engine::common::ini::ini_game_data::PhysicsContentRules>,
-    camera_rules: Option<game_engine::common::ini::ini_game_data::CameraContentRules>,
-    camera_clip_rules: Option<game_engine::common::ini::ini_game_data::CameraClipRules>,
-    camera_shake_rules: Option<game_engine::common::ini::ini_game_data::CameraShakeRules>,
-    terrain_definitions: std::sync::Arc<game_engine::common::ini::ini_terrain::TerrainTypes>,
-    road_definitions: game_engine::common::ini::ini_road::TerrainRoadCollection,
-    armor_definitions: Option<std::sync::Arc<generals_sim::armor::ArmorDefinitions>>,
-    admitted_object_sources: Option<&[(PathBuf, String)]>,
-    upgrade_definitions: game_engine::common::system::upgrade::UpgradeCenter,
-    science_facts: std::sync::Arc<game_engine::common::rts::science::ScienceNameFacts>,
-    player_templates_admitted: bool,
-    locomotor_definitions_admitted: bool,
-    filesystem: Option<&mut crate::assets::archive::ArchiveFileSystem>,
-) -> LoaderResult<MapMetadata> {
-    parse_map_settings_from_loaded_chunky(
-        definition_source,
-        chunky,
-        MapMetadata {
-            upgrade_definitions: Some(upgrade_definitions),
-            terrain_definitions: Some(terrain_definitions),
-            road_definitions: Some(road_definitions),
-            armor_definitions,
-            camera_clip_rules,
-            camera_shake_rules,
-            camera_rules,
-            production_energy,
-            power_bar_rules,
-            body_auto_particle_rules,
-            physics_rules,
-            ..MapMetadata::default()
-        },
-        Some(draft),
-        Some(science_facts),
-        admitted_object_sources,
-        player_templates_admitted,
-        locomotor_definitions_admitted,
-        filesystem,
-    )
-}
-
-fn parse_map_settings_from_loaded_chunky(
+pub(crate) fn parse_map_settings_from_loaded_chunky(
     map_name: &str,
     chunky: &ChunkyMap,
     mut meta: MapMetadata,
@@ -692,11 +541,15 @@ fn parse_map_settings_from_loaded_chunky(
         resolve_map_companion_source(map_name)
     } {
         if let Some(dir) = map_path.parent() {
-            if let Some((_, contents)) = selected_map_definition_companion(
-                dir,
-                &["Map.ini", "map.ini"],
-                admitted_object_sources,
-            ) {
+            // GameLogic::loadMapINI applies Map.ini first, then Solo.ini overrides.
+            // Only Map.ini supplies texture names. Preserve the parser error order.
+            for (is_map, names) in [(true, ["Map.ini", "map.ini"]), (false, ["Solo.ini", "solo.ini"])] {
+                let Some(contents) = selected_map_definition_companion(dir, &names, admitted_object_sources) else {
+                    continue;
+                };
+                if !is_map {
+                    meta.draw_sky_box = parse_map_draw_sky_box(&contents)?.or(meta.draw_sky_box);
+                }
                 if let Some(rules) = meta.camera_shake_rules {
                     meta.camera_shake_rules = Some(
                         rules
@@ -748,7 +601,9 @@ fn parse_map_settings_from_loaded_chunky(
                 }
                 meta.default_starting_cash =
                     parse_map_default_starting_cash(&contents)?.or(meta.default_starting_cash);
-                meta.draw_sky_box = parse_map_draw_sky_box(&contents)?.or(meta.draw_sky_box);
+                if is_map {
+                    meta.draw_sky_box = parse_map_draw_sky_box(&contents)?.or(meta.draw_sky_box);
+                }
                 // C++ GameLogic.cpp:2404-2408 loadMapINI — full block table
                 // via INI_LOAD_CREATE_OVERRIDES (CommandSet/CommandButton/Upgrade).
                 let (_, updated, roads, armor, upgrades) =
@@ -779,6 +634,9 @@ fn parse_map_settings_from_loaded_chunky(
                     &mut meta.weather_definition_updates,
                 )?;
 
+                if !is_map {
+                    continue;
+                }
                 let mut skybox_textures: [Option<String>; 5] = [None, None, None, None, None];
                 for raw_line in contents.lines() {
                     let line = raw_line.split(';').next().unwrap_or("").trim();
@@ -805,92 +663,6 @@ fn parse_map_settings_from_loaded_chunky(
                 if let [Some(n), Some(e), Some(s), Some(w), Some(t)] = skybox_textures {
                     meta.skybox_textures = Some([n, e, s, w, t]);
                 }
-            }
-
-            // C++ loadMapINI also loads companion solo.ini CREATE_OVERRIDES.
-            if let Some((_, contents)) = selected_map_definition_companion(
-                dir,
-                &["Solo.ini", "solo.ini"],
-                admitted_object_sources,
-            ) {
-                meta.draw_sky_box = parse_map_draw_sky_box(&contents)?.or(meta.draw_sky_box);
-                if let Some(rules) = meta.camera_shake_rules {
-                    meta.camera_shake_rules = Some(
-                        rules
-                            .overlay_ini_text(&contents)
-                            .map_err(GameLogicError::Configuration)?,
-                    );
-                }
-                if let Some(rules) = meta.camera_clip_rules {
-                    meta.camera_clip_rules = Some(
-                        rules
-                            .overlay_ini_text(&contents)
-                            .map_err(GameLogicError::Configuration)?,
-                    );
-                }
-                if let Some(rules) = meta.camera_rules {
-                    meta.camera_rules = Some(
-                        rules
-                            .overlay_ini_text(&contents)
-                            .map_err(GameLogicError::Configuration)?,
-                    );
-                }
-                if let Some(rules) = meta.physics_rules {
-                    meta.physics_rules = Some(
-                        rules
-                            .overlay_ini_text(&contents)
-                            .map_err(GameLogicError::Configuration)?,
-                    );
-                }
-                if let Some(rules) = meta.production_energy {
-                    meta.production_energy = Some(
-                        rules
-                            .overlay_ini_text(&contents)
-                            .map_err(GameLogicError::Configuration)?,
-                    );
-                }
-                if let Some(rules) = meta.power_bar_rules {
-                    meta.power_bar_rules = Some(
-                        rules
-                            .overlay_ini_text(&contents)
-                            .map_err(GameLogicError::Configuration)?,
-                    );
-                }
-                if let Some(rules) = meta.body_auto_particle_rules {
-                    meta.body_auto_particle_rules = Some(
-                        rules
-                            .overlay_ini_text(&contents)
-                            .map_err(GameLogicError::Configuration)?,
-                    );
-                }
-                meta.default_starting_cash =
-                    parse_map_default_starting_cash(&contents)?.or(meta.default_starting_cash);
-                let (_, updated, roads, armor, upgrades) =
-                    gamelogic::system::game_initialization::load_map_ini_ui_overrides_with_owned_upgrade_definitions(
-                        &contents,
-                        ai_data_target.as_deref_mut(),
-                        science_facts.clone(),
-                        terrain_definitions,
-                        road_definitions,
-                        Default::default(),
-                        admitted_object_sources.is_some(),
-                        player_templates_admitted,
-                        locomotor_definitions_admitted,
-                        upgrade_definitions,
-                    )
-                    .map_err(GameLogicError::Configuration)?;
-                upgrade_definitions = upgrades;
-                terrain_definitions = updated;
-                road_definitions = roads;
-                armor_definitions
-                    .overlay_rows(&armor)
-                    .map_err(|error| GameLogicError::Configuration(error.to_string()))?;
-                collect_map_ini_particle_systems(&contents, &mut meta.particle_definition_overlays);
-                overlay_owned_map_weather(
-                    &contents,
-                    &mut meta.weather_definition,
-                    &mut meta.weather_definition_updates,
-                )?;
             }
 
             // C++ parity: only treat dedicated heightmap companions as terrain sources.

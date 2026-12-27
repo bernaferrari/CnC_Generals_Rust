@@ -57,19 +57,25 @@ impl<'a> ReceivingUi<'a> {
                 .downcast_mut::<crate::drawable::DrawableManager>()
                 .expect("receiving drawable owner has the wrong type")
         });
-        match drawable_manager {
-            Some(manager) => {
-                Self::new_for_owner(state, manager, pick_objects, logic_frame, client_frame)
-            }
-            None => Self {
-                emitted_messages: None,
-                state,
-                drawable_manager: None,
-                pick_objects,
-                logic_frame,
-                client_frame,
-            },
+        Self {
+            emitted_messages: None,
+            state,
+            drawable_manager,
+            pick_objects,
+            logic_frame,
+            client_frame,
         }
+    }
+
+    pub(crate) fn for_translation(
+        client: game_engine::common::message_stream::TranslatorClientObservation,
+        client_ui: &'a mut dyn std::any::Any,
+        drawable_owner: Option<&'a mut dyn std::any::Any>,
+        pick_view: Option<&'a game_engine::common::message_stream::TranslatorPickObjectView>,
+        emitted: &'a mut Vec<super::GameMessage>,
+    ) -> Self {
+        Self::new_with_owner(client_ui, drawable_owner, pick_view, client.logic_frame, client.frame)
+            .with_emitter(emitted)
     }
 
     pub fn with_drawable_manager<R>(
@@ -102,6 +108,20 @@ impl<'a> ReceivingUi<'a> {
             .expect("translator requires its receiving emission sink")
             .push(message);
     }
+    /// The two translators must agree whether the pointer is over an opaque window.
+    pub(crate) fn opaque_window_at(
+        &mut self,
+        dispatch: &mut game_engine::common::message_stream::WindowInputDispatchFn<'_>,
+        x: i32,
+        y: i32,
+    ) -> bool {
+        use game_engine::common::message_stream::{WindowInputDispatch, WindowInputDispatchResult};
+        match self.dispatch(dispatch, WindowInputDispatch::OpaqueWindowAtScreen { x, y }) {
+            Some(WindowInputDispatchResult::OpaqueWindow(blocked)) => blocked,
+            _ => panic!("receiving input driver did not supply its opaque-window query"),
+        }
+    }
+
     pub fn dispatch(
         &mut self,
         dispatch: &mut game_engine::common::message_stream::WindowInputDispatchFn<'_>,

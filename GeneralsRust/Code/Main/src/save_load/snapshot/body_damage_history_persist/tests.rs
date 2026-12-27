@@ -112,6 +112,46 @@ fn normal_world_codec_preserves_selected_attacker_and_next_frame_future() {
 }
 
 #[test]
+fn enhanced_section_damage_continues_after_encoded_world_restore() {
+    use crate::game_logic::hit_cause::Cause;
+    use generals_sim::world_rules::MotionRules;
+    use glam::Vec3;
+
+    let (mut original, _) = world();
+    original.motion_rules = MotionRules::Enhanced;
+    let mut building = ThingTemplate::new("SavedHistoryWall");
+    building.set_health(1000.0).add_kind_of(KindOf::Structure);
+    original.templates.insert(building.name.clone(), building);
+    let id = original
+        .create_object_for_player("SavedHistoryWall", 1, Vec3::ZERO)
+        .unwrap();
+    let center = original.host_object(id).unwrap().get_position();
+    original.note_section_damage(id, center + Vec3::X * 10., 80., Cause::Shell);
+    original.note_section_damage(id, center, 8., Cause::Blast);
+
+    let builder = crate::save_load::SnapshotBuilder::new();
+    let saved = builder.create_world_snapshot(&original).unwrap();
+    let bytes = generals_save::codec::encode(&saved).unwrap();
+    let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
+    let (mut restored, _) = world();
+    restored.templates = original.templates.clone();
+    builder
+        .restore_from_snapshot(&decoded, &mut restored)
+        .unwrap();
+
+    for owner in [&mut original, &mut restored] {
+        let wall = owner.host_object(id).unwrap();
+        assert_eq!(wall.section_damage, [82., 2., 2., 2.]);
+        assert_eq!(wall.broken_side(), Some([1., 0.]));
+        // Opposing damage cancels the lean only if the first hit survived loading.
+        owner.note_section_damage(id, center - Vec3::X * 10., 80., Cause::Shell);
+        let wall = owner.host_object(id).unwrap();
+        assert_eq!(wall.section_damage, [82., 82., 2., 2.]);
+        assert_eq!(wall.broken_side(), None);
+    }
+}
+
+#[test]
 fn malformed_saved_history_is_rejected_before_receiving_state_mutation() {
     let (mut receiving, [victim, unit, _]) = world();
     hit(&mut receiving, victim, unit, 83, DamageType::Falling);
@@ -120,7 +160,7 @@ fn malformed_saved_history_is_rejected_before_receiving_state_mutation() {
         .unwrap()
         .get_transform_matrix();
     let builder = crate::save_load::SnapshotBuilder::new();
-    for corrupt in 0..6 {
+    for corrupt in 0..9 {
         let mut saved = builder.create_world_snapshot(&receiving).unwrap();
         let body = &mut saved
             .objects
@@ -135,8 +175,13 @@ fn malformed_saved_history_is_rejected_before_receiving_state_mutation() {
             2 => body.previous_health = f32::INFINITY,
             3 => body.damage_state = 99,
             4 => body.initial_health = f32::NAN,
-            _ => body.initial_health = f32::NEG_INFINITY,
+            5 => body.initial_health = f32::NEG_INFINITY,
+            6 => body.section_damage[0] = -1.0,
+            7 => body.section_damage[2] = f32::NAN,
+            _ => body.section_damage[3] = f32::INFINITY,
         }
+        let bytes = generals_save::codec::encode(&saved).unwrap();
+        assert!(crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).is_err());
         assert!(
             builder
                 .restore_from_snapshot(&saved, &mut receiving)

@@ -493,7 +493,7 @@ impl BigFile {
     }
 
     /// Find file entry by filename
-    pub(super) fn find_entry(&self, filename: &str) -> Option<&BigFileEntry> {
+    pub(crate) fn find_entry(&self, filename: &str) -> Option<&BigFileEntry> {
         let search_name = member_key(filename);
         self.entries
             .iter()

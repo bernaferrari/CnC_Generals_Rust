@@ -906,6 +906,74 @@ fn owned_condition_cache_preserves_delay_missing_and_difficulty_isolation() {
 }
 
 #[test]
+fn skirmish_command_center_retirement_undoes_only_the_owning_players_score() {
+    use crate::fixture_content::FixtureObject;
+    let mut world = callback_world_with(&[FixtureObject::new("AmericaCommandCenter")
+        .kind_of("STRUCTURE COMMANDCENTER SCORE")
+        .build_cost(2000)]);
+    world.frame = 1;
+    for owner in [1, 2] {
+        world
+            .create_object_for_player("AmericaCommandCenter", owner, Vec3::X * (owner * 60) as f32)
+            .unwrap();
+        assert_eq!(
+            world
+                .get_player(owner)
+                .unwrap()
+                .statistics
+                .structures_built(),
+            1
+        );
+    }
+
+    let position = world
+        .retire_skirmish_command_center(1, &mut Default::default())
+        .unwrap();
+    let stats = &world.get_player(1).unwrap().statistics;
+    assert_eq!(stats.structures_built(), 0);
+    assert_eq!(
+        stats.score_keeper().get_objects_built_map()["AmericaCommandCenter"],
+        0
+    );
+    assert_eq!(
+        world.get_player(2).unwrap().statistics.structures_built(),
+        1
+    );
+
+    // A new map installs its initial structures before ordinary frame scoring begins.
+    world.frame = 0;
+    let replacement = world
+        .build_initial_skirmish_structure(
+            "AmericaCommandCenter",
+            1,
+            position,
+            &mut Default::default(),
+        )
+        .unwrap();
+    assert!(
+        !world
+            .host_object(replacement)
+            .unwrap()
+            .under_construction_status()
+    );
+    let stats = &world.get_player(1).unwrap().statistics;
+    assert_eq!(stats.structures_built(), 1);
+    assert_eq!(stats.resources_spent(), 2000);
+    assert_eq!(
+        stats.score_keeper().get_objects_built_map()["AmericaCommandCenter"],
+        1
+    );
+    world.set_scoring_enabled(false);
+    world
+        .retire_skirmish_command_center(2, &mut Default::default())
+        .unwrap();
+    assert_eq!(
+        world.get_player(2).unwrap().statistics.structures_built(),
+        1
+    );
+}
+
+#[test]
 fn startup_factory_collector_callback_observes_its_canonical_ai_owner() {
     // Retail AmericaSupplyCenter authors its free Chinook through
     // SpawnBehavior plus SupplyCenterProductionExitUpdate; all of it is

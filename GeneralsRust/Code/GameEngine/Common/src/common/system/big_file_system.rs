@@ -30,6 +30,8 @@ mod big_file;
 mod file_system;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::write_test_big;
 
 pub use self::backend::{BigArchiveBackend, BigArchiveReadSnapshot};
 pub use self::big_file::{BIG_FILE_IDENTIFIER, BigFile, BigFileEntry, BigFileHeader};

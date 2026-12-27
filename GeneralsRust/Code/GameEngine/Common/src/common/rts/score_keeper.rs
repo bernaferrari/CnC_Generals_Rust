@@ -312,36 +312,32 @@ impl ScoreKeeper {
         kind_of_mask: &KindOfMaskType,
         _under_construction: bool,
     ) {
-        // C++ line 101: Early return if scoring disabled
+        self.adjust_object_built(template_name, kind_of_mask, 1);
+    }
+
+    /// ScoreKeeper.cpp:160-193. Undo a build without recording a loss or refund.
+    pub fn remove_object_built(&mut self, template_name: &str, kind_of_mask: &KindOfMaskType) {
+        self.adjust_object_built(template_name, kind_of_mask, -1);
+    }
+
+    fn adjust_object_built(&mut self, name: &str, kind: &KindOfMaskType, delta: i32) {
         if !self.scoring_enabled {
             return;
         }
-
-        let mut add_to_count = false;
-
-        // C++ lines 105-114: Check if this is a scoring building
-        if kind_of_mask.matches_multi(&self.scoring_building_mask, &KINDOFMASK_NONE) {
-            self.total_buildings_built += 1;
-            add_to_count = true;
-        } else if kind_of_mask.matches_multi(&self.scoring_building_create_mask, &KINDOFMASK_NONE) {
-            self.total_buildings_built += 1;
-            add_to_count = true;
+        if kind.matches_multi(&self.scoring_building_mask, &KINDOFMASK_NONE)
+            || kind.matches_multi(&self.scoring_building_create_mask, &KINDOFMASK_NONE)
+        {
+            self.total_buildings_built += delta;
+        } else if (kind.is_set(KindOf::Infantry) || kind.is_set(KindOf::Vehicle))
+            && (kind.is_set(KindOf::Score) || kind.is_set(KindOf::ScoreCreate))
+        {
+            self.total_units_built += delta;
+        } else {
+            return;
         }
-        // C++ lines 115-122: Check if this is a scoring unit (infantry or vehicle)
-        else if kind_of_mask.is_set(KindOf::Infantry) || kind_of_mask.is_set(KindOf::Vehicle) {
-            if kind_of_mask.is_set(KindOf::Score) || kind_of_mask.is_set(KindOf::ScoreCreate) {
-                self.total_units_built += 1;
-                add_to_count = true;
-            }
-        }
-
-        // C++ lines 124-131: Update detailed count map
-        if add_to_count {
-            *self
-                .objects_built
-                .entry(template_name.to_string())
-                .or_insert(0) += 1;
-        }
+        // The original keeps zero and negative entries, including an undo
+        // for a template that did not have an entry before this call.
+        *self.objects_built.entry(name.to_owned()).or_default() += delta;
     }
 
     /// Add a destroyed object to this player's kill count

@@ -651,16 +651,7 @@ impl crate::core::subsystems::InGameUISubsystem {
         }));
     }
     pub fn command_option_need_target(options: u32) -> bool {
-        let mut mask = CommandOption::NeedTargetEnemyObject as u32
-            | CommandOption::NeedTargetNeutralObject as u32
-            | CommandOption::NeedTargetAllyObject as u32
-            | CommandOption::NeedTargetPos as u32
-            | CommandOption::ContextmodeCommand as u32;
-        #[cfg(feature = "allow_surrender")]
-        {
-            mask |= CommandOption::NeedTargetPrisoner as u32;
-        }
-        options & mask != 0
+        CommandOption::needs_target(options)
     }
     fn recorder_playback_active(&self) -> bool {
         self.recorder_playback_active

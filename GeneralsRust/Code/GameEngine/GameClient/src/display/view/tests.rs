@@ -541,7 +541,6 @@ fn test_camera_mod_final_move_to_retargets_path_endpoint() {
 }
 
 #[test]
-#[test]
 fn authored_look_toward_retarget_resets_cur_frame_and_start() {
     crate::test_support::ensure_ambient_host();
     let mut view = View::new();

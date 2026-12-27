@@ -81,7 +81,7 @@ mod attack;
 mod barrels;
 mod bonuses;
 mod construct;
-pub(crate) use construct::receiving_ai_policy_data;
+pub(crate) use construct::{parse_auto_acquire_idle_bits, receiving_ai_policy_data};
 mod damage;
 pub(in crate::game_logic) use damage::{BridgeBodyCallbacks, DamageApplication, KillPilotAction};
 pub(in crate::game_logic) mod blast;

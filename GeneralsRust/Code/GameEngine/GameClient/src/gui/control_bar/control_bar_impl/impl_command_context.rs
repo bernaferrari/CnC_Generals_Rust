@@ -1205,7 +1205,7 @@ impl ControlBar {
             return Ok(());
         }
 
-        if Self::command_needs_target(button.options) {
+        if CommandOption::needs_target(button.options) {
             self.enter_targeting_mode(button, context, emitted_messages, ui)?;
             return Ok(());
         }

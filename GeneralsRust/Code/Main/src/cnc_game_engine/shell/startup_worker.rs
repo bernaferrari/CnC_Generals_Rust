@@ -134,339 +134,35 @@ impl CnCGameEngine {
                     // C++ parity: force eager initialization of the lazy stores/managers that
                     // the original boot path expects to exist before game-session setup.
                     worker_stop_if_abandoned()?;
-                    let bootstrap_timer = super::boot::BootStageTimer::start("worker.bootstrap");
-                    game_engine::common::ini::initialize_ini_systems();
-
-                    Self::emit_startup_load_progress(
-                        &sender,
-                        0.145,
-                        "Preloading weather settings",
-                    );
-                    Self::preload_startup_weather_inis();
-                    Self::emit_startup_load_progress(
-                        &sender,
-                        0.15,
-                        "Water and weather settings ready",
-                    );
-
-                    {
-                        // C++ TheFunctionLexicon->init() validates the callback
-                        // tables at boot. No production reader keeps the lexicon,
-                        // so the validation runs on a startup-local instance.
-                        let mut lexicon =
-                            game_engine::common::system::function_lexicon::FunctionLexicon::new();
-                        if let Err(err) = game_engine::common::system::SubsystemInterface::init(&mut lexicon) {
-                            warn!("FunctionLexicon init failed during startup bootstrap: {err}. Continuing without function lexicon.");
-                        }
-                    }
-
-                    // These bootstrap calls are required for startup parity. Any panic in this
-                    // section is caught by the outer startup worker guard and treated as fatal.
-                    game_engine::common::ini::init_rank_info_store();
-                    bootstrap_timer.finish();
-
-                    // C++ parity: GameEngine.cpp:398 — load Science.ini (Default + override)
-                    // into the global ScienceStore via the general INI block parser.
-                    {
-                        let science_timer = super::boot::BootStageTimer::start("worker.science_parse");
-                        for sci_path in ["Data/INI/Default/Science.ini", "Data/INI/Science.ini"] {
-                            if let Some(content) = extract_ini_text_from_archives(sci_path)? {
-                                let mut ini = game_engine::common::ini::INI::new();
-                                match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
-                                    Ok(()) => info!("Loaded science definitions from {}", sci_path),
-                                    Err(err) => warn!("Failed parsing Science.ini '{}': {}", sci_path, err),
-                                }
-                            }
-                        }
-                        science_timer.finish();
-                    }
-
-                    let rank_timer = super::boot::BootStageTimer::start("worker.rank_parse");
-
-                    // C++ parity: GameEngine.cpp:427 — load Rank.ini into TheRankInfoStore.
-                    // No Default/ prefix variant exists for Rank.ini.
-                    {
-                        if let Some(content) = extract_ini_text_from_archives("Data/INI/Rank.ini")? {
-                            let mut ini = game_engine::common::ini::INI::new();
-                            match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
-                                Ok(()) => {
-                                    // The INI loader filled this CommonServices' catalog.
-                                    let loader = game_engine::common::common_services::common_services();
-                                    let gameplay = loader.ini.gameplay_defs.read();
-                                    let store = &gameplay.rank;
-                                    if store.is_empty() {
-                                        warn!("Rank.ini loaded 0 rank definitions — continuing without rank data");
-                                    }
-                                }
-                                Err(err) => {
-                                    warn!("Failed parsing Rank.ini: {}", err);
-                                }
-                            }
-                        } else {
-                            warn!("Rank.ini not found in archives — continuing without rank data");
-                        }
-                    }
-                    rank_timer.finish();
-
-                    // C++ parity: GameEngine.cpp:428 — load PlayerTemplate.ini (Default + override)
-                    {
-                        let player_template_legacy_timer = super::boot::BootStageTimer::start("worker.player_template_legacy_parse");
-                        for pt_path in ["Data/INI/Default/PlayerTemplate.ini", "Data/INI/PlayerTemplate.ini"] {
-                            if let Some(content) = extract_ini_text_from_archives(pt_path)? {
-                                let mut ini = game_engine::common::ini::INI::new();
-                                match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
-                                    Ok(()) => info!("Loaded player template definitions from {}", pt_path),
-                                    Err(err) => warn!("Failed parsing PlayerTemplate.ini '{}': {}", pt_path, err),
-                                }
-                            }
-                        }
-                        player_template_legacy_timer.finish();
-                    }
+                    Self::bootstrap_startup_stores(&sender, &extract_ini_text_from_archives)?;
 
                     // Multiplayer definitions were admitted once by boot before
                     // spawning this worker. Re-parsing appends StartingMoney choices.
 
-                    // GameEngine.cpp400 Terrain.ini application definitions were parsed
-                    // once at driving application admission, before this worker.
-                    // Keep this phase's owned input, without ambient publication.
-                    let terrain_definitions = Arc::clone(&terrain_definition_seed);
+                    // Boot has also admitted Terrain.ini and Roads.ini for this session.
 
-                    // Boot admitted Roads.ini into the receiving session before
-                    // this worker started; it must not republish another catalog.
+                    let science_names = Self::admit_startup_player_templates(
+                        &application_assets,
+                        &mut simulation_rules,
+                        &extract_ini_text_from_archives,
+                    )?;
+                    let startup_actions = Self::admit_startup_combat_catalogs(
+                        &mut simulation_rules,
+                        &science_names,
+                        &extract_ini_text_from_archives,
+                        &worker_stop_if_abandoned,
+                    )?;
 
-                    let player_template_owned_timer = super::boot::BootStageTimer::start("worker.player_template_owned");
-                    let science_names = {
-                        let facts = application_assets
-                            .lock()
-                            .map_err(|_| "Cannot admit science definitions: asset manager poisoned")?
-                            .science_facts_snapshot()
-                            .ok_or("Receiving Object admission requires initialized application Science definitions")?;
-                        std::sync::Arc::new(facts)
-                    };
-                    // C++ GameEngine.cpp:428 loads Default then retail PlayerTemplate.
-                    // The catalog and its name identities belong to this startup.
-                    let mut player_templates = game_engine::common::rts::player_template::PlayerTemplateStore::new_owned();
-                    let mut loaded_player_templates = false;
-                    for path in ["Data/INI/Default/PlayerTemplate.ini", "Data/INI/PlayerTemplate.ini"] {
-                        if let Some(content) = extract_ini_text_from_archives(path)? {
-                            player_templates.apply_source(&content, game_engine::common::ini::INILoadType::Overwrite)
-                                .map_err(|error| format!("Cannot admit PlayerTemplate definitions from {path}: {error}"))?;
-                            loaded_player_templates = true;
-                        }
-                    }
-                    if loaded_player_templates {
-                        simulation_rules.admit_player_template_definitions(player_templates);
-                    }
-                    player_template_owned_timer.finish();
-                    let mut startup_actions =
-                        game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions::default();
+                    Self::admit_startup_locomotors_and_upgrades(
+                        &application_assets,
+                        &mut simulation_rules,
+                        &extract_ini_text_from_archives,
+                    )?;
 
-                    // C++ parity: GameEngine.cpp:439 — load FXList.ini (Default + override)
-                    {
-                        let fxlist_timer = super::boot::BootStageTimer::start("worker.fxlist_parse");
-                        for fxl_path in ["Data/INI/Default/FXList.ini", "Data/INI/FXList.ini"] {
-                            if let Some(content) = extract_ini_text_from_archives(fxl_path)? {
-                                #[cfg(feature = "game_client")]
-                                simulation_rules.admit_fx_ini_text(&content)
-                                    .map_err(|error| format!("Cannot admit FX definitions from {fxl_path}: {error}"))?;
-                                let mut ini = game_engine::common::ini::INI::new();
-                                match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
-                                    Ok(()) => info!("Loaded FX list definitions from {}", fxl_path),
-                                    Err(err) => warn!("Failed parsing FXList.ini '{}': {}", fxl_path, err),
-                                }
-                            }
-                        }
-                        fxlist_timer.finish();
-                    }
-
-                    // C++ parity: GameEngine.cpp:440 — load Weapon.ini into TheWeaponStore.
-                    // No Default/ prefix variant exists for Weapon.ini.
-                    worker_stop_if_abandoned()?;
-                    let weapon_timer = super::boot::BootStageTimer::start("worker.weapon_parse");
-                    game_engine::common::ini::ini_weapon::initialize_weapon_store();
-                    {
-                        if let Some(content) = extract_ini_text_from_archives("Data/INI/Weapon.ini")? {
-                            let mut ini = game_engine::common::ini::INI::new();
-                            match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
-                                Ok(()) => info!("Loaded weapon definitions from Data/INI/Weapon.ini"),
-                                Err(err) => return Err(format!("Failed parsing Weapon.ini: {err}")),
-                            }
-                        } else {
-                            return Err("Required Weapon.ini source is missing".into());
-                        }
-                    }
-                    weapon_timer.finish();
-
-                    // C++ GameEngine.cpp:443 loads Default then retail SpecialPower.
-                    // Build this application's catalog before admitting Objects.
-                    {
-                        let special_power_timer = super::boot::BootStageTimer::start("worker.special_power_actions");
-                        let mut loaded_any_special_power = false;
-                        for sp_path in [
-                            "Data/INI/Default/SpecialPower.ini",
-                            "Data/INI/SpecialPower.ini",
-                        ] {
-                            if let Some(content) = extract_ini_text_from_archives(sp_path)? {
-                                match startup_actions.apply_source_with_load_type(
-                                    &content,
-                                    &science_names,
-                                    game_engine::common::ini::INILoadType::Overwrite,
-                                ) {
-                                    Ok(()) => {
-                                        loaded_any_special_power = true;
-                                    }
-                                    Err(err) => {
-                                        return Err(format!("Failed parsing special power definitions from '{sp_path}': {err}"));
-                                    }
-                                }
-                            }
-                        }
-                        if !loaded_any_special_power {
-                            return Err("Required SpecialPower.ini definitions are missing".into());
-                        }
-                        special_power_timer.finish();
-                    }
-
-                    let damage_fx_timer = super::boot::BootStageTimer::start("worker.damage_fx_parse");
-                    game_engine::common::ini::ini_damage_fx::init_global_damage_fx_store();
-                    game_engine::common::damage_fx::initialize_damage_fx_store();
-
-                    // C++ parity: GameEngine.cpp:444 — load DamageFX.ini into TheDamageFXStore.
-                    // No Default/ prefix variant exists for DamageFX.ini.
-                    {
-                        if let Some(content) = extract_ini_text_from_archives("Data/INI/DamageFX.ini")? {
-                            let count = simulation_rules.admit_damage_fx_ini_text(&content)?;
-                            if count == 0 {
-                                warn!("DamageFX.ini loaded 0 session definitions");
-                            }
-                            let mut ini = game_engine::common::ini::INI::new();
-                            match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
-                                Ok(()) => {
-                                    if let Some(store) = game_engine::common::ini::ini_damage_fx::get_damage_fx_store() {
-                                        if store.get_damage_fx_names().is_empty() {
-                                            warn!("DamageFX.ini loaded 0 definitions — continuing without damage FX data");
-                                        }
-                                    }
-                                }
-                                Err(err) => {
-                                    warn!("Failed parsing DamageFX.ini: {}", err);
-                                }
-                            }
-                        } else {
-                            warn!("DamageFX.ini not found in archives — continuing without damage FX data");
-                        }
-                    }
-                    damage_fx_timer.finish();
-
-                    game_engine::common::system::build_assistant::init_build_assistant();
-
-                    // Armor.ini was parsed into the driving application's immutable
-                    // receiving catalog before worker admission. Never seed a global store.
-
-                    // C++ parity: GameEngine.cpp:442 — TheLocomotorStore loads
-                    // Default/Locomotor.ini then Locomotor.ini from archives.
-                    {
-                        let locomotor_timer = super::boot::BootStageTimer::start("worker.locomotor_parse");
-                        let mut loaded_any_locomotor = false;
-                        let mut locomotors = game_engine::common::ini::ini_locomotor::LocomotorStore::new_owned();
-                        for loco_path in [
-                            "Data/INI/Default/Locomotor.ini",
-                            "Data/INI/Locomotor.ini",
-                        ] {
-                            if let Some(content) = extract_ini_text_from_archives(loco_path)? {
-                                match locomotors.apply_source(&content) {
-                                    Ok(count) => {
-                                        loaded_any_locomotor |= count > 0;
-                                    }
-                                    Err(load_err) => {
-                                        warn!(
-                                            "Failed parsing locomotor templates from '{}': {}",
-                                            loco_path, load_err
-                                        );
-                                    }
-                                }
-                            }
-                        }
-                        if !loaded_any_locomotor {
-                            warn!("Locomotor bootstrap loaded 0 templates from archives — relying on hardcoded defaults");
-                            locomotors = crate::game_logic::locomotor_bootstrap::default_host_locomotor_store();
-                        } else {
-                            crate::game_logic::locomotor_bootstrap::seed_missing_host_locomotors(&mut locomotors);
-                        }
-                        simulation_rules.admit_locomotor_definitions(locomotors);
-                        locomotor_timer.finish();
-                    }
-
-                    // C++ GameEngine.cpp:468 reserves the three veterancy bits,
-                    // then parses Default/Upgrade.ini followed by Upgrade.ini.
-                    // Admit exactly the catalog loaded by this application. If
-                    // no archive supplied definitions, use its extracted sources
-                    // in the same order without reparsing an already loaded set.
-                    let upgrade_timer = super::boot::BootStageTimer::start("worker.upgrade_admission");
-                    let upgrades = application_assets
-                        .lock()
-                        .map_err(|_| "Cannot admit upgrade definitions: asset manager poisoned")?
-                        .upgrade_definitions_snapshot();
-                    if let Some(upgrades) = upgrades {
-                        simulation_rules.admit_upgrade_definitions(upgrades);
-                    }
-                    let upgrade_ini_loaded = simulation_rules.upgrade_definitions().count() > 3;
-                    if !upgrade_ini_loaded {
-                        for upgrade_path in ["Data/INI/Default/Upgrade.ini", "Data/INI/Upgrade.ini"] {
-                            if let Some(content) = extract_ini_text_from_archives(upgrade_path)? {
-                                match simulation_rules.admit_upgrade_ini_text(&content) {
-                                    Ok(()) => info!("Loaded upgrade definitions from {}", upgrade_path),
-                                    Err(err) => warn!("Failed parsing Upgrade.ini '{}': {}", upgrade_path, err),
-                                }
-                            }
-                        }
-                    }
-                    upgrade_timer.finish();
-
-                    // C++ parity: GameEngine.cpp:480 — AIData.ini after Upgrade, before Crate.
-                    let aidata_timer = super::boot::BootStageTimer::start("worker.aidata_parse");
-                    let startup_ai_baseline = {
-                        let mut draft = game_engine::common::ini::ini_ai_data::AIDataStore::default();
-                        let mut loaded_any = false;
-                        for ai_path in Self::startup_ai_data_ini_paths() {
-                            if let Some(content) = extract_ini_text_from_archives(ai_path)? {
-                                let mut ini = game_engine::common::ini::INI::new();
-                                ini.set_owned_ai_data_store_target(draft);
-                                ini.set_receiving_science_names(std::sync::Arc::clone(&science_names));
-                                let result = ini.with_inline_source(&content, |ini| ini.parse_current_file());
-                                draft = ini.take_owned_ai_data_store_target()
-                                    .expect("startup owns its AIData draft");
-                                match result {
-                                    Ok(()) => {
-                                        info!("Loaded AIData from {}", ai_path);
-                                        loaded_any = true;
-                                    }
-                                    Err(err) => warn!(
-                                        "Failed parsing AIData.ini '{}': {}",
-                                        ai_path, err
-                                    ),
-                                }
-                            }
-                        }
-                        if !loaded_any {
-                            for ai_path in Self::startup_ai_data_ini_paths() {
-                                let mut ini = game_engine::common::ini::INI::new();
-                                ini.set_owned_ai_data_store_target(draft);
-                                ini.set_receiving_science_names(std::sync::Arc::clone(&science_names));
-                                let result = ini.load(ai_path, game_engine::common::ini::INILoadType::Overwrite);
-                                draft = ini.take_owned_ai_data_store_target()
-                                    .expect("startup owns its AIData draft");
-                                match result {
-                                    Ok(()) => info!("Preloaded AIData INI: {}", ai_path),
-                                    Err(err) => warn!("Failed to preload AIData INI '{}': {}", ai_path, err),
-                                }
-                            }
-                        }
-                        let baseline = draft.get_active().cloned().unwrap_or_default();
-                        info!("AIData EnableRepulsors={} (C++ TAiData::m_enableRepulsors)", baseline.enable_repulsors);
-                        baseline
-                    };
-                    aidata_timer.finish();
+                    let startup_ai_baseline = Self::load_startup_ai_baseline(
+                        &science_names,
+                        &extract_ini_text_from_archives,
+                    )?;
 
                     // GameEngine.cpp:483 admits the CrateData rows from
                     // these mixed files in the receiving match, after Default.
@@ -837,8 +533,8 @@ impl CnCGameEngine {
                     *game_engine::common::thing::thing_factory::get_thing_factory()
                         .map_err(|_| "Thing factory compatibility publication lock poisoned".to_owned())? =
                         Some(compatibility_view);
-                    game_logic.admit_terrain_definitions(terrain_definitions)?;
-                    game_logic.admit_armor_definitions(Arc::clone(&armor_definition_seed));
+                    game_logic.admit_terrain_definitions(terrain_definition_seed)?;
+                    game_logic.admit_armor_definitions(armor_definition_seed);
                     recorder_inputs.seed = game_logic.logic_base_seed;
                     game_logic.replay_pending.reset_recorder_owned(recorder_inputs);
                     game_logic.seed_ocl_application_definitions(ocl_application_base);
@@ -932,46 +628,12 @@ impl CnCGameEngine {
                     }
 
                     worker_stop_if_abandoned()?;
-                    let default_starting_cash = game_engine::common::global_data::read().default_starting_cash as u32;
-                    let mut game_info_starting_cash = None;
-                    if replay_startup_requested && !start_in_menu {
-                        // The seed was admitted at playbackFile, before NewGame.
-                        // Do not restart its streams after intervening work.
-                        let info = game_logic.replay_pending.recorder_owned().get_game_info();
-                        let replay_cash = info.starting_cash;
-                        game_info_starting_cash = Some(replay_cash);
-                    }
-                    let (difficulty, rank, max_fps) = startup_new_game
-                        .map(|dispatch| (dispatch.difficulty_code, dispatch.rank_points, dispatch.max_fps.unwrap_or(30)))
-                        .unwrap_or((1, 0, 30));
-                    if startup_mode == GameMode::Replay {
-                        // GameLogic.cpp selects this actual Recorder's GameInfo
-                        // before constructing sides; the reader stays in this candidate.
-                        let recorder = game_logic.replay_pending.recorder_owned();
-                        let recorded = recorder.get_game_info().clone();
-                        let original_mode = recorder.get_game_mode();
-                        match crate::skirmish_config::replay_admission::config_from_recorded_info(&recorded, game_logic.player_template_definitions.as_ref(), game_logic.multiplayer_definitions.as_deref())? {
-                            Some(config) => {
-                                crate::skirmish_config::apply_skirmish_config_for_mode(
-                                    &mut game_logic, &config, GameMode::Replay,
-                                )?;
-                            }
-                            None if original_mode == 0 => {
-                                game_logic.start_new_game_with_recorder_payload(
-                                    GameMode::Replay, difficulty, rank, max_fps,
-                                )?;
-                                // Closed lobby rows preserve the campaign's authored sides.
-                                game_logic.clear_all_players();
-                            }
-                            None => return Err(format!(
-                                "Replay original mode {original_mode} has no occupied GameInfo slots"
-                            )),
-                        }
-                    } else {
-                        game_logic.start_new_game_with_recorder_payload(startup_mode, difficulty, rank, max_fps)?;
-                    }
-                    Self::admit_startup_simulation_inputs(&mut game_logic, startup_new_game);
-                    game_logic.admit_new_game_starting_cash(game_info_starting_cash, default_starting_cash);
+                    let default_starting_cash = Self::start_prepared_game(
+                        &mut game_logic,
+                        startup_new_game,
+                        startup_mode,
+                        replay_startup_requested && !start_in_menu,
+                    )?;
 
                     game_logic_new_game_timer.finish();
                     Self::emit_startup_load_progress(&sender, 0.24, "Startup catalogs ready");
@@ -1026,5 +688,465 @@ impl CnCGameEngine {
             last_worker_phase: None,
             last_worker_logged_bucket: 0,
         }
+    }
+}
+
+impl CnCGameEngine {
+    fn bootstrap_startup_stores(
+        sender: &mpsc::Sender<StartupLoadMessage>,
+        read_ini: &impl Fn(&str) -> std::result::Result<Option<String>, String>,
+    ) -> std::result::Result<(), String> {
+        let bootstrap_timer = super::boot::BootStageTimer::start("worker.bootstrap");
+        game_engine::common::ini::initialize_ini_systems();
+
+        Self::emit_startup_load_progress(sender, 0.145, "Preloading weather settings");
+        Self::preload_startup_weather_inis();
+        Self::emit_startup_load_progress(sender, 0.15, "Water and weather settings ready");
+
+        {
+            // C++ TheFunctionLexicon->init() validates the callback
+            // tables at boot. No production reader keeps the lexicon,
+            // so the validation runs on a startup-local instance.
+            let mut lexicon = game_engine::common::system::function_lexicon::FunctionLexicon::new();
+            if let Err(err) = game_engine::common::system::SubsystemInterface::init(&mut lexicon) {
+                warn!(
+                    "FunctionLexicon init failed during startup bootstrap: {err}. Continuing without function lexicon."
+                );
+            }
+        }
+
+        // These bootstrap calls are required for startup parity. Any panic in this
+        // section is caught by the outer startup worker guard and treated as fatal.
+        game_engine::common::ini::init_rank_info_store();
+        bootstrap_timer.finish();
+
+        // C++ parity: GameEngine.cpp:398 — load Science.ini (Default + override)
+        // into the global ScienceStore via the general INI block parser.
+        {
+            let science_timer = super::boot::BootStageTimer::start("worker.science_parse");
+            for sci_path in ["Data/INI/Default/Science.ini", "Data/INI/Science.ini"] {
+                if let Some(content) = read_ini(sci_path)? {
+                    let mut ini = game_engine::common::ini::INI::new();
+                    match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
+                        Ok(()) => info!("Loaded science definitions from {}", sci_path),
+                        Err(err) => warn!("Failed parsing Science.ini '{}': {}", sci_path, err),
+                    }
+                }
+            }
+            science_timer.finish();
+        }
+
+        let rank_timer = super::boot::BootStageTimer::start("worker.rank_parse");
+
+        // C++ parity: GameEngine.cpp:427 — load Rank.ini into TheRankInfoStore.
+        // No Default/ prefix variant exists for Rank.ini.
+        {
+            if let Some(content) = read_ini("Data/INI/Rank.ini")? {
+                let mut ini = game_engine::common::ini::INI::new();
+                match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
+                    Ok(()) => {
+                        // The INI loader filled this CommonServices' catalog.
+                        let loader = game_engine::common::common_services::common_services();
+                        let gameplay = loader.ini.gameplay_defs.read();
+                        let store = &gameplay.rank;
+                        if store.is_empty() {
+                            warn!(
+                                "Rank.ini loaded 0 rank definitions — continuing without rank data"
+                            );
+                        }
+                    }
+                    Err(err) => {
+                        warn!("Failed parsing Rank.ini: {}", err);
+                    }
+                }
+            } else {
+                warn!("Rank.ini not found in archives — continuing without rank data");
+            }
+        }
+        rank_timer.finish();
+
+        // C++ parity: GameEngine.cpp:428 — load PlayerTemplate.ini (Default + override)
+        {
+            let player_template_legacy_timer =
+                super::boot::BootStageTimer::start("worker.player_template_legacy_parse");
+            for pt_path in [
+                "Data/INI/Default/PlayerTemplate.ini",
+                "Data/INI/PlayerTemplate.ini",
+            ] {
+                if let Some(content) = read_ini(pt_path)? {
+                    let mut ini = game_engine::common::ini::INI::new();
+                    match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
+                        Ok(()) => info!("Loaded player template definitions from {}", pt_path),
+                        Err(err) => {
+                            warn!("Failed parsing PlayerTemplate.ini '{}': {}", pt_path, err)
+                        }
+                    }
+                }
+            }
+            player_template_legacy_timer.finish();
+        }
+        Ok(())
+    }
+
+    fn admit_startup_player_templates(
+        application_assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
+        simulation_rules: &mut super::startup_definition_source::StartupSimulationRules,
+        read_ini: &impl Fn(&str) -> std::result::Result<Option<String>, String>,
+    ) -> std::result::Result<Arc<game_engine::common::rts::science::ScienceNameFacts>, String> {
+        let player_template_owned_timer =
+            super::boot::BootStageTimer::start("worker.player_template_owned");
+        let science_names = {
+            let facts = application_assets
+        .lock()
+        .map_err(|_| "Cannot admit science definitions: asset manager poisoned")?
+        .science_facts_snapshot()
+        .ok_or("Receiving Object admission requires initialized application Science definitions")?;
+            std::sync::Arc::new(facts)
+        };
+        // C++ GameEngine.cpp:428 loads Default then retail PlayerTemplate.
+        // The catalog and its name identities belong to this startup.
+        let mut player_templates =
+            game_engine::common::rts::player_template::PlayerTemplateStore::new_owned();
+        let mut loaded_player_templates = false;
+        for path in [
+            "Data/INI/Default/PlayerTemplate.ini",
+            "Data/INI/PlayerTemplate.ini",
+        ] {
+            if let Some(content) = read_ini(path)? {
+                player_templates
+                    .apply_source(&content, game_engine::common::ini::INILoadType::Overwrite)
+                    .map_err(|error| {
+                        format!("Cannot admit PlayerTemplate definitions from {path}: {error}")
+                    })?;
+                loaded_player_templates = true;
+            }
+        }
+        if loaded_player_templates {
+            simulation_rules.admit_player_template_definitions(player_templates);
+        }
+        player_template_owned_timer.finish();
+        Ok(science_names)
+    }
+
+    fn admit_startup_combat_catalogs(
+        simulation_rules: &mut super::startup_definition_source::StartupSimulationRules,
+        science_names: &Arc<game_engine::common::rts::science::ScienceNameFacts>,
+        read_ini: &impl Fn(&str) -> std::result::Result<Option<String>, String>,
+        worker_stop_if_abandoned: &impl Fn() -> std::result::Result<(), String>,
+    ) -> std::result::Result<
+        game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions,
+        String,
+    > {
+        use game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions;
+        let mut startup_actions = ReceivingActionDefinitions::default();
+
+        // C++ parity: GameEngine.cpp:439 — load FXList.ini (Default + override)
+        {
+            let fxlist_timer = super::boot::BootStageTimer::start("worker.fxlist_parse");
+            for fxl_path in ["Data/INI/Default/FXList.ini", "Data/INI/FXList.ini"] {
+                if let Some(content) = read_ini(fxl_path)? {
+                    #[cfg(feature = "game_client")]
+                    simulation_rules
+                        .admit_fx_ini_text(&content)
+                        .map_err(|error| {
+                            format!("Cannot admit FX definitions from {fxl_path}: {error}")
+                        })?;
+                    let mut ini = game_engine::common::ini::INI::new();
+                    match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
+                        Ok(()) => info!("Loaded FX list definitions from {}", fxl_path),
+                        Err(err) => warn!("Failed parsing FXList.ini '{}': {}", fxl_path, err),
+                    }
+                }
+            }
+            fxlist_timer.finish();
+        }
+
+        // C++ parity: GameEngine.cpp:440 — load Weapon.ini into TheWeaponStore.
+        // No Default/ prefix variant exists for Weapon.ini.
+        worker_stop_if_abandoned()?;
+        let weapon_timer = super::boot::BootStageTimer::start("worker.weapon_parse");
+        game_engine::common::ini::ini_weapon::initialize_weapon_store();
+        {
+            if let Some(content) = read_ini("Data/INI/Weapon.ini")? {
+                let mut ini = game_engine::common::ini::INI::new();
+                match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
+                    Ok(()) => info!("Loaded weapon definitions from Data/INI/Weapon.ini"),
+                    Err(err) => return Err(format!("Failed parsing Weapon.ini: {err}")),
+                }
+            } else {
+                return Err("Required Weapon.ini source is missing".into());
+            }
+        }
+        weapon_timer.finish();
+
+        // C++ GameEngine.cpp:443 loads Default then retail SpecialPower.
+        // Build this application's catalog before admitting Objects.
+        {
+            let special_power_timer =
+                super::boot::BootStageTimer::start("worker.special_power_actions");
+            let mut loaded_any_special_power = false;
+            for sp_path in [
+                "Data/INI/Default/SpecialPower.ini",
+                "Data/INI/SpecialPower.ini",
+            ] {
+                if let Some(content) = read_ini(sp_path)? {
+                    match startup_actions.apply_source_with_load_type(
+                        &content,
+                        science_names,
+                        game_engine::common::ini::INILoadType::Overwrite,
+                    ) {
+                        Ok(()) => {
+                            loaded_any_special_power = true;
+                        }
+                        Err(err) => {
+                            return Err(format!(
+                                "Failed parsing special power definitions from '{sp_path}': {err}"
+                            ));
+                        }
+                    }
+                }
+            }
+            if !loaded_any_special_power {
+                return Err("Required SpecialPower.ini definitions are missing".into());
+            }
+            special_power_timer.finish();
+        }
+
+        let damage_fx_timer = super::boot::BootStageTimer::start("worker.damage_fx_parse");
+        game_engine::common::ini::ini_damage_fx::init_global_damage_fx_store();
+        game_engine::common::damage_fx::initialize_damage_fx_store();
+
+        // C++ parity: GameEngine.cpp:444 — load DamageFX.ini into TheDamageFXStore.
+        // No Default/ prefix variant exists for DamageFX.ini.
+        {
+            if let Some(content) = read_ini("Data/INI/DamageFX.ini")? {
+                let count = simulation_rules.admit_damage_fx_ini_text(&content)?;
+                if count == 0 {
+                    warn!("DamageFX.ini loaded 0 session definitions");
+                }
+                let mut ini = game_engine::common::ini::INI::new();
+                match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
+                    Ok(()) => {
+                        if let Some(store) =
+                            game_engine::common::ini::ini_damage_fx::get_damage_fx_store()
+                        {
+                            if store.get_damage_fx_names().is_empty() {
+                                warn!(
+                                    "DamageFX.ini loaded 0 definitions — continuing without damage FX data"
+                                );
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        warn!("Failed parsing DamageFX.ini: {}", err);
+                    }
+                }
+            } else {
+                warn!("DamageFX.ini not found in archives — continuing without damage FX data");
+            }
+        }
+        damage_fx_timer.finish();
+        Ok(startup_actions)
+    }
+
+    fn admit_startup_locomotors_and_upgrades(
+        application_assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
+        simulation_rules: &mut super::startup_definition_source::StartupSimulationRules,
+        read_ini: &impl Fn(&str) -> std::result::Result<Option<String>, String>,
+    ) -> std::result::Result<(), String> {
+        game_engine::common::system::build_assistant::init_build_assistant();
+
+        // Armor.ini was parsed into the driving application's immutable
+        // receiving catalog before worker admission. Never seed a global store.
+
+        // C++ parity: GameEngine.cpp:442 — TheLocomotorStore loads
+        // Default/Locomotor.ini then Locomotor.ini from archives.
+        {
+            let locomotor_timer = super::boot::BootStageTimer::start("worker.locomotor_parse");
+            let mut loaded_any_locomotor = false;
+            let mut locomotors =
+                game_engine::common::ini::ini_locomotor::LocomotorStore::new_owned();
+            for loco_path in ["Data/INI/Default/Locomotor.ini", "Data/INI/Locomotor.ini"] {
+                if let Some(content) = read_ini(loco_path)? {
+                    match locomotors.apply_source(&content) {
+                        Ok(count) => {
+                            loaded_any_locomotor |= count > 0;
+                        }
+                        Err(load_err) => {
+                            warn!(
+                                "Failed parsing locomotor templates from '{}': {}",
+                                loco_path, load_err
+                            );
+                        }
+                    }
+                }
+            }
+            if !loaded_any_locomotor {
+                warn!(
+                    "Locomotor bootstrap loaded 0 templates from archives — relying on hardcoded defaults"
+                );
+                locomotors = crate::game_logic::locomotor_bootstrap::default_host_locomotor_store();
+            } else {
+                crate::game_logic::locomotor_bootstrap::seed_missing_host_locomotors(
+                    &mut locomotors,
+                );
+            }
+            simulation_rules.admit_locomotor_definitions(locomotors);
+            locomotor_timer.finish();
+        }
+
+        // C++ GameEngine.cpp:468 reserves the three veterancy bits,
+        // then parses Default/Upgrade.ini followed by Upgrade.ini.
+        // Admit exactly the catalog loaded by this application. If
+        // no archive supplied definitions, use its extracted sources
+        // in the same order without reparsing an already loaded set.
+        let upgrade_timer = super::boot::BootStageTimer::start("worker.upgrade_admission");
+        let upgrades = application_assets
+            .lock()
+            .map_err(|_| "Cannot admit upgrade definitions: asset manager poisoned")?
+            .upgrade_definitions_snapshot();
+        if let Some(upgrades) = upgrades {
+            simulation_rules.admit_upgrade_definitions(upgrades);
+        }
+        let upgrade_ini_loaded = simulation_rules.upgrade_definitions().count() > 3;
+        if !upgrade_ini_loaded {
+            for upgrade_path in ["Data/INI/Default/Upgrade.ini", "Data/INI/Upgrade.ini"] {
+                if let Some(content) = read_ini(upgrade_path)? {
+                    match simulation_rules.admit_upgrade_ini_text(&content) {
+                        Ok(()) => info!("Loaded upgrade definitions from {}", upgrade_path),
+                        Err(err) => warn!("Failed parsing Upgrade.ini '{}': {}", upgrade_path, err),
+                    }
+                }
+            }
+        }
+        upgrade_timer.finish();
+        Ok(())
+    }
+
+    fn load_startup_ai_baseline(
+        science_names: &Arc<game_engine::common::rts::science::ScienceNameFacts>,
+        read_ini: &impl Fn(&str) -> std::result::Result<Option<String>, String>,
+    ) -> std::result::Result<game_engine::common::ini::AIData, String> {
+        // C++ parity: GameEngine.cpp:480 — AIData.ini after Upgrade, before Crate.
+        let aidata_timer = super::boot::BootStageTimer::start("worker.aidata_parse");
+        let startup_ai_baseline = {
+            let mut draft = game_engine::common::ini::ini_ai_data::AIDataStore::default();
+            let mut loaded_any = false;
+            for ai_path in Self::startup_ai_data_ini_paths() {
+                if let Some(content) = read_ini(ai_path)? {
+                    let mut ini = game_engine::common::ini::INI::new();
+                    ini.set_owned_ai_data_store_target(draft);
+                    ini.set_receiving_science_names(std::sync::Arc::clone(science_names));
+                    let result = ini.with_inline_source(&content, |ini| ini.parse_current_file());
+                    draft = ini
+                        .take_owned_ai_data_store_target()
+                        .expect("startup owns its AIData draft");
+                    match result {
+                        Ok(()) => {
+                            info!("Loaded AIData from {}", ai_path);
+                            loaded_any = true;
+                        }
+                        Err(err) => warn!("Failed parsing AIData.ini '{}': {}", ai_path, err),
+                    }
+                }
+            }
+            if !loaded_any {
+                for ai_path in Self::startup_ai_data_ini_paths() {
+                    let mut ini = game_engine::common::ini::INI::new();
+                    ini.set_owned_ai_data_store_target(draft);
+                    ini.set_receiving_science_names(std::sync::Arc::clone(science_names));
+                    let result =
+                        ini.load(ai_path, game_engine::common::ini::INILoadType::Overwrite);
+                    draft = ini
+                        .take_owned_ai_data_store_target()
+                        .expect("startup owns its AIData draft");
+                    match result {
+                        Ok(()) => info!("Preloaded AIData INI: {}", ai_path),
+                        Err(err) => warn!("Failed to preload AIData INI '{}': {}", ai_path, err),
+                    }
+                }
+            }
+            let baseline = draft.get_active().cloned().unwrap_or_default();
+            info!(
+                "AIData EnableRepulsors={} (C++ TAiData::m_enableRepulsors)",
+                baseline.enable_repulsors
+            );
+            baseline
+        };
+        aidata_timer.finish();
+        Ok(startup_ai_baseline)
+    }
+
+    fn start_prepared_game(
+        game_logic: &mut GameLogic,
+        startup_new_game: Option<StartupNewGameDispatch>,
+        startup_mode: GameMode,
+        use_replay_cash: bool,
+    ) -> std::result::Result<u32, String> {
+        let default_starting_cash =
+            game_engine::common::global_data::read().default_starting_cash as u32;
+        // playbackFile already admitted the seed. Only the recorded cash
+        // is needed here, without restarting either random stream.
+        let game_info_starting_cash = use_replay_cash.then(|| {
+            game_logic
+                .replay_pending
+                .recorder_owned()
+                .get_game_info()
+                .starting_cash
+        });
+        let (difficulty, rank, max_fps) = startup_new_game
+            .map(|dispatch| {
+                (
+                    dispatch.difficulty_code,
+                    dispatch.rank_points,
+                    dispatch.max_fps.unwrap_or(30),
+                )
+            })
+            .unwrap_or((1, 0, 30));
+        if startup_mode == GameMode::Replay {
+            // GameLogic.cpp selects this actual Recorder's GameInfo
+            // before constructing sides; the reader stays in this candidate.
+            let recorder = game_logic.replay_pending.recorder_owned();
+            let recorded = recorder.get_game_info();
+            let original_mode = recorder.get_game_mode();
+            match crate::skirmish_config::replay_admission::config_from_recorded_info(
+                recorded,
+                game_logic.player_template_definitions.as_ref(),
+                game_logic.multiplayer_definitions.as_deref(),
+            )? {
+                Some(config) => {
+                    crate::skirmish_config::apply_skirmish_config_for_mode(
+                        game_logic,
+                        &config,
+                        GameMode::Replay,
+                    )?;
+                }
+                None if original_mode == 0 => {
+                    game_logic.start_new_game_with_recorder_payload(
+                        GameMode::Replay,
+                        difficulty,
+                        rank,
+                        max_fps,
+                    )?;
+                    // Closed lobby rows preserve the campaign's authored sides.
+                    game_logic.clear_all_players();
+                }
+                None => {
+                    return Err(format!(
+                        "Replay original mode {original_mode} has no occupied GameInfo slots"
+                    ));
+                }
+            }
+        } else {
+            game_logic.start_new_game_with_recorder_payload(
+                startup_mode,
+                difficulty,
+                rank,
+                max_fps,
+            )?;
+        }
+        Self::admit_startup_simulation_inputs(game_logic, startup_new_game);
+        game_logic.admit_new_game_starting_cash(game_info_starting_cash, default_starting_cash);
+        Ok(default_starting_cash)
     }
 }

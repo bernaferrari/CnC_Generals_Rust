@@ -38,9 +38,8 @@ use events::radar_feedback;
 pub use events::{RadarEventFeedback, RadarEventOwner, register_radar_event_feedback};
 pub use map_source::{RadarMapSource, sample_radar_map_grid};
 pub use objects::{RadarDataSink, RadarObjectInsert, RadarObjectProvider, resolve_radar_object_color};
-use overlay::{radar_view_box_bottom_color, radar_view_box_top_color};
 pub use overlay::{
-    RadarEventMarker, RadarEventMarkerKind, RadarHeroReticleRect, RadarViewBoxLine,
+    RadarEventMarker, RadarEventMarkerKind, RadarHeroReticleRect, RadarProjection, RadarViewBoxLine,
     clip_line_to_rect, interpolate_color_for_height, legal_radar_point, radar_draw_positions,
     radar_event_marker, radar_to_pixel, should_refresh_w3d_object_overlay,
 };
@@ -458,12 +457,7 @@ pub fn get_radar_system() -> Arc<RwLock<RadarSystem>> {
     radar_system_for(&services)
 }
 
-#[inline]
-fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+use crate::common::system::critical_section::lock_or_recover;
 
 /// Resolve the standalone radar from the receiving world's explicit services.
 pub fn radar_system_for(
