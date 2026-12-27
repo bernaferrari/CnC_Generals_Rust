@@ -548,8 +548,8 @@ fn promotion_count_layout(
     let minimum = (screen.1 as f32 / 60.).clamp(22., 36.);
     let height = (rect.height * 0.58).clamp(minimum, 40.).round();
     let width = (height * (1. + 0.45 * (text.len() - 1) as f32)).round();
-    let x = (rect.x + rect.width * 0.84 - height * 0.5).round();
-    let y = (rect.y + rect.height * 0.86 - height * 0.5).round();
+    let x = (rect.x + rect.width * 0.94 - height * 0.5).round();
+    let y = (rect.y + rect.height * 0.08 - height * 0.5).round();
     TextLayout {
         text,
         font_size: (height * 0.70).round(),
@@ -733,16 +733,22 @@ mod owned_world_animation_tests {
     }
 
     #[test]
-    fn count_grows_to_fit_digits_and_stays_on_screen_at_the_edge() {
+    fn count_sits_at_the_upper_right_and_grows_to_fit_digits_inside_the_screen() {
         use crate::gui::ui_renderer::{TextAlignment, UIRect, VerticalAlignment};
-        let rect = UIRect::new(1900., 1060., 32., 32.);
+        let cell = UIRect::new(100., 100., 32., 32.);
+        let badge = promotion_count_layout(cell, 2, 1., (1920, 1080)).bounds;
+        assert!(badge.contains(cell.x + cell.width, cell.y));
+        assert!(badge.x > cell.x + cell.width * 0.5);
+        assert!(badge.y + badge.height < cell.y + cell.height * 0.5);
+
+        let rect = UIRect::new(1900., -4., 32., 32.);
         let layout = |n| promotion_count_layout(rect, n, 0.5, (1920, 1080));
         let one = layout(2);
         let many = layout(123);
         assert!(many.bounds.width > one.bounds.width);
         assert_eq!(many.bounds.height, one.bounds.height);
         assert_eq!(many.bounds.x + many.bounds.width, 1920.);
-        assert_eq!(many.bounds.y + many.bounds.height, 1080.);
+        assert_eq!(many.bounds.y, 0.);
         assert_eq!(many.text, "123");
         assert_eq!(many.color[3], 0.5);
         assert_eq!(many.alignment, TextAlignment::Center);
