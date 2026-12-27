@@ -298,54 +298,12 @@ impl HierarchyLoader {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::loaders::support::chunk;
+    use crate::loaders::support::{chunk, hierarchy_header, pivot};
     use std::io::Cursor;
-
-    /// Helper: Create test hierarchy header
-    fn create_test_hierarchy_header(num_pivots: u32) -> Vec<u8> {
-        let mut data = Vec::new();
-
-        // version (4.0)
-        data.extend_from_slice(&0x00040000u32.to_le_bytes());
-        // name (16 bytes)
-        let mut name = b"TestSkeleton\0\0\0\0".to_vec();
-        data.append(&mut name);
-        // num_pivots
-        data.extend_from_slice(&num_pivots.to_le_bytes());
-
-        data
-    }
-
-    /// Helper: Create pivot data
-    fn create_pivot_data(name: &str, parent_idx: i32, pos: [f32; 3], rot: [f32; 4]) -> Vec<u8> {
-        let mut data = Vec::new();
-
-        // name (16 bytes, padded)
-        let mut name_bytes = name.as_bytes().to_vec();
-        name_bytes.resize(16, 0);
-        data.extend_from_slice(&name_bytes);
-
-        // parent_idx
-        data.extend_from_slice(&parent_idx.to_le_bytes());
-
-        // translation
-        data.extend_from_slice(&pos[0].to_le_bytes());
-        data.extend_from_slice(&pos[1].to_le_bytes());
-        data.extend_from_slice(&pos[2].to_le_bytes());
-
-        // Unused Euler angles followed by the stored XYZW quaternion.
-        data.extend_from_slice(&[0; 12]);
-        data.extend_from_slice(&rot[0].to_le_bytes());
-        data.extend_from_slice(&rot[1].to_le_bytes());
-        data.extend_from_slice(&rot[2].to_le_bytes());
-        data.extend_from_slice(&rot[3].to_le_bytes());
-
-        data
-    }
 
     #[test]
     fn test_read_hierarchy_header() {
-        let header_data = create_test_hierarchy_header(3);
+        let header_data = hierarchy_header("TestSkeleton", 0x00040000, 3);
         let chunk = chunk(W3DChunkType::HierarchyHeader, false, &header_data);
 
         let mut reader = ChunkReader::new(Cursor::new(&chunk));
@@ -362,19 +320,13 @@ mod tests {
     fn test_pre30_root_injection() {
         let mut hierarchy_data = Vec::new();
 
-        // Header with pre-3.0 version
-        let mut header_data = Vec::new();
-        header_data.extend_from_slice(&0x00020005u32.to_le_bytes()); // Version 2.5
-        let mut name = b"OldSkeleton\0\0\0\0\0".to_vec();
-        header_data.append(&mut name);
-        header_data.extend_from_slice(&1u32.to_le_bytes()); // 1 pivot (will become 2)
-
+        let header_data = hierarchy_header("OldSkeleton", 0x00020005, 1);
         let header_chunk =
             chunk(W3DChunkType::HierarchyHeader, false, &header_data);
         hierarchy_data.extend_from_slice(&header_chunk);
 
         // Single pivot (will have synthetic root added)
-        let pivot_data = create_pivot_data("Bone00", -1, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]);
+        let pivot_data = pivot("Bone00", -1, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]);
 
         let pivots_chunk = chunk(W3DChunkType::Pivots, false, &pivot_data);
         hierarchy_data.extend_from_slice(&pivots_chunk);
@@ -401,7 +353,7 @@ mod tests {
         let mut hierarchy_data = Vec::new();
 
         // Header
-        let header_data = create_test_hierarchy_header(5);
+        let header_data = hierarchy_header("TestSkeleton", 0x00040000, 5);
         let header_chunk =
             chunk(W3DChunkType::HierarchyHeader, false, &header_data);
         hierarchy_data.extend_from_slice(&header_chunk);
@@ -410,7 +362,7 @@ mod tests {
         let mut pivots_data = Vec::new();
 
         // Root
-        pivots_data.extend_from_slice(&create_pivot_data(
+        pivots_data.extend_from_slice(&pivot(
             "Root",
             -1,
             [0.0, 0.0, 0.0],
@@ -418,7 +370,7 @@ mod tests {
         ));
 
         // Spine (child of Root)
-        pivots_data.extend_from_slice(&create_pivot_data(
+        pivots_data.extend_from_slice(&pivot(
             "Spine",
             0,
             [0.0, 1.0, 0.0],
@@ -426,7 +378,7 @@ mod tests {
         ));
 
         // LeftArm (child of Spine)
-        pivots_data.extend_from_slice(&create_pivot_data(
+        pivots_data.extend_from_slice(&pivot(
             "LeftArm",
             1,
             [-0.5, 0.5, 0.0],
@@ -434,7 +386,7 @@ mod tests {
         ));
 
         // RightArm (child of Spine)
-        pivots_data.extend_from_slice(&create_pivot_data(
+        pivots_data.extend_from_slice(&pivot(
             "RightArm",
             1,
             [0.5, 0.5, 0.0],
@@ -442,7 +394,7 @@ mod tests {
         ));
 
         // Head (child of Spine)
-        pivots_data.extend_from_slice(&create_pivot_data(
+        pivots_data.extend_from_slice(&pivot(
             "Head",
             1,
             [0.0, 0.8, 0.0],
