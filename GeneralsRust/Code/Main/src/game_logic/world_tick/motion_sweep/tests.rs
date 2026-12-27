@@ -444,7 +444,9 @@ fn slow_mixed_traffic_respects_floor_and_vehicle_priority() {
                 o
             };
             let mover = make(1, start, walking);
-            let parked = make(2, start + Vec3::X * 4.5, !walking);
+            // Leave half a unit before impact. The tank extends two
+            // units along X and this walker's shoulder radius is three.
+            let parked = make(2, start + Vec3::X * 5.5, !walking);
             register_body(&mut world, parked);
             let step = |w: &GameLogic| w.sweep_travel(&mover, start + Vec3::X, Vec3::X);
             for rules in [MotionRules::Classic, MotionRules::Enhanced] {
@@ -768,7 +770,14 @@ fn crossing_segments_respect_time_and_altitude_in_both_orders() {
                     let end = pass.advance(&w, &o, target, v).end;
                     if index == 1 && blocked {
                         let along = if reverse { end.x } else { end.z };
-                        let limit = if reverse { 146. } else { 144. };
+                        // The two boxes extend 2 along X and 3 along Z.
+                        // In the mixed case the walker presents a radius
+                        // of 3 in both directions, regardless of its yaw.
+                        let limit = match (reverse, kind != peer) {
+                            (false, _) => 144.,
+                            (true, true) => 145.,
+                            (true, false) => 146.,
+                        };
                         assert!((limit - 0.1..limit).contains(&along), "{end:?}");
                     } else {
                         assert_eq!(end, target);
@@ -1188,4 +1197,35 @@ fn crowded_cell_bounds_keep_every_exact_contact() {
         "Crowd bounds admitted {admitted}/{pairs}, {actual} contacts, full {full:?}, filtered {filtered:?}"
     );
     assert!(admitted > 0 && admitted < pairs / 8);
+}
+
+#[test]
+fn an_infantry_sweep_fits_between_parked_tanks_but_still_hits_their_sides() {
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+    let mut walker = actor(1, KindOf::Infantry, Vec3::new(80., 0., 100.));
+    walker.loco_appearance = LocomotorAppearance::LegsTwo;
+    walker.owner_player_id = Some(1);
+    let mut shape = *walker.geometry_info();
+    shape.geom_type = crate::game_logic::HostGeometryType::Cylinder;
+    shape.major_radius = 7.;
+    shape.minor_radius = 7.;
+    walker.set_geometry_shape(shape);
+    let sweep = SweepBody::new(&world, &walker);
+    assert_eq!(sweep.hull.half.x, super::super::contact_policy::walker_radius(&walker));
+    assert_eq!(Hull::of(&walker).half.x, 7., "the targeting volume is unchanged");
+    for (id, z) in [(2, 93.), (3, 107.)] {
+        let mut tank = actor(id, KindOf::Vehicle, Vec3::new(100., 0., z));
+        tank.loco_appearance = LocomotorAppearance::Treads;
+        tank.owner_player_id = Some(1);
+        register_body(&mut world, tank);
+    }
+    let advance = |z| {
+        let to = Vec3::new(120., 0., z);
+        world.sweep_travel(&walker, to, to - walker.get_position())
+    };
+    assert!(!advance(100.).blocked);
+    assert!(advance(110.).blocked);
+    assert!(advance(90.).blocked);
 }

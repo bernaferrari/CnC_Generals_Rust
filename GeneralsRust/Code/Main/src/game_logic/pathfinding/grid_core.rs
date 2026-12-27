@@ -1760,6 +1760,15 @@ impl PathfindingGrid {
         self.ground_hit(obj, from, to).is_none()
     }
 
+    /// Can the chassis start this leg at its current orientation? A driver
+    /// can turn as it advances. Check the first half-width of the route at
+    /// today's yaw, then leave the remaining route to the heading sweep.
+    pub(in crate::game_logic) fn can_enter_heading(&self, obj: &Object, heading: Vec3, distance: f32) -> bool {
+        let from = obj.get_position();
+        let reach = obj.geometry_info().minor_radius.max(1.).min(distance);
+        self.ground_step_clear(obj, from, from + heading * reach)
+    }
+
     pub(crate) fn march_contact(
         &self, obj: &Object, from: Vec3, to: Vec3,
         rules: generals_sim::world_rules::MotionRules,

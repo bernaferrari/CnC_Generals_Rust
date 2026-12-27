@@ -313,7 +313,7 @@ fn measure(definitions: &RetailWorldDefinitions, scene: &Scene, picture: Option<
     let (friendly, opponents) = actors.split_at(actors.iter().position(|a|
         scene.squads[a.squad].0.starts_with('-')).unwrap_or(actors.len()));
     assert!(opponents.iter().all(|a| scene.squads[a.squad].0.starts_with('-')));
-    let goals = FormationGoals::new(friendly);
+    let goals = FormationGoals::at_finish(friendly, &world);
     let (report, passed) = score(scene, friendly, &goals, cost / f64::from(scene.ticks), worst);
     let moving = friendly.iter().filter(|a| a.track.last().is_some_and(|t| t.2)).count();
     let at_twenty = scene.orders[0].0 as usize + 20 * 30 - 1;
@@ -352,21 +352,41 @@ fn measure(definitions: &RetailWorldDefinitions, scene: &Scene, picture: Option<
 
 // Members may trade places, but a spot in the opposing column or in a
 // superseded order does not count as arriving at this squad's destination.
-struct FormationGoals(crate::game_logic::fieldcraft::PositionIndex);
+struct FormationGoals {
+    posts: crate::game_logic::fieldcraft::PositionIndex,
+    active: FxHashMap<ObjectId, Vec2>,
+}
 
 impl FormationGoals {
     fn new(actors: &[Actor]) -> Self {
-        Self(actors.iter().filter_map(|a| {
+        let posts = actors.iter().filter_map(|a| {
             let p = a.goal?;
             Some((a.squad as u32, a.id, Vec3::new(p.x, 0., p.y)))
-        }).collect::<Vec<_>>().into())
+        }).collect::<Vec<_>>().into();
+        Self { posts, active: FxHashMap::default() }
+    }
+
+    fn at_finish(friendly: &[Actor], world: &GameLogic) -> Self {
+        let mut goals = Self::new(friendly);
+        // The order may have traded places during the crossing. At the last
+        // tick a unit that still has an active formation order must reach its
+        // own post. A nearby teammate's slot cannot hide a blocked approach.
+        for actor in friendly.iter().filter(|a| a.track.last().is_some_and(|t| t.2)) {
+            if let Some(post) = world.host_object(actor.id).and_then(|o| o.requested_destination)
+                && world.is_formation_post(actor.id, post)
+            {
+                goals.active.insert(actor.id, post.xz());
+            }
+        }
+        goals
     }
 
     fn distance(&self, actor: &Actor) -> f32 {
         let (Some(&(at, ..)), Some(_)) = (actor.track.last(), actor.goal) else {
             return f32::INFINITY;
         };
-        self.0.nearest(actor.squad as u32, at, f32::INFINITY).map_or(f32::INFINITY, |b| b.2)
+        if let Some(post) = self.active.get(&actor.id) { return at.distance(*post); }
+        self.posts.nearest(actor.squad as u32, at, f32::INFINITY).map_or(f32::INFINITY, |b| b.2)
     }
 }
 
@@ -416,6 +436,20 @@ fn overlaps(actors: &[Actor], ticks: usize) -> ([usize; 2], [usize; 2]) {
 }
 
 #[cfg(test)]
+#[test]
+fn a_waiting_walker_cannot_claim_a_teammates_post() {
+    let walker = |id, goal| Actor {
+        id: ObjectId(id), man: true, half: Vec2::splat(2.5), squad: 0,
+        goal: Some(goal), track: vec![(Vec2::ZERO, 0., id == 1)],
+    };
+    let assigned = Vec2::new(28., 0.);
+    let actors = [walker(1, assigned), walker(2, Vec2::ZERO)];
+    let mut goals = FormationGoals::new(&actors);
+    goals.active.insert(actors[0].id, assigned);
+    assert_eq!(goals.distance(&actors[0]), 28.);
+    assert_eq!(goals.distance(&actors[1]), 0.);
+}
+
 #[test]
 fn spatial_scoring_matches_exhaustive_measurements() {
     // Include a long vertical queue, negative cells, missing orders, and
@@ -636,6 +670,12 @@ fn retail_through_crossing() {
 #[ignore = "requires retail assets"]
 fn retail_army_crossing() {
     verify_formation("army");
+}
+
+#[test]
+#[ignore = "requires retail assets"]
+fn retail_nudge_crossing() {
+    verify_formation("nudge");
 }
 
 #[test]

@@ -550,6 +550,21 @@ impl Hull {
         Some((point.with_y(height), normal))
     }
 
+    /// Formation spacing, steering and separation all use a walker's
+    /// shoulders. Using the larger targeting volume for just the sweep
+    /// can wedge infantry in a gap that every other pass considers open.
+    /// Both sides of a ground sweep use this same horizontal footprint.
+    pub(super) fn for_traffic(o: &Object, role: Option<super::contact_policy::GroundRole>) -> Self {
+        let mut hull = Self::of(o);
+        if role == Some(super::contact_policy::GroundRole::Walker) {
+            let radius = super::contact_policy::walker_radius(o);
+            hull.half.x = radius;
+            hull.half.z = radius;
+            hull.round = true;
+        }
+        hull
+    }
+
     pub(super) fn of(o: &Object) -> Self {
         let g = super::collide_dispatch::host_object_footprint(o);
         let dir = o.unit_direction_vector_2d();

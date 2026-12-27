@@ -1086,9 +1086,7 @@ impl GameLogic {
         if !obj.needs_turning_room() || obj.is_kind_of(KindOf::Infantry) {
             return true;
         }
-        let from = obj.get_position();
-        let reach = obj.geometry_info().minor_radius.max(1.).min(distance);
-        self.pathfinding_system.grid.ground_step_clear(obj, from, from + direction * reach)
+        self.pathfinding_system.grid.can_enter_heading(obj, direction, distance)
     }
 
     fn advance_rank(

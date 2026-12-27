@@ -8,7 +8,7 @@
 //! when somebody wants through, and return to their place afterwards.
 //!
 //! Enhanced rules only. The notes live for one tick; the errands of those
-//! stepping aside are passing state and never saved.
+//! stepping aside are passing state saved with the formation orders.
 mod bins;
 #[cfg(test)]
 mod crossing_tests;
@@ -93,11 +93,6 @@ pub(super) struct Crowd {
 pub(super) struct Course { pub(super) heading: Vec3, pub(super) speed_limit: f32 }
 
 fn cell(p: Vec2) -> (i32, i32) { let c = (p / CELL).floor(); (c.x as i32, c.y as i32) }
-
-fn facing(o: &Object) -> Vec2 {
-    let turn = o.get_orientation();
-    Vec2::new(turn.p_cos(), -turn.p_sin())
-}
 
 /// Four candidate headings at once. The last group repeats its final lane
 /// for padding. Only the real headings participate in route selection.
@@ -280,7 +275,7 @@ impl Crowd {
                 || (o.movement_yield.is_moving_away() && o.movement.target_position.is_some());
             let index = crowd.bodies.len() as u32;
             let speed = going.length();
-            let axis = facing(o);
+            let axis = o.unit_direction_vector_2d();
             let body = Body {
                 id: o.id, at: o.get_position().xz(), axis, going, half, radius, speed,
                 course: if speed > 1. { going / speed } else { axis },
@@ -713,7 +708,7 @@ impl<'a> HeadingSearch<'a> {
             let dir = directions[i];
             let run = free[i].min(most).max(me.half + me.radius);
             let heading = Vec3::new(dir.x, 0., dir.y);
-            if turning_room && !grid.ground_step_clear(o, from, from + heading * run.min(me.radius)) {
+            if turning_room && !grid.can_enter_heading(o, heading, run) {
                 return false;
             }
             let to = from + heading * run;
@@ -1008,6 +1003,12 @@ impl HeadingSearch<'_> {
         let from = o.get_position();
         if o.requested_destination?.xz().distance_squared(from.xz()) > 60. * 60. { return None; }
         let span = (self.me.radius * 2. + 1.).max(7.);
+        // A probe has to end. Standstill counts displacement from a fixed
+        // point, so steering sideways until it resets can trap a walker in
+        // a loop even after the lane ahead has opened. Resume the route
+        // after the time needed to clear a shoulder.
+        let probe_ticks = (span * generals_sim::time::LOGIC_HZ as f32 / (self.pace * 0.75)).ceil() as u16;
+        if o.standstill.1 % WALKER_PROBE_TICKS >= probe_ticks.min(WALKER_PROBE_TICKS / 2) { return None; }
         let hand = (o.standstill.1 / WALKER_PROBE_TICKS) % 2;
         // Try a tangent first, then back away from a concave corner.
         for turn in [1.65, 2.1, 1.25] {
@@ -1025,6 +1026,15 @@ impl HeadingSearch<'_> {
         None
     }
 
+    fn request_clearance(&self, plan: &mut Plan, goal: &SteeringGoal, vehicles_only: bool) {
+        if let Some(&(_, id, _)) = self.asked.iter()
+            .filter(|(_, _, walker)| !vehicles_only || !walker)
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+        {
+            plan.asked.push((id, goal.want));
+        }
+    }
+
     fn finish_plan(&self, crowd: &Crowd, grid: &PathfindingGrid, o: &Object,
                    goal: &SteeringGoal, plan: &mut Plan) {
         let (me, pace, look) = (self.me, self.pace, self.look);
@@ -1037,15 +1047,13 @@ impl HeadingSearch<'_> {
         // when it is close and the terrain is clear. Keep the original
         // route and leave scripted, hazardous and queued approaches alone.
         if can_probe && goal.stalled && reserved_leg(o) {
-            // An exact order may not be repathed through the next row of
-            // tanks. Clear its current lane one idle friend at a time,
-            // even if steering can see an otherwise tempting side lane.
-            if let Some(&(_, id, _)) = self.asked.iter()
-                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
-            {
-                plan.asked.push((id, goal.want));
-            }
-        } else if can_probe && goal.stalled_walker(me) && best == 0
+            self.request_clearance(plan, goal, false);
+        } else if can_probe && goal.stalled_walker(me) && o.standstill.1 >= WALKER_PROBE_TICKS {
+            // The terrain can admit a detour that the parked hull still blocks.
+            // Keep the request alive even when a shoulder probe finds a lane.
+            self.request_clearance(plan, goal, true);
+        }
+        if can_probe && goal.stalled_walker(me) && !reserved_leg(o) && best == 0
             && let Some(course) = self.step_past_corner(crowd, grid, o, &free)
         {
             plan.course = Some(course);
@@ -1178,7 +1186,13 @@ impl GameLogic {
                 let shape = o.geometry_info();
                 let Some(way) = (next - at).xz().try_normalize() else { continue };
                 let radii = Vec2::new(shape.major_radius, shape.minor_radius);
-                if grid.steering_contact(at, next, way, radii, o.crusher_level > 0).is_some() {
+                // A shortcut has to be enterable before the chassis turns.
+                // Testing only the future heading can discard the one bend
+                // keeping the nose clear of a wall.
+                let heading = Vec3::new(way.x, 0., way.y);
+                if grid.steering_contact(at, next, way, radii, o.crusher_level > 0).is_some()
+                    || !grid.can_enter_heading(o, heading, next.xz().distance(at.xz()))
+                {
                     continue;
                 }
             }
@@ -1253,6 +1267,14 @@ impl GameLogic {
                 || o.status.using_ability || o.movement.target_position.is_some()
                 || !self.objects.get(&from).is_some_and(|driver|
                     driver.pathfind_layer == o.pathfind_layer && driver.owner_player_id == o.owner_player_id)
+            {
+                continue;
+            }
+            // The rank contact pass already gives the through lane to
+            // the arriving member. A second, independent yield order can
+            // drag a parked hull off its assigned post into the next row.
+            if !body.man && self.fieldcraft.room.in_rank(o)
+                && self.objects.get(&from).is_some_and(|driver| self.yielding_rank_peer(o, driver))
             {
                 continue;
             }
@@ -1419,6 +1441,18 @@ fn a_stalled_driver_checks_the_nose_before_committing_to_a_turn() {
     assert!(!grid.ground_step_clear(actor, from, probe(want)));
     let lane = search.choose(&crowd, &grid, actor, &search.distances(), false);
     assert!(grid.ground_step_clear(actor, from, probe(search.directions[lane])));
+
+    let goal = probe(want);
+    let bend = from - Vec3::Z * 5.;
+    world.pathfinding_system.grid = grid;
+    let actor = world.objects.get_mut(&id).unwrap();
+    actor.movement.set_path_coords(vec![from, bend, goal]);
+    actor.movement.path_cursor = actor.movement.path.cursor_at_ordinal(1);
+    world.cut_corners(&[id]);
+    assert_eq!(world.objects[&id].movement.current_path_position(), Some(bend));
+    world.objects.get_mut(&id).unwrap().set_orientation((-want.y).p_atan2(want.x));
+    world.cut_corners(&[id]);
+    assert_eq!(world.objects[&id].movement.current_path_position(), Some(goal));
 }
 
 #[cfg(test)]
@@ -1522,11 +1556,54 @@ fn pinned_infantry_probe_the_shoulder_without_skipping_doorway_or_exact_orders()
     world.objects.get_mut(&id).unwrap().standstill.1 = WALKER_PROBE_TICKS;
     let first = plan(&world, &goal).unwrap().heading;
     assert!(first.z.abs() > 0.9);
+    world.objects.get_mut(&id).unwrap().standstill.1 = WALKER_PROBE_TICKS + WALKER_PROBE_TICKS / 2;
+    assert!(plan(&world, &goal).is_none(), "return to the original route after one sidestep");
     world.objects.get_mut(&id).unwrap().standstill.1 = WALKER_PROBE_TICKS * 2;
     assert!(first.z * plan(&world, &goal).unwrap().heading.z < 0.);
+    let mut blocked = HeadingSearch::new(&crowd, me, Vec2::X, 20., 30.);
+    blocked.asked = vec![(1., ObjectId(2), true), (3., ObjectId(3), false), (4., ObjectId(4), false)];
+    let mut retry = Plan::default();
+    blocked.finish_plan(&crowd, &world.pathfinding_system.grid, &world.objects[&id], &goal, &mut retry);
+    assert_eq!(retry.asked, vec![(ObjectId(3), Vec2::X)]);
+    assert!(retry.course.is_some());
     goal.queue = Some(0.);
     assert_eq!(plan(&world, &goal).unwrap().speed_limit, 0.);
     goal.queue = None;
     world.objects.get_mut(&id).unwrap().is_exact_path = true;
     assert!(plan(&world, &goal).is_none());
+}
+
+#[test]
+fn passing_ranks_do_not_issue_a_second_yield_order_to_parked_hulls() {
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+    let mut template = ThingTemplate::new("RankTank");
+    template.add_kind_of(KindOf::Vehicle).set_health(100.);
+    let [driver, parked] = [ObjectId(1), ObjectId(2)];
+    let goal = Vec3::new(180., 0., 120.);
+    let post = Vec3::new(110., 0., 120.);
+    for (id, at) in [(driver, post - Vec3::X * 24.), (parked, post)] {
+        let mut tank = Object::new(template.clone(), id, Team::USA);
+        tank.owner_player_id = Some(1);
+        tank.loco_appearance = LocomotorAppearance::Treads;
+        tank.set_position(at);
+        if id == driver {
+            tank.set_ai_state(AIState::Moving, 1, &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
+            tank.requested_destination = Some(goal);
+        }
+        world.objects.insert(id, tank);
+    }
+    let posts = (1..1 + generals_sim::object::group_movement::MASS_ORDER as u32)
+        .map(|i| (ObjectId(i), if i == driver.0 { goal.xz() } else { post.xz() }));
+    world.fieldcraft.room.assign(posts);
+    let request = |world: &mut GameLogic| {
+        let mut crowd = Crowd::survey(world);
+        crowd.asked.insert(parked, (driver, Vec2::X));
+        world.step_aside(&mut crowd);
+        world.objects[&parked].movement_yield.is_moving_away()
+    };
+    assert!(!request(&mut world));
+    world.fieldcraft.room.assign([(driver, goal.xz())].into_iter());
+    assert!(request(&mut world), "an independent move may ask for room");
 }

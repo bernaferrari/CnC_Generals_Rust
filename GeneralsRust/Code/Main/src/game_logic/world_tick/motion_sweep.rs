@@ -328,8 +328,8 @@ fn trace_band(x: f32) -> i32 { (x / 40.).floor() as i32 }
 
 impl<'a> SweepBody<'a> {
     fn new(world: &GameLogic, actor: &'a Object) -> Self {
-        let hull = Hull::of(actor);
         let role = if world.motion_rules.enhanced() { GroundRole::of(actor) } else { None };
+        let hull = Hull::for_traffic(actor, role);
         let traffic = (role == Some(GroundRole::Vehicle)).then(|| TrafficShape::new(hull, actor));
         let span = traffic.map_or_else(
             || Vec3::new(hull.span(Vec3::X), hull.half.y, hull.span(Vec3::Z)),
@@ -349,13 +349,14 @@ impl<'a> SweepBody<'a> {
         if wreck.is_none() && (!rules.candidate(other) || !solid_pair(o, other, world.frame)) {
             return None;
         }
-        let other_vehicle = self.traffic.is_some() && GroundRole::of(other) == Some(GroundRole::Vehicle);
+        let peer_role = self.role.and_then(|_| GroundRole::of(other));
+        let other_vehicle = self.traffic.is_some() && peer_role == Some(GroundRole::Vehicle);
         if self.traffic.is_some() && !own_bounds.may_touch(other)
             && !(other_vehicle && TrafficShape::has_gun(other))
         {
             return None;
         }
-        let peer = Hull::of(other);
+        let peer = Hull::for_traffic(other, peer_role);
         let (time, normal) = if matches!(wreck, Some(Response::Block)) {
             self.hull.chassis_hit(peer, travel)
         } else if wreck.is_some() {
