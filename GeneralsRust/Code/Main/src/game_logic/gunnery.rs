@@ -127,14 +127,13 @@ pub(crate) fn kneels(id: u32) -> bool {
     noise(id, 7) < 0.55
 }
 
-/// Damage that a bullet does.
-pub(crate) fn is_bullet(damage: super::combat::DamageType) -> bool {
-    use super::combat::DamageType as D;
-    matches!(damage, D::Bullet | D::Gattling | D::ComancheVulcan)
-}
-
+/// Only single-target gunfire uses the accuracy and tracer model. A shell
+/// or area weapon can share the same damage type but owns its impact point,
+/// falloff and damage budget for all victims.
 fn fires_bullets(rule: &WeaponDefinition) -> bool {
     matches!(rule.damage_type, DamageType::SmallArms | DamageType::Gattling | DamageType::Sniper | DamageType::ComancheVulcan)
+        && rule.primary_damage_radius == 0.
+        && rule.secondary_damage_radius == 0.
         && !rule.is_laser()
         && (rule.projectile_name.is_empty() || rule.projectile_name.eq_ignore_ascii_case("none"))
         // Knives, fists and mine probes share the damage type.
@@ -508,6 +507,22 @@ mod tests {
         assert_eq!(world.charges.len(), 1);
         world.expire_combat_effects(round.tick.wrapping_add(CHARGE_TICKS));
         assert!(world.rounds.is_empty() && world.charges.is_empty());
+    }
+
+    #[test]
+    fn damage_type_alone_does_not_turn_an_area_weapon_into_a_rifle() {
+        let mut rule = WeaponDefinition::new("Burst".into());
+        rule.damage_type = DamageType::SmallArms;
+        rule.attack_range = 100.;
+        assert!(fires_bullets(&rule));
+        rule.primary_damage_radius = 5.;
+        assert!(!fires_bullets(&rule));
+        rule.primary_damage_radius = 0.;
+        rule.secondary_damage_radius = 10.;
+        assert!(!fires_bullets(&rule));
+        rule.secondary_damage_radius = 0.;
+        rule.projectile_name = "Shell".into();
+        assert!(!fires_bullets(&rule));
     }
 
     fn range(rules: MotionRules, far: f32) -> (f32, usize) {

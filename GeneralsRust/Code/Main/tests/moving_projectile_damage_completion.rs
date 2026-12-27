@@ -755,6 +755,8 @@ impl Fixture {
 }
 
 fn advance_to_impact(f: &mut Fixture, health: f32) {
+    let launched = f.world.combat_system().projectiles_snapshot().len();
+    assert!(launched > 0);
     let mut previous = None;
     let mut advanced = false;
     for _ in 0..50 {
@@ -763,11 +765,19 @@ fn advance_to_impact(f: &mut Fixture, health: f32) {
             assert!(advanced);
             return;
         }
-        assert_eq!(f.world.host_objects()[&f.victim].health.current, health);
-        assert!(f.damage_sounds().is_empty());
-        assert_eq!(f.xp(), 0.0, "no early kill credit");
-        if let Some(sink) = f.sink {
-            assert_eq!(f.world.host_objects()[&sink].experience.current, 0.0);
+        // Distinct firing poses give simultaneous shells different arrival
+        // times. The first hit may already have retired the victim.
+        if shots.len() == launched {
+            assert_eq!(f.world.host_objects()[&f.victim].health.current, health);
+            assert!(f.damage_sounds().is_empty());
+            assert_eq!(f.xp(), 0.0, "no early kill credit");
+            if let Some(sink) = f.sink {
+                assert_eq!(f.world.host_objects()[&sink].experience.current, 0.0);
+            }
+        } else {
+            assert!(shots.len() < launched);
+            assert!(f.world.host_object(f.victim).is_none());
+            assert_eq!(f.xp(), 10., "only the first lethal hit earns credit");
         }
         assert!(
             shots
@@ -847,28 +857,31 @@ fn authored_shell_incidental_contact_uses_its_weapon_mask() {
         let samples = shell.flight_runtime.path
             [shell.flight_runtime.step..shell.flight_runtime.step + 12]
             .to_vec();
-        let incidental = Vec3::new(samples[3].x, 0.0, samples[3].z);
-        assert!(samples.iter().any(|p| p.distance_squared(incidental) <= 4.0));
+        // Intersect the actual shell arc. Ground level here is well
+        // below even the bottom of the projectile.
+        let incidental = samples[3];
         let obstacle = f.world
             .create_object_for_player("QueuedVictim", 1, incidental)
             .unwrap();
         assert!(f.world.set_registered_object_position(obstacle, incidental));
+        let mut crossed = false;
         for sample in samples {
             f.world.update();
-            assert_eq!(
-                f.world.host_object(obstacle).unwrap().get_position(),
-                incidental
-            );
-            let contact = expect_contact && sample.distance_squared(incidental) <= 4.0;
+            // Gravity also acts on the obstacle while the shell is flying.
+            let position = f.world.host_object(obstacle).unwrap().get_position();
+            let overlaps = sample.distance_squared(position) <= 4.0;
+            crossed |= overlaps;
+            let contact = expect_contact && overlaps;
             assert_eq!(
                 f.world.combat_system().projectiles_snapshot().is_empty(),
                 contact,
-                "{mask} at {sample:?} with incidental object at {incidental:?}"
+                "{mask} at {sample:?} with incidental object at {position:?}"
             );
             if contact {
                 break;
             }
         }
+        assert!(crossed, "{mask} must exercise a real overlap");
     }
 }
 

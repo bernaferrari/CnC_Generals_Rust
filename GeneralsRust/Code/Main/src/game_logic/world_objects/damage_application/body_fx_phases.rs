@@ -375,13 +375,9 @@ impl GameLogic {
         mut after_damage_fx: Option<impl FnOnce(&mut Self, ObjectId)>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        // A bullet that finds a man is drawn once, by its own round.
-        let drawn_as_round = self.motion_rules.enhanced()
-            && self.objects.get(&victim_id).is_some_and(|o| o.is_kind_of(crate::game_logic::KindOf::Infantry));
-        let already_drawn = move |effect: &crate::game_logic::object::BodyStateFx| {
-            drawn_as_round && matches!(effect, crate::game_logic::object::BodyStateFx::ArmorDamage { damage_type, .. }
-                if crate::game_logic::gunnery::is_bullet(*damage_type))
-        };
+        // A tracer depicts travel. The victim owns the impact sound,
+        // damage effects and throttle clock, including hits from shells
+        // whose damage class happens to be SMALL_ARMS.
         #[cfg(feature = "game_client")]
         let after_fx = {
             let armor_player = self.local_player_id();
@@ -411,7 +407,6 @@ impl GameLogic {
                         victim,
                         source,
                         &mut |object, effect, source| {
-                            if already_drawn(&effect) { return; }
                             Self::execute_body_state_fx_with_view(
                                 object,
                                 effect,
@@ -451,7 +446,6 @@ impl GameLogic {
                 victim,
                 source,
                 &mut |object, effect, source| {
-                    if already_drawn(&effect) { return; }
                     Self::execute_body_state_fx_without_view_with_particles(
                         object,
                         effect,
