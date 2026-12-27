@@ -548,7 +548,7 @@ fn freeze_superweapon_timers(
                 continue;
             };
             // C++ registers a timer with the object's controlling player.
-            // Team-only objects from old saves need one unambiguous owner.
+            // A team-only spawn needs one unambiguous owner.
             let owner = obj.owner_player_id.or_else(|| {
                 *owner_by_team
                     .entry(obj.team)

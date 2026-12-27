@@ -476,7 +476,11 @@ fn authored_plant_bonuses_reach_the_receiving_grid_at_each_callback() {
     restored.process_destroy_list();
     assert_eq!(restored.players[&1].power_produced, 0);
     assert!(!restored.objects.contains_key(&plant));
+}
 
+#[test]
+fn both_control_rod_credits_survive_save_capture_and_deferred_removal() {
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let (mut multiple, plant, _) = plant_bonus_world(true);
     assert!(
         multiple.apply_authored_power_plant_upgrades(plant, |name| name == "Upgrade_CallbackRods")
@@ -484,21 +488,21 @@ fn authored_plant_bonuses_reach_the_receiving_grid_at_each_callback() {
     assert_eq!(multiple.players[&0].power_produced, 30);
     assert_eq!(multiple.objects[&plant].power_provided, 30);
     assert!(!multiple.apply_authored_power_plant_upgrades(plant, |_| true));
-    // Earlier Main saves recorded both module latches with only one credit.
-    multiple.objects.get_mut(&plant).unwrap().power_provided = 25;
     let snapshot = builder.create_world_snapshot(&multiple).unwrap();
-    let (mut legacy, _, _) = plant_bonus_world(true);
-    builder
-        .restore_from_snapshot(&snapshot, &mut legacy)
-        .unwrap();
-    assert!(legacy.transfer_object_to_player(plant, 1).unwrap());
-    assert_eq!(legacy.players[&0].power_produced, 0);
-    assert_eq!(legacy.players[&1].power_produced, 25);
-    // A pending physical removal can still own the active power bonus.
-    legacy.objects.get_mut(&plant).unwrap().status.destroyed = true;
-    legacy.restore_pending_object_removals([DestructionEvent::direct(plant)].into());
-    legacy.process_destroy_list();
-    assert_eq!(legacy.players[&1].power_produced, 0);
+    let (mut restored, _, _) = plant_bonus_world(true);
+    builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
+    assert_eq!(restored.players[&0].power_produced, 30);
+    assert_eq!(restored.objects[&plant].power_provided, 30);
+    assert!(!restored.apply_authored_power_plant_upgrades(plant, |_| true));
+    assert!(restored.transfer_object_to_player(plant, 1).unwrap());
+    assert_eq!(restored.players[&0].power_produced, 0);
+    assert_eq!(restored.players[&1].power_produced, 30);
+    // A pending physical removal can still own both active power bonuses.
+    restored.objects.get_mut(&plant).unwrap().status.destroyed = true;
+    restored.restore_pending_object_removals([DestructionEvent::direct(plant)].into());
+    restored.process_destroy_list();
+    assert_eq!(restored.players[&1].power_produced, 0);
+    assert!(!restored.objects.contains_key(&plant));
 }
 
 #[test]

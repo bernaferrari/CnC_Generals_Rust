@@ -1,4 +1,4 @@
-//! C++ DeletionUpdate vs LifetimeUpdate, using receiving native field objects.
+//! Field expiry through authored lifecycle modules and standalone timers.
 use super::super::*;
 use crate::game_logic::host_inferno_cannon::INFERNO_FIRE_FIELD_TEMPLATE;
 use crate::game_logic::host_usa_pilot::HostDeathType;
@@ -339,6 +339,50 @@ fn radiation_rejected_lifetime_stays_asleep_through_save_and_ai() {
 }
 
 #[test]
+fn contamination_expiry_uses_only_the_installed_timer() {
+    use super::contamination_field_objects::ContaminationFieldObjectKind as Kind;
+
+    for (field, kind) in [(Field::Toxin, Kind::Toxin), (Field::Radiation, Kind::Radiation)] {
+        let mut world = GameLogic::new();
+        let id = world
+            .spawn_contamination_field_object_with_effects(
+                kind,
+                "StandaloneHazard",
+                Team::USA,
+                Vec3::ZERO,
+                ObjectId(900),
+                20,
+                100.,
+                &mut Default::default(),
+            )
+            .unwrap();
+        let object = world.host_object_mut(id).unwrap();
+        assert!(object.native_lifecycle.is_none());
+        assert_eq!(field.deadline(object), Some(20));
+        let mut timer = object.lifetime_update.take().unwrap();
+        assert_eq!(timer.expire_at_frame, 20);
+
+        // An old timestamp cannot arm a missing timer.
+        world.frame = 20;
+        field.update(&mut world);
+        let object = world.host_object_mut(id).unwrap();
+        assert!(object.is_alive() && object.lifetime_update.is_none());
+
+        // The installed timer also works without a timestamp.
+        object.area_effect.anthrax_toxin_field_expires_frame = None;
+        object.area_effect.nuke_radiation_field_expires_frame = None;
+        timer.expire_at_frame = 23;
+        object.lifetime_update = Some(timer);
+        world.frame = 22;
+        field.update(&mut world);
+        assert!(world.host_object(id).unwrap().is_alive());
+        world.frame = 23;
+        field.update(&mut world);
+        assert!(!world.host_object(id).is_some_and(Object::is_alive));
+    }
+}
+
+#[test]
 fn field_creation_binds_one_receiving_lifetime_and_preserves_deadline_on_load() {
     for field in [Field::Toxin, Field::Radiation] {
         let (world, id, due) = spawned(field, false);
@@ -352,7 +396,7 @@ fn field_creation_binds_one_receiving_lifetime_and_preserves_deadline_on_load() 
         builder
             .restore_from_snapshot(&snapshot, &mut receiving)
             .unwrap();
-        // A legacy serialized projection must not become another live timer.
+        // An early timestamp must not override the authored timer.
         let object = receiving.host_object_mut(id).unwrap();
         match field {
             Field::Toxin => object.area_effect.anthrax_toxin_field_expires_frame = Some(due - 5),
