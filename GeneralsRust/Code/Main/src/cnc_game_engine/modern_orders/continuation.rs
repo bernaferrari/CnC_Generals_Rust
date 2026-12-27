@@ -12,6 +12,14 @@ const MAX_ORDERS: usize = 16_384;
 const MAX_MEMBERS: usize = 65_536;
 const MAX_PLAN_ITEMS: usize = 1_048_576;
 
+impl PlannedOrders {
+    /// Borrow the waiting commands in order. Bulk queries need only one
+    /// traversal, including while the simulation owns the live queue.
+    pub(in crate::cnc_game_engine) fn waiting_commands(&self) -> impl Iterator<Item = &GameCommand> {
+        self.entries.iter().map(|entry| &entry.command)
+    }
+}
+
 impl SavedPlans {
     pub(in crate::cnc_game_engine) fn capture(orders: &PlannedOrders) -> Self {
         Self(
@@ -29,7 +37,7 @@ impl SavedPlans {
         if self.0.len() > MAX_ORDERS {
             return Err("too many planned orders".into());
         }
-        let mut items = 0;
+        let mut items = 0_usize;
         let mut seen = std::collections::HashSet::new();
         for (command, point) in &self.0 {
             // Use the same list of queueable commands as input admission.
@@ -50,7 +58,8 @@ impl SavedPlans {
                     if waypoints.len() > MAX_MEMBERS || waypoints.iter().any(|p| !p.is_finite()) {
                         return Err("invalid planned route".into());
                     }
-                    items += waypoints.len();
+                    // MoveTo installs a separate route for every actor.
+                    items = items.saturating_add(actors.len().saturating_mul(waypoints.len()));
                 }
                 DozerConstruct {
                     template_name,
@@ -151,6 +160,29 @@ mod tests {
     }
 
     #[test]
+    fn worker_job_counts_merge_plans_and_admitted_orders_without_counting_foreign_groups() {
+        use crate::cnc_game_engine::selection::pending_worker_jobs;
+        let mut world = world();
+        let mut plans = PlannedOrders::default();
+        let task = CommandType::Repair { target_id: ObjectId(9) };
+        world.command_queue.push_back(order(&[7], task.clone()).command);
+        plans.entries.push(order(&[7, 8], task.clone()));
+        plans.entries.push(order(&[8], task.clone()));
+        let mut foreign = order(&[7, 8], task);
+        foreign.command.player_id = 1;
+        plans.entries.push(foreign);
+
+        let frozen = pending_worker_jobs(None, &plans, 0);
+        assert_eq!(frozen.get(&ObjectId(7)), Some(&1));
+        assert_eq!(frozen.get(&ObjectId(8)), Some(&2));
+        let live = pending_worker_jobs(Some(&world), &plans, 0);
+        assert_eq!(live.get(&ObjectId(7)), Some(&2));
+        assert_eq!(live.get(&ObjectId(8)), Some(&2));
+        assert_eq!(world.command_queue.len(), 1);
+        assert_eq!(plans.entries.len(), 3);
+    }
+
+    #[test]
     fn waiting_group_and_followups_resume_once_after_the_active_task() {
         let mut world = world();
         let actor = ObjectId(7);
@@ -218,6 +250,24 @@ mod tests {
         assert_eq!(ready.len(), 1);
         assert_eq!(ready[0].selected_units, [ObjectId(7)]);
         assert!(!restored.needs_tick());
+    }
+
+    #[test]
+    fn planned_orders_budget_includes_each_movers_route() {
+        let count = MAX_PLAN_ITEMS / MAX_MEMBERS;
+        let ids: Vec<_> = (1..=count as u32).collect();
+        let route = |points| {
+            let entry = order(
+                &ids,
+                CommandType::MoveTo {
+                    destination: Vec3::Z,
+                    waypoints: vec![Vec3::X; points],
+                },
+            );
+            SavedPlans(vec![(entry.command, entry.point)])
+        };
+        assert!(route(MAX_MEMBERS - 1).validate().is_ok());
+        assert!(route(MAX_MEMBERS).validate().is_err());
     }
 
     #[test]

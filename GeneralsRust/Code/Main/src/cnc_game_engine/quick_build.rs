@@ -211,7 +211,7 @@ pub(super) fn choose_builder(
     span: Vec3,
     scheduled: bool,
 ) -> Option<crate::game_logic::ObjectId> {
-    let pending = super::selection::pending_worker_jobs(world, frame.local_player_id);
+    let pending = super::selection::pending_worker_jobs(Some(world), orders, frame.local_player_id);
     let mut best = None;
     for worker in frame
         .objects
@@ -219,7 +219,7 @@ pub(super) fn choose_builder(
         .filter(|o| super::selection::modern_idle_builder(frame, o))
     {
         let id = worker.id;
-        let jobs = orders.points(id).count() + pending.get(&id).copied().unwrap_or(0);
+        let jobs = pending.get(&id).copied().unwrap_or(0);
         if (scheduled && local_job_cost(worker.position, position, span, jobs).is_none())
             || (!scheduled && jobs != 0)
         {

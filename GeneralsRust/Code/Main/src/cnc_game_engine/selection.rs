@@ -456,17 +456,20 @@ pub(super) fn modern_idle_builder(
         && super::ui_commands::object_is_construct_builder(worker)
 }
 
-/// Orders waiting for the next tick are invisible in the displayed snapshot.
-/// Count a worker once per order even if an imported group repeats its ID.
+/// Count the live queue and unissued Shift plans once per query, instead
+/// of searching every group's selection again for each builder on screen.
 pub(super) fn pending_worker_jobs(
-    world: &GameLogic,
+    world: Option<&GameLogic>,
+    plans: &super::modern_orders::PlannedOrders,
     player: u32,
 ) -> game_engine::common::fast_hash::FxHashMap<ObjectId, usize> {
     use crate::command_system::CommandType::*;
     use game_engine::common::fast_hash::{FxHashMap, FxHashSet};
     let mut jobs = FxHashMap::default();
     let mut seen = FxHashSet::default();
-    for order in world.command_queue.iter().filter(|c| c.player_id == player) {
+    let admitted = world.into_iter().flat_map(|world| &world.command_queue);
+    let orders = admitted.chain(plans.waiting_commands());
+    for order in orders.filter(|c| c.player_id == player) {
         match order.command_type {
             Stop => {
                 for id in &order.selected_units {
@@ -521,14 +524,13 @@ fn idle_worker_query<'a>(
     use crate::presentation_frame::PresentationFrame;
     use crate::unit_control::UnitControlSystem;
 
-    let pending = world.filter(|_| modern)
-        .map(|world| pending_worker_jobs(world, frame.local_player_id))
+    let pending = modern
+        .then(|| pending_worker_jobs(world, orders, frame.local_player_id))
         .unwrap_or_default();
     move |worker| {
         if modern {
             if !modern_idle_builder(frame, worker)
                 || pending.contains_key(&worker.id)
-                || (orders.needs_tick() && orders.points(worker.id).next().is_some())
                 || world.is_some_and(|world| !available_builder(world, worker))
             {
                 return None;
@@ -1810,12 +1812,13 @@ mod idle_worker_selection_tests {
         world.command_queue.push_back(order(1, CommandType::Stop, vec![a]));
         world.command_queue.push_back(order(0, CommandType::ResumeConstruction { target_id: b }, vec![a]));
         world.command_queue.push_back(order(1, CommandType::Move { destination: Vec3::X }, vec![b]));
-        let jobs = pending_worker_jobs(&world, 0);
+        let plans = Default::default();
+        let jobs = pending_worker_jobs(Some(&world), &plans, 0);
         assert_eq!(jobs.get(&a), Some(&2));
         assert!(!jobs.contains_key(&b));
         world.command_queue.push_back(order(0, CommandType::Stop, vec![a]));
-        assert!(pending_worker_jobs(&world, 0).is_empty());
-        assert_eq!(pending_worker_jobs(&world, 1).get(&b), Some(&1));
+        assert!(pending_worker_jobs(Some(&world), &plans, 0).is_empty());
+        assert_eq!(pending_worker_jobs(Some(&world), &plans, 1).get(&b), Some(&1));
     }
 
     #[test]

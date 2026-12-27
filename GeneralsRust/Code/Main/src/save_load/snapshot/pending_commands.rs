@@ -108,7 +108,9 @@ impl PendingCommands {
                 return Err(invalid());
             }
             let mut route = |path: &[glam::Vec3]| {
-                items += path.len();
+                // Each mover gets its own copy in the pathfinding queue.
+                // Still bound the stored route if the selection is empty.
+                items = items.saturating_add(path.len().saturating_mul(actors.max(1)));
                 path.len() <= MAX_GROUP && path.iter().all(|p| p.is_finite())
             };
             let valid = match &command.command_type {
@@ -326,6 +328,39 @@ mod tests {
     use crate::game_logic::{Player, Team, ThingTemplate};
     use crate::save_load::SnapshotBuilder;
     use glam::Vec3;
+
+    #[test]
+    fn pending_commands_budget_includes_each_movers_route() {
+        let mut live = GameLogic::new();
+        live.add_player(Player::new(0, Team::USA, "Local", true));
+        let mut template = ThingTemplate::new("SavedFighter");
+        template.set_health(100.);
+        live.templates.insert(template.name.clone(), template);
+        let count = MAX_ITEMS / MAX_GROUP;
+        let selected_units: Vec<_> = (0..count)
+            .map(|_| {
+                live.create_object_for_player("SavedFighter", 0, Vec3::ZERO)
+                    .unwrap()
+            })
+            .collect();
+        let snapshot = SnapshotBuilder::new().create_world_snapshot(&live).unwrap();
+        let route = |points| {
+            PendingCommands(VecDeque::from([GameCommand {
+                command_type: FollowWaypointPath {
+                    waypoints: vec![Vec3::X; points],
+                    exact: true,
+                    as_team: true,
+                },
+                selected_units: selected_units.clone(),
+                player_id: 0,
+                command_id: 0,
+                timestamp: std::time::SystemTime::UNIX_EPOCH,
+                modifier_keys: Default::default(),
+            }]))
+        };
+        assert!(route(MAX_GROUP - 1).validate(&snapshot).is_ok());
+        assert!(route(MAX_GROUP).validate(&snapshot).is_err());
+    }
 
     #[test]
     fn pending_commands_prune_lost_actors_and_reject_invalid_snapshots_before_replacement() {
