@@ -22,6 +22,9 @@ impl AudioManager {
         for event in self.active_audio_events.values_mut() {
             if event.get_event_name() == event_name {
                 event.set_volume(new_volume);
+                if Self::music_muted(&self.muted_music_instances, event) {
+                    continue;
+                }
                 let desired_volume = event.get_volume() * event.get_volume_shift();
                 let handle = event.get_playing_handle();
                 let _ = self.playback_recipient.with_hook(|hook| {
@@ -114,6 +117,9 @@ impl AudioManager {
         for event in self.active_audio_events.values_mut() {
             if receipts.contains(&event.get_playing_handle()) && event.get_event_name() == name {
                 event.set_volume(volume);
+                if Self::music_muted(&self.muted_music_instances, event) {
+                    continue;
+                }
                 let handle = event.get_playing_handle();
                 let desired = event.get_volume() * event.get_volume_shift();
                 let _ = self

@@ -692,11 +692,24 @@ impl<T: RosterEntry> ObjectRoster<T> {
     }
 
     pub fn for_each_awake_mut(&mut self, mut visit: impl FnMut(ObjectId, &mut T)) {
+        self.for_each_awake_mut_if(|_, _| Some(()), |id, obj, ()| visit(id, obj));
+    }
+
+    /// Prepare work from a shared borrow in registration order. Only rows
+    /// selected for a mutable visit need their activity mask recomputed.
+    pub fn for_each_awake_mut_if<D>(
+        &mut self,
+        mut prepare: impl FnMut(ObjectId, &T) -> Option<D>,
+        mut visit: impl FnMut(ObjectId, &mut T, D),
+    ) {
         self.mark_objects_mutably_accessed();
         for slot in self.activity.awake.values().rev().flat_map(AwakePage::slots) {
-            self.activity.blocks[slot / 64].touched |= 1 << (slot % 64);
             let (id, obj) = self.slots[slot].as_mut().expect("registered row");
-            visit(*id, obj.as_mut());
+            let Some(work) = prepare(*id, obj.as_ref()) else {
+                continue;
+            };
+            self.activity.blocks[slot / 64].touched |= 1 << (slot % 64);
+            visit(*id, obj.as_mut(), work);
         }
     }
 
@@ -1496,6 +1509,30 @@ mod tests {
         ids.clear();
         store.append_due_sentries(60, &mut ids, |_| true);
         assert!(ids.is_empty());
+    }
+
+    #[test]
+    fn filtered_awake_visits_preserve_clean_activity_masks_across_pages() {
+        let mut store = ObjectRoster::new();
+        for id in 1..=130 {
+            store.admit(ObjectId(id), Entry::new(ObjectId(id)));
+        }
+        assert_eq!(store.active_mask(), 0);
+        let mut visited = Vec::new();
+        store.for_each_awake_mut_if(
+            |id, row| (id.0 % 64 == 1).then_some(row.hits + 2),
+            |id, row, next| {
+                visited.push(id);
+                row.hits = next;
+            },
+        );
+        assert_eq!(visited, [129, 65, 1].map(ObjectId));
+        // Before recomputing, only dirty rows match an unrelated mask.
+        assert!(store.candidates(1).map(|(&id, _)| id).eq(visited.iter().copied()));
+        assert_eq!(store.active_mask(), 2);
+        assert_eq!(store.candidates(1).count(), 0);
+        assert!(store.candidates(2).map(|(&id, _)| id).eq(visited));
+        assert_eq!(store.awake_count(), 130);
     }
 
     #[test]

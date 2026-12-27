@@ -4,9 +4,9 @@
 use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 use generals_sim::body::{self, loose::{Ground, Loose}};
-use generals_sim::material::Material;
+use crate::game_logic::ground_surface::ContactSurface;
 use generals_sim::time::LOGIC_FRAMES_PER_SECOND as HZ;
-use glam::{Quat, Vec2, Vec3};
+use glam::{Quat, Vec3};
 
 /// A touch slower than this neither raises dust nor hurts anyone.
 const HEAVY_LANDING: f32 = 16.;
@@ -45,6 +45,14 @@ impl Object {
             || (self.debris_draw.is_some() && self.physics_accel.length_squared() >= 1e-6)
     }
 
+    pub(super) fn needs_loose_step(&self) -> bool {
+        self.loose.as_ref().is_none_or(|body| !body.asleep())
+            || self.physics_accel != Vec3::ZERO
+            || self.shock.roll_rate != 0.
+            || self.shock.yaw_rate != 0.
+            || self.shock.pitch_rate != 0.
+    }
+
     /// Pieces join the shared physics on the first force they receive.
     pub(super) fn admit_loose_body(&mut self) -> bool {
         if self.loose.is_none() {
@@ -70,12 +78,15 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         if !self.motion_rules.enhanced() || !self.frame.is_multiple_of(30) { return Ok(()); }
-        let mut kept: Vec<_> = self.objects.registered_values()
-            .filter(|o| o.debris_draw.is_some() && !o.kill_when_resting_on_ground && o.slow_death.is_none() && !o.status.destroyed)
-            .map(|o| o.id).collect();
-        let Some(excess) = kept.len().checked_sub(WRECKAGE_KEPT).filter(|n| *n > 0) else { return Ok(()) };
-        kept.sort_unstable();
-        for id in kept.into_iter().take(excess) {
+        // The roster is newest first, including when IDs are reused. Allocate
+        // only for the excess and retire those pieces oldest first.
+        let excess: Vec<_> = self.objects.candidates(Self::DEBRIS)
+            .filter(|(_, o)| o.debris_draw.is_some() && !o.kill_when_resting_on_ground
+                && o.slow_death.is_none() && !o.status.destroyed)
+            .skip(WRECKAGE_KEPT)
+            .map(|(&id, _)| id)
+            .collect();
+        for id in excess.into_iter().rev() {
             self.apply_owned_kill_with_effects(
                 id,
                 crate::game_logic::combat::DamageType::Unresistable,
@@ -105,12 +116,9 @@ impl GameLogic {
         let on_deck = layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
         let landing = {
             let terrain = crate::read_or_recover(self.world_services.terrain());
-            let (soil, wet) = self.ground_surface.as_ref()
-                .and_then(|s| s.ground_at(foot.x, foot.z)).unwrap_or_default();
-            let film = self.landscape.ground.sample(Vec2::new(foot.x, foot.z));
-            let soil = if on_deck { Material::Concrete } else { soil };
-            let grip = 0.5 * soil.slide_drag(wet.max(film.saturation()), material) * film.traction().0;
-            let spring = 0.7 * soil.props().restitution.min(0.45);
+            let patch = ContactSurface::at(self.ground_surface.as_ref(), &self.landscape.ground, foot, on_deck);
+            let grip = 0.5 * patch.drag(material);
+            let spring = patch.spring(material);
             let water = (!on_deck).then(|| terrain.regions().water_height_at_location(foot.x, foot.z)).flatten();
             body.step(&mut foot, &mut turn, gravity, |p| Ground {
                 height: if on_deck { deck } else { terrain.get_ground_height(p.x, p.y, None) },
@@ -139,11 +147,25 @@ impl GameLogic {
             (foot, turn) = (from, Quat::IDENTITY);
             body = Loose::new(body.half);
         }
-        let birth = (object_birth(&self.objects[&id]), self.visual_world_epoch);
+        let actor = object.visual_draw_identity_token.clone();
+        let birth = (object.visual_object_generation, self.visual_world_epoch);
+        let (support_layer, support_y) = if foot == from {
+            (layer, deck)
+        } else {
+            self.layer_below(foot + Vec3::Y * (body.half.y + 0.5), deck, true)
+        };
         let asleep = body.asleep();
         let pose = glam::Mat4::from_scale_rotation_translation(scale, turn, foot);
         self.set_owned_object_transform_with_effects(id, pose, self.frame, effects);
+        let Some(object) = self.objects.get(&id) else { return Ok(()) };
+        if !std::sync::Arc::ptr_eq(&actor, &object.visual_draw_identity_token) {
+            return Ok(());
+        }
+        if object.pathfind_layer != support_layer {
+            self.set_owned_pathfinder_layer(id, support_layer);
+        }
         let Some(object) = self.objects.get_mut(&id) else { return Ok(()) };
+        object.set_ground_height_residual(support_y, true);
         *object.set_loose(body.half) = body;
         object.movement.velocity = body.velocity / HZ;
         object.invalidate_velocity_magnitude();
@@ -187,35 +209,35 @@ impl GameLogic {
     /// wakes a wreck is what threw it in the first place.
     pub(in crate::game_logic) fn push_loose_bodies(&mut self, at: Vec3, radius: f32, damage: f32) {
         let frame = self.frame;
-        let mut reached = Vec::new();
-        for (_, object) in self.objects.awake() {
-            if object.loose.is_none() || object.drawable_hidden
+        let reach = 1.25 * radius.max(1.);
+        for id in self.impact_candidates(at, reach) {
+            let Some(object) = self.objects.get(&id) else { continue };
+            if object.loose.is_none() || object.drawable_hidden || object.contained_by.is_some()
                 || object.slow_death.as_ref().is_some_and(|d| d.begin_frame == frame)
             {
                 continue;
             }
             let away = object.get_position() - at;
-            let near = 1. - away.length() / (1.25 * radius.max(1.));
-            if near > 0. {
-                reached.push((object.id, away, near));
-            }
-        }
-        for (id, away, near) in reached {
-            if self.separated_by_floor(at + Vec3::Y, at + away + Vec3::Y) {
+            if away.length_squared() >= reach * reach
+                || self.separated_by_floor(at + Vec3::Y, object.get_position() + Vec3::Y)
+            {
                 continue;
             }
+            // The same cover that protects a living crew shields its fuel
+            // and hull after death. No damage callbacks run during this pass.
+            let exposure = self.blast_exposure(at, radius, object, id);
+            let energy = damage * (1. - away.length() / reach) * exposure;
+            if energy <= 0. {
+                continue;
+            }
+            let speed = body::blast_speed(energy, object.physics_get_mass());
             let Some(object) = self.objects.get_mut(&id) else { continue };
-            object.arm_wreck(damage * near);
-            let speed = body::blast_speed(damage * near, object.physics_get_mass());
+            object.arm_wreck(energy);
             if speed > 5. {
                 object.throw_loose(away, speed);
             }
         }
     }
-}
-
-fn object_birth(object: &Object) -> u64 {
-    object.visual_object_generation
 }
 
 impl Object {

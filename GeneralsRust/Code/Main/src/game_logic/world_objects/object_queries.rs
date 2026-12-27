@@ -449,6 +449,35 @@ impl GameLogic {
             .collect()
     }
 
+    /// Conservative candidates for a physical effect, once each in ID order.
+    /// Use the latest bounds of pending movers as well as the published cells.
+    /// The receiver still tests the actual distance, height and cover. A
+    /// contained rider can leave the cells without invalidating the index.
+    /// Fall back only before the partition has been populated.
+    pub(in crate::game_logic) fn impact_candidates(
+        &self,
+        center: glam::Vec3,
+        radius: f32,
+    ) -> Vec<ObjectId> {
+        let partition = &self.partition_manager;
+        if partition.registered_count() == 0 {
+            let mut ids: Vec<_> = self.objects.registered_keys().copied().collect();
+            ids.sort_unstable();
+            return ids;
+        }
+        let mut ids = Vec::new();
+        partition.visit_distinct_sweep_candidates(center - radius, center + radius, |raw| {
+            ids.push(ObjectId(raw));
+        });
+        let indexed = ids.len();
+        ids.extend(partition.incoming_in_radius(center, radius).map(ObjectId));
+        if ids.len() != indexed {
+            ids.sort_unstable();
+            ids.dedup();
+        }
+        ids
+    }
+
     /// Get all players (for snapshot/save system)
     pub fn get_players(&self) -> &game_engine::common::fast_hash::FxHashMap<u32, Player> {
         &self.players

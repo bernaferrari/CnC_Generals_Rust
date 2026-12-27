@@ -134,10 +134,15 @@ impl Object {
     /// What this body is made of. Gameplay categories decide first; names
     /// only refine scenery and structures.
     pub(crate) fn body_material(&self) -> Material {
+        if let Some(material) = self.debris_draw.as_ref().and_then(|chunk| chunk.material) {
+            return material;
+        }
         let (named, _) = self.get_template().physical_class();
         if self.is_kind_of(KindOf::Infantry) {
             Material::Flesh
-        } else if self.is_kind_of(KindOf::Vehicle) || self.is_kind_of(KindOf::Aircraft) {
+        } else if self.is_kind_of(KindOf::Vehicle) || self.is_kind_of(KindOf::Aircraft)
+            || self.is_kind_of(KindOf::Hulk) || self.is_kind_of(KindOf::Boat)
+        {
             Material::Metal
         } else if self.is_kind_of(KindOf::Shrubbery) {
             Material::Foliage
@@ -168,8 +173,12 @@ impl Object {
     }
 
     fn body_mobility(&self, material: Material, size: SizeClass) -> Mobility {
-        if self.loose_remnant() {
-            return Mobility::Loose;
+        if self.loose.is_some() || self.loose_remnant() {
+            return if self.get_position().y > self.ground_height + 1. {
+                Mobility::Ballistic
+            } else {
+                Mobility::Loose
+            };
         }
         if self.is_kind_of(KindOf::Structure) {
             return Mobility::Fixed;
@@ -191,6 +200,27 @@ impl Object {
         }
     }
 
+    /// Convert at the host boundary. Rigid bodies already own world velocity.
+    /// Locomotion and rolling scenery store XZ per second, but gravity and
+    /// free physics operate per tick. Slow death converts XZ on handoff.
+    pub(in crate::game_logic) fn physical_velocity(&self) -> glam::Vec3 {
+        use generals_sim::time::LOGIC_FRAMES_PER_SECOND as HZ;
+        if let Some(body) = &self.loose {
+            return body.velocity;
+        }
+        let v = self.movement.velocity;
+        if self.loco_appearance == super::LocomotorAppearance::Thrust {
+            return v;
+        }
+        if self.crash_skid.is_some() || self.debris_draw.is_some()
+            || (self.horizontal_stepped_frame.is_none()
+                && (self.slow_death.is_some() || (!self.is_alive() && !self.loose_remnant())))
+        {
+            return v * HZ;
+        }
+        v.with_y(v.y * HZ)
+    }
+
     /// The complete physical description of this body right now.
     pub(crate) fn physical_profile(
         &self,
@@ -210,7 +240,9 @@ impl Object {
         };
         let mobility = self.body_mobility(material, size);
         // Structures and scenery carry no authored PhysicsBehavior mass.
-        let mass = if self.is_kind_of(KindOf::Structure) {
+        let mass = if self.loose.is_some() || self.is_kind_of(KindOf::Hulk) {
+            self.physics_get_mass()
+        } else if self.is_kind_of(KindOf::Structure) {
             material.props().density * radius * radius
         } else if self.is_kind_of(KindOf::Immobile) || self.is_kind_of(KindOf::Shrubbery) {
             scenery_mass(material, size)
@@ -228,7 +260,7 @@ impl Object {
             _ => 0.,
         };
         let heat = self.fire_spread.as_ref().map_or(0., |fire| fire.heat_at(frame));
-        let v = self.movement.velocity;
+        let v = self.physical_velocity();
         PhysicalProfile {
             material,
             size,

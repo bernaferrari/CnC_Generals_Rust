@@ -459,8 +459,30 @@ impl GameLogic {
         } else {
             return;
         };
+        // Guarding the spot under a parked chassis needs no path. Snapping
+        // that spot to the grid can send it into a turn just to stand still.
+        let can_move = o.can_move();
+        let at_post = can_move && self.motion_rules.enhanced() && o.road_chassis()
+            && o.active_guard_target().is_none() && o.active_guard_area().is_none()
+            && !o.waiting_for_path && o.movement.path.is_empty()
+            && o.movement.target_position.is_none()
+            && o.movement.velocity.with_y(0.).length_squared() < 0.0001
+            && host_guard_xy_dist_sq(o.get_position(), goal) < 0.0001
+            && PathfindingGrid::is_doing_ground_movement_full(o);
+        if at_post {
+            if let Some(o) = self.objects.get_mut(&object_id) {
+                o.set_ai_state(
+                    state,
+                    self.frame,
+                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+                );
+                o.unit_ai_runtime.set_machine_goal_position(goal);
+            }
+            self.idle_guard_at_post(object_id, None);
+            return;
+        }
         let deadline = self.guard_initial_scan_deadline(true);
-        if !self.objects.get(&object_id).is_some_and(|o| o.can_move()) {
+        if !can_move {
             if let Some(runtime) = self.unit_ai_runtime_mut(object_id) {
                 runtime.set_machine_goal_position(goal);
                 runtime.enter_guard_return(goal, deadline);
@@ -764,6 +786,10 @@ impl GameLogic {
             }
         }
         self.apply_arrival_goal_snap(id, Some(goal));
+        self.idle_guard_at_post(id, anchor);
+    }
+
+    fn idle_guard_at_post(&mut self, id: ObjectId, anchor: Option<glam::Vec3>) {
         let deadline = self.guard_initial_scan_deadline(false);
         let Some(unit) = self.objects.get_mut(&id) else {
             return;

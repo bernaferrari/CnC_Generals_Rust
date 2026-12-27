@@ -96,19 +96,21 @@ impl GameLogic {
             self.objects.wake_all();
             self.rest_surface = Some(surface);
         }
-        self.objects.for_each_awake_mut(|_, object| {
-            let pos = object.get_position();
-            let key = (pos.x.to_bits(), pos.z.to_bits(), water_rev);
-            if object.last_surface_sample == Some(key) {
-                return;
-            }
-            let (cliff, water) = terrain_ref.map_or((false, false), |terrain| {
-                stun_surface_at(terrain.height_map(), terrain.regions(), pos)
-            });
-            object.cell_is_cliff = cliff;
-            object.cell_is_underwater = water;
-            object.last_surface_sample = Some(key);
-        });
+        self.objects.for_each_awake_mut_if(
+            |_, object| {
+                let pos = object.get_position();
+                let key = (pos.x.to_bits(), pos.z.to_bits(), water_rev);
+                (object.last_surface_sample != Some(key)).then_some((pos, key))
+            },
+            |_, object, (pos, key)| {
+                let (cliff, water) = terrain_ref.map_or((false, false), |terrain| {
+                    stun_surface_at(terrain.height_map(), terrain.regions(), pos)
+                });
+                object.cell_is_cliff = cliff;
+                object.cell_is_underwater = water;
+                object.last_surface_sample = Some(key);
+            },
+        );
         0
     }
 

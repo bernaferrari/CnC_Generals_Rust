@@ -443,7 +443,14 @@ impl TravelPass {
             if pace > 0.1 && along.length() > 0.12 * pace && wish.dot(along) > 0. {
                 let round = to - wish + along * (wish.length() / pace);
                 let other = self.probe(world, o, round, step.velocity);
-                if (other.end - start).dot(wish) > (step.end - start).dot(wish) {
+                // The original march cleared the grid, but the new tangent
+                // can point through a different cell beside the obstacle.
+                // Keep the first contact if the alternative would leave the lane.
+                if (other.end - start).dot(wish) > (step.end - start).dot(wish)
+                    && (!o.checks_ground_path(world.frame)
+                        || world.pathfinding_system.grid
+                            .solid_contact(start, other.end, o.crusher_level > 0).is_none())
+                {
                     step = other;
                 }
             }
@@ -1135,29 +1142,23 @@ impl GameLogic {
         step.end
     }
 
-    /// Stamp the ground response for the contact this body is about to run.
-    /// Enhanced reads the saved map material (and its rain) under a body on
-    /// the ground layer; water under the hull swallows most of a fall.
-    /// Classic, decks and unmapped ground keep the authored stiffness.
-    pub(super) fn stamp_ground_rebound(&mut self, id: ObjectId) {
+    /// Sample the surface where the sweep ended. A fall crossing from a
+    /// bridge onto a river bank must not rebound from the takeoff tile.
+    pub(super) fn stamp_ground_rebound(&mut self, id: ObjectId, at: Vec3) {
         let Some(o) = self.objects.get(&id) else { return };
-        let mut rebound = 1.;
-        if self.motion_rules.enhanced() && o.pathfind_layer == PathfindLayerEnum::Ground as u8 {
-            if let Some(map) = &self.ground_surface {
-                let p = o.get_position();
-                if self.is_underwater_at(p) {
-                    rebound = 0.25;
-                } else if let Some((material, wetness)) = map.ground_at(p.x, p.z) {
-                    rebound = material.ground_rebound(wetness);
-                }
-            }
-            // A thrown chunk answers with its own material: metal clangs back
-            // up, masonry keeps the authored bounce.
-            if let Some(chunk) = o.debris_draw.as_ref()
-                && let Some(material) = chunk.material
-            {
-                rebound *= material.body_rebound();
-            }
+        if !self.motion_rules.enhanced() || !o.shock.allow_bounce {
+            return;
+        }
+        let deck = o.pathfind_layer != PathfindLayerEnum::Ground as u8;
+        let mut rebound = if !deck && self.is_underwater_at(at) {
+            0.25
+        } else {
+            crate::game_logic::ground_surface::ContactSurface::at(
+                self.ground_surface.as_ref(), &self.landscape.ground, at, deck,
+            ).rebound()
+        };
+        if let Some(material) = o.debris_draw.as_ref().and_then(|chunk| chunk.material) {
+            rebound *= material.body_rebound();
         }
         let bias = rebound - 1.;
         if o.ground_rebound_bias.to_bits() != bias.to_bits()
@@ -1170,8 +1171,8 @@ impl GameLogic {
     /// Every other landing path (scripts, payload drops) keeps the authored
     /// stiffness, and a restored world never inherits a stamped value.
     pub(super) fn clear_ground_rebound(&mut self, id: ObjectId) {
-        if let Some(o) = self.objects.get_mut(&id)
-            && o.ground_rebound_bias.to_bits() != 0
+        if self.objects.get(&id).is_some_and(|o| o.ground_rebound_bias.to_bits() != 0)
+            && let Some(o) = self.objects.get_mut(&id)
         {
             o.ground_rebound_bias = 0.;
         }
@@ -1184,15 +1185,25 @@ impl GameLogic {
         pass: &mut TravelPass,
     ) -> crate::game_logic::object::MotionContact {
         use crate::game_logic::object::MotionContact;
-        self.stamp_ground_rebound(id);
         let o = &self.objects[&id];
-        if !self.sweeps_actor(o) || o.is_kind_of(KindOf::Immobile) {
-            return MotionContact::Start(ground);
-        }
         let from = o.get_position();
         let mut to = o.motion_destination(self.frame);
-        if !to.is_finite() || to == from {
+        if !to.is_finite() || to == from || !self.sweeps_actor(o) || o.is_kind_of(KindOf::Immobile) {
+            if to.is_finite() && to.y <= ground && from.y > ground {
+                self.stamp_ground_rebound(id, to);
+            }
             return MotionContact::Start(ground);
+        }
+        // The locomotor already swept XZ. Gravity can now propose a second
+        // segment entirely below the supporting floor. Keep the raw proposal
+        // for the landing response, but never reserve an underground path or
+        // rescan the surrounding crowd for a zero-length physical step.
+        if from.y == ground && to.y < ground && from.x == to.x && from.z == to.z
+            && self.motion_rules.enhanced() && o.checks_ground_path(self.frame)
+            && o.ground_height == ground && o.shock.stun_frames == 0
+            && !o.physics_motion.allow_to_fall && GroundRole::active(o).is_some()
+        {
+            return MotionContact::Swept(ground, to);
         }
         let grid = &self.pathfinding_system.grid;
         let mut v = o.movement.velocity;
@@ -1230,6 +1241,9 @@ impl GameLogic {
                 o.movement.velocity = velocity;
                 o.invalidate_velocity_magnitude();
             }
+        }
+        if pos.y <= floor && from.y > floor {
+            self.stamp_ground_rebound(id, pos);
         }
         MotionContact::Swept(floor, pos)
     }
@@ -1906,6 +1920,85 @@ mod tests {
         plane.ignored_obstacle_id = None;
         plane.set_position(plane.get_position().with_y(61.));
         assert_eq!(cross(&plane), TravelStep::free(plane.get_position() + d, d));
+    }
+
+    #[test]
+    fn grounded_gravity_preserves_landing_input_without_reserving_a_second_path() {
+        use crate::game_logic::object::MotionContact;
+        let mut world = GameLogic::new();
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        for (id, height, velocity, traces) in [
+            (1, 0., -Vec3::Y * 0.15, 0),
+            (2, 0., Vec3::Y * 0.15, 1),
+            (3, 0.1, -Vec3::Y * 0.15, 1),
+            (4, 0., Vec3::new(1., -0.15, 0.), 1),
+        ] {
+            let at = Vec3::new(50. * id as f32, height, 100.);
+            let mut unit = actor(id, KindOf::Vehicle, at);
+            unit.loco_appearance = LocomotorAppearance::Treads;
+            unit.ground_height = 0.;
+            unit.physics_motion.allow_to_fall = false;
+            unit.movement.velocity = velocity;
+            let expected = unit.motion_destination(world.frame);
+            register_body(&mut world, unit);
+            let mut pass = TravelPass::default();
+            let proposal = world.swept_motion_start(ObjectId(id), 0., &mut pass);
+            assert!(matches!(proposal, MotionContact::Swept(0., p) if p == expected), "{id}");
+            assert_eq!(pass.segments.len(), traces, "{id}");
+        }
+    }
+
+    #[test]
+    fn rear_axle_can_turn_without_swinging_the_chassis_into_a_wall() {
+        for blocked in [false, true] {
+            let mut world = GameLogic::new();
+            world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+            world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+            let from = Vec3::new(85., 12.5, 100.01);
+            let mut car = actor(1, KindOf::Vehicle, from);
+            car.loco_appearance = LocomotorAppearance::WheelsFour;
+            car.turn_pivot_offset = -0.5;
+            car.set_orientation(0.);
+            let id = car.id;
+            register_body(&mut world, car);
+            if blocked {
+                let grid = &mut world.pathfinding_system.grid;
+                grid.set_cell_obstacle(grid.world_to_grid(from - Vec3::Z), false, false);
+            }
+            world.rotate_owned_pivot_with_effects(
+                id, from - Vec3::Z * 50., 0.05, 1, &mut Default::default(),
+            ).unwrap();
+            let car = &world.objects[&id];
+            let end = car.get_position();
+            assert!((car.get_orientation() - 0.05).abs() < 0.001);
+            assert_eq!(from.y, end.y);
+            assert_eq!(end.z >= 100., blocked, "{end:?}");
+            assert!(world.pathfinding_system.grid.solid_contact(from, end, false).is_none());
+        }
+    }
+
+    #[test]
+    fn deflection_off_a_rotated_wall_must_stay_on_open_ground() {
+        let mut world = GameLogic::new();
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        let from = Vec3::new(85., 0., 100.1);
+        let mut car = actor(1, KindOf::Vehicle, from);
+        car.loco_appearance = LocomotorAppearance::Treads;
+        let mut wall = actor(2, KindOf::Structure, from + Vec3::new(5.6, 0., 2.8));
+        wall.set_orientation(-std::f32::consts::FRAC_PI_4);
+        register_body(&mut world, wall);
+        let run = |w: &GameLogic| {
+            TravelPass::default().advance(w, &car, from + Vec3::X * 2., Vec3::X * 60.)
+        };
+        let free = run(&world);
+        assert!(free.end.z < 100., "{free:?}");
+        let grid = &mut world.pathfinding_system.grid;
+        grid.set_cell_obstacle(grid.world_to_grid(free.end), false, false);
+        let guarded = run(&world);
+        assert!(guarded.blocked && guarded.end.x > from.x, "{guarded:?}");
+        assert!(world.pathfinding_system.grid.solid_contact(from, guarded.end, false).is_none());
     }
 
     #[test]

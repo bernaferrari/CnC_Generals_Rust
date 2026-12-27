@@ -4,6 +4,10 @@ use super::super::*;
 
 use crate::read_or_recover;
 
+fn needs_stun_or_landing(object: &Object) -> bool {
+    object.shock.stun_frames > 0 || object.landing_bounce.audio_pending > 0
+}
+
 // C++ Weapon.cpp uses source->getRelationship(victim) only for
 // DOESNT_AFFECT_SIMILAR, then reverses the query for the radius mask.
 fn receiving_shock_splash_source_to_victim_relationship(
@@ -132,7 +136,11 @@ impl GameLogic {
                 // soldier. Only loose bodies need a force transfer, in the
                 // same registration order as the rest of this pass.
                 if enhanced && o.uses_loose_motion() {
-                    loose.push(*id);
+                    // Resting boxes still take part in blasts and timers, but
+                    // do not dirty their roster rows just to clear zero force.
+                    if o.needs_loose_step() {
+                        loose.push(*id);
+                    }
                     continue;
                 }
                 // Collect even stationary and scripted containers before
@@ -271,43 +279,36 @@ impl GameLogic {
         let frame = self.frame;
         let locomotors = self.locomotor_definitions.receiving();
         let events = &mut self.queued_audio_events;
-        self.objects.for_each_awake_mut(|id, object| {
-            if object.shock.stun_frames > 0 || object.landing_bounce.audio_pending > 0 {
-                any_stun_or_bounce = true;
-            }
-            object.clear_blocked_frame_state();
-            if object.movement_yield.move_away_frames > 0 {
-                object.tick_move_away_state(locomotors);
-            }
-            if object.has_temporary_ai_move() {
-                object.tick_temporary_move_overlay(
-                    frame,
-                    &mut crate::game_logic::ObjectAudio::queue(events),
-                );
-            }
-            if object.is_kind_of(KindOf::Infantry) {
-                object.observe_gait(rules.enhanced());
-            }
-            if let Some((_, _, ground_y)) = physics_due.next_if(|entry| entry.0 == id) {
+        self.objects.for_each_awake_mut_if(
+            |id, object| {
+                // A pending sound or stun needs the later pass even when
+                // the actor needs no mutable work in this one.
+                any_stun_or_bounce |= needs_stun_or_landing(object);
+                let height = physics_due.next_if(|row| row.0 == id).map(|row| row.2);
+                (height.is_some() || object.needs_physics_bookkeeping()).then_some(height)
+            },
+            |_, object, height| {
+                object.clear_blocked_frame_state();
+                if object.movement_yield.move_away_frames > 0 {
+                    object.tick_move_away_state(locomotors);
+                }
+                if object.has_temporary_ai_move() {
+                    object.tick_temporary_move_overlay(
+                        frame,
+                        &mut crate::game_logic::ObjectAudio::queue(events),
+                    );
+                }
+                if object.is_kind_of(KindOf::Infantry) {
+                    object.observe_gait(rules.enhanced());
+                }
+                let Some(ground_y) = height else { return };
                 if rules.enhanced() && Self::rolling_body(object, frame) {
                     return;
                 }
-                let grip = object.ground_grip(rules, surface, *ground_y);
-                let drag = object.ground_drag(rules, surface);
-                let (traction, resistance) = if !ground.is_empty() && rules.enhanced()
-                    && object.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
-                    && !object.status.airborne_target && !object.is_kind_of(KindOf::Boat)
-                    && (object.get_position().y - *ground_y).abs() < 4.
-                {
-                    let at = object.get_position();
-                    let p = glam::Vec2::new(at.x, at.z);
-                    ground.sample(p).traction()
-                } else {
-                    (1., 1.)
-                };
-                object.integrate_force_with_contact(frame, grip * traction, drag * resistance);
-            }
-        });
+                let (grip, drag) = object.contact_friction(rules, surface, ground, ground_y);
+                object.integrate_force_with_contact(frame, grip, drag);
+            },
+        );
         debug_assert!(physics_due.next().is_none());
         let mut result = Ok(());
         let mut travel_pass = super::motion_sweep::TravelPass::for_movers(ground_heights.len());
@@ -334,9 +335,7 @@ impl GameLogic {
                 break;
             }
             if let Some(o) = self.objects.lookup(&id) {
-                if o.shock.stun_frames > 0 || o.landing_bounce.audio_pending > 0 {
-                    any_stun_or_bounce = true;
-                }
+                any_stun_or_bounce |= needs_stun_or_landing(o);
                 if o.physics_motion.pending_ground_collide {
                     if let Err(err) = self.dispatch_physics_ground_collide_with_effects(id, effects)
                     {
@@ -346,7 +345,7 @@ impl GameLogic {
                     if self
                         .objects
                         .lookup(&id)
-                        .is_some_and(|o| o.shock.stun_frames > 0 || o.landing_bounce.audio_pending > 0)
+                        .is_some_and(needs_stun_or_landing)
                     {
                         any_stun_or_bounce = true;
                     }
@@ -357,6 +356,10 @@ impl GameLogic {
         self.physics_ground_heights_scratch = ground_heights;
         for id in loose {
             self.step_loose_body(id, effects)?;
+            // A heavy landing can create the first bounce sound of this tick.
+            if !any_stun_or_bounce {
+                any_stun_or_bounce = self.objects.get(&id).is_some_and(needs_stun_or_landing);
+            }
         }
         self.clear_old_wreckage(effects)?;
         result.map(|()| any_stun_or_bounce)
@@ -615,37 +618,7 @@ impl GameLogic {
         result?;
         contacts_solver.resolve_attachments(self);
         contacts_solver.commit(self, effects);
-        // Advancing overlap only writes the receiving object's fields. A
-        // non-mobile live stun recipient cannot also be a physics wreck.
-        let enclosing_hidden = enclosing_hidden_rider_ids(self.objects.read());
-        let has_enclosing_hidden = !enclosing_hidden.is_empty();
-        self.objects.for_each_awake_mut(|id, object| {
-            let wreck = object.status.destroyed || !object.is_alive();
-            if !wreck
-                && object.is_kind_of(KindOf::Immobile)
-                && object.shock.stun_frames == 0
-                && object.landing_bounce.audio_pending == 0
-            {
-                object.physics_motion.clear_frame_landing_splat();
-                return;
-            }
-            let hidden = object.drawable_hidden
-                || object.hijacker.in_vehicle
-                || (has_enclosing_hidden && enclosing_hidden.contains(&id.0));
-            let mobile = object.can_move();
-            let wreck_physics = wreck
-                && (object.movement.velocity.length_squared() > 1e-6
-                    || object.get_position().y > object.ground_height
-                    || object.physics_motion.allow_to_fall
-                    || object.shock.stun_frames > 0);
-            let non_mobile_stun = !wreck
-                && !mobile
-                && (object.shock.stun_frames > 0 || object.landing_bounce.audio_pending > 0);
-            if (!hidden && (mobile || wreck_physics)) || non_mobile_stun {
-                object.advance_physics_overlap_frame();
-            }
-            object.physics_motion.clear_frame_landing_splat();
-        });
+        self.finish_contact_frame();
         Ok(handled)
     }
 
@@ -662,8 +635,8 @@ impl GameLogic {
         // Include bounce_audio_pending so land audio drains even after stun ends.
         let ids: Vec<ObjectId> = self
             .objects
-            .registered()
-            .filter(|(_, o)| o.shock.stun_frames > 0 || o.landing_bounce.audio_pending > 0)
+            .candidates(Self::STUN_OR_LANDING)
+            .filter(|(_, o)| needs_stun_or_landing(o))
             .map(|(id, _)| *id)
             .collect();
         let mut bounce_audio: Vec<(ObjectId, String, glam::Vec3, f32)> = Vec::new();
@@ -692,7 +665,7 @@ impl GameLogic {
                 .lookup(&id)
                 .is_some_and(|o| o.shock.stun_frames > 0)
             {
-                self.stamp_ground_rebound(id);
+                self.stamp_ground_rebound(id, pos);
                 let driven = self.drive_owned_contact_with_effects(
                     id,
                     crate::game_logic::object::StunContact::Start,
@@ -704,6 +677,11 @@ impl GameLogic {
             }
             let muffled = self.motion_rules.enhanced()
                 && self.objects.lookup(&id).is_some_and(|o| {
+                    if o.landing_bounce.audio_pending == 0
+                        || o.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+                    {
+                        return false;
+                    }
                     let p = o.get_position();
                     self.is_underwater_at(p)
                         || self.ground_surface.as_ref()
@@ -1964,19 +1942,67 @@ impl GameLogic {
     }
 }
 
-/// C++ `OpenContain::addOrRemoveObjFromWorld` — enclosing riders leave the
-/// collide partition on enter and re-register on exit. This helper only
-/// observes containment for unrelated legacy query filters; it never rebuilds COIs.
-fn enclosing_hidden_rider_ids(
-    objects: crate::game_logic::HostObjectRead<'_>,
-) -> game_engine::common::fast_hash::FxHashSet<u32> {
-    let mut hidden = game_engine::common::fast_hash::FxHashSet::default();
-    for (id, rider) in objects.registered() {
-        if let Some(container) = rider.contained_by.and_then(|cid| objects.lookup(&cid)) {
-            if container.is_enclosing_container_for(rider) {
-                hidden.insert(id.0);
-            }
-        }
+#[cfg(test)]
+mod scheduling_tests {
+    use super::*;
+    use generals_sim::world_rules::MotionRules;
+
+    const BODY: ObjectId = ObjectId(41);
+
+    fn integrate(world: &mut GameLogic) -> bool {
+        world
+            .integrate_owned_physics_motion_with_stun_hint(&mut Default::default())
+            .unwrap()
     }
-    hidden
+
+    #[test]
+    fn quiet_physics_keeps_clean_rows_and_still_services_yield_and_stun() {
+        let mut world = GameLogic::new();
+        world.motion_rules = MotionRules::Enhanced;
+        let mut body = Object::new(ThingTemplate::new("Hulk"), BODY, Team::Neutral);
+        body.set_position(Vec3::new(200., 0., 200.));
+        body.set_loose(Vec3::ONE).rest();
+        body.clear_blocked_frame_state();
+        world.add_object(body);
+        world.refresh_surface_cells_and_water_edge_damage(0.);
+        assert_eq!(world.objects.active_mask() & GameLogic::STUN_OR_LANDING, 0);
+
+        world.refresh_surface_cells_and_water_edge_damage(0.);
+        assert!(!integrate(&mut world));
+        // Dirty rows would match every mask until the next active_mask call.
+        assert_eq!(world.objects.candidates(GameLogic::STUN_OR_LANDING).count(), 0);
+
+        world.objects[&BODY].movement_yield.request_other_move_away = Some(ObjectId(7));
+        assert!(!integrate(&mut world));
+        assert!(world.objects[&BODY].movement_yield.request_other_move_away.is_none());
+        world.objects[&BODY].movement_yield.move_away_frames = 1;
+        assert!(!integrate(&mut world));
+        assert_eq!(world.objects[&BODY].movement_yield.move_away_frames, 0);
+
+        world.objects[&BODY].shock.stun_frames = 2;
+        assert!(!world.objects[&BODY].needs_physics_bookkeeping());
+        assert!(integrate(&mut world));
+    }
+
+    #[test]
+    fn loose_landing_schedules_audio_in_the_impact_tick() {
+        let mut world = GameLogic::new();
+        world.motion_rules = MotionRules::Enhanced;
+        world.world_services.terrain().write().unwrap().height_map_mut()
+            .admit(81, 81, 0, vec![0; 81 * 81]).unwrap();
+        let mut body = Object::new(ThingTemplate::new("Crate"), BODY, Team::Neutral);
+        body.set_position(Vec3::new(200., 0.5, 200.));
+        body.physics_mass = 25.;
+        body.landing_bounce.sound_name = "DebrisBounce".into();
+        body.set_loose(Vec3::ONE).push(-Vec3::Y * 60., Vec3::ZERO);
+        world.add_object(body);
+        world.queued_audio_events.clear();
+        assert_eq!(world.objects.active_mask() & GameLogic::STUN_OR_LANDING, 0);
+
+        assert!(integrate(&mut world));
+        assert!(world.objects[&BODY].landing_bounce.audio_pending > 0);
+        world.tick_shock_stun_all();
+        assert_eq!(world.objects[&BODY].landing_bounce.audio_pending, 0);
+        assert!(world.queued_audio_events.iter().any(|e| e.event_type == "DebrisBounce"));
+    }
 }

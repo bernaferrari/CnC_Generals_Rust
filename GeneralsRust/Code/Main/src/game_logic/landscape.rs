@@ -464,9 +464,8 @@ impl GameLogic {
         let mut land = std::mem::take(&mut self.landscape);
         // Evaluate each wake once per occupied surface, never per fragment.
         // Do this before borrowing terrain: wake visibility also queries floors.
-        let scene = self.sample_air_scene(true);
-        let wakes = &scene.wakes;
-        if !wakes.is_empty() || !self.atmosphere.fronts().is_empty() {
+        let mut scene = self.sample_air_scene(true);
+        if scene.has_wakes() || !self.atmosphere.fronts().is_empty() {
             // Ground is already canonical and unique. Sort and deduplicate
             // only the small set of floating patches absent from that list.
             let span = generals_sim::environment::landscape::SPAN;
@@ -488,18 +487,17 @@ impl GameLogic {
                 .iter()
                 .filter(|(_, c)| airborne(*c))
                 .map(|(p, c)| Vec3::new(p.x, c.height + 0.5, p.y));
+            let points = ground_points.chain(floating.into_values());
+            let samples = points.size_hint().1.unwrap_or(0);
+            scene.index_wakes(samples);
+            let waves = self.atmosphere.pressure_field(samples);
             let mut transfers = Vec::new();
-            for at in ground_points.chain(floating.into_values()) {
-                let gust = wakes
-                    .iter()
-                    .map(|w| w.sample(self, at))
-                    .sum::<Vec2>()
-                    .clamp_length_max(1.)
-                    * 22.;
+            for at in points {
+                let gust = scene.wash(self, at) * super::atmosphere::SURFACE_WAKE_SPEED;
                 // Beyond the excavated core the airborne front can still
                 // push a slick or tear a gap in smoke. Keep the terrain
                 // impulse inside the core single-owned by excavation.
-                let pressure = self.atmosphere.pressure_at(at, |front| {
+                let pressure = waves.at(at, |front| {
                     if at.distance_squared(front.origin) <= front.core * front.core {
                         return 0.;
                     }

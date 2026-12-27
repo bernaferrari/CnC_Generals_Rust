@@ -8,6 +8,8 @@ use glam::Vec3;
 use std::collections::HashSet;
 use winit::keyboard::{Key, NamedKey};
 
+pub(super) mod continuation;
+
 #[derive(Default)]
 pub(super) struct PlannedOrders {
     entries: Vec<PlannedOrder>,

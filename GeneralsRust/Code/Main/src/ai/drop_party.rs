@@ -1,6 +1,6 @@
 //! Who goes for a crate that comes down from the sky, and when to let it go.
 use super::*;
-use super::general::{FIGHT, Fighter, Skill, flat};
+use super::general::{FIGHT, Fighter, Skill, fighter, flat};
 use crate::game_logic::air_drops::{CIRCLE, Stage};
 use std::collections::BTreeSet;
 
@@ -24,16 +24,29 @@ impl AIPlayer {
     pub(super) fn contest_drop(&mut self, world: &mut GameLogic, army: &mut Vec<Fighter>, skill: &Skill) {
         let live = world.air_drops.live.as_ref().map(|d| (d.site, d.lands, matches!(d.stage, Stage::Landed { .. })));
         let now = world.frame;
-        self.general.party.men.retain(|id| army.iter().any(|f| f.id == *id));
         let Some((site, lands, landed)) = live else {
             self.dismiss_party();
             self.general.party.settled = None;
             return;
         };
-        if self.general.party.settled != Some(lands) { self.gather_party(world, army, skill, site, lands); }
-        let party: Vec<_> = army.iter().filter(|f| self.general.party.has(f.id)).copied().collect();
-        army.retain(|f| !self.general.party.has(f.id));
+        if self.general.party.settled != Some(lands) {
+            self.dismiss_party();
+            self.gather_party(world, army, skill, site, lands);
+            if !self.general.party.men.is_empty() {
+                army.retain(|f| !self.general.party.has(f.id));
+            }
+            // Gather has already sent the party. The muster still shows their
+            // old idle state, so checking for stragglers now would send them twice.
+            return;
+        }
+        let mut party = Vec::with_capacity(self.general.party.men.len());
+        self.general.party.men.retain(|&id| {
+            let Some(f) = fighter(army, id).filter(|f| f.free) else { return false };
+            party.push(*f);
+            true
+        });
         if party.is_empty() { return; }
+        army.retain(|f| !self.general.party.has(f.id));
         let ours: f32 = party.iter().map(|f| f.power).sum();
         let theirs = self.general.in_sight(site, FIGHT, now).0;
         // Crates are not worth an army.
@@ -45,7 +58,8 @@ impl AIPlayer {
             return;
         }
         // Inside the circle, and back into it after a chase.
-        let astray: Vec<_> = party.iter().filter(|f| f.idle && flat(f.at, site) > if landed { 0.6 * CIRCLE } else { 1.5 * CIRCLE })
+        let radius = if landed { 0.6 * CIRCLE } else { 1.5 * CIRCLE };
+        let astray: Vec<_> = party.iter().filter(|f| f.idle && flat(f.at, site) > radius && f.can_depart(world))
             .map(|f| f.id).collect();
         self.order_attack_move(world, &astray, site);
     }
@@ -57,22 +71,35 @@ impl AIPlayer {
     fn gather_party(&mut self, world: &mut GameLogic, army: &[Fighter], skill: &Skill, site: Vec3, lands: u32) {
         // An easy opponent leaves the crates to the player.
         if !skill.scouts { return; }
-        // Whoever mills about at home, and a column that happens to pass by.
-        let to_hand = |f: &Fighter| if self.general.marches_on(f.id) { flat(f.at, site) < 600. }
-            else { f.idle || flat(f.at, self.base_center) < 700. };
-        let mut waiting: Vec<_> = army.iter().filter(|f| f.free && !f.fighting && !f.flies && f.power > 0. && f.speed > 1.
-            && !self.general.scouts(f.id) && to_hand(f)).collect();
-        if waiting.len() < FEWEST { return; }
-        // Whoever is there first, and nobody who would come after the feast.
-        let walk = |f: &Fighter| flat(f.at, site) * 1.3 / f.speed;
-        waiting.sort_by(|a, b| walk(a).total_cmp(&walk(b)).then(a.id.cmp(&b.id)));
-        waiting.truncate((waiting.len() * 2 / 3).clamp(FEWEST, MOST));
+        // Count everyone available, but keep only the ten earliest arrivals.
+        // Each travel estimate is computed once, even for a very large army.
+        let mut available = 0;
+        let mut waiting: Vec<(f32, &Fighter)> = Vec::with_capacity(MOST);
+        for f in army {
+            if f.fighting || f.power <= 0. || f.speed <= 1. || self.general.scouts(f.id) || !f.can_depart(world) {
+                continue;
+            }
+            let distance = flat(f.at, site);
+            if self.general.marches_on(f.id) {
+                if distance >= 600. { continue; }
+            } else if !f.idle && flat(f.at, self.base_center) >= 700. {
+                continue;
+            }
+            available += 1;
+            let walk = distance * 1.3 / f.speed;
+            let at = waiting.partition_point(|&(time, other)| (time, other.id) < (walk, f.id));
+            if at == MOST { continue; }
+            if waiting.len() == MOST { waiting.pop(); }
+            waiting.insert(at, (walk, f));
+        }
+        if available < FEWEST { return; }
+        waiting.truncate((available * 2 / 3).clamp(FEWEST, MOST));
         // On time, not early: those who wait there are missed at home.
-        let slowest = waiting.iter().map(|f| walk(f)).fold(0f32, f32::max);
+        let Some(&(slowest, _)) = waiting.last() else { return };
         if (lands.saturating_sub(world.frame)) as f32 > (slowest + 4.) * 30. { return; }
-        let strength: f32 = waiting.iter().map(|f| f.power).sum();
+        let strength: f32 = waiting.iter().map(|(_, f)| f.power).sum();
         if strength < skill.odds * self.general.threat(site, FIGHT, world.frame) { return; }
-        let ids: Vec<_> = waiting.iter().map(|f| f.id).collect();
+        let ids: Vec<_> = waiting.iter().map(|(_, f)| f.id).collect();
         for id in &ids { self.general.release(*id); }
         self.general.party = DropParty { men: ids.iter().copied().collect(), settled: Some(lands) };
         self.order_attack_move(world, &ids, site);

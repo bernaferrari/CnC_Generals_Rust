@@ -2,12 +2,6 @@
 use super::super::*;
 
 impl GameLogic {
-    pub(crate) fn player_hotkey_squads(&self, player_id: u32) -> [Vec<ObjectId>; 10] {
-        self.get_player(player_id)
-            .map(|player| player.hotkey_squads.clone())
-            .unwrap_or_else(|| std::array::from_fn(|_| Vec::new()))
-    }
-
     pub fn player_hotkey_squad_ids(&self, player_id: u32, slot: u8) -> Vec<ObjectId> {
         self.get_player(player_id)
             .and_then(|player| player.hotkey_squad(slot))

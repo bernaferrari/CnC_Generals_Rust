@@ -54,14 +54,6 @@ fn presentation_is_mine_pick(o: &crate::presentation_frame::RenderableObject) ->
     o.has_mine
         || crate::presentation_frame::PresentationFrame::object_has_kind(o, KindOf::Mine)
         || crate::presentation_frame::PresentationFrame::object_has_kind(o, KindOf::DemoTrap)
-        || crate::presentation_frame::PresentationFrame::object_has_kind(
-            o,
-            crate::game_logic::KindOf::Mine,
-        )
-        || crate::presentation_frame::PresentationFrame::object_has_kind(
-            o,
-            crate::game_logic::KindOf::DemoTrap,
-        )
 }
 
 fn presentation_is_shrubbery_pick(o: &crate::presentation_frame::RenderableObject) -> bool {
@@ -75,10 +67,6 @@ fn presentation_is_force_attackable_pick(o: &crate::presentation_frame::Renderab
     use crate::game_logic::KindOf;
     o.is_force_attackable
         || crate::presentation_frame::PresentationFrame::object_has_kind(o, KindOf::ForceAttackable)
-        || crate::presentation_frame::PresentationFrame::object_has_kind(
-            o,
-            crate::game_logic::KindOf::ForceAttackable,
-        )
 }
 
 fn profile_widens_presentation(
@@ -431,10 +419,7 @@ fn idle_worker_selection_targets_from_presentation(
             idle_worker.then_some(())?;
 
             let target = match worker.contained_by {
-                Some(container_id) => frame
-                    .objects
-                    .iter()
-                    .find(|object| object.id == container_id)?,
+                Some(container_id) => frame.objects.by_id(container_id)?,
                 None => worker,
             };
             (frame.is_owned_by_local(target) && UnitControlSystem::presentation_is_selectable(target))
@@ -453,16 +438,48 @@ fn idle_worker_selection_targets_from_presentation(
     targets
 }
 
+/// A squad can outlive its members or be reassigned between logic ticks.
+/// Traverse the digit slots once, skipping any with no selectable units.
+fn next_control_group(
+    world: &GameLogic,
+    frame: &crate::presentation_frame::PresentationFrame,
+    player_id: u32,
+    current: Option<u8>,
+    backwards: bool,
+    modern: bool,
+) -> Option<(u8, Vec<ObjectId>)> {
+    const COUNT: u8 = crate::game_logic::Player::HOTKEY_SQUAD_COUNT as u8;
+    let mut slot = current
+        .filter(|&n| n < COUNT)
+        .unwrap_or(if backwards { 0 } else { COUNT - 1 });
+    let step = if backwards { COUNT - 1 } else { 1 };
+    for _ in 0..COUNT {
+        slot = (slot + step) % COUNT;
+        let stored = world.pending_hotkey_squad(player_id, slot)?;
+        if stored.is_empty() {
+            continue;
+        }
+        let selection = if modern {
+            frame.filter_alive_selectable_ids(&stored, frame.local_team())
+        } else {
+            frame.filter_live_squad_ids(&stored, true)
+        };
+        if !selection.is_empty() {
+            return Some((slot, selection));
+        }
+    }
+    None
+}
+
 impl CnCGameEngine {
     pub(super) fn host_selection_has_flame_weapon(&self) -> bool {
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return false;
         };
         let selected = self.ui_selected_ids(self.current_player_id);
-        frame
-            .objects
-            .iter()
-            .any(|object| object.has_flame_weapon && selected.contains(&object.id))
+        selected.iter().any(|&id| {
+            frame.objects.matching(id, |object| object.has_flame_weapon).is_some()
+        })
     }
 
     /// C++ `W3DView::pickDrawable` + point `iterateDrawablesInRegion`.
@@ -595,20 +612,9 @@ impl CnCGameEngine {
         id: ObjectId,
     ) -> ObjectId {
         // C++ InGameUI.cpp:2265-2278 — IGNORED_IN_GUI remaps to slaver/nexus.
-        frame
-            .objects
-            .iter()
-            .find(|o| o.id == id)
-            .and_then(|o| {
-                if crate::presentation_frame::PresentationFrame::object_has_kind(
-                    o,
-                    crate::game_logic::KindOf::IgnoredInGui,
-                ) {
-                    o.producer_id
-                } else {
-                    None
-                }
-            })
+        frame.objects.by_id(id)
+            .filter(|o| crate::presentation_frame::PresentationFrame::object_has_kind(o, KindOf::IgnoredInGui))
+            .and_then(|o| o.producer_id)
             .unwrap_or(id)
     }
 
@@ -769,11 +775,7 @@ impl CnCGameEngine {
             all[all.len() - 1]
         };
 
-        let look = frame
-            .objects
-            .iter()
-            .find(|o| o.id == next)
-            .map(|o| o.position);
+        let look = frame.objects.by_id(next).map(|o| o.position);
         self.host_set_selection(self.current_player_id, vec![next]);
         if let Some(pos) = look {
             self.host_player_look_at(pos);
@@ -833,10 +835,6 @@ impl CnCGameEngine {
         self.host_player_look_at(next.1);
         self.play_sound_effect(SoundType::Select);
     }
-
-    /// Cycle damaged friendly structures (for repair response).
-
-    /// Cycle unfinished friendly construction (Ctrl+Alt+Home/End).
 
     /// Resume unfinished construction with selected dozers (Alt+E).
     /// Via `host_resume_selected_construction`.
@@ -928,26 +926,9 @@ impl CnCGameEngine {
         // C++ resume construction has no invented HUD toast.
     }
 
-    pub(super) fn cycle_damaged_structure_selection(&mut self, delta: i32) {
-        if self.modern_production_enabled() {
-            return self.modern_cycle_selection(
-                delta,
-                |o| {
-                    o.is_structure
-                        && !o.under_construction
-                        && o.health_max > 0.
-                        && o.health_current + 1e-3 < o.health_max
-                },
-                "No damaged structures.",
-            );
-        }
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-        let mut ids: Vec<ObjectId> = frame.alive_selectable_friendly_damaged_structure_ids(team);
-        ids.sort_by_key(|id| id.0);
+    /// Keep cycling stable as damage, production and readiness change.
+    fn cycle_selection_by_id(&mut self, mut ids: Vec<ObjectId>, delta: i32) {
+        ids.sort_unstable_by_key(|id| id.0);
         if ids.is_empty() {
             return;
         }
@@ -967,10 +948,8 @@ impl CnCGameEngine {
             ids[ids.len() - 1]
         };
 
-        let cam_pos = frame
-            .objects
-            .iter()
-            .find(|o| o.id == next && !o.destroyed)
+        let cam_pos = self.last_presentation_frame.as_ref()
+            .and_then(|frame| frame.objects.matching(next, |o| !o.destroyed))
             .map(|o| o.position);
         self.host_set_selection(self.current_player_id, vec![next]);
         self.play_sound_effect(SoundType::Select);
@@ -979,7 +958,27 @@ impl CnCGameEngine {
         }
     }
 
-    /// Select all idle friendly combat units (Ctrl+I).
+    pub(super) fn cycle_damaged_structure_selection(&mut self, delta: i32) {
+        if self.modern_production_enabled() {
+            return self.modern_cycle_selection(
+                delta,
+                |o| {
+                    o.is_structure
+                        && !o.under_construction
+                        && o.health_max > 0.
+                        && o.health_current + 1e-3 < o.health_max
+                },
+                "No damaged structures.",
+            );
+        }
+        // Presentation-only: InGame always has last_presentation_frame.
+        let Some(frame) = self.last_presentation_frame.as_ref() else {
+            return;
+        };
+        let team = frame.local_team();
+        let ids = frame.alive_selectable_friendly_damaged_structure_ids(team);
+        self.cycle_selection_by_id(ids, delta);
+    }
 
     /// C++ `ControlBar::togglePurchaseScience` / leftover `on_generals_button`.
     /// Alt+G and empty-name PurchaseScience open the promotion screen only;
@@ -1002,37 +1001,8 @@ impl CnCGameEngine {
             return;
         };
         let team = frame.local_team();
-        let mut ids: Vec<ObjectId> = frame.alive_selectable_friendly_idle_military_ids(team);
-        ids.sort_by_key(|id| id.0);
-        if ids.is_empty() {
-            return;
-        }
-
-        let next = if let Some(current) = self.selected_objects.first().copied() {
-            ids.iter()
-                .position(|id| *id == current)
-                .map(|idx| {
-                    let n = ids.len() as i32;
-                    let i = (idx as i32 + delta).rem_euclid(n) as usize;
-                    ids[i]
-                })
-                .unwrap_or(ids[0])
-        } else if delta >= 0 {
-            ids[0]
-        } else {
-            ids[ids.len() - 1]
-        };
-
-        let cam_pos = frame
-            .objects
-            .iter()
-            .find(|o| o.id == next && !o.destroyed)
-            .map(|o| o.position);
-        self.host_set_selection(self.current_player_id, vec![next]);
-        self.play_sound_effect(SoundType::Select);
-        if let Some(pos) = cam_pos {
-            self.host_player_look_at(pos);
-        }
+        let ids = frame.alive_selectable_friendly_idle_military_ids(team);
+        self.cycle_selection_by_id(ids, delta);
     }
 
     /// Select all friendly units currently repairing (Ctrl+Alt+R).
@@ -1197,37 +1167,8 @@ impl CnCGameEngine {
             return;
         };
         let team = frame.local_team();
-        let mut ids: Vec<ObjectId> = frame.alive_selectable_friendly_damaged_unit_ids(team);
-        ids.sort_by_key(|id| id.0);
-        if ids.is_empty() {
-            return;
-        }
-
-        let next = if let Some(current) = self.selected_objects.first().copied() {
-            ids.iter()
-                .position(|id| *id == current)
-                .map(|idx| {
-                    let n = ids.len() as i32;
-                    let i = (idx as i32 + delta).rem_euclid(n) as usize;
-                    ids[i]
-                })
-                .unwrap_or(ids[0])
-        } else if delta >= 0 {
-            ids[0]
-        } else {
-            ids[ids.len() - 1]
-        };
-
-        let cam_pos = frame
-            .objects
-            .iter()
-            .find(|o| o.id == next && !o.destroyed)
-            .map(|o| o.position);
-        self.host_set_selection(self.current_player_id, vec![next]);
-        self.play_sound_effect(SoundType::Select);
-        if let Some(pos) = cam_pos {
-            self.host_player_look_at(pos);
-        }
+        let ids = frame.alive_selectable_friendly_damaged_unit_ids(team);
+        self.cycle_selection_by_id(ids, delta);
     }
 
     pub(super) fn adjust_selected_guard_radius(&mut self, delta: f32) {
@@ -1388,50 +1329,21 @@ impl CnCGameEngine {
 
     /// Select all friendly veteran+ units (Ctrl+Alt+E).
 
-    /// Cycle non-empty control groups (Ctrl+Alt+Left/Right already damaged structures).
-    /// Use Ctrl+Shift+Tab: next/prev control group.
-    pub(super) fn cycle_control_group_selection(&mut self, delta: i32) {
-        let squads = self.game_logic.player_hotkey_squads(self.current_player_id);
-        let mut groups: Vec<u8> = squads
-            .iter()
-            .enumerate()
-            .filter(|(_, squad)| !squad.is_empty())
-            .map(|(slot, _)| slot as u8)
-            .collect();
-        groups.sort();
-        if groups.is_empty() {
-            return;
-        }
-        let current = self
-            .last_control_group_select
-            .map(|(g, _)| g)
-            .and_then(|g| groups.iter().position(|x| *x == g));
-        let idx = match current {
-            Some(i) => {
-                let n = groups.len() as i32;
-                ((i as i32 + delta).rem_euclid(n)) as usize
-            }
-            None => {
-                if delta >= 0 {
-                    0
-                } else {
-                    groups.len() - 1
-                }
-            }
-        };
-        let group_num = groups[idx];
-        let stored = self
-            .game_logic
-            .player_hotkey_squad_ids(self.current_player_id, group_num);
-        // Presentation-only: InGame always has last_presentation_frame.
+    /// Ctrl+Shift+Tab advances through control groups. Alt reverses direction.
+    pub(super) fn cycle_control_group_selection(&mut self, backwards: bool) {
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
         };
-        let selection = frame.filter_live_squad_ids(&stored, true);
-        if selection.is_empty() {
+        let Some((group_num, selection)) = next_control_group(
+            &self.game_logic,
+            frame,
+            self.current_player_id,
+            self.last_control_group_select.map(|(slot, _)| slot),
+            backwards,
+            self.modern_camera_enabled(),
+        ) else {
             return;
-        }
-        // Selection residual via host_set_selection.
+        };
         self.host_set_selection(self.current_player_id, selection);
         self.last_control_group_select = Some((group_num, self.game_logic.get_frame()));
         self.play_sound_effect(SoundType::Select);
@@ -1495,40 +1407,9 @@ impl CnCGameEngine {
             return;
         };
         let team = frame.local_team();
-        let mut ids: Vec<ObjectId> = frame.alive_selectable_friendly_busy_producer_ids(team);
-        ids.sort_by_key(|id| id.0);
-        if ids.is_empty() {
-            return;
-        }
-
-        let next = if let Some(current) = self.selected_objects.first().copied() {
-            ids.iter()
-                .position(|id| *id == current)
-                .map(|idx| {
-                    let n = ids.len() as i32;
-                    let i = (idx as i32 + delta).rem_euclid(n) as usize;
-                    ids[i]
-                })
-                .unwrap_or(ids[0])
-        } else if delta >= 0 {
-            ids[0]
-        } else {
-            ids[ids.len() - 1]
-        };
-
-        let cam_pos = frame
-            .objects
-            .iter()
-            .find(|o| o.id == next && !o.destroyed)
-            .map(|o| o.position);
-        self.host_set_selection(self.current_player_id, vec![next]);
-        self.play_sound_effect(SoundType::Select);
-        if let Some(pos) = cam_pos {
-            self.host_player_look_at(pos);
-        }
+        let ids = frame.alive_selectable_friendly_busy_producer_ids(team);
+        self.cycle_selection_by_id(ids, delta);
     }
-
-    /// Select all friendly units currently guarding (Ctrl+Alt+G).
 
     /// Select all friendly units currently patrolling (Ctrl+Alt+Y).
     pub(super) fn select_all_friendly_patrolling(&mut self) {
@@ -1571,39 +1452,11 @@ impl CnCGameEngine {
             return;
         };
         let team = frame.local_team();
-        let mut ids: Vec<ObjectId> = frame.alive_selectable_friendly_ready_special_power_ids(team);
-        ids.sort_by_key(|id| id.0);
-        if ids.is_empty() {
-            return;
-        }
-
-        let next = if let Some(current) = self.selected_objects.first().copied() {
-            ids.iter()
-                .position(|id| *id == current)
-                .map(|idx| {
-                    let n = ids.len() as i32;
-                    let i = (idx as i32 + delta).rem_euclid(n) as usize;
-                    ids[i]
-                })
-                .unwrap_or(ids[0])
-        } else if delta >= 0 {
-            ids[0]
-        } else {
-            ids[ids.len() - 1]
-        };
-
-        let cam_pos = frame
-            .objects
-            .iter()
-            .find(|o| o.id == next && !o.destroyed)
-            .map(|o| o.position);
-        self.host_set_selection(self.current_player_id, vec![next]);
-        self.play_sound_effect(SoundType::Select);
-        if let Some(pos) = cam_pos {
-            self.host_player_look_at(pos);
-        }
+        let ids = frame.alive_selectable_friendly_ready_special_power_ids(team);
+        self.cycle_selection_by_id(ids, delta);
     }
 
+    /// Select all friendly units currently guarding (Ctrl+Alt+G).
     pub(super) fn select_all_friendly_guarding(&mut self) {
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -1804,69 +1657,77 @@ impl CnCGameEngine {
             let Some(frame) = self.last_presentation_frame.as_ref() else {
                 return;
             };
-            let team = frame.local_team();
-            let mut map_matches: Vec<ObjectId> = Vec::new();
-            let mut had_local_template = false;
-            let mut first_selected_is_structure = false;
-            for (index, id) in current.iter().enumerate() {
-                let Some(obj) = frame.objects.iter().find(|object| object.id == *id) else {
-                    continue;
-                };
-                if index == 0 {
-                    first_selected_is_structure = obj.is_structure
-                        || crate::presentation_frame::PresentationFrame::object_has_kind(
-                            obj,
-                            crate::game_logic::KindOf::Structure,
-                        )
-                        || obj.object_type
-                            == crate::presentation_frame::PresentationObjectType::Building;
-                }
-                if !frame.is_owned_by_local(obj) {
-                    continue;
-                }
-                had_local_template = true;
-                for match_id in frame.similar_unit_ids(*id, team) {
-                    if !map_matches.contains(&match_id) {
-                        map_matches.push(match_id);
-                    }
-                }
-            }
             let (vw, vh) = self.tactical_viewport_size();
-            let viewport = glam::Vec2::new(vw, vh);
-            let screen_matches = frame.filter_ids_on_screen(
-                &map_matches,
+            matching_units_for_frame(
+                frame,
+                &current,
                 self.displayed_view_matrix(),
                 self.game_logic.session_view.camera.projection_matrix,
-                viewport,
-            );
-            let screen_new: Vec<ObjectId> = screen_matches
-                .into_iter()
-                .filter(|id| !current.contains(id))
-                .collect();
-            let map_new: Vec<ObjectId> = map_matches
-                .into_iter()
-                .filter(|id| !current.contains(id))
-                .collect();
-            matching_units_hotkey_plan(
-                had_local_template,
-                &screen_new,
-                &map_new,
-                first_selected_is_structure,
+                glam::Vec2::new(vw, vh),
             )
         };
         if !plan.added.is_empty() {
             let mut selection = current;
-            for id in plan.added {
-                if !selection.contains(&id) {
-                    selection.push(id);
-                }
-            }
+            selection.extend(plan.added);
             self.host_set_selection(self.current_player_id, selection);
         }
         if let Some(msg) = plan.message {
             self.host_push_localized_info_message(msg);
         }
     }
+}
+
+pub(super) fn selection_starts_with_structure(
+    frame: &crate::presentation_frame::PresentationFrame,
+    selected: &[ObjectId],
+) -> bool {
+    selected.first().and_then(|&id| frame.objects.by_id(id)).is_some_and(|obj| {
+        obj.is_structure
+            || crate::presentation_frame::PresentationFrame::object_has_kind(obj, KindOf::Structure)
+            || obj.object_type == crate::presentation_frame::PresentationObjectType::Building
+    })
+}
+
+/// Each distinct, eligible template needs one map query, even when hundreds
+/// of its units are selected. Car bombs can also match across templates.
+fn matching_units_for_frame(
+    frame: &crate::presentation_frame::PresentationFrame,
+    current: &[ObjectId],
+    view: Mat4,
+    projection: Mat4,
+    viewport: Vec2,
+) -> MatchingUnitsHotkeyPlan {
+    use crate::presentation_frame::PresentationFrame;
+
+    let mut queried = HashSet::new();
+    let mut seen: HashSet<_> = current.iter().copied().collect();
+    let mut map_new = Vec::new();
+    let mut had_local_template = false;
+    for &id in current {
+        let Some(unit) = frame.objects.by_id(id).filter(|unit| frame.is_owned_by_local(unit)) else {
+            continue;
+        };
+        had_local_template = true;
+        if !PresentationFrame::presentation_is_mass_selectable(unit)
+            || !queried.insert((unit.template_name.as_str(), unit.is_carbomb))
+        {
+            continue;
+        }
+        // The sets are membership tests only. Keep the original selected
+        // template order, then the published order within each template.
+        for candidate in frame.similar_unit_ids(id, frame.local_team()) {
+            if seen.insert(candidate) {
+                map_new.push(candidate);
+            }
+        }
+    }
+    let screen_new = frame.filter_ids_on_screen(&map_new, view, projection, viewport);
+    matching_units_hotkey_plan(
+        had_local_template,
+        &screen_new,
+        &map_new,
+        selection_starts_with_structure(frame, current),
+    )
 }
 
 /// C++ `selectMatchingAcrossScreen` then `selectMatchingAcrossMap` HUD + add set.
@@ -1917,10 +1778,7 @@ fn select_hero_from_frame(
             )
     })?;
     let target_id = hero.contained_by.unwrap_or(hero.id);
-    let look = frame
-        .objects
-        .iter()
-        .find(|object| object.id == target_id)
+    let look = frame.objects.by_id(target_id)
         .map(|object| object.position)
         .unwrap_or(hero.position);
     Some((target_id, look))
@@ -1929,6 +1787,49 @@ fn select_hero_from_frame(
 #[cfg(test)]
 mod idle_worker_selection_tests {
     use super::*;
+
+    #[test]
+    fn control_group_cycle_skips_unselectable_slots_and_sees_pending_assignments() {
+        use crate::command_system::{CommandType, GameCommand};
+        use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
+        use crate::presentation_frame::PresentationFrame;
+
+        let mut world = GameLogic::new();
+        world.add_player(Player::new(0, Team::USA, "Local", true));
+        world.add_player(Player::new(1, Team::USA, "Other", false));
+        let mut unit = ThingTemplate::new("Scout");
+        unit.set_health(100.).add_kind_of(KindOf::Selectable);
+        world.templates.insert(unit.name.clone(), unit);
+        let [first, masked, enemy, last] = [0, 0, 1, 0].map(|owner| {
+            world.create_object_for_player("Scout", owner, Vec3::ZERO).unwrap()
+        });
+        world.host_object_mut(masked).unwrap().status.masked = true;
+        let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        let cycle = |world: &GameLogic, current, backwards| {
+            next_control_group(world, &frame, 0, current, backwards, true)
+        };
+        world.process_player_create_team(0, 1, &[masked]);
+        world.process_player_create_team(0, 2, &[enemy]);
+        assert_eq!(cycle(&world, None, false), None);
+        world.process_player_create_team(0, 0, &[first]);
+        world.process_player_create_team(0, 9, &[last]);
+        assert_eq!(cycle(&world, None, false), Some((0, vec![first])));
+        assert_eq!(cycle(&world, None, true), Some((9, vec![last])));
+        assert_eq!(cycle(&world, Some(0), false), Some((9, vec![last])));
+        assert_eq!(cycle(&world, Some(9), true), Some((0, vec![first])));
+        assert_eq!(cycle(&world, Some(9), false), Some((0, vec![first])));
+
+        world.command_queue.push_back(GameCommand {
+            command_type: CommandType::CreateTeamSlot { slot: 4, units: vec![last] },
+            player_id: 0,
+            command_id: 0,
+            timestamp: std::time::UNIX_EPOCH,
+            selected_units: Vec::new(),
+            modifier_keys: Default::default(),
+        });
+        assert_eq!(cycle(&world, Some(0), true), Some((4, vec![last])));
+        assert_eq!(world.player_hotkey_squad_ids(0, 9), vec![last]);
+    }
 
     fn target(worker: u32, selected: u32, x: f32) -> SelectionCycleTarget {
         SelectionCycleTarget {
@@ -2103,6 +2004,47 @@ mod idle_worker_selection_tests {
         assert_eq!(targets[1].selection_id, ObjectId(90));
         assert_eq!(targets[1].focus_position, glam::Vec3::new(20.0, 0.0, 30.0));
         assert!(select_next_idle_worker_target(&[], &[]).is_none());
+    }
+
+    #[test]
+    fn key_e_adds_equivalent_squads_once_in_selection_order() {
+        use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
+        use crate::presentation_frame::PresentationFrame;
+
+        let mut world = GameLogic::new();
+        world.add_player(Player::new(0, Team::USA, "Local", true));
+        world.add_player(Player::new(1, Team::USA, "Other", false));
+        for name in ["Scout", "Ranger", "Van"] {
+            let mut unit = ThingTemplate::new(name);
+            unit.set_health(100.).add_kind_of(KindOf::Selectable).add_kind_of(KindOf::Infantry);
+            world.templates.insert(unit.name.clone(), unit);
+        }
+        let mut spawn = |name, owner| {
+            world.create_object_for_player(name, owner, Vec3::X * 40.).unwrap()
+        };
+        let scout = spawn("Scout", 0);
+        let other_scout = spawn("Scout", 0);
+        let enemy = spawn("Ranger", 1);
+        let van = spawn("Van", 0);
+        let [hidden, first, second, bomb, other] = std::array::from_fn(|_| spawn("Ranger", 0));
+        let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        for o in &mut frame.objects {
+            o.masked = o.id == hidden;
+            o.is_carbomb = o.id == bomb || o.id == van;
+        }
+        let current = [hidden, first, second, bomb, scout, first];
+        let matches = |frame: &PresentationFrame| {
+            matching_units_for_frame(frame, &current, Mat4::IDENTITY, Mat4::IDENTITY, Vec2::splat(100.))
+        };
+        let plan = matches(&frame);
+        assert_eq!(plan.added, vec![other, van, other_scout]);
+        assert!(!plan.added.contains(&enemy));
+        assert_eq!(plan.message, Some("GUI:SelectedAcrossMap"));
+
+        frame.objects.iter_mut().find(|o| o.id == van).unwrap().position = Vec3::ZERO;
+        let visible = matches(&frame);
+        assert_eq!(visible.added, vec![van]);
+        assert_eq!(visible.message, Some("GUI:SelectedAcrossScreen"));
     }
 
     #[test]

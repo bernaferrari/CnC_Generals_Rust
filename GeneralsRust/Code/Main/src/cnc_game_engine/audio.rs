@@ -138,23 +138,11 @@ impl CnCGameEngine {
     }
 
     pub(super) fn toggle_background_music(&mut self) {
-        if self.audio_output.is_none() {
-            info!("Background music unavailable (-noaudio)");
-            return;
-        }
-
-        if let Some(music) = &self.background_music {
-            if music.is_paused() {
-                music.play();
-                info!("Background music resumed");
-            } else {
-                music.pause();
-                info!("Background music paused");
-            }
-        } else {
-            // DISABLED: Using proper AssetManager audio system instead of synthetic tones
-            // self.start_background_music();
-            info!("Background music would be started, but synthetic audio is disabled");
+        if let Some(audio) = self
+            .subsystem_manager
+            .get_mut::<crate::subsystem_manager::AudioManagerSubsystem>()
+        {
+            audio.toggle_music();
         }
     }
 

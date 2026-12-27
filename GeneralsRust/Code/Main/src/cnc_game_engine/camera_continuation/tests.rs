@@ -134,8 +134,21 @@ pub(super) fn complete_record(state: CameraState) -> NativeCameraContinuation {
         shake_policy: camera.shake_policy,
         follow_snap_immediate: camera.camera_follow_snap_immediate,
         constraints: camera.constraints,
+        planned_orders: Default::default(),
     };
     NativeCameraContinuation(state, extras)
+}
+
+#[test]
+fn native_save_before_shift_plans_restores_an_empty_queue() {
+    let mut prior = serde_json::to_value(complete_record(fixture())).unwrap();
+    let extras = prior[1].as_object_mut().unwrap();
+    assert!(extras.remove("planned_orders").is_some());
+    let archive = generals_save::encode(&prior).unwrap();
+    let decoded: NativeCameraContinuation = generals_save::decode(&archive).unwrap();
+    decoded.validate().unwrap();
+    let world = crate::game_logic::GameLogic::new();
+    assert!(!decoded.1.planned_orders.restore(&world).needs_tick());
 }
 
 /// Bind the synthetic native fixture to the same owner used for the world record.

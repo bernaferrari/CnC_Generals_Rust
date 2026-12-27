@@ -3,6 +3,14 @@ use super::*;
 use generals_sim::world_rules::MotionRules;
 
 impl Object {
+    /// Turning about an axle and driving both move the chassis center.
+    pub(in crate::game_logic) fn checks_ground_path(&self, frame: u32) -> bool {
+        self.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+            && !self.allow_invalid_position
+            && frame >= self.ignore_collisions_until_frame
+            && (self.road_chassis() || self.loco_appearance == LocomotorAppearance::LegsTwo)
+    }
+
     /// C++ rotateObjAroundLocoPivot / rotateTowardsPosition.
     pub fn rotate_towards_position(
         &mut self,
@@ -1154,8 +1162,19 @@ impl crate::game_logic::GameLogic {
         frame: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<(PhysicsTurningType, f32)> {
-        let plan = self.objects.get(&id)?.plan_loco_pivot(goal, max_turn);
-        if let Some(transform) = plan.transform {
+        let object = self.objects.get(&id)?;
+        let plan = object.plan_loco_pivot(goal, max_turn);
+        if let Some(mut transform) = plan.transform {
+            // A rear axle can swing the center into a wall before the march
+            // begins. Retain the yaw even when there's no room to translate.
+            if object.checks_ground_path(frame)
+                && let Some((stop, _)) = self.pathfinding_system.grid.march_contact(
+                    object, object.get_position(), transform.w_axis.truncate(), false, self.motion_rules,
+                )
+            {
+                transform.w_axis.x = stop.x;
+                transform.w_axis.z = stop.z;
+            }
             let trigger_position = crate::lock_or_recover(&self.host_trigger_world)
                 .object_integer_position(id.0);
             let reaction = self

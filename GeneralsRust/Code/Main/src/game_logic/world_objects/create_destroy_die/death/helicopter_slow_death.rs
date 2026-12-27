@@ -291,12 +291,9 @@ impl GameLogic {
             return Ok(());
         };
         helicopter.hit_ground = Some(self.frame);
-        // Enhanced: the wreck lands on whatever is beneath it, then skids.
-        let landed = self.apply_crash_landing_impact(id, effects)?;
-        if !self.spawn_identity_matches(id, birth.0, birth.1) {
+        if !self.land_crashing_aircraft(id, effects)? {
             return Ok(());
         }
-        self.begin_crash_skid(id, &landed);
         let mut pieces = Vec::new();
         let intact = self.run_authored_death_fx_and_ocl_births(
             id,
@@ -311,7 +308,10 @@ impl GameLogic {
         if !intact {
             return Ok(());
         }
-        self.set_owned_passenger_held(id, true, effects);
+        // HELD bypasses the entire physics step, including wall sweeps.
+        if self.objects[&id].crash_skid.is_none() {
+            self.set_owned_passenger_held(id, true, effects);
+        }
         if !self.spawn_identity_matches(id, birth.0, birth.1) {
             return Ok(());
         }

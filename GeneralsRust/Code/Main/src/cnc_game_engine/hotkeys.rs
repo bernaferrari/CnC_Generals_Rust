@@ -36,6 +36,22 @@ enum ControlGroupAction {
     Select,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProductionCancel {
+    Head,
+    All,
+}
+
+/// Shift queues orders. Holding it during Delete must leave the selection
+/// and its queues intact, including while Ctrl is also down.
+fn delete_shortcut(ctrl: bool, shift: bool) -> Option<ProductionCancel> {
+    match (ctrl, shift) {
+        (_, true) => None,
+        (true, false) => Some(ProductionCancel::All),
+        (false, false) => Some(ProductionCancel::Head),
+    }
+}
+
 fn control_group_action(modern: bool, ctrl: bool, shift: bool, alt: bool) -> ControlGroupAction {
     match (ctrl, shift, alt) {
         (true, true, false) if modern => ControlGroupAction::Reinforce,
@@ -124,11 +140,7 @@ impl CnCGameEngine {
         let frame = self.last_presentation_frame.as_ref()?;
         let live = frame.filter_live_squad_ids(stored, false);
         let last = *live.last()?;
-        frame
-            .objects
-            .iter()
-            .find(|object| object.id == last)
-            .map(|object| object.position)
+        frame.objects.by_id(last).map(|object| object.position)
     }
 
     fn focus_modern_group(&mut self, live: &[ObjectId]) {
@@ -152,25 +164,11 @@ impl CnCGameEngine {
 
     /// C++ `TheInGameUI->getFirstSelectedDrawable()` + `KINDOF_STRUCTURE`.
     fn first_selected_is_structure(&self) -> bool {
-        let Some(first) = self
-            .ui_selected_ids(self.current_player_id)
-            .into_iter()
-            .next()
-        else {
-            return false;
-        };
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return false;
-        };
-        frame.objects.iter().any(|object| {
-            object.id == first
-                && (object.is_structure
-                    || crate::presentation_frame::PresentationFrame::object_has_kind(
-                        object,
-                        crate::game_logic::KindOf::Structure,
-                    )
-                    || object.object_type
-                        == crate::presentation_frame::PresentationObjectType::Building)
+        self.last_presentation_frame.as_deref().is_some_and(|frame| {
+            super::selection::selection_starts_with_structure(
+                frame,
+                &self.ui_selected_ids(self.current_player_id),
+            )
         })
     }
 
@@ -586,47 +584,25 @@ impl CnCGameEngine {
             }
             Key::Named(NamedKey::Delete) => {
                 let shift = self.keys_pressed.contains(&Key::Named(NamedKey::Shift));
-                if ctrl_down && !shift {
-                    // Cancel entire production queue (Ctrl+Delete).
-                    if self.cancel_all_selected_production() {
-                        return Ok(());
-                    }
-                }
-                if shift {
-                    // Debug residual: Shift+Delete destroys the live selection.
-                    // A cleared presentation freeze must not delete leftover
-                    // engine ids.
-                    let selected = self.ui_selected_ids(self.current_player_id);
-                    if selected.is_empty() {
-                        return Ok(());
-                    }
-                    for id in selected {
-                        self.host_destroy_object(id);
-                    }
-                    self.host_set_selection(self.current_player_id, Vec::new());
-                } else if self.cancel_selected_production_queue_head() {
-                    // Producer selection: Delete cancels queue head residual.
-                } else {
-                    // Retail CommandMap DELETE_BEACON KEY_DEL.
-                    // C++ CommandXlat.cpp:3082-3090 routes MSG_META_REMOVE_BEACON
-                    // only in non-replay multiplayer games.
-                    if !command_map_binds_host("DELETE_BEACON")
-                        && self.host_command_xlat_multiplayer_meta()
-                    {
-                        self.issue_named_command_from_ui("Command_RemoveBeacon");
-                    }
+                let cancelled = match delete_shortcut(ctrl_down, shift) {
+                    None => return Ok(()),
+                    Some(ProductionCancel::Head) => self.cancel_selected_production_queue_head(),
+                    Some(ProductionCancel::All) => self.cancel_all_selected_production(),
+                };
+                // CommandXlat.cpp:3082-3090, DELETE_BEACON fallback.
+                if !cancelled
+                    && !command_map_binds_host("DELETE_BEACON")
+                    && self.host_command_xlat_multiplayer_meta()
+                {
+                    self.issue_named_command_from_ui("Command_RemoveBeacon");
                 }
             }
             Key::Named(NamedKey::Tab)
                 if ctrl_down && self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) =>
             {
                 // Cycle control groups (Ctrl+Shift+Tab).
-                let delta = if self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) {
-                    -1
-                } else {
-                    1
-                };
-                self.cycle_control_group_selection(delta);
+                let backwards = self.keys_pressed.contains(&Key::Named(NamedKey::Alt));
+                self.cycle_control_group_selection(backwards);
             }
             Key::Named(NamedKey::Tab) if !ctrl_down => {
                 // Retail CommandMap DIPLOMACY KEY_TAB.
@@ -1831,7 +1807,7 @@ impl CnCGameEngine {
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
         };
-        let Some(obj) = frame.objects.iter().find(|o| o.id == first) else {
+        let Some(obj) = frame.objects.by_id(first) else {
             return;
         };
         let pos = glam::Vec3::new(obj.position.x, obj.position.y, obj.position.z);
@@ -2153,6 +2129,16 @@ mod tests {
         disabled_input_command_map_is_system, fallback_gameplay_key, os_key_to_command_map_vk,
     };
     use winit::keyboard::{Key, KeyCode, PhysicalKey};
+
+    #[test]
+    fn delete_shortcut_only_cancels_production_outside_queue_mode() {
+        use super::{ProductionCancel, delete_shortcut};
+        assert_eq!(delete_shortcut(false, false), Some(ProductionCancel::Head));
+        assert_eq!(delete_shortcut(true, false), Some(ProductionCancel::All));
+        for ctrl in [false, true] {
+            assert_eq!(delete_shortcut(ctrl, true), None);
+        }
+    }
 
     #[test]
     fn modern_group_center_keeps_the_squad_in_view_when_a_scout_splits_off() {

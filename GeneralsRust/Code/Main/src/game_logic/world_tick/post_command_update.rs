@@ -492,6 +492,9 @@ impl GameLogic {
     }
 
     pub(in crate::game_logic) const GUN_CONTACT: u64 = 1 << 49;
+    pub(in crate::game_logic) const FIRE_CLOCK: u64 = 1 << 50;
+    pub(in crate::game_logic) const STUN_OR_LANDING: u64 = 1 << 51;
+    pub(in crate::game_logic) const DEBRIS: u64 = 1 << 52;
     pub(in crate::game_logic) const AIR_OBSTACLE: u64 = 1 << 47;
     pub(in crate::game_logic) const AIRCRAFT_WAKE: u64 = 1 << 48;
     pub(in crate::game_logic) const STATE_PARTICLES: u64 = 1 << 46;
@@ -508,6 +511,12 @@ impl GameLogic {
         }
         if obj.is_kind_of(crate::game_logic::KindOf::Aircraft) {
             mask |= Self::AIRCRAFT_WAKE;
+        }
+        if obj.shock.stun_frames > 0 || obj.landing_bounce.audio_pending > 0 {
+            mask |= Self::STUN_OR_LANDING;
+        }
+        if obj.debris_draw.is_some() {
+            mask |= Self::DEBRIS;
         }
         if super::super::contact_geometry::TrafficShape::has_gun(obj) {
             mask |= Self::GUN_CONTACT;
@@ -620,8 +629,13 @@ impl GameLogic {
             | u8::from(obj.payload.leaflet_transport_target.is_some())
             | u8::from(obj.payload.paradrop_transport_target.is_some());
         if rare_opt != 0 {
-            if !obj.status.destroyed && obj.fire_spread.is_some() {
+            if let Some(fire) = obj.fire_spread.as_ref().filter(|_| !obj.status.destroyed) {
+                // Keep the broad gate: an initially cold tree can be ignited
+                // after the mask snapshot but before this tick's fire pass.
                 mask |= 1 << 9;
+                if fire.is_aflame() || (fire.spread_enabled && fire.next_spread_frame != u32::MAX) {
+                    mask |= Self::FIRE_CLOCK;
+                }
             }
             if obj.base_regenerate.is_some() {
                 mask |= 1 << 10;

@@ -78,12 +78,17 @@ fn audio_update_consumes_registered_view_resolver() {
     assert!(register_audio_view_resolver(resolver.clone()));
 
     let mut manager = AudioManager::new();
+    // Measure the listener adjustment as it reaches the 3D mixer.
+    manager.set_3d_volume_adjustment(1.0);
+    let full_gain = manager.miles_volume_sliders().sound_3d_volume;
+    assert!(full_gain > 0.);
     manager.update();
 
     let listener = manager.get_listener_position();
     assert_eq!(listener.x, 12.0);
     assert_eq!(listener.y, 34.0);
     assert_eq!(listener.z, 216.0);
-    assert!((manager.get_zoom_volume() - 0.911_111_1).abs() < 1.0e-5);
+    let zoom_gain = manager.miles_volume_sliders().sound_3d_volume / full_gain;
+    assert!((zoom_gain - 0.911_111_1).abs() < 1.0e-5);
     assert_eq!(resolver.call_count(), 4);
 }

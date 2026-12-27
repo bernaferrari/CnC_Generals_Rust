@@ -2,6 +2,7 @@
 //! is unchanged; this payload retains state that original Xfer did not promise.
 use super::Instant;
 use super::camera_height::CameraHeightContinuation;
+use super::modern_orders::continuation::SavedPlans;
 use super::mouse::LookAtContinuation;
 use super::native_display::{NativeDisplayContinuation, NativeDisplayState};
 use super::{CnCGameEngine, ScriptCameraShaker};
@@ -27,6 +28,8 @@ struct NativeCameraExtras {
     shake_policy: crate::presentation_frame::camera::shake_rules::CameraShakePolicy,
     follow_snap_immediate: bool,
     constraints: crate::presentation_frame::camera::constraints::CameraConstraints,
+    #[serde(default)]
+    planned_orders: SavedPlans,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -489,6 +492,7 @@ impl CnCGameEngine {
                 shake_policy: camera.shake_policy,
                 follow_snap_immediate: camera.camera_follow_snap_immediate,
                 constraints: camera.constraints,
+                planned_orders: SavedPlans::capture(&self.planned_orders),
             },
         );
         continuation.validate()?;
@@ -510,6 +514,7 @@ impl CnCGameEngine {
         self.game_logic.session_view.camera.clip_policy = continuation.1.clip_policy;
         self.game_logic.session_view.camera.settings = continuation.1.camera_settings;
         self.game_logic.session_view.camera.constraints = continuation.1.constraints;
+        self.planned_orders = continuation.1.planned_orders.restore(&self.game_logic);
         self.game_logic
             .session_view
             .camera

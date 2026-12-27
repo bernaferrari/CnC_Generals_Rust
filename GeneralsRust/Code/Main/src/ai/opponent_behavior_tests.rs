@@ -252,6 +252,51 @@ fn some_of_the_men_at_home_go_for_a_crate_and_are_free_again_after_it() {
 }
 
 #[test]
+fn the_drop_party_gets_one_order_and_keeps_its_assignment() {
+    let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
+    // The home guard is already near its rally point. Only the party needs an order.
+    ai.base_center = Vec3::new(60., 0., 60.);
+    ai.base_radius = 120.;
+    assert_eq!(sent(&mut world, &mut ai), 4);
+    assert_eq!(ai.activity_count, 1, "an idle muster must not trigger a second attack-move");
+    let party: Vec<_> = world.host_objects().registered_values()
+        .filter(|o| ai.general.party.has(o.id)).map(|o| o.id).collect();
+    for &id in &party {
+        let o = world.host_object(id).unwrap();
+        assert_eq!(o.ai_state(), AIState::AttackMoving);
+        assert!(o.waiting_for_path || !o.movement.path.is_empty());
+        assert!(!ai.general.scouts(id));
+    }
+    world.host_object_mut(party[0]).unwrap().status.destroyed = true;
+    assert_eq!(sent(&mut world, &mut ai), 3);
+    assert!(!ai.general.party.has(party[0]));
+    assert!(party[1..].iter().all(|&id| ai.general.party.has(id) && !ai.general.scouts(id)));
+}
+
+#[test]
+fn the_drop_party_needs_ground_units_that_can_take_orders() {
+    let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
+    let mut fighters: Vec<_> = world.host_objects().registered_values()
+        .filter(|o| o.is_kind_of(KindOf::Infantry)).map(|o| o.id).collect();
+    fighters.sort_unstable();
+    // The nearest three look like the fastest choice, but cannot walk there.
+    world.host_object_mut(fighters[5]).unwrap().status.disabled_emp = true;
+    world.host_object_mut(fighters[4]).unwrap().status.parachuting = true;
+    world.host_object_mut(fighters[3]).unwrap().forbid_player_commands = true;
+    assert_eq!(sent(&mut world, &mut ai), 2);
+    assert!(ai.general.party.has(fighters[2]) && ai.general.party.has(fighters[1]));
+    assert!(fighters[3..].iter().all(|&id| !ai.general.party.has(id) && !ai.general.scouts(id)));
+}
+
+#[test]
+fn a_large_army_sends_the_ten_earliest_arrivals_including_late_recruits() {
+    let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
+    let close = riflemen(&mut world, AI, 10, Vec3::new(146., 0., 210.));
+    assert_eq!(sent(&mut world, &mut ai), 10);
+    assert!(close.iter().all(|&id| ai.general.party.has(id)));
+}
+
+#[test]
 fn an_easy_opponent_leaves_the_crate_to_the_player() {
     let (mut world, mut ai) = crate_nearby(AIDifficulty::Easy);
     assert_eq!(sent(&mut world, &mut ai), 0);

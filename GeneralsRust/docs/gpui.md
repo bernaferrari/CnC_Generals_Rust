@@ -1,6 +1,6 @@
 # Comparing GPUI and WND on desktop
 
-From `GeneralsRust`, build the debug binary with your retail assets configured. The default features include networking.
+From `GeneralsRust`, build the desktop binary with your retail assets configured. The default feature set includes the game client. This command also enables GPUI and networking.
 
 ```sh
 cargo +1.100.0 build --locked -p generals_main --bin generals --features gpui-menu,network
@@ -49,6 +49,8 @@ In **Options → Controls → Control style**, choose **Modern** or **Legacy** a
 | Keep the hand tool active | Shift + Space toggles left-drag panning in Modern controls. Escape exits. A custom shortcut takes priority. |
 | Rotate the camera | Alt + middle drag |
 | Back or forward through camera jumps | Alt + Left or Alt + Right |
+| Mute or unmute music while keeping unit sounds | M when no custom binding takes priority |
+| Cancel the first production order or the entire queue | Delete or Control + Delete. Holding Shift leaves both the units and the queue intact. |
 | Cancel a queued unit | Right-click its production icon. Hold Shift to cancel up to five. |
 | Pan horizontally | Shift + wheel |
 | Zoom at the pointer | Pinch, mouse wheel, or Command/Control + scroll |
@@ -60,6 +62,7 @@ In **Options → Controls → Control style**, choose **Modern** or **Legacy** a
 | Toggle follow on the first selected friendly unit | Command + 4 |
 | Cycle builders or units | Control + Up/Down for builders, Control + Left/Right for units |
 | Cycle damaged units or buildings | Control + Alt + Up/Down for units, Control + Alt + Left/Right for buildings |
+| Cycle through groups with selectable units | Control + Shift + Tab. Add Alt to go backwards. |
 | Assign a group | Control + number |
 | Add selected units to a group | Control + Shift + number |
 | Add a group to the current selection | Shift + number |
@@ -71,6 +74,8 @@ With Modern selected, **Options → Shortcuts** uses group 1 as an example. The 
 Group jumps preserve zoom and favor the main squad when a scout splits off. Command + 3 takes you back. Holding the right button still counts as a click. Once a pan starts, releasing the button issues no order, even if the pointer returns to its starting point. Manual panning releases camera follow. Tapping Space keeps its original game action. Control + 0 still assigns a control group. Fullscreen edge scrolling is opt-in under Gameplay.
 
 Give a moving ground unit another move order to redirect it. When the new destination is ahead, the unit keeps rolling along its current route while the pathfinder checks the turn. A reversal can still require braking. Hold **Shift** to add a waypoint instead. **Stop** cancels the move, including pending redirects.
+
+In a native skirmish or campaign save, queued Shift orders keep their order and the original points you clicked. On load, a group can continue without a member it lost. Targets hidden by fog keep their last clicked marker. A factory still waiting for its builder keeps the production jobs from the matching build plan.
 
 ### HUD and settings
 

@@ -408,6 +408,8 @@ pub struct AudioManager {
     audio_force_played: Vec<AudioEventRts>,
 
     // Volume controls
+    /// Listener preference, independent of script fades and playback pauses.
+    muted_music_instances: Vec<Weak<()>>,
     music_volume: Real,
     sound_volume: Real,
     sound_3d_volume: Real,

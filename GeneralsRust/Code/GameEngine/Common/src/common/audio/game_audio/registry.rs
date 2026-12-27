@@ -157,6 +157,7 @@ impl AudioManager {
             adjusted_volumes: Vec::new(),
             audio_force_played: Vec::new(),
 
+            muted_music_instances: Vec::new(),
             music_volume: 0.0,
             sound_volume: 0.0,
             sound_3d_volume: 0.0,

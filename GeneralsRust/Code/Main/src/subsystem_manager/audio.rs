@@ -377,7 +377,7 @@ fn battle_mix_weights_audible_nearby_repeats_without_double_falloff() {
 pub struct AudioManagerSubsystem {
     battle_mix: BattleMix,
     audio_manager: Option<crate::assets::audio::AudioManager>,
-    _music_on: bool,
+    music_allowed: bool,
     _sounds_on: bool,
     _speech_on: bool,
     pub(super) queued_events: Vec<crate::game_logic::audio_dispatch_impl::AdmittedAudioRequest>,
@@ -411,7 +411,7 @@ impl AudioManagerSubsystem {
     pub fn new() -> Self {
         Self {
             audio_manager: None,
-            _music_on: true,
+            music_allowed: true,
             _sounds_on: true,
             _speech_on: true,
             queued_events: Vec::new(),
@@ -435,6 +435,33 @@ impl AudioManagerSubsystem {
         );
         self.common_audio_device = Some(device);
     }
+
+    pub(crate) fn toggle_music(&mut self) {
+        self.update_music_mute(|muted| !muted);
+    }
+
+    /// Startup flags take precedence over both native and queued controls.
+    /// Change only this listener's gain, leaving scripted pause ownership intact.
+    fn update_music_mute(&mut self, update: impl FnOnce(bool) -> bool) {
+        if !self.music_allowed {
+            return;
+        }
+        if let Some(device) = &self.common_audio_device {
+            let mut device = lock_or_recover(device);
+            if !device.is_on(generals_game_domain::audio::AudioAffect::Music) {
+                return;
+            }
+            let muted = update(device.music_muted_for_instance(&self.audio_instance));
+            device.set_music_muted_for_instance(&self.audio_instance, muted);
+        } else if let Some(assets) = &mut self.audio_manager {
+            if update(!assets.is_music_playing()) {
+                assets.pause_audio(crate::assets::AudioAffect::Music);
+            } else {
+                assets.resume_audio(crate::assets::AudioAffect::Music);
+            }
+        }
+    }
+
     /// Clone one event's immutable metadata from the receiving device. The
     /// mutex guard ends here, before any locality or shroud callback runs.
     pub(crate) fn receiving_audio_event_info(
@@ -688,18 +715,8 @@ impl AudioManagerSubsystem {
                 continue;
             }
             match event.event_type.as_str() {
-                "MusicDisable" => {
-                    self._music_on = false;
-                    if let Some(audio_manager) = &mut self.audio_manager {
-                        audio_manager.pause_audio(crate::assets::AudioAffect::Music);
-                    }
-                }
-                "MusicEnable" => {
-                    self._music_on = true;
-                    if let Some(audio_manager) = &mut self.audio_manager {
-                        audio_manager.resume_audio(crate::assets::AudioAffect::Music);
-                    }
-                }
+                "MusicDisable" => self.update_music_mute(|_| true),
+                "MusicEnable" => self.update_music_mute(|_| false),
                 "WeaponFireLoopStop" | "AfterburnerStop" => {
                     if let Some(id) = event.object_id {
                         self.stop_leftover_looping_audio(Some(id.0), event.event_type.as_str());
@@ -847,7 +864,7 @@ impl AudioManagerSubsystem {
         sounds_3d_on: bool,
         speech_on: bool,
     ) {
-        self._music_on = audio_on && music_on;
+        self.music_allowed = audio_on && music_on;
         self._sounds_on = audio_on && sounds_on;
         self._speech_on = audio_on && speech_on;
 
@@ -856,7 +873,7 @@ impl AudioManagerSubsystem {
         };
 
         // C++ parity: apply per-affect startup channel toggles after init.
-        audio_manager.set_on(self._music_on, crate::assets::AudioAffect::Music);
+        audio_manager.set_on(self.music_allowed, crate::assets::AudioAffect::Music);
         audio_manager.set_on(audio_on && sounds_on, crate::assets::AudioAffect::Sound);
         audio_manager.set_on(
             audio_on && sounds_3d_on,
