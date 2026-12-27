@@ -1,44 +1,107 @@
-//! One-lane gaps. Where a wall, a bridgehead or two houses leave room for a
-//! single hull, friends coming from both sides take turns: whoever is in the
-//! gap has it, then the side that is nearer. The others wait beside the way
-//! out, not in front of it, so that those coming through have somewhere to go.
+//! Traffic at one-lane gaps under the enhanced movement rules.
 //!
-//! The gaps are found afresh every tick from where everybody is going. Only
-//! whose turn it is at each is remembered, so that nobody loses it halfway.
+//! Only the geometry and current direction of each gap survive a tick.
+//! Approaches, queue spacing and waiting bays come from the same crowd
+//! snapshot used by steering. Distances below are world units in XZ.
 use super::super::*;
 use super::crowd::{Body, Crowd};
 use crate::game_logic::elbow_room::Gap;
-use generals_sim::pathfinding::SURFACE_GROUND;
+use generals_sim::pathfinding::{PathfindLayerEnum, SURFACE_GROUND};
 use glam::{Vec2, Vec3Swizzles};
 
-/// How far ahead along his way a driver looks for a gap.
+const GROUND: u8 = PathfindLayerEnum::Ground as u8;
 const SIGHT: f32 = 200.;
-// Queue only a bounded number of live choke points per world. Other
-// passages retain normal local steering until a ticket expires.
 const MAX_QUEUES: usize = 48;
+const PARALLEL_SEARCH_THRESHOLD: usize = 48;
+const GAP_MEMORY_TICKS: u32 = 15;
 const STEP: f32 = 8.;
-/// Hold walkers outside the space needed to turn an exiting column.
-/// Use the same approach length for guidance when their turn begins.
 const FOOT_APPROACH: f32 = 65.;
 
-/// Those who will come through a gap: who, which way, and how far still.
-type Coming = Vec<(ObjectId, f32, f32)>;
+/// Direction is +1 along the gap axis and -1 against it. A stored flow
+/// of zero means that the passage has not been assigned yet.
+#[derive(Clone, Copy)]
+struct Approach {
+    id: ObjectId,
+    direction: f32,
+    distance: f32,
+}
+
+impl Approach {
+    fn nearest_first(&self, other: &Self) -> std::cmp::Ordering {
+        self.distance
+            .total_cmp(&other.distance)
+            .then(self.id.cmp(&other.id))
+    }
+}
+
+struct Passage {
+    gap: Gap,
+    arrivals: Vec<Approach>,
+}
+
+struct QueuedHull<'a> {
+    body: &'a Body,
+    distance_to_entry: f32,
+    half_length: f32,
+}
+
+struct Discovery {
+    gap: Gap,
+    route_distance: f32,
+    heading: Vec2,
+}
+
+struct Crossing {
+    passage: usize,
+    approach: Approach,
+}
+
+/// New passages are only appended. A known crossing stays valid while
+/// earlier drivers report discoveries, so its path only needs one scan.
+enum RouteCheck {
+    Known(Crossing),
+    Probe(Vec<Vec2>),
+}
+
+struct DriverLook<'a> {
+    body: &'a Body,
+    route: RouteCheck,
+}
+
+#[derive(Debug, PartialEq)]
+enum Guidance {
+    Wait(Vec2),
+    Steer(Vec2),
+}
 
 impl Gap {
     pub(super) fn within_approach(&self, at: Vec2) -> bool {
         self.at.distance_squared(at) < SIGHT * SIGHT
     }
 
-    fn along(&self, p: Vec2) -> f32 { (p - self.at).dot(self.axis) }
-    fn aside(&self, p: Vec2) -> f32 { (p - self.at).dot(self.axis.perp()) }
-    /// `out` before it as seen by those going its `side` way, `off` its middle.
-    fn before(&self, side: f32, out: f32, off: f32) -> Vec2 { self.at - self.axis * side * out + self.axis.perp() * off }
+    fn along(&self, p: Vec2) -> f32 {
+        (p - self.at).dot(self.axis)
+    }
+
+    fn aside(&self, p: Vec2) -> f32 {
+        (p - self.at).dot(self.axis.perp())
+    }
+
+    /// Positive longitudinal distance is before the passage center.
+    /// Lateral offset always uses the stored axis, even for reverse traffic.
+    fn before(&self, side: f32, out: f32, off: f32) -> Vec2 {
+        self.at - self.axis * side * out + self.axis.perp() * off
+    }
 
     // Distance to the mouth increases again after entry. Inside the passage,
     // keep signed progress so the leader never appears behind its follower.
     fn queue_distance(&self, position: Vec2, remaining: f32) -> f32 {
         let outside = -self.flow * self.along(position) - self.half;
-        if outside > 0. && remaining > 0. { remaining } else { outside }
+        if outside > 0. && remaining > 0. {
+            remaining
+        } else {
+            outside
+        }
     }
 
     /// A stationary queue needs a full hull of clearance. A rolling queue
@@ -58,26 +121,35 @@ impl Gap {
     }
 }
 
-/// Corners of a driver's way.
-type Look = Vec<Vec2>;
-
 fn open_to_hulls(grid: &PathfindingGrid, p: Vec2) -> bool {
     let cell = grid.world_to_grid(Vec3::new(p.x, 0., p.y));
     grid.is_valid_pos(cell) && grid.cell_passable_for(cell, SURFACE_GROUND, false)
 }
 
-/// The narrowest way across `p` if there is no room for two of `need`.
-fn narrows(grid: &PathfindingGrid, p: Vec2, dir: Vec2, need: f32) -> Option<(Vec2, f32, f32)> {
+#[derive(Debug, PartialEq)]
+struct Opening {
+    across: Vec2,
+    width: f32,
+    center_offset: f32,
+}
+
+/// Find the narrowest cross-section below the width required for passing.
+fn narrows(grid: &PathfindingGrid, p: Vec2, dir: Vec2, need: f32) -> Option<Opening> {
     const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
     const SAMPLE: f32 = 4.;
     let cell_at = |p: Vec2| grid.world_to_grid(Vec3::new(p.x, 0., p.y));
-    let open = |cell| grid.is_valid_pos(cell) && grid.cell_passable_for(cell, SURFACE_GROUND, false);
+    let open =
+        |cell| grid.is_valid_pos(cell) && grid.cell_passable_for(cell, SURFACE_GROUND, false);
     let center = cell_at(p);
-    if !(need > SAMPLE) || !open(center) { return None; }
+    if !(need > SAMPLE) || !open(center) {
+        return None;
+    }
     let mut best = None;
     let mut limit = need;
     'axis: for across in [Vec2::X, Vec2::Y, Vec2::new(D, D), Vec2::new(D, -D)] {
-        if !(across.dot(dir).abs() < 0.8) { continue; }
+        if !(across.dot(dir).abs() < 0.8) {
+            continue;
+        }
         let mut reach = [0., 0.];
         for (i, side) in [1.0_f32, -1.].into_iter().enumerate() {
             let mut previous = center;
@@ -88,280 +160,562 @@ fn narrows(grid: &PathfindingGrid, p: Vec2, dir: Vec2, need: f32) -> Option<(Vec
                 // cell boundaries. Consecutive samples often share one cell.
                 let cell = cell_at(p + ray * k as f32 * SAMPLE);
                 if cell != previous {
-                    if !open(cell) { break; }
+                    if !open(cell) {
+                        break;
+                    }
                     previous = cell;
                 }
                 let distance = k as f32 * SAMPLE;
                 // Width only grows. A tie belongs to the earlier axis.
-                if other + distance + SAMPLE >= limit { continue 'axis; }
+                if other + distance + SAMPLE >= limit {
+                    continue 'axis;
+                }
                 reach[i] = distance;
             }
         }
         let [a, b] = reach;
         limit = a + b + SAMPLE;
-        best = Some((across, limit, (a - b) / 2.));
-        if limit == SAMPLE { break; }
+        best = Some(Opening {
+            across,
+            width: limit,
+            center_offset: (a - b) / 2.,
+        });
+        if limit == SAMPLE {
+            break;
+        }
     }
     best
 }
 
-/// The first gap on his way, how far it is, and which way he goes through.
-fn door_ahead(grid: &PathfindingGrid, route: &[Vec2], me: &Body, now: u32) -> Option<(Gap, f32, Vec2)> {
+impl Opening {
+    fn measure_gap(&self, grid: &PathfindingGrid, sample: Vec2, need: f32, now: u32) -> Gap {
+        let mid = sample + self.across * self.center_offset;
+        let axis = self.across.perp();
+        let run = |side: f32| {
+            (1..=20)
+                .take_while(|&k| {
+                    let point = mid + axis * side * k as f32 * STEP;
+                    narrows(grid, point, axis, need).is_some()
+                })
+                .count() as f32
+                * STEP
+        };
+        let forward = run(1.);
+        let back = run(-1.);
+        Gap {
+            at: mid + axis * (forward - back) / 2.,
+            axis,
+            half: (forward + back) / 2. + STEP / 2.,
+            width: self.width,
+            flow: 0.,
+            seen: now,
+        }
+    }
+}
+
+/// Follow the route to its first narrow cross-section.
+fn door_ahead(grid: &PathfindingGrid, route: &[Vec2], me: &Body, now: u32) -> Option<Discovery> {
     let need = 4. * me.radius + 4.;
-    let mut gone = 0.;
+    let mut traveled = 0.;
     for pair in route.windows(2) {
-        let (from, leg) = (pair[0], pair[1] - pair[0]);
-        let long = leg.length();
-        if let Some(dir) = leg.try_normalize() {
-            let mut s = 0.;
-            while s <= long && gone + s <= SIGHT {
-                if let Some((across, width, off)) = narrows(grid, from + dir * s, dir, need) {
-                    let mid = from + dir * s + across * off;
-                    let axis = across.perp();
-                    let run = |side: f32| (1..=20).take_while(|&k| narrows(grid, mid + axis * side * k as f32 * STEP, axis, need).is_some()).count() as f32 * STEP;
-                    let (a, b) = (run(1.), run(-1.));
-                    let door = Gap { at: mid + axis * (a - b) / 2., axis, half: (a + b) / 2. + STEP / 2., width, flow: 0., seen: now };
-                    return Some((door, gone + s, dir));
+        let leg = pair[1] - pair[0];
+        let length = leg.length();
+        if let Some(heading) = leg.try_normalize() {
+            let mut step = 0.;
+            while step <= length && traveled + step <= SIGHT {
+                let sample = pair[0] + heading * step;
+                if let Some(opening) = narrows(grid, sample, heading, need) {
+                    return Some(Discovery {
+                        gap: opening.measure_gap(grid, sample, need, now),
+                        route_distance: traveled + step,
+                        heading,
+                    });
                 }
-                s += STEP;
+                step += STEP;
             }
         }
-        gone += long;
+        traveled += length;
     }
     None
 }
 
-impl GameLogic {
-    fn open_to_hulls(&self, p: Vec2) -> bool { open_to_hulls(&self.pathfinding_system.grid, p) }
+fn clear_run(grid: &PathfindingGrid, body: &Body, to: Vec2) -> bool {
+    let Some(way) = (to - body.at).try_normalize() else {
+        return true;
+    };
+    grid.steering_contact(
+        Vec3::new(body.at.x, 0., body.at.y),
+        Vec3::new(to.x, 0., to.y),
+        way,
+        Vec2::new(body.disc_offset + body.radius, body.radius),
+        false,
+    )
+    .is_none()
+}
 
-    fn clear_run(&self, b: &Body, to: Vec2) -> bool {
-        let Some(way) = (to - b.at).try_normalize() else { return true };
-        self.pathfinding_system.grid.steering_contact(Vec3::new(b.at.x, 0., b.at.y), Vec3::new(to.x, 0., to.y), way,
-            Vec2::new(b.half + b.radius, b.radius), false).is_none()
+fn upcoming_points(unit: &Object) -> impl Iterator<Item = Vec2> + '_ {
+    let movement = &unit.movement;
+    let mut cursor = movement.path_cursor;
+    let mut next = movement
+        .current_path_position()
+        .or(movement.target_position);
+    std::iter::from_fn(move || {
+        let point = next?.xz();
+        cursor.advance(&movement.path);
+        next = cursor
+            .current()
+            .and_then(|i| movement.path.node(i))
+            .map(|n| n.position);
+        Some(point)
+    })
+}
+
+fn route_ahead(unit: &Object, start: Vec2) -> Vec<Vec2> {
+    let mut route = vec![start];
+    let mut distance = 0.;
+    for point in upcoming_points(unit) {
+        distance += route[route.len() - 1].distance(point);
+        route.push(point);
+        if distance > SIGHT {
+            break;
+        }
+    }
+    route
+}
+
+/// Prefer the nearer shoulder. Centered units split deterministically.
+fn shoulder_side(id: ObjectId, offset: f32) -> f32 {
+    if offset.abs() > 1. {
+        offset.signum()
+    } else if id.0 % 2 == 0 {
+        1.
+    } else {
+        -1.
+    }
+}
+
+impl Gap {
+    fn direction(&self, heading: Vec2) -> f32 {
+        if heading.dot(self.axis) >= 0. {
+            1.
+        } else {
+            -1.
+        }
     }
 
-    fn narrows(&self, p: Vec2, dir: Vec2, need: f32) -> Option<(Vec2, f32, f32)> { narrows(&self.pathfinding_system.grid, p, dir, need) }
-
-    /// Off his line, his way still leads through a gap others know of.
-    fn crosses(o: &Object, me: &Body, gap: &Gap) -> Option<f32> {
-        let mut from = me.at;
-        let mut ahead = o.movement.path_cursor;
-        let mut next = o.movement.current_path_position().or(o.movement.target_position);
-        for _ in 0..3 {
-            let to = next?.xz();
-            let (a, b) = (gap.along(from), gap.along(to));
-            if a * b < 0. && gap.aside(from + (to - from) * (a / (a - b))).abs() < gap.width / 2. + 30. { return Some(b.signum()); }
+    /// The first three legs may cross a known passage even if the driver
+    /// has temporarily steered off the original route.
+    fn crossing_direction(&self, unit: &Object, mut from: Vec2) -> Option<f32> {
+        for to in upcoming_points(unit).take(3) {
+            let (a, b) = (self.along(from), self.along(to));
+            if a * b < 0.
+                && self.aside(from + (to - from) * (a / (a - b))).abs() < self.width / 2. + 30.
+            {
+                return Some(b.signum());
+            }
             from = to;
-            ahead.advance(&o.movement.path);
-            next = ahead.current().and_then(|i| o.movement.path.node(i)).map(|n| n.position);
         }
         None
     }
 
-    /// The corners of his way as far as he looks, himself first.
-    fn route_ahead(&self, o: &Object, at: Vec2) -> Look {
-        let mut route = vec![at];
-        let mut gone = 0.;
-        let mut ahead = o.movement.path_cursor;
-        let mut next = o.movement.current_path_position().or(o.movement.target_position);
-        while let Some(to) = next.map(|n| n.xz()) {
-            gone += route[route.len() - 1].distance(to);
-            route.push(to);
-            if gone > SIGHT { break; }
-            ahead.advance(&o.movement.path);
-            next = ahead.current().and_then(|i| o.movement.path.node(i)).map(|n| n.position);
-        }
-        route
+    fn occupant(&self, body: &Body, heading: Vec2) -> Option<Approach> {
+        let distance = self.along(body.at).abs() - self.half - body.disc_offset - body.radius;
+        (distance < 0. && self.aside(body.at).abs() < self.width / 2. + body.radius).then(|| {
+            Approach {
+                id: body.id,
+                direction: self.direction(heading),
+                distance,
+            }
+        })
     }
 
-    /// Who waits this tick, and where.
-    pub(super) fn mind_doorways(&mut self, crowd: &mut Crowd) {
-        let now = self.frame;
-        // Those known already come first, and with them whose turn it is.
-        let mut doors: Vec<(Gap, Coming)> = std::mem::take(&mut self.fieldcraft.room.gaps).into_iter()
-            .filter(|g| now.wrapping_sub(g.seen) <= 15 && self.narrows(g.at, g.axis, g.width + 8.).is_some())
-            .take(MAX_QUEUES).map(|g| (g, Vec::new())).collect();
-        let ground = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
-        let bound = |b: &Body| {
-            if b.man || !b.moving || b.layer != ground || b.owner.is_none() { return None; }
-            let o = self.objects.get(&b.id)?;
-            // Collectors pass each other anyhow, see `Object::works_beside`.
-            // Mass ranks follow their own clearance-tested waypoints.
-            // A single-file ticket queue across an entire field would
-            // funnel every column through the same entrance.
-            if o.on_supply_run || self.fieldcraft.room.marching(o) { return None; }
-            let m = &o.movement;
-            (m.current_path_position().or(m.target_position)?.xz() - b.at).try_normalize()
-        };
-        let ways: Vec<Option<Vec2>> = crowd.bodies.iter().map(bound).collect();
-        // Looking ahead only reads the ground, so all drivers look at once.
-        // Settling who goes first is done in order below.
-        let looks: Vec<Option<Look>> = {
-            let look = |(i, me): (usize, &Body)| {
-                let way = ways[i]?;
-                // Alone there is nothing to settle: it takes somebody to queue
-                // with, or somebody coming the other way.
-                let met = crowd.rank_near(me, 2. * SIGHT).any(|p| p.id != me.id && p.owner == me.owner && !p.man && p.moving
-                    && crowd.places.get(&p.id).and_then(|&k| ways[k as usize])
-                        .is_some_and(|theirs| theirs.dot(way) < -0.3 || p.at.distance_squared(me.at) < 80. * 80.));
-                if !met { return None; }
-                let unit = self.objects.get(&me.id)?;
-                // A known approach is still resolved in driver order below.
-                // No need to sample the same strip of ground for each vehicle.
-                if doors.iter().any(|(gap, _)| gap.within_approach(me.at)
-                    && Self::crosses(unit, me, gap).is_some()) {
-                    return Some(Vec::new());
+    fn vehicle_lead(&self, grid: &PathfindingGrid, hull: &QueuedHull<'_>) -> Option<Vec2> {
+        let body = hull.body;
+        let outside = -self.flow * self.along(body.at);
+        if outside <= self.half + hull.half_length {
+            // A cell center beside the wall can turn a hull into the jamb.
+            let exit = self.before(self.flow, -self.half - hull.half_length, 0.);
+            return clear_run(grid, body, exit).then_some(exit);
+        }
+        if outside < 120.
+            && self.aside(body.at).abs() > (self.width / 2. - body.radius - 3.).max(1.5)
+        {
+            let lead = self.entry_lead(self.flow, outside, hull.half_length);
+            return (lead.distance(body.at) > 6.).then_some(lead);
+        }
+        None
+    }
+
+    fn waiting_bay(&self, grid: &PathfindingGrid, body: &Body, direction: f32) -> Option<Vec2> {
+        let outside = -direction * self.along(body.at);
+        if outside < self.half {
+            return None;
+        }
+        let offset = self.aside(body.at);
+        let length = body.disc_offset + body.radius;
+        let nearest = self.half + 3.5 * length;
+        let preferred = shoulder_side(body.id, offset);
+        let edge = self.axis.perp() * (body.radius + 1.);
+        // Try both wide shoulders before falling back to a narrow bay.
+        // Only the wide shoulder has room to roll forward while turning.
+        let shoulders = [
+            (length + body.radius + 6., length),
+            (2. * body.radius + 2., 0.),
+        ];
+        for (lane, advance) in shoulders {
+            for side in [preferred, -preferred] {
+                let lateral = if offset * side >= lane {
+                    offset
+                } else {
+                    side * lane
+                };
+                let distance = (outside - 3. * (lateral - offset).abs() - advance)
+                    .clamp(nearest, nearest + 60.);
+                let bay = self.before(direction, distance, lateral);
+                if open_to_hulls(grid, bay)
+                    && open_to_hulls(grid, bay + edge)
+                    && open_to_hulls(grid, bay - edge)
+                    && clear_run(grid, body, bay)
+                {
+                    return Some(bay);
                 }
-                Some(self.route_ahead(unit, me.at))
-            };
-            crowd.bodies.iter().enumerate().map(look).collect()
-        };
-        let grid = &self.pathfinding_system.grid;
-        let now_seen = self.frame;
-        let ahead = |(me, route): (&Body, &Option<Look>)| route.as_ref().and_then(|r| door_ahead(grid, r, me, now_seen));
-        let found: Vec<Option<(Gap, f32, Vec2)>> = if looks.iter().flatten().count() >= 48 {
-            use rayon::prelude::*;
-            crowd.bodies.par_iter().zip(&looks).map(ahead).collect()
+            }
+        }
+        Some(if outside > nearest {
+            self.before(direction, nearest, offset)
         } else {
-            crowd.bodies.iter().zip(&looks).map(ahead).collect()
+            body.at
+        })
+    }
+
+    fn foot_guidance(
+        &self,
+        grid: &PathfindingGrid,
+        unit: &Object,
+        body: &Body,
+    ) -> Option<Guidance> {
+        let distance_sq = self.at.distance_squared(body.at);
+        if distance_sq > 125. * 125. {
+            return None;
+        }
+        let direction = self.crossing_direction(unit, body.at)?;
+        let outside = -direction * self.along(body.at);
+        let offset = self.aside(body.at);
+        // Hold walkers clear of an oncoming column. Anyone already in
+        // the opening should clear it instead of turning around.
+        if self.flow * direction < 0. && outside > self.half + 8. {
+            let side = shoulder_side(body.id, offset);
+            let bay = self.before(
+                direction,
+                self.half + FOOT_APPROACH,
+                side * offset.abs().max(40.),
+            );
+            if open_to_hulls(grid, bay) && clear_run(grid, body, bay) {
+                return Some(Guidance::Wait(bay));
+            }
+        }
+        if distance_sq > FOOT_APPROACH * FOOT_APPROACH {
+            return None;
+        }
+        let half_lane = (self.width * 0.5 - body.radius - 2.).max(0.);
+        let lateral = offset.clamp(-half_lane, half_lane);
+        let target = if outside > self.half && offset.abs() > half_lane {
+            self.before(direction, self.half + body.radius, lateral)
+        } else {
+            self.before(direction, -self.half - body.radius, lateral)
         };
-        for (i, me) in crowd.bodies.iter().enumerate() {
-            if looks[i].is_none() { continue; }
-            let Some(o) = self.objects.get(&me.id) else { continue };
-            if let Some((k, side)) = doors.iter().enumerate().filter(|(_, d)| d.0.within_approach(me.at))
-                .find_map(|(k, d)| Self::crosses(o, me, &d.0).map(|side| (k, side)))
+        let from = unit.get_position();
+        (body.at.distance_squared(target) > 1.
+            && grid
+                .solid_contact(from, Vec3::new(target.x, from.y, target.y), false)
+                .is_none())
+        .then_some(Guidance::Steer(target))
+    }
+}
+
+impl Passage {
+    fn new(gap: Gap) -> Self {
+        Self {
+            gap,
+            arrivals: Vec::new(),
+        }
+    }
+
+    fn known_crossing(doors: &[Self], unit: &Object, body: &Body) -> Option<Crossing> {
+        doors.iter().enumerate().find_map(|(passage, door)| {
+            let gap = &door.gap;
+            if !gap.within_approach(body.at) {
+                return None;
+            }
+            let direction = gap.crossing_direction(unit, body.at)?;
+            let distance = body.at.distance(gap.before(direction, gap.half, 0.));
+            Some(Crossing {
+                passage,
+                approach: Approach {
+                    id: body.id,
+                    direction,
+                    distance,
+                },
+            })
+        })
+    }
+
+    fn register(
+        doors: &mut Vec<Self>,
+        unit: &Object,
+        driver: DriverLook<'_>,
+        found: Option<Discovery>,
+    ) {
+        let body = driver.body;
+        // An earlier driver may already have reported this passage.
+        let crossing = match driver.route {
+            RouteCheck::Known(known) => Some(known),
+            RouteCheck::Probe(_) => Self::known_crossing(doors, unit, body),
+        };
+        if let Some(crossing) = crossing {
+            doors[crossing.passage].arrivals.push(crossing.approach);
+            return;
+        }
+        let Some(found) = found else { return };
+        let index = doors
+            .iter()
+            .position(|d| {
+                d.gap.at.distance(found.gap.at) < 30. && d.gap.axis.dot(found.gap.axis).abs() > 0.7
+            })
+            .unwrap_or(doors.len());
+        if index == doors.len() {
+            if index == MAX_QUEUES {
+                return;
+            }
+            doors.push(Self::new(found.gap));
+        }
+        let passage = &mut doors[index];
+        passage.arrivals.push(Approach {
+            id: body.id,
+            direction: passage.gap.direction(found.heading),
+            distance: found.route_distance,
+        });
+    }
+
+    /// A hull already inside takes priority. Prefer the existing flow
+    /// among occupants, then the deepest hull and finally the lowest ID.
+    fn select_flow(&self, occupants: impl Iterator<Item = Approach>) -> Option<f32> {
+        let flow = self.gap.flow;
+        if let Some(first) = occupants.min_by(|a, b| {
+            (a.direction != flow)
+                .cmp(&(b.direction != flow))
+                .then_with(|| a.nearest_first(b))
+        }) {
+            return Some(first.direction);
+        }
+        if self
+            .arrivals
+            .iter()
+            .any(|a| a.direction == flow && a.distance < 70.)
+        {
+            return Some(flow);
+        }
+        self.arrivals
+            .iter()
+            .min_by(|a, b| a.nearest_first(b))
+            .map(|a| a.direction)
+    }
+
+    fn guide_vehicles(
+        &mut self,
+        grid: &PathfindingGrid,
+        crowd: &mut Crowd,
+        headings: &[Option<Vec2>],
+        now: u32,
+    ) {
+        let occupants = crowd
+            .near(self.gap.at, self.gap.half + 60.)
+            .filter_map(|body| {
+                let heading = headings[*crowd.places.get(&body.id)? as usize]?;
+                self.gap.occupant(body, heading)
+            });
+        let Some(flow) = self.select_flow(occupants) else {
+            return;
+        };
+        self.gap.flow = flow;
+        self.gap.seen = now;
+        let gap = &self.gap;
+        let mut file: Vec<_> = self
+            .arrivals
+            .iter()
+            .filter(|a| a.direction == flow)
+            .filter_map(|a| {
+                let body = &crowd.bodies[*crowd.places.get(&a.id)? as usize];
+                Some(QueuedHull {
+                    body,
+                    distance_to_entry: gap.queue_distance(body.at, a.distance),
+                    half_length: body.disc_offset + body.radius,
+                })
+            })
+            .collect();
+        file.sort_unstable_by(|a, b| {
+            a.distance_to_entry
+                .total_cmp(&b.distance_to_entry)
+                .then(a.body.id.cmp(&b.body.id))
+        });
+
+        for hull in &file {
+            if let Some(lead) = gap.vehicle_lead(grid, hull) {
+                crowd.leads.insert(hull.body.id, lead);
+            }
+        }
+        for pair in file.windows(2) {
+            let (leader, follower) = (&pair[0], &pair[1]);
+            if follower.distance_to_entry > 0. {
+                let room = gap.following_room(
+                    follower.distance_to_entry - leader.distance_to_entry,
+                    leader.half_length + follower.half_length,
+                    leader.body.velocity,
+                );
+                crowd.queue.insert(follower.body.id, room);
+            }
+        }
+        for arrival in self.arrivals.iter().filter(|a| a.direction != flow) {
+            let Some(&slot) = crowd.places.get(&arrival.id) else {
+                continue;
+            };
+            if let Some(bay) =
+                gap.waiting_bay(grid, &crowd.bodies[slot as usize], arrival.direction)
             {
-                let gap = &doors[k].0;
-                let left = me.at.distance(gap.before(side, gap.half, 0.));
-                doors[k].1.push((me.id, side, left));
+                crowd.bays.insert(arrival.id, bay);
+            }
+        }
+    }
+}
+
+impl GameLogic {
+    fn doorway_heading(&self, body: &Body) -> Option<Vec2> {
+        if body.is_walker || !body.moving || body.layer != GROUND || body.owner.is_none() {
+            return None;
+        }
+        let unit = self.objects.get(&body.id)?;
+        // Supply traffic passes at docks and mass ranks own their lanes.
+        if unit.on_supply_run || self.fieldcraft.room.marching(unit) {
+            return None;
+        }
+        let next = unit
+            .movement
+            .current_path_position()
+            .or(unit.movement.target_position)?;
+        (next.xz() - body.at).try_normalize()
+    }
+
+    fn discover_passages(
+        &self,
+        crowd: &Crowd,
+        headings: &[Option<Vec2>],
+        doors: &mut Vec<Passage>,
+    ) {
+        let drivers: Vec<_> = crowd
+            .bodies
+            .iter()
+            .zip(headings)
+            .filter_map(|(body, heading)| {
+                let way = (*heading)?;
+                let met = crowd.rank_near(body, 2. * SIGHT).any(|peer| {
+                    peer.id != body.id
+                        && peer.owner == body.owner
+                        && !peer.is_walker
+                        && peer.moving
+                        && crowd
+                            .places
+                            .get(&peer.id)
+                            .and_then(|&k| headings[k as usize])
+                            .is_some_and(|theirs| {
+                                theirs.dot(way) < -0.3
+                                    || peer.at.distance_squared(body.at) < 80. * 80.
+                            })
+                });
+                if !met {
+                    return None;
+                }
+                let unit = self.objects.get(&body.id)?;
+                let route = match Passage::known_crossing(doors, unit, body) {
+                    Some(crossing) => RouteCheck::Known(crossing),
+                    None => RouteCheck::Probe(route_ahead(unit, body.at)),
+                };
+                Some(DriverLook { body, route })
+            })
+            .collect();
+        // Only terrain probes run in parallel. Commit discoveries in
+        // survey order so worker scheduling cannot change right of way.
+        let grid = &self.pathfinding_system.grid;
+        let now = self.frame;
+        let scan = |driver: &DriverLook<'_>| match &driver.route {
+            RouteCheck::Known(_) => None,
+            RouteCheck::Probe(route) => door_ahead(grid, route, driver.body, now),
+        };
+        let found: Vec<_> = if drivers.len() >= PARALLEL_SEARCH_THRESHOLD {
+            use rayon::prelude::*;
+            drivers.par_iter().map(scan).collect()
+        } else {
+            drivers.iter().map(scan).collect()
+        };
+        for (driver, discovery) in drivers.into_iter().zip(found) {
+            if let Some(unit) = self.objects.get(&driver.body.id) {
+                Passage::register(doors, unit, driver, discovery);
+            }
+        }
+    }
+
+    fn guide_walkers_at_passages(&self, crowd: &mut Crowd, doors: &[Passage]) {
+        if doors.is_empty() {
+            return;
+        }
+        let grid = &self.pathfinding_system.grid;
+        for body in &crowd.bodies {
+            if !body.is_walker || !body.moving || body.layer != GROUND {
                 continue;
             }
-            let Some((gap, left, dir)) = found[i].clone() else { continue };
-            let k = doors.iter().position(|d| d.0.at.distance(gap.at) < 30. && d.0.axis.dot(gap.axis).abs() > 0.7)
-                .unwrap_or(doors.len());
-            if k == doors.len() {
-                if k == MAX_QUEUES { continue; }
-                doors.push((gap, Vec::new()));
+            let Some(unit) = self.objects.get(&body.id) else {
+                continue;
+            };
+            if unit.movement_yield.is_moving_away() || self.fieldcraft.room.marching(unit) {
+                continue;
             }
-            let side = if dir.dot(doors[k].0.axis) >= 0. { 1. } else { -1. };
-            doors[k].1.push((me.id, side, left));
-        }
-        for (gap, coming) in &mut doors {
-            // In it, or with one end still in it.
-            let inside = crowd.near(gap.at, gap.half + 60.).filter_map(|b| {
-                let way = ways[*crowd.places.get(&b.id)? as usize]?;
-                let s = gap.along(b.at).abs() - gap.half - b.half - b.radius;
-                (s < 0. && gap.aside(b.at).abs() < gap.width / 2. + b.radius)
-                    .then_some((s, b.id, if way.dot(gap.axis) >= 0. { 1. } else { -1. }))
-            }).min_by(|a, b| (a.2 != gap.flow).cmp(&(b.2 != gap.flow)).then(a.0.total_cmp(&b.0)).then(a.1.cmp(&b.1)));
-            // As long as one of them is at the mouth it stays their turn.
-            let still = Some(gap.flow).filter(|f| coming.iter().any(|c| c.1 == *f && c.2 < 70.));
-            let nearest = coming.iter().min_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
-            let Some(flow) = inside.map(|i| i.2).or(still).or(nearest.map(|n| n.1)) else { continue };
-            (gap.flow, gap.seen) = (flow, now);
-            let gap = &*gap;
-            // One behind the other into the mouth, nearest first.
-            let mut file: Vec<(f32, ObjectId, f32)> = coming.iter().filter(|c| c.1 == flow).filter_map(|&(id, _, left)| {
-                let b = &crowd.bodies[*crowd.places.get(&id)? as usize];
-                Some((gap.queue_distance(b.at, left), id, b.half + b.radius))
-            }).collect();
-            file.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            // Those who had stepped off the road line up with it first.
-            for &(_, id, long) in &file {
-                let b = &crowd.bodies[crowd.places[&id] as usize];
-                let (out, over) = (-flow * gap.along(b.at), gap.aside(b.at));
-                if out <= gap.half + long {
-                    // A cell-centre waypoint beside the wall can turn a hull
-                    // into the jamb. Steer through the centre to the far lip.
-                    let exit = gap.before(flow, -gap.half - long, 0.);
-                    if self.clear_run(b, exit) {
-                        crowd.leads.insert(id, exit);
-                    }
-                } else if out < 120. && over.abs() > (gap.width / 2. - b.radius - 3.).max(1.5) {
-                    let lead = gap.entry_lead(flow, out, long);
-                    if lead.distance(b.at) > 6. { crowd.leads.insert(id, lead); }
+            match doors
+                .iter()
+                .find_map(|door| door.gap.foot_guidance(grid, unit, body))
+            {
+                Some(Guidance::Wait(at)) => {
+                    crowd.bays.insert(body.id, at);
                 }
-            }
-            for pair in file.windows(2) {
-                let (front, back) = (pair[0], pair[1]);
-                if back.0 > 0. {
-                    let leader = &crowd.bodies[crowd.places[&front.1] as usize];
-                    let room = gap.following_room(back.0 - front.0, front.2 + back.2, leader.going);
-                    crowd.queue.insert(back.1, room);
+                Some(Guidance::Steer(at)) => {
+                    crowd.leads.insert(body.id, at);
                 }
-            }
-            for &(id, side, _) in coming.iter() {
-                if side == flow { continue; }
-                let Some(b) = crowd.places.get(&id).map(|&k| crowd.bodies[k as usize]) else { continue };
-                let long = b.half + b.radius;
-                // Seen from the gap, on his side of it.
-                let (out, over) = (-side * gap.along(b.at), gap.aside(b.at));
-                if out < gap.half { continue; }
-                let near = gap.half + 3.5 * long;
-                let hand = if over.abs() > 1. { over.signum() } else if id.0 % 2 == 0 { 1. } else { -1. };
-                let place = |s: f32, off: f32| gap.before(side, s, off);
-                // Wide of the way out if the ground allows, else just beside it.
-                let shoulders = [(long + b.radius + 6., long), (2. * b.radius + 2., 0.)];
-                let at = shoulders.into_iter()
-                    .flat_map(|(lane, advance)| [(hand, lane, advance), (-hand, lane, advance)])
-                    .find_map(|(hand, lane, advance)| {
-                        let off = if over * hand >= lane { over } else { hand * lane };
-                        // A wide shoulder leaves room for the nose to swing
-                        // while the queue rolls up. In the narrow fallback
-                        // bay, finish the sidestep and hold clear of the wall.
-                        let s = (out - 3. * (off - over).abs() - advance).clamp(near, near + 60.);
-                        let edge = gap.axis.perp() * (b.radius + 1.);
-                        let at = place(s, off);
-                        (self.open_to_hulls(at) && self.open_to_hulls(at + edge) && self.open_to_hulls(at - edge) && self.clear_run(&b, at)).then_some(at)
-                    })
-                    .unwrap_or_else(|| if out > near { place(near, over) } else { b.at });
-                crowd.bays.insert(id, at);
+                None => {}
             }
         }
-        // A foot path can graze the corner of a blocked cell even when its
-        // centerline is valid. Aim through the usable width of the opening,
-        // without joining the long vehicle queue. Never shortcut a wall.
-        if !doors.is_empty() {
-            for b in &crowd.bodies {
-                if !b.man || !b.moving || b.layer != ground { continue; }
-                let Some(unit) = self.objects.get(&b.id) else { continue };
-                if unit.movement_yield.is_moving_away() || self.fieldcraft.room.marching(unit) { continue; }
-                for (gap, _) in &doors {
-                    if gap.at.distance_squared(b.at) > 125. * 125. { continue; }
-                    let Some(side) = Self::crosses(unit, b, gap) else { continue };
-                    // Hold foot traffic clear of the exit of an oncoming
-                    // column. Anyone already in the opening should clear it.
-                    let outside = -side * gap.along(b.at);
-                    if gap.flow * side < 0. && outside > gap.half + 8. {
-                        let over = gap.aside(b.at);
-                        let hand = if over.abs() > 1. { over.signum() }
-                            else if b.id.0 % 2 == 0 { 1. } else { -1. };
-                        // Keep the nearest shoulder, with space for a hull to
-                        // emerge and turn. Never steer into a blocked shoulder.
-                        let wait = gap.before(side, gap.half + FOOT_APPROACH, hand * over.abs().max(40.));
-                        if self.open_to_hulls(wait) && self.clear_run(b, wait) {
-                            crowd.bays.insert(b.id, wait);
-                            break;
-                        }
-                    }
-                    if gap.at.distance_squared(b.at) > FOOT_APPROACH * FOOT_APPROACH { continue; }
-                    let half_lane = (gap.width * 0.5 - b.radius - 2.).max(0.);
-                    let offset = gap.aside(b.at).clamp(-half_lane, half_lane);
-                    let to = if outside > gap.half && gap.aside(b.at).abs() > half_lane {
-                        gap.before(side, gap.half + b.radius, offset)
-                    } else {
-                        gap.before(side, -gap.half - b.radius, offset)
-                    };
-                    if b.at.distance_squared(to) > 1. && grid.solid_contact(
-                        unit.get_position(), Vec3::new(to.x, unit.get_position().y, to.y), false,
-                    ).is_none() {
-                        crowd.leads.insert(b.id, to);
-                        break;
-                    }
-                }
-            }
+    }
+
+    pub(super) fn mind_doorways(&mut self, crowd: &mut Crowd) {
+        let now = self.frame;
+        let grid = &self.pathfinding_system.grid;
+        let mut doors: Vec<_> = std::mem::take(&mut self.fieldcraft.room.gaps)
+            .into_iter()
+            .filter(|gap| {
+                now.wrapping_sub(gap.seen) <= GAP_MEMORY_TICKS
+                    && narrows(grid, gap.at, gap.axis, gap.width + 8.).is_some()
+            })
+            .take(MAX_QUEUES)
+            .map(Passage::new)
+            .collect();
+        let headings: Vec<_> = crowd
+            .bodies
+            .iter()
+            .map(|body| self.doorway_heading(body))
+            .collect();
+        self.discover_passages(crowd, &headings, &mut doors);
+        for passage in &mut doors {
+            passage.guide_vehicles(grid, crowd, &headings, now);
         }
-        self.fieldcraft.room.gaps = doors.into_iter().map(|d| d.0).collect();
+        self.guide_walkers_at_passages(crowd, &doors);
+        self.fieldcraft.room.gaps = doors.into_iter().map(|door| door.gap).collect();
     }
 }
 
@@ -370,20 +724,114 @@ mod tests {
     use super::*;
 
     #[test]
+    fn parallel_probes_preserve_known_and_new_queues_in_survey_order() {
+        use generals_sim::pathfinding::PathfindCellType;
+
+        let mut world = GameLogic::new();
+        let grid = &mut world.pathfinding_system.grid;
+        *grid = PathfindingGrid::new(600., 600., 10.);
+        for x in [195., 205.] {
+            for z in [85., 115., 235., 265.] {
+                let cell = grid.world_to_grid(Vec3::new(x, 0., z));
+                grid.set_cell_type(cell, PathfindCellType::Impassable);
+            }
+        }
+        let mut template = ThingTemplate::new("DoorwayTank");
+        template.add_kind_of(KindOf::Vehicle).set_health(100.);
+        // Interleave a remembered crossing, an excluded supply truck and
+        // three independent probes of the same new opening.
+        let last = PARALLEL_SEARCH_THRESHOLD as u32 + 1;
+        for id in 1..=last {
+            let (x, z) = match id {
+                1 => (150., 100.),
+                2 => (175., 100.),
+                3 => (150., 250.),
+                4 => (120., 100.),
+                5 => (120., 250.),
+                6 => (295., 100.),
+                7 => (295., 250.),
+                _ => (60. + (id % 7) as f32 * 16., 360. + (id / 7) as f32 * 16.),
+            };
+            let mut unit = Object::new(template.clone(), ObjectId(id), Team::Neutral);
+            unit.owner_player_id = Some(0);
+            unit.pathfind_layer = GROUND;
+            unit.on_supply_run = id == 2;
+            unit.set_position(Vec3::new(x, 0., z));
+            unit.set_physical_velocity(Vec3::X * if x < 200. { 8. } else { -8. });
+            unit.movement.target_position =
+                Some(unit.get_position() + unit.physical_velocity() * 20.);
+            world.objects.insert(unit.id, unit);
+        }
+        let run = |world: &mut GameLogic, full: bool| {
+            world.fieldcraft.room.gaps = vec![Gap {
+                at: Vec2::new(200., 100.),
+                axis: Vec2::X,
+                half: 10.,
+                width: 20.,
+                flow: 1.,
+                seen: world.frame,
+            }];
+            let mut crowd = Crowd::survey(world);
+            for body in &mut crowd.bodies {
+                body.radius = 5.;
+                body.disc_offset = 3.;
+                if body.id == ObjectId(last) {
+                    // Only this open-road driver changes eligibility.
+                    body.moving = full;
+                }
+            }
+            let eligible = crowd
+                .bodies
+                .iter()
+                .filter_map(|b| world.doorway_heading(b))
+                .count();
+            assert_eq!(eligible, PARALLEL_SEARCH_THRESHOLD - usize::from(!full));
+            world.mind_doorways(&mut crowd);
+            (
+                world.fieldcraft.room.gaps.clone(),
+                crowd.queue,
+                crowd.bays,
+                crowd.leads,
+            )
+        };
+        let serial = run(&mut world, false);
+        let parallel = run(&mut world, true);
+        assert_eq!(serial, parallel);
+        let (gaps, queue, bays, _) = parallel;
+        assert_eq!(gaps.len(), 2);
+        assert_eq!(gaps[0].axis, Vec2::X, "preserve the remembered passage");
+        assert_eq!(queue.len(), 2);
+        assert!(queue.contains_key(&ObjectId(4)) && queue.contains_key(&ObjectId(5)));
+        assert_eq!(bays.len(), 2);
+        assert!(bays.contains_key(&ObjectId(6)) && bays.contains_key(&ObjectId(7)));
+    }
+
+    #[test]
     fn doorway_probes_match_full_rays_across_widths_angles_and_cell_edges() {
         use crate::game_logic::pathfinding::GridPos;
         use generals_sim::pathfinding::PathfindCellType;
 
         // The original rule samples both full rays before selecting an axis.
-        fn full_rays(grid: &PathfindingGrid, p: Vec2, dir: Vec2, need: f32) -> Option<(Vec2, f32, f32)> {
+        fn full_rays(
+            grid: &PathfindingGrid,
+            p: Vec2,
+            dir: Vec2,
+            need: f32,
+        ) -> Option<(Vec2, f32, f32)> {
             const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
-            if !open_to_hulls(grid, p) { return None; }
-            [Vec2::X, Vec2::Y, Vec2::new(D, D), Vec2::new(D, -D)].into_iter()
+            if !open_to_hulls(grid, p) {
+                return None;
+            }
+            [Vec2::X, Vec2::Y, Vec2::new(D, D), Vec2::new(D, -D)]
+                .into_iter()
                 .filter(|across| across.dot(dir).abs() < 0.8)
                 .filter_map(|across| {
-                    let reach = |side: f32| (1..=(need / 4.) as i32)
-                        .take_while(|&k| open_to_hulls(grid, p + across * side * k as f32 * 4.))
-                        .count() as f32 * 4.;
+                    let reach = |side: f32| {
+                        (1..=(need / 4.) as i32)
+                            .take_while(|&k| open_to_hulls(grid, p + across * side * k as f32 * 4.))
+                            .count() as f32
+                            * 4.
+                    };
                     let (a, b) = (reach(1.), reach(-1.));
                     (a + b + 4. < need).then_some((across, a + b + 4., (a - b) / 2.))
                 })
@@ -401,12 +849,24 @@ mod tests {
                 for y in [0., 7.5, 10., 11., 12.5, 13.999, 15., 31.5] {
                     let p = Vec2::new(x, y) * size;
                     for dir in [
-                        Vec2::X, -Vec2::Y, Vec2::ONE.normalize(), Vec2::new(-1., 1.).normalize(),
-                        Vec2::new(0.8, 0.6), Vec2::new(0.6, -0.8), Vec2::new(-0.28, 0.96),
+                        Vec2::X,
+                        -Vec2::Y,
+                        Vec2::ONE.normalize(),
+                        Vec2::new(-1., 1.).normalize(),
+                        Vec2::new(0.8, 0.6),
+                        Vec2::new(0.6, -0.8),
+                        Vec2::new(-0.28, 0.96),
                     ] {
                         for need in [0., 4., 4.01, 8., 12., 15.99, 16., 16.01, 25., 40., 60., 96.] {
-                            assert_eq!(narrows(&grid, p, dir, need), full_rays(&grid, p, dir, need),
-                                "cell size {size}, p {p:?}, dir {dir:?}, need {need}");
+                            assert_eq!(
+                                narrows(&grid, p, dir, need).map(|o| (
+                                    o.across,
+                                    o.width,
+                                    o.center_offset
+                                )),
+                                full_rays(&grid, p, dir, need),
+                                "cell size {size}, p {p:?}, dir {dir:?}, need {need}"
+                            );
                         }
                     }
                 }
@@ -416,8 +876,14 @@ mod tests {
 
     #[test]
     fn queue_uses_only_bounded_forward_progress_of_its_leader() {
-        let mut gap = Gap { at: Vec2::ZERO, axis: Vec2::X, half: 10.,
-            width: 20., flow: 1., seen: 0 };
+        let mut gap = Gap {
+            at: Vec2::ZERO,
+            axis: Vec2::X,
+            half: 10.,
+            width: 20.,
+            flow: 1.,
+            seen: 0,
+        };
         for flow in [-1., 1.] {
             gap.flow = flow;
             let inside = gap.before(flow, 6., 1.);
@@ -434,8 +900,14 @@ mod tests {
 
     #[test]
     fn a_tank_centering_at_the_mouth_never_aims_back_at_the_queue() {
-        let gap = Gap { at: Vec2::new(1150., 1080.), axis: Vec2::X, half: 10.,
-            width: 20., flow: 1., seen: 0 };
+        let gap = Gap {
+            at: Vec2::new(1150., 1080.),
+            axis: Vec2::X,
+            half: 10.,
+            width: 20.,
+            flow: 1.,
+            seen: 0,
+        };
         for side in [-1., 1.] {
             let mut last = f32::NEG_INFINITY;
             for out in [100., 34., 21., 15., 10.5] {
@@ -448,5 +920,39 @@ mod tests {
                 last = progress;
             }
         }
+    }
+
+    #[test]
+    fn occupants_precede_waiters_and_a_nearby_column_keeps_its_turn() {
+        let gap = Gap {
+            at: Vec2::ZERO,
+            axis: Vec2::X,
+            half: 10.,
+            width: 20.,
+            flow: 1.,
+            seen: 0,
+        };
+        let mut passage = Passage::new(gap);
+        let driver = |id, direction, distance| Approach {
+            id: ObjectId(id),
+            direction,
+            distance,
+        };
+        assert_eq!(passage.select_flow(std::iter::empty()), None);
+        passage.arrivals = vec![driver(3, -1., 4.), driver(1, 1., 69.)];
+        assert_eq!(passage.select_flow(std::iter::empty()), Some(1.));
+        let inside = driver(7, -1., -8.);
+        assert_eq!(passage.select_flow([inside].into_iter()), Some(-1.));
+        assert_eq!(
+            passage.select_flow([inside, driver(8, 1., -1.)].into_iter()),
+            Some(1.)
+        );
+        passage.arrivals[1].distance = 70.;
+        assert_eq!(passage.select_flow(std::iter::empty()), Some(-1.));
+        passage.gap.flow = 0.;
+        passage.arrivals[1].distance = 4.;
+        assert_eq!(passage.select_flow(std::iter::empty()), Some(1.));
+        passage.arrivals.reverse();
+        assert_eq!(passage.select_flow(std::iter::empty()), Some(1.));
     }
 }

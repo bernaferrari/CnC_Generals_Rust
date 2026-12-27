@@ -135,7 +135,7 @@ impl Bins {
     }
 }
 
-fn cells(lo: Key, hi: Key) -> impl Iterator<Item = Key> {
+pub(super) fn cells(lo: Key, hi: Key) -> impl Iterator<Item = Key> {
     (lo.1..=hi.1).flat_map(move |z| (lo.0..=hi.0).map(move |x| (x, z)))
 }
 
@@ -145,16 +145,16 @@ fn actor(x: f32, z: f32) -> Body {
         id: super::ObjectId(1),
         at: Vec2::new(x, z) * CELL,
         axis: Vec2::X,
-        going: Vec2::ZERO,
+        velocity: Vec2::ZERO,
         speed: 0.,
         course: Vec2::X,
-        half: 0.,
+        disc_offset: 0.,
         radius: 2.,
         layer: 0,
         owner: None,
-        man: false,
+        is_walker: false,
         moving: true,
-        obliging: false,
+        may_yield: false,
     }
 }
 
@@ -186,7 +186,7 @@ fn forward_cells_preserve_every_candidate_and_the_rotating_window() {
         .collect();
     bodies.extend([actor(0., 0.); 100]);
     let mut me = actor(-0.002, 0.001);
-    me.half = 10.;
+    me.disc_offset = 10.;
     me.id = super::ObjectId(83);
     for sparse in [false, true] {
         if sparse {

@@ -1,8 +1,9 @@
 use game_engine::common::common_services::{CommonServices, install_common_services};
 use game_engine::common::ini::ini_locomotor::{LocomotorStore, LocomotorSurfaceTypeMask};
 use game_engine::common::system::DataChunkOutput;
-use generals_main::game_logic::{GameLogic, GameMode, Player, Team};
+use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Player, Team};
 use generals_main::save_load::SnapshotBuilder;
+use generals_sim::time::LOGIC_FRAME_TIMESTEP;
 
 fn base_catalog(speed: u32, pitch: u32) -> LocomotorStore {
     let mut catalog = LocomotorStore::new_owned();
@@ -46,6 +47,7 @@ fn world_with_catalog(map: &std::path::Path, catalog: LocomotorStore) -> GameLog
              Object OwnerBike\n KindOf = SELECTABLE VEHICLE\n Locomotor = SET_NORMAL CliffOwnerLoco GroundOwnerLoco\n Locomotor = SET_NORMAL_UPGRADED UpgradedOwnerLoco\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = RiderChangeContain RiderTag\n Slots = 1\n Rider1 = OwnerRider RIDER1 WEAPON_RIDER1 STATUS_RIDER1 BikeSet SET_NORMAL\n End\n Behavior = LocomotorSetUpgrade Bonus\n TriggeredBy = Upgrade_Veterancy_VETERAN\n End\nEnd\n\
              Object OwnerRider\n KindOf = SELECTABLE INFANTRY\n IsTrainable = Yes\n ExperienceRequired = 0 60 150 300\n TransportSlotCount = 1\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = AIUpdateInterface Brain\n End\nEnd\n\
              Object OwnerJet\n KindOf = SELECTABLE AIRCRAFT\n Locomotor = SET_NORMAL AirOwnerLoco\n Locomotor = SET_TAXIING TaxiOwnerLoco\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = JetAIUpdate JetBrain\n End\nEnd\n\
+             Object OwnerAirfield\n KindOf = STRUCTURE FS_AIRFIELD\n Body = ActiveBody BodyTag\n MaxHealth = 1000\n InitialHealth = 1000\n End\n Behavior = ParkingPlaceBehavior Parking\n NumRows = 1\n NumCols = 1\n HasRunways = No\n ParkInHangars = No\n End\nEnd\n\
              Object OwnerFastJet\n KindOf = SELECTABLE AIRCRAFT\n Locomotor = SET_NORMAL AirOwnerLoco\n Locomotor = SET_TAXIING TaxiOwnerLoco\n Locomotor = SET_SUPERSONIC AirOwnerLoco\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = JetAIUpdate JetBrain\n AttackLocomotorType = SET_SUPERSONIC\n AttackLocomotorPersistTime = 200\n End\nEnd\n\
              Object OwnerTargetProbe\n KindOf = SELECTABLE VEHICLE\n Locomotor = SET_NORMAL ThresholdOwnerLoco\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n\
              Object NoLocoActor\n KindOf = SELECTABLE VEHICLE\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = AIUpdateInterface Brain\n End\nEnd\n".into(),
@@ -79,10 +81,10 @@ fn ordinary_updates_stamp_locomotor_maintain_deadlines_from_each_world_frame() {
     // Give each receiver a different live frame before the ordinary locomotor
     // callback. The object IDs intentionally collide across the two worlds.
     for _ in 0..7 {
-        owner.update_with_dt(1.0 / 30.0);
+        owner.update_with_dt(LOGIC_FRAME_TIMESTEP);
     }
     for _ in 0..19 {
-        peer.update_with_dt(1.0 / 30.0);
+        peer.update_with_dt(LOGIC_FRAME_TIMESTEP);
     }
     let owner_id = owner
         .create_object_for_player("OwnerMover", 42, glam::Vec3::new(80.0, 0.0, 80.0))
@@ -107,8 +109,8 @@ fn ordinary_updates_stamp_locomotor_maintain_deadlines_from_each_world_frame() {
     let owner_frame = owner.get_frame();
     let peer_frame = peer.get_frame();
     assert_ne!(owner_frame, peer_frame);
-    assert_eq!(owner.update_with_dt(1.0 / 30.0).steps_run, 1);
-    assert_eq!(peer.update_with_dt(1.0 / 30.0).steps_run, 1);
+    assert_eq!(owner.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
+    assert_eq!(peer.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
 
     for (logic, id, frame) in [
         (&owner, owner_id, owner_frame),
@@ -141,10 +143,10 @@ fn accepted_path_and_ai_state_entry_stamp_the_receiving_frame() {
     let mut owner = world(&map_path, 20, 3);
     let mut peer = world(&map_path, 60, 7);
     for _ in 0..7 {
-        owner.update_with_dt(1.0 / 30.0);
+        owner.update_with_dt(LOGIC_FRAME_TIMESTEP);
     }
     for _ in 0..19 {
-        peer.update_with_dt(1.0 / 30.0);
+        peer.update_with_dt(LOGIC_FRAME_TIMESTEP);
     }
     let owner_id = owner
         .create_object_for_player("OwnerMover", 42, glam::Vec3::new(80.0, 0.0, 80.0))
@@ -214,7 +216,7 @@ fn no_selected_locomotor_keeps_source_physics_options_and_blocked_order() {
         logic.host_object(angle_id).unwrap().get_position(),
     ];
 
-    assert_eq!(logic.update_with_dt(1.0 / 30.0).steps_run, 1);
+    assert_eq!(logic.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
     // Movement registrations first wake at source frame 1; the first update
     // only advances frame 0. The second drives doLocomotor itself.
     assert_eq!(logic.host_object(id).unwrap().num_frames_blocked, 2);
@@ -224,7 +226,7 @@ fn no_selected_locomotor_keeps_source_physics_options_and_blocked_order() {
     for object_id in [id, angle_id] {
         logic.host_object_mut(object_id).unwrap().is_blocked = true;
     }
-    assert_eq!(logic.update_with_dt(1.0 / 30.0).steps_run, 1);
+    assert_eq!(logic.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
     for (object_id, position) in [(id, poses[0]), (angle_id, poses[1])] {
         let actor = logic.host_object(object_id).unwrap();
         assert_eq!(actor.physics_motion.extra_friction, 3.5);
@@ -235,6 +237,32 @@ fn no_selected_locomotor_keeps_source_physics_options_and_blocked_order() {
         assert_eq!(actor.get_position().x, position.x);
         assert_eq!(actor.get_position().z, position.z);
     }
+}
+
+// Player::addUpgrade marks research in progress. The world's research
+// timer drives completion and the resulting LocomotorSetUpgrade callbacks.
+fn queue_worker_shoes(world: &mut GameLogic) {
+    const SHOES: &str = "Upgrade_GLAWorkerShoes";
+    let player = world.get_player_mut(42).unwrap();
+    assert!(player.queued_upgrades.insert(SHOES.into()));
+    let team = player.team;
+    world.record_host_upgrade_queued(42, team, SHOES, None);
+    world
+        .host_upgrades_mut()
+        .set_resolved_research_frames(SHOES, 42, 1);
+}
+
+fn enter(world: &mut GameLogic, unit: ObjectId, target_id: ObjectId, command_id: u32) {
+    use generals_main::command_system::{CommandType, GameCommand, ModifierKeys};
+    world.queue_command(GameCommand {
+        command_type: CommandType::Enter { target_id },
+        player_id: 42,
+        command_id,
+        timestamp: std::time::UNIX_EPOCH,
+        selected_units: vec![unit],
+        modifier_keys: ModifierKeys::default(),
+    });
+    world.process_commands();
 }
 
 #[test]
@@ -359,13 +387,13 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
     assert_eq!(first_switcher, peer_switcher);
     assert!(first.move_object_to(first_switcher, glam::Vec3::new(100., 0., 50.)));
     assert!(peer.move_object_to(peer_switcher, glam::Vec3::new(100., 0., 50.)));
-    let first_tick = first.update_with_dt(1.0 / 30.0);
-    let peer_tick = peer.update_with_dt(1.0 / 30.0);
+    let first_tick = first.update_with_dt(LOGIC_FRAME_TIMESTEP);
+    let peer_tick = peer.update_with_dt(LOGIC_FRAME_TIMESTEP);
     assert_eq!((first_tick.steps_run, peer_tick.steps_run), (1, 1));
     // The source movement update first wakes at logic frame 1; the first
     // step above advances frame 0 to that wake boundary.
-    assert_eq!(first.update_with_dt(1.0 / 30.0).steps_run, 1);
-    assert_eq!(peer.update_with_dt(1.0 / 30.0).steps_run, 1);
+    assert_eq!(first.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
+    assert_eq!(peer.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
     for (world, id, expected) in [(&first, first_switcher, 30.0), (&peer, peer_switcher, 70.0)] {
         let object = world.host_object(id).unwrap();
         assert_eq!(
@@ -391,12 +419,14 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
     first
         .host_object_mut(first_switcher)
         .unwrap()
-        .movement_yield.move_away_frames = 1;
+        .movement_yield
+        .move_away_frames = 1;
     peer.host_object_mut(peer_switcher)
         .unwrap()
-        .movement_yield.move_away_frames = 1;
-    assert_eq!(first.update_with_dt(1.0 / 30.0).steps_run, 1);
-    assert_eq!(peer.update_with_dt(1.0 / 30.0).steps_run, 1);
+        .movement_yield
+        .move_away_frames = 1;
+    assert_eq!(first.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
+    assert_eq!(peer.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
     for (world, id, expected) in [(&first, first_switcher, 30.0), (&peer, peer_switcher, 70.0)] {
         let object = world.host_object(id).unwrap();
         assert!(!object.is_panicking);
@@ -429,12 +459,8 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
     assert_eq!(first_worker, peer_worker);
     assert!((first.host_object(first_worker).unwrap().movement.max_speed - 30.0).abs() < 0.001);
     assert!((peer.host_object(peer_worker).unwrap().movement.max_speed - 70.0).abs() < 0.001);
-    first
-        .get_player_mut(42)
-        .unwrap()
-        .queued_upgrades
-        .insert("Upgrade_GLAWorkerShoes".into());
-    assert_eq!(first.update_with_dt(1.0 / 30.0).steps_run, 1);
+    queue_worker_shoes(&mut first);
+    assert_eq!(first.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
     let upgraded = first.host_object(first_upgrade).unwrap();
     assert!(upgraded.locomotor_upgrade);
     assert_eq!(
@@ -445,11 +471,8 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
     assert!(!first.host_object(no_module).unwrap().locomotor_upgrade);
     assert!(!peer.host_object(peer_upgrade).unwrap().locomotor_upgrade);
     assert!((first.host_object(first_worker).unwrap().movement.max_speed - 50.0).abs() < 0.001);
-    peer.get_player_mut(42)
-        .unwrap()
-        .queued_upgrades
-        .insert("Upgrade_GLAWorkerShoes".into());
-    assert_eq!(peer.update_with_dt(1.0 / 30.0).steps_run, 1);
+    queue_worker_shoes(&mut peer);
+    assert_eq!(peer.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
     let upgraded = peer.host_object(peer_upgrade).unwrap();
     assert!(upgraded.locomotor_upgrade);
     assert_eq!(
@@ -514,6 +537,17 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
         .create_object_for_player("OwnerJet", 42, glam::Vec3::new(80., 0., 120.))
         .unwrap();
     assert_eq!(first_jet, peer_jet);
+    // JetAIUpdate::getProducerLocation enables flight for unreserved jets.
+    // Dock at the single stall so each world selects its own taxi locomotor.
+    for (world, jet) in [(&mut first, first_jet), (&mut peer, peer_jet)] {
+        let position = world.host_object(jet).unwrap().get_position();
+        let airfield = world
+            .create_object_for_player("OwnerAirfield", 42, position)
+            .unwrap();
+        enter(world, jet, airfield, 1);
+        assert_eq!(world.airfield_parking_occupied_or_queued(airfield), 1);
+        assert_eq!(world.host_object(jet).unwrap().contained_by, Some(airfield));
+    }
     let first_probe = first
         .create_object_for_player("OwnerTargetProbe", 42, glam::Vec3::new(0., 100., 0.))
         .unwrap();
@@ -528,10 +562,10 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
         unit.stamp_airborne_target_from_locomotor();
         assert!(!unit.status.airborne_target);
     }
-    assert_eq!(first.update_with_dt(1.0 / 30.0).steps_run, 1);
-    assert_eq!(peer.update_with_dt(1.0 / 30.0).steps_run, 1);
-    assert_eq!(first.update_with_dt(1.0 / 30.0).steps_run, 1);
-    assert_eq!(peer.update_with_dt(1.0 / 30.0).steps_run, 1);
+    assert_eq!(first.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
+    assert_eq!(peer.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
+    assert_eq!(first.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
+    assert_eq!(peer.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
     for (world, id, expected) in [(&first, first_jet, 24.0), (&peer, peer_jet, 64.0)] {
         let jet = world.host_object(id).unwrap();
         assert_eq!(jet.cur_locomotor_name.as_deref(), Some("TaxiOwnerLoco"));
@@ -558,7 +592,11 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
     for (world, id) in [(&first, first_bike), (&peer, peer_bike)] {
         let bike = world.host_object(id).unwrap();
         assert!(bike.supports_authored_rider_change_normal_enter());
-        let rider = bike.get_template().contain_module.rider_change_riders.iter()
+        let rider = bike
+            .get_template()
+            .contain_module
+            .rider_change_riders
+            .iter()
             .find(|row| row.template_name == "OwnerRider")
             .unwrap();
         assert_eq!(
@@ -584,19 +622,10 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
         (&mut first, first_bike, first_rider, 50.0),
         (&mut peer, peer_bike, peer_rider, 90.0),
     ] {
-        use generals_main::command_system::{CommandType, GameCommand, ModifierKeys};
         assert!(world.can_unit_enter_normal_target(rider, bike));
-        world.queue_command(GameCommand {
-            command_type: CommandType::Enter { target_id: bike },
-            player_id: 42,
-            command_id: 1,
-            timestamp: std::time::UNIX_EPOCH,
-            selected_units: vec![rider],
-            modifier_keys: ModifierKeys::default(),
-        });
-        world.process_commands();
+        enter(world, rider, bike, 2);
         for _ in 0..4 {
-            world.update_with_dt(1.0 / 30.0);
+            world.update_with_dt(LOGIC_FRAME_TIMESTEP);
         }
         assert_eq!(world.host_object(rider).unwrap().contained_by, Some(bike));
         let bike = world.host_object(bike).unwrap();
@@ -662,10 +691,10 @@ fn public_move_object_to_stamps_each_receiving_world_frame() {
     let mut owner = world(&map_path, 20, 3);
     let mut peer = world(&map_path, 60, 7);
     for _ in 0..7 {
-        owner.update_with_dt(1.0 / 30.0);
+        owner.update_with_dt(LOGIC_FRAME_TIMESTEP);
     }
     for _ in 0..19 {
-        peer.update_with_dt(1.0 / 30.0);
+        peer.update_with_dt(LOGIC_FRAME_TIMESTEP);
     }
     let owner_id = owner
         .create_object_for_player("OwnerMover", 42, glam::Vec3::new(80.0, 0.0, 80.0))
@@ -722,8 +751,8 @@ fn jet_attack_uses_authored_default_normal_in_each_world() {
         jet.jet_ai.allow_air_loco = true;
         jet.jet_ai.attack_loco_expire_frame = 100;
     }
-    assert_eq!(first.update_with_dt(1.0 / 30.0).steps_run, 1);
-    assert_eq!(peer.update_with_dt(1.0 / 30.0).steps_run, 1);
+    assert_eq!(first.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
+    assert_eq!(peer.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
     assert_eq!(
         first
             .host_object(one)

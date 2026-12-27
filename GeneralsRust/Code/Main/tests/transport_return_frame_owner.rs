@@ -1,7 +1,8 @@
 use game_engine::common::ini::ini_locomotor::LocomotorStore;
 use game_engine::common::system::DataChunkOutput;
-use generals_sim::object::ai::TransportReturnState;
 use generals_main::game_logic::{GameLogic, GameMode, Player, Team};
+use generals_sim::object::ai::TransportReturnState;
+use generals_sim::time::LOGIC_FRAME_TIMESTEP;
 
 fn map_file(root: &std::path::Path) -> std::path::PathBuf {
     let mut map = DataChunkOutput::new();
@@ -40,9 +41,10 @@ fn world(
         .unwrap();
     logic.start_new_game(GameMode::SinglePlayer).unwrap();
     assert!(logic.load_map(path.to_str().unwrap()));
+    logic.clear_all_players();
     logic.add_player(Player::new(1, Team::USA, "Owner", true));
     for _ in 0..frame_steps {
-        logic.update_with_dt(1.0 / 30.0);
+        logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     }
     let id = logic
         .create_object_for_player("ReturnOwnerCarrier", 1, glam::Vec3::new(100.0, 0.0, 100.0))
@@ -67,13 +69,13 @@ fn transport_return_path_admission_preserves_each_receiving_frame() {
         let current = logic.host_object(id).unwrap().get_position();
         let origin = current - glam::Vec3::new(100.0, 0.0, 0.0);
         assert!(logic.unit_command_set_pending_evacuate(id, true, true, true));
-        // Model the already-arrived parent state; the public unload operation
-        // then runs the actual receiving return continuation.
+        // Model the already-arrived parent. The movement tick transitions
+        // the carrier to its return leg, even when there are no passengers.
         let unit = logic.host_object_mut(id).unwrap();
         let mut movement = unit.transport_movement();
         movement.state = Some(TransportReturnState::MoveAndEvacuate { origin });
         unit.set_transport_movement(movement);
-        logic.evacuate_container_now(id, true).unwrap();
+        assert_eq!(logic.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
     }
 
     for (logic, id, frame) in [

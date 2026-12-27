@@ -1,0 +1,436 @@
+use super::recovery::way_left;
+use super::*;
+use crate::game_logic::{Team, ThingTemplate};
+use generals_sim::world_rules::MotionRules;
+
+#[test]
+fn mass_order_survives_a_save_and_reassigning_one_member_clears_only_its_rank() {
+    let mut room = ElbowRoom::default();
+    room.assign((1..2001).map(|i| (ObjectId(i), Vec2::new(i as f32, 0.))));
+    let bytes = generals_save::encode(&room).unwrap();
+    let mut restored: ElbowRoom = generals_save::decode(&bytes).unwrap();
+    assert_eq!(restored, room);
+    restored.assign([(ObjectId(55), Vec2::Y)].into_iter());
+    assert!(!restored.berths[&ObjectId(55)].mass);
+    assert!(restored.berths[&ObjectId(56)].mass);
+    assert!(restored.bound_for(ObjectId(55), Vec2::Y));
+}
+
+#[test]
+fn repeated_courtesy_steps_keep_the_assigned_origin_until_a_new_order() {
+    let mut room = ElbowRoom::default();
+    let id = ObjectId(11);
+    room.ask(id, Vec2::ZERO, 0);
+    assert_eq!(
+        room.yield_post(id, Vec2::X),
+        None,
+        "an unassigned bystander may clear the lane"
+    );
+    room.assign([(id, Vec2::ZERO)].into_iter());
+    room.ask(id, Vec2::X * 2., 1);
+    room.ask(id, Vec2::X * 15., 20);
+    assert_eq!(room.yield_post(id, Vec2::X * 20.), Some(Vec2::ZERO));
+    room.assign([(id, Vec2::X * 300.)].into_iter());
+    assert_eq!(room.yield_post(id, Vec2::X * 20.), None);
+    assert!(room.errand(id).is_none());
+}
+
+fn parked_tanks(xs: &[f32]) -> (GameLogic, Vec<ObjectId>) {
+    let mut logic = GameLogic::new();
+    logic.motion_rules = MotionRules::Enhanced;
+    logic.pathfinding_system.grid = crate::game_logic::PathfindingGrid::new(640., 640., 10.);
+    let mut tank = ThingTemplate::new("RoomTank");
+    tank.add_kind_of(KindOf::Vehicle)
+        .add_kind_of(KindOf::Selectable)
+        .set_health(400.);
+    logic.templates.insert("RoomTank".into(), tank);
+    let ids: Vec<_> = xs
+        .iter()
+        .map(|&x| {
+            logic
+                .create_object("RoomTank", Team::USA, Vec3::new(x, 0., 400.))
+                .unwrap()
+        })
+        .collect();
+    for id in &ids {
+        let tank = logic.objects.get_mut(id).unwrap();
+        tank.owner_player_id = Some(1);
+        tank.movement.max_speed = 30.;
+        let mut shape = *tank.geometry_info();
+        shape.major_radius = 12.;
+        tank.set_geometry_info_with_partition_owner(
+            shape.to_host_geometry(),
+            &mut logic.partition_manager,
+        );
+        let (id, at) = (id.0, tank.get_position());
+        logic.partition_manager.register_object_at(id, at.x, at.z);
+    }
+    (logic, ids)
+}
+
+#[test]
+fn parked_tanks_only_make_room_on_their_own_layer() {
+    use generals_sim::pathfinding::PathfindLayerEnum;
+    let (mut world, ids) = parked_tanks(&[400., 403.]);
+    world.set_owned_pathfinder_layer(ids[1], PathfindLayerEnum::Bridge1 as u8);
+    world.make_room();
+    assert!(world.fieldcraft.room.shuffles.is_empty());
+    for id in &ids {
+        assert_eq!(world.objects[id].ai_state(), AIState::Idle);
+        assert!(world.objects[id].requested_destination.is_none());
+    }
+
+    world.set_owned_pathfinder_layer(ids[1], PathfindLayerEnum::Ground as u8);
+    world.make_room();
+    assert!(
+        ids.iter()
+            .all(|id| world.fieldcraft.room.shuffles.contains_key(id))
+    );
+}
+
+#[test]
+fn crossing_berths_trade_only_within_a_shared_order() {
+    for same_order in [true, false] {
+        let (mut world, ids) = parked_tanks(&[396., 424.]);
+        let mut goals = [Vec3::new(445., 0., 400.), Vec3::new(375., 0., 400.)];
+        for (&id, goal) in ids.iter().zip(goals) {
+            world.set_ai_state_decision_aware_for_test(id, AIState::Moving);
+            world.host_object_mut(id).unwrap().requested_destination = Some(goal);
+        }
+        if same_order {
+            world.share_berths(&ids);
+            goals.swap(0, 1);
+        } else {
+            world.share_berths(&ids[..1]);
+            world.share_berths(&ids[1..]);
+        }
+        world.trade_places();
+        for (&id, expected) in ids.iter().zip(goals) {
+            assert!(world.fieldcraft.room.bound_for(id, expected.xz()));
+            let tank = &world.objects[&id];
+            assert_eq!(
+                tank.requested_destination.map(|p| p.xz()),
+                Some(expected.xz())
+            );
+            if same_order {
+                let endpoint = tank.movement.path.last().expect("trade installs a route");
+                // A grid-snapped endpoint may differ from the exact order.
+                let half_cell = world.pathfinding_system.grid.grid_size() * 0.5;
+                assert!((endpoint.xz() - expected.xz()).abs().max_element() <= half_cell);
+            } else {
+                assert!(
+                    tank.movement.path.is_empty(),
+                    "unrelated orders must not repath"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn crossing_berths_do_not_trade_across_a_bridge_or_after_capture() {
+    use generals_sim::pathfinding::PathfindLayerEnum;
+    for separate_layers in [true, false] {
+        let (mut world, ids) = parked_tanks(&[396., 424.]);
+        let goals = [Vec3::new(445., 0., 400.), Vec3::new(375., 0., 400.)];
+        for (&id, goal) in ids.iter().zip(goals) {
+            world.set_ai_state_decision_aware_for_test(id, AIState::Moving);
+            world.host_object_mut(id).unwrap().requested_destination = Some(goal);
+        }
+        world.share_berths(&ids);
+        if separate_layers {
+            world.set_owned_pathfinder_layer(ids[1], PathfindLayerEnum::Bridge1 as u8);
+        } else {
+            world.host_object_mut(ids[1]).unwrap().owner_player_id = Some(2);
+        }
+        world.trade_places();
+        for (&id, goal) in ids.iter().zip(goals) {
+            assert!(world.fieldcraft.room.bound_for(id, goal.xz()));
+            assert_eq!(world.objects[&id].requested_destination, Some(goal));
+        }
+    }
+}
+
+#[test]
+fn parking_pressure_reaches_nearby_hulls_but_not_a_distant_base() {
+    // Radius 12 gives an overlap threshold of 18.2 and a clearance
+    // distance of 24.2. The pair at 400 and 419 is content as it stands.
+    let (mut quiet, _) = parked_tanks(&[400., 419.]);
+    quiet.make_room();
+    assert!(quiet.fieldcraft.room.shuffles.is_empty());
+
+    // The vehicle at 139 is visited before its neighbor at 117 is
+    // pushed toward it by the vehicle at 100. It needs a second pass.
+    let (mut world, ids) = parked_tanks(&[400., 419., 139., 117., 100.]);
+    world.make_room();
+    for id in &ids[..2] {
+        assert!(!world.fieldcraft.room.shuffles.contains_key(id));
+        assert_eq!(world.objects[id].ai_state(), AIState::Idle);
+        assert!(world.objects[id].requested_destination.is_none());
+    }
+    assert!(
+        world.fieldcraft.room.shuffles.contains_key(&ids[2]),
+        "local clearance propagates"
+    );
+    assert!(
+        world.fieldcraft.room.shuffles.contains_key(&ids[4]),
+        "overlap starts a shuffle"
+    );
+}
+
+#[test]
+fn parked_tanks_that_overlap_move_apart_and_then_rest() {
+    let (mut logic, ids) = parked_tanks(&[400., 403., 406., 409.]);
+    logic.make_room();
+    let sent = ids
+        .iter()
+        .filter(|id| logic.objects.get(id).unwrap().ai_state() == AIState::Moving)
+        .count();
+    assert!(
+        sent >= 3,
+        "{sent} sent, {} across",
+        logic
+            .objects
+            .get(&ids[0])
+            .unwrap()
+            .geometry_info()
+            .bounding_circle_radius()
+    );
+}
+
+fn hands(kinds: [KindOf; 2]) -> (GameLogic, [ObjectId; 2]) {
+    let mut logic = GameLogic::new();
+    logic.motion_rules = MotionRules::Enhanced;
+    let ids = [0, 1].map(|i| {
+        let mut hand = ThingTemplate::new(&format!("Hand{i}"));
+        hand.add_kind_of(KindOf::Vehicle)
+            .add_kind_of(kinds[i])
+            .set_health(100.);
+        logic.templates.insert(format!("Hand{i}"), hand);
+        let id = logic
+            .create_object(
+                &format!("Hand{i}"),
+                Team::USA,
+                Vec3::new(400. + 10. * i as f32, 0., 400.),
+            )
+            .unwrap();
+        logic.objects.get_mut(&id).unwrap().owner_player_id = Some(1);
+        id
+    });
+    (logic, ids)
+}
+
+#[test]
+fn failed_searches_do_not_enlarge_the_arrival_radius_or_replace_an_exact_move() {
+    let (mut world, [id, exact]) = hands([KindOf::Selectable; 2]);
+    world.override_world_size(1000., 1000.);
+    world.frame = 300;
+    for actor in [id, exact] {
+        let o = world.host_object_mut(actor).unwrap();
+        o.set_ai_state(
+            AIState::Moving,
+            1,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        let destination = o.get_position() + Vec3::Z * 30.;
+        o.requested_destination = Some(destination);
+        o.is_exact_path = actor == exact;
+        let bound = destination.xz();
+        let stall = Stall {
+            bound,
+            tries: 4,
+            route: o.path_timestamp,
+            left: way_left(o, bound),
+            since: 1,
+        };
+        world.fieldcraft.room.stalls.insert(actor, stall);
+    }
+    world.think_again();
+    assert!(!world.fieldcraft.halt.contains(&id));
+    assert_eq!(world.fieldcraft.room.stalls[&id].tries, 5);
+    assert!(!world.fieldcraft.room.stalls.contains_key(&exact));
+    assert!(world.objects[&exact].is_exact_path);
+}
+
+#[test]
+fn a_stalled_walker_can_accept_a_nearby_adjusted_post_on_the_same_side_of_a_wall() {
+    let can_settle = |wall, assigned| {
+        let mut world = GameLogic::new();
+        world.motion_rules = MotionRules::Enhanced;
+        world.pathfinding_system.grid = crate::game_logic::PathfindingGrid::new(640., 640., 10.);
+        let mut walker = ThingTemplate::new("AdjustedPost");
+        walker.add_kind_of(KindOf::Infantry).set_health(100.);
+        world.templates.insert("AdjustedPost".into(), walker);
+        let at = Vec3::new(406., 0., 400.);
+        let post = at + Vec3::X * 9.;
+        let id = world.create_object("AdjustedPost", Team::USA, at).unwrap();
+        let o = world.host_object_mut(id).unwrap();
+        o.owner_player_id = Some(1);
+        o.set_ai_state(
+            AIState::Moving,
+            1,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        o.requested_destination = Some(post);
+        o.movement
+            .set_path_coords(vec![at - Vec3::X * 24., at - Vec3::X * 4.]);
+        o.movement.path_cursor = o.movement.path.cursor_at_ordinal(1);
+        if assigned {
+            world.share_berths(&[id]);
+        }
+        if wall {
+            let grid = &mut world.pathfinding_system.grid;
+            grid.set_cell_obstacle(grid.world_to_grid(post), false, false);
+        }
+        world.frame = 1;
+        world.think_again();
+        world.frame = 100;
+        world.think_again();
+        world.fieldcraft.halt.contains(&id)
+    };
+    assert!(can_settle(false, true));
+    assert!(!can_settle(false, false));
+    assert!(!can_settle(true, true));
+}
+
+#[test]
+fn a_second_squad_respects_only_current_friendly_arrivals() {
+    let (mut world, [first, second]) = hands([KindOf::Selectable; 2]);
+    let goal = Vec3::new(100., 0., 100.);
+    for id in [first, second] {
+        let unit = world.host_object_mut(id).unwrap();
+        unit.set_ai_state(
+            AIState::Moving,
+            1,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        unit.requested_destination = Some(goal);
+    }
+    world.host_object_mut(second).unwrap().owner_player_id = Some(2);
+    world.share_berths(&[first, second]);
+    let arriving = |world: &GameLogic, owner| {
+        let mut ids = Vec::new();
+        world.include_incoming_group(&mut ids, owner, goal, 80.);
+        ids
+    };
+    assert_eq!(arriving(&world, 1), vec![first]);
+    assert_eq!(arriving(&world, 2), vec![second]);
+    world.host_object_mut(first).unwrap().is_safe_path = true;
+    assert!(
+        arriving(&world, 1).is_empty(),
+        "a safety detour owns its destination"
+    );
+    world.host_object_mut(first).unwrap().is_safe_path = false;
+    world.host_object_mut(first).unwrap().requested_destination = Some(Vec3::ZERO);
+    assert!(
+        arriving(&world, 1).is_empty(),
+        "a previous order cannot reserve the site"
+    );
+    world.host_object_mut(second).unwrap().health.current = 0.;
+    assert!(arriving(&world, 2).is_empty());
+}
+
+#[test]
+fn a_completed_sidestep_returns_before_the_yield_timeout_and_a_new_order_cancels_it() {
+    let (mut world, [id, _]) = hands([KindOf::Selectable; 2]);
+    let post = Vec2::new(380., 400.);
+    let unit = world.host_object_mut(id).unwrap();
+    unit.movement.max_speed = 30.;
+    unit.movement_yield
+        .arm_move_away(ObjectId(99), Some(unit.get_position()), 300);
+    world.fieldcraft.room.ask(id, post, 1);
+    world.frame = 52;
+    world.go_back();
+    let unit = world.host_object(id).unwrap();
+    assert_eq!(unit.movement.target_position.map(|p| p.xz()), Some(post));
+    world
+        .fieldcraft
+        .room
+        .assign([(id, Vec2::new(500., 100.))].into_iter());
+    assert!(world.fieldcraft.room.errand(id).is_none());
+}
+
+#[test]
+fn returning_to_a_post_checks_only_live_traffic_on_the_same_layer() {
+    use generals_sim::pathfinding::PathfindLayerEnum;
+    let (mut world, ids) = parked_tanks(&[365., 400.]);
+    let post = Vec2::splat(400.);
+    world.fieldcraft.room.ask(ids[0], post, 1);
+    world.frame = 25;
+    world.go_back();
+    assert!(world.objects[&ids[0]].movement.target_position.is_none());
+    world.set_owned_pathfinder_layer(ids[1], PathfindLayerEnum::Bridge1 as u8);
+    world.frame = 50;
+    world.go_back();
+    assert_eq!(
+        world.objects[&ids[0]]
+            .movement
+            .target_position
+            .map(|p| p.xz()),
+        Some(post)
+    );
+}
+
+#[test]
+fn a_lorry_on_its_run_is_not_held_up_by_colleagues() {
+    let (mut logic, [lorry, dozer]) = hands([KindOf::Harvester, KindOf::Dozer]);
+    let passes = |logic: &GameLogic| {
+        logic
+            .objects
+            .get(&dozer)
+            .unwrap()
+            .slips_past(logic.objects.get(&lorry).unwrap())
+    };
+    assert!(!passes(&logic), "parked, each keeps his place");
+    logic.set_ai_state_decision_aware_for_test(lorry, AIState::Gathering);
+    logic.objects.get_mut(&lorry).unwrap().note_progress();
+    assert!(passes(&logic));
+    logic.objects.get_mut(&dozer).unwrap().owner_player_id = Some(2);
+    assert!(!passes(&logic), "another side's are an obstacle");
+}
+
+#[test]
+fn a_lorry_passes_a_tank_only_after_waiting() {
+    let (mut logic, [lorry, tank]) = hands([KindOf::Harvester, KindOf::Selectable]);
+    logic.set_ai_state_decision_aware_for_test(lorry, AIState::ReturningResources);
+    logic.objects.get_mut(&lorry).unwrap().note_progress();
+    let passes = |logic: &GameLogic| {
+        logic
+            .objects
+            .get(&lorry)
+            .unwrap()
+            .slips_past(logic.objects.get(&tank).unwrap())
+    };
+    assert!(!passes(&logic));
+    logic.objects.get_mut(&lorry).unwrap().standstill.1 = 200;
+    assert!(passes(&logic));
+}
+
+#[test]
+fn a_detour_counts_as_progress_and_a_dead_end_does_not() {
+    let (logic, [lorry, _]) = hands([KindOf::Harvester, KindOf::Dozer]);
+    let bound = Vec2::new(400., 600.);
+    let route = |to: Vec3| {
+        crate::game_logic::PathRoute::from_coords(vec![
+            Vec3::new(400., 0., 400.),
+            Vec3::new(400., 0., 200.),
+            Vec3::new(700., 0., 200.),
+            to,
+        ])
+    };
+    let left = |path, at| {
+        let mut o = logic.objects.get(&lorry).unwrap().clone();
+        o.movement.path = path;
+        o.movement.path_cursor = o.movement.path.cursor_at_ordinal(1);
+        o.set_position(at);
+        way_left(&o, bound)
+    };
+    let whole = route(Vec3::new(400., 0., 600.));
+    // Away from the goal, but on along the way.
+    assert!(
+        left(whole.clone(), Vec3::new(400., 0., 300.)) + 50.
+            < left(whole.clone(), Vec3::new(400., 0., 400.))
+    );
+    let short = route(Vec3::new(700., 0., 500.));
+    assert!(left(short, Vec3::new(400., 0., 400.)) > left(whole, Vec3::new(400., 0., 400.)));
+}
