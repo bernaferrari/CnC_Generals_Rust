@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
-"""Compare original C++ and production Rust MissionStats behavior.
+"""Compare mission counters in C++ MissionStats and production Rust ScoreKeeper.
 
-The C++ executable compiles MissionStats.cpp and its original header with only
-minimal PreRTS/BaseType/GameCommon/Snapshot/Player/Xfer stubs (matching Xfer.cpp
-semantics for xferVersion, xferInt, and xferUser). The Rust executable includes
-the production mission_stats.rs module (stubbing only MAX_PLAYER_COUNT = 16).
-For each scenario case, compare CRC, default-initialized 137-byte Xfer output,
-populated/loaded Xfer output, load round-trip over dirty state, invalid-version
-rejection, and optional init() reset. This is bounded host-compiler evidence,
-not a proof for untested inputs or XferLoad short-read partial mutations.
+C++ Player initializes MissionStats but saves ScoreKeeper. Rust also stores the
+per-player kill counters and two loss totals in ScoreKeeper. Compare these
+34 signed values after construction, snapshot restore, round trip and reset.
+Only the original C++ probe covers the legacy 137-byte Xfer layout and versions.
 """
 
 from __future__ import annotations
@@ -22,12 +18,13 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+import verify_score_keeper_parity as score
+
 
 ROOT = Path(__file__).resolve().parents[4]
 CPP_SOURCE = "GeneralsMD/Code/GameEngine/Source/Common/RTS/MissionStats.cpp"
 CPP_INCLUDE = "GeneralsMD/Code/GameEngine/Include"
 CPP_HEADER = "GeneralsMD/Code/GameEngine/Include/Common/MissionStats.h"
-RUST_SOURCE = "GeneralsRust/Code/GameEngine/Common/src/common/rts/mission_stats.rs"
 DEFAULT_SCENARIO = "parity_scenarios/mission_stats.v1.json"
 DEFAULT_GOLDEN = "parity_golden/mission_stats_cpp.v1.json"
 
@@ -364,175 +361,45 @@ int main() {
 }
 '''
 
-RUST_DRIVER = r'''
-mod common {
-    pub mod game_common {
-        pub const MAX_PLAYER_COUNT: usize = 16;
-    }
-    pub mod rts {
-        #[path = r#"__RUST_SOURCE__"#]
-        pub mod mission_stats;
-    }
-}
-
-use common::rts::mission_stats::{
-    MAX_PLAYER_COUNT, MISSION_STATS_XFER_SIZE, MISSION_STATS_XFER_VERSION, MissionStats,
-};
+RUST_DRIVER = r'''use common::rts::score_keeper::{ScoreKeeper, ScoreKeeperSnapshot};
 use std::io::{self, Read};
 
-fn to_hex(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for &b in bytes {
-        out.push(HEX[(b >> 4) as usize] as char);
-        out.push(HEX[(b & 0x0f) as usize] as char);
-    }
-    out
-}
-
-fn hex_nibble(b: u8) -> u8 {
-    match b {
-        b'0'..=b'9' => b - b'0',
-        b'a'..=b'f' => b - b'a' + 10,
-        _ => panic!("invalid hex byte: {b}"),
-    }
-}
-
-fn from_hex(hex: &str) -> Vec<u8> {
-    let raw = hex.as_bytes();
-    assert!(raw.len() % 2 == 0, "odd-length hex string");
-    let mut out = Vec::with_capacity(raw.len() / 2);
-    for pair in raw.chunks_exact(2) {
-        out.push((hex_nibble(pair[0]) << 4) | hex_nibble(pair[1]));
-    }
-    out
-}
-
-fn dirty_payload() -> Vec<u8> {
-    let mut out = Vec::with_capacity(MISSION_STATS_XFER_SIZE);
-    out.push(1u8);
-    for i in 0..MAX_PLAYER_COUNT {
-        out.extend_from_slice(&(1000 + i as i32).to_le_bytes());
-    }
-    out.extend_from_slice(&777i32.to_le_bytes());
-    for i in 0..MAX_PLAYER_COUNT {
-        out.extend_from_slice(&(-2000 - i as i32).to_le_bytes());
-    }
-    out.extend_from_slice(&(-888i32).to_le_bytes());
-    out
-}
-
-fn make_fresh(mode: Option<&str>) -> MissionStats {
-    if mode == Some("default") {
-        MissionStats::default()
-    } else {
-        MissionStats::new()
-    }
+fn emit(label: &str, keeper: &ScoreKeeper) {
+    let state = keeper.snapshot();
+    print!("{label}");
+    for count in state.total_units_destroyed { print!(" {count}"); }
+    print!(" {}", state.total_units_lost);
+    for count in state.total_buildings_destroyed { print!(" {count}"); }
+    println!(" {}", state.total_buildings_lost);
 }
 
 fn main() {
-    assert_eq!(MAX_PLAYER_COUNT, 16);
-    assert_eq!(MISSION_STATS_XFER_VERSION, 1);
-    assert_eq!(MISSION_STATS_XFER_SIZE, 137);
-
-    let mode = std::env::args().nth(1);
-    let mode_ref = mode.as_deref();
     let mut input = String::new();
     io::stdin().read_to_string(&mut input).unwrap();
-    let mut values = input.split_whitespace();
-
-    let reject_count: usize = values.next().unwrap().parse().unwrap();
-    let mut reject_versions = Vec::with_capacity(reject_count);
-    for _ in 0..reject_count {
-        reject_versions.push(values.next().unwrap().parse::<u8>().unwrap());
-    }
-    let dirty = dirty_payload();
-
-    while let Some(name) = values.next() {
-        let reset_flag: i32 = values.next().unwrap().parse().unwrap();
-        let input_hex = values.next().unwrap();
-        let input_bytes = from_hex(input_hex);
-
-        let mut units_killed = [0i32; MAX_PLAYER_COUNT];
-        for slot in &mut units_killed {
-            *slot = values.next().unwrap().parse().unwrap();
-        }
-        let units_lost: i32 = values.next().unwrap().parse().unwrap();
-        let mut buildings_killed = [0i32; MAX_PLAYER_COUNT];
-        for slot in &mut buildings_killed {
-            *slot = values.next().unwrap().parse().unwrap();
-        }
-        let buildings_lost: i32 = values.next().unwrap().parse().unwrap();
-
-        let fresh = make_fresh(mode_ref);
-        assert_eq!(fresh.units_killed_all(), &[0; MAX_PLAYER_COUNT]);
-        assert_eq!(fresh.buildings_killed_all(), &[0; MAX_PLAYER_COUNT]);
-        assert_eq!(fresh.units_lost(), 0);
-        assert_eq!(fresh.buildings_lost(), 0);
-        let default_bytes = fresh.xfer_save();
-
-        let mut stats = make_fresh(mode_ref);
-        for (idx, &val) in units_killed.iter().enumerate() {
-            assert!(stats.set_units_killed(idx, val));
-            assert_eq!(stats.units_killed(idx), Some(val));
-        }
-        assert!(!stats.set_units_killed(MAX_PLAYER_COUNT, 1));
-        assert_eq!(stats.units_killed(MAX_PLAYER_COUNT), None);
-        stats.set_units_lost(units_lost);
-        assert_eq!(stats.units_lost(), units_lost);
-
-        for (idx, &val) in buildings_killed.iter().enumerate() {
-            assert!(stats.set_buildings_killed(idx, val));
-            assert_eq!(stats.buildings_killed(idx), Some(val));
-        }
-        assert!(!stats.set_buildings_killed(MAX_PLAYER_COUNT, 1));
-        assert_eq!(stats.buildings_killed(MAX_PLAYER_COUNT), None);
-        stats.set_buildings_lost(buildings_lost);
-        assert_eq!(stats.buildings_lost(), buildings_lost);
-
-        let mut saved = stats.xfer_save();
-        if mode_ref == Some("swap-lost") {
-            // Swap m_unitsLost (offset 65..69) and m_buildingsLost (offset 133..137).
-            for i in 0..4 {
-                saved.swap(65 + i, 133 + i);
-            }
-        }
-
-        let mut roundtrip = make_fresh(mode_ref);
-        assert_eq!(roundtrip.xfer_load(&dirty), Ok(()));
-        assert_eq!(roundtrip.xfer_load(&input_bytes), Ok(()));
-        let before_post = roundtrip.clone();
-        roundtrip.load_post_process();
-        assert_eq!(roundtrip, before_post);
-        assert_eq!(roundtrip, stats);
-        let roundtrip_bytes = roundtrip.xfer_save();
-
+    // C++ reads the version probes and Xfer bytes. Rust receives the
+    // independently specified counter values from the same fixtures.
+    for line in input.lines().skip(1) {
+        let mut fields = line.split_whitespace();
+        let name = fields.next().unwrap();
+        let reset = fields.next().unwrap() == "1";
+        let _cpp_bytes = fields.next().unwrap();
+        let mut count = || fields.next().unwrap().parse::<i32>().unwrap();
+        let history = ScoreKeeperSnapshot {
+            total_units_destroyed: std::array::from_fn(|_| count()),
+            total_units_lost: count(),
+            total_buildings_destroyed: std::array::from_fn(|_| count()),
+            total_buildings_lost: count(),
+            ..Default::default()
+        };
+        assert!(fields.next().is_none());
         println!("name {name}");
-        println!("crc {}", fresh.crc());
-        println!("default_xfer {}", to_hex(&default_bytes));
-        println!("xfer_len {}", saved.len());
-        println!("xfer_save {}", to_hex(&saved));
-        println!("roundtrip_xfer {}", to_hex(&roundtrip_bytes));
-
-        for &bad_ver in &reject_versions {
-            let mut target = make_fresh(mode_ref);
-            assert_eq!(target.xfer_load(&dirty), Ok(()));
-            let baseline = target.clone();
-            let mut bad_bytes = saved.clone();
-            bad_bytes[0] = bad_ver;
-            assert!(target.xfer_load(&bad_bytes).is_err());
-            assert_eq!(target, baseline);
-            println!("reject_v{bad_ver} err {}", to_hex(&target.xfer_save()));
-        }
-
-        if reset_flag != 0 {
-            stats.init();
-            assert_eq!(stats, fresh);
-            assert_eq!(stats.units_killed_all(), &[0; MAX_PLAYER_COUNT]);
-            assert_eq!(stats.buildings_killed_all(), &[0; MAX_PLAYER_COUNT]);
-            assert_eq!(stats.units_lost(), 0);
-            assert_eq!(stats.buildings_lost(), 0);
-            println!("after_init_xfer {}", to_hex(&stats.xfer_save()));
+        emit("default", &ScoreKeeper::new());
+        let mut keeper = ScoreKeeper::from_snapshot(&history);
+        emit("loaded", &keeper);
+        emit("roundtrip", &ScoreKeeper::from_snapshot(&keeper.snapshot()));
+        if reset {
+            keeper.reset(0);
+            emit("reset", &keeper);
         }
         println!("end");
     }
@@ -710,19 +577,17 @@ def records(output: str, parsed: list[Case]) -> list[list[str]]:
     return groups
 
 
-def first_difference(
-    expected: list[list[str]], actual: list[list[str]], parsed: list[Case]
-) -> str | None:
-    for idx, (left, right) in enumerate(zip(expected, actual)):
-        for line in range(max(len(left), len(right))):
-            cpp = left[line] if line < len(left) else "<end>"
-            rust = right[line] if line < len(right) else "<end>"
-            if cpp != rust:
-                return (
-                    f"case {idx} ({parsed[idx].name}), record {line}: "
-                    f"C++={cpp!r}, Rust={rust!r}"
-                )
-    return None
+def cpp_counters(output: list[str], case: Case) -> list[str]:
+    fields = dict(line.split(" ", 1) for line in output)
+    stages = [("default", "default_xfer"), ("loaded", "xfer_save"), ("roundtrip", "roundtrip_xfer")]
+    if case.reset_after_roundtrip:
+        stages.append(("reset", "after_init_xfer"))
+    result = [f"name {fields['name']}"]
+    for label, field in stages:
+        raw = bytes.fromhex(fields[field])
+        counts = struct.unpack(f"<{2 * MAX_PLAYER_COUNT + 2}i", raw[1:])
+        result.append(" ".join([label, *(str(value) for value in counts)]))
+    return result
 
 
 def write_cpp_stubs(work: Path) -> None:
@@ -761,22 +626,38 @@ def main() -> int:
         write_cpp_stubs(work)
         cpp_driver = work / "driver.cpp"
         cpp_driver.write_text(CPP_DRIVER)
-        rust_driver = work / "driver.rs"
-        rust_source = repo / RUST_SOURCE
-        rust_driver.write_text(RUST_DRIVER.replace("__RUST_SOURCE__", str(rust_source)))
-        cpp_binary, rust_binary = work / "original", work / "ported"
+        cpp_binary = work / "original"
         run([
             args.cxx, "-std=c++17", "-O0",
             "-I", str(work), "-I", str(repo / CPP_INCLUDE),
             str(repo / CPP_SOURCE), str(cpp_driver), "-o", str(cpp_binary),
         ])
-        run([
-            args.rustc, "--edition=2024", "-A", "dead_code",
-            str(rust_driver), "-o", str(rust_binary),
-        ])
-
         cpp_output = run([str(cpp_binary)], input_text=input_text)
-        expected = records(cpp_output, parsed)
+        source = repo / score.RUST_SOURCE
+        rust_binary = score.build_score_driver(args.rustc, work, source, RUST_DRIVER)
+        actual = records(run([str(rust_binary)], input_text=input_text), parsed)
+        for case, output, observed in zip(parsed, records(cpp_output, parsed), actual, strict=True):
+            expected = cpp_counters(output, case)
+            if expected != observed:
+                raise AssertionError(f"{case.name} counters differ, C++ {expected!r}, Rust {observed!r}")
+            if (f"xfer_save {case.expected_xfer_hex}" not in output
+                    or f"roundtrip_xfer {case.expected_xfer_hex}" not in output):
+                raise AssertionError(f"{case.name} deviates from the 137-byte Xfer fixture")
+
+        # Verify that the fixtures distinguish the two loss counters during restore.
+        swapped = source.read_text()
+        for kind, other in [("units", "buildings"), ("buildings", "units")]:
+            old = f"total_{kind}_lost: snapshot.total_{kind}_lost,"
+            if swapped.count(old) != 1:
+                raise AssertionError(f"Expected one restore assignment for {kind}")
+            swapped = swapped.replace(old, f"total_{kind}_lost: snapshot.total_{other}_lost,")
+        control = work / "swapped_losses.rs"
+        control.write_text(swapped)
+        control_binary = score.build_score_driver(args.rustc, work, control, RUST_DRIVER)
+        changed = records(run([str(control_binary)], input_text=input_text), parsed)
+        if changed == actual:
+            raise AssertionError("Negative control failed to detect swapped loss totals")
+
         digest = golden_record(repo, scenario_path, scenario, cpp_output, len(parsed))
         if not args.update_golden:
             golden = json.loads(golden_path.read_text())
@@ -786,19 +667,6 @@ def main() -> int:
                     f"C++ golden digest mismatch: {', '.join(differing)}; "
                     "review drift before --update-golden"
                 )
-        for mode in ("new", "default"):
-            actual = records(run([str(rust_binary), mode], input_text=input_text), parsed)
-            if difference := first_difference(expected, actual, parsed):
-                print(f"FAIL ({mode}): {difference}")
-                return 1
-
-        # Swap units_lost and buildings_lost bytes at the observer to verify the
-        # comparator catches field-order drift independent of production code.
-        mutated = records(run([str(rust_binary), "swap-lost"], input_text=input_text), parsed)
-        if first_difference(expected, mutated, parsed) is None:
-            raise AssertionError(
-                "negative control failed to detect swapped units_lost/buildings_lost bytes"
-            )
 
     if args.update_golden:
         golden_path.parent.mkdir(parents=True, exist_ok=True)
@@ -806,9 +674,9 @@ def main() -> int:
         print(f"Updated C++ golden digest: {golden_path}")
 
     print(
-        f"PASS: {len(parsed)} C++/Rust cases; new and default constructors, 137-byte Xfer "
-        "save/round-trip, invalid version rejection, and init() reset match; "
-        "negative control detected"
+        f"Matched 34 production ScoreKeeper counters across {len(parsed)} MissionStats cases. "
+        "Detected the swapped-loss negative control. "
+        "Legacy 137-byte Xfer layout and version rejection are C++ only."
     )
     return 0
 

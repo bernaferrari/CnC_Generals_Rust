@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""Compare original C++ and production Rust W3DConvert coordinate conversions.
+"""Compare the live tactical viewport's pixel-to-logical conversion to W3DConvert.
 
-The C++ executable compiles W3DConvert.cpp and its original header with only
-Lib/BaseType.h stubbed (portable Real/Int typedefs and fast_float_trunc /
-REAL_TO_INT matching GeneralsMD/Code/Libraries/Include/Lib/BaseType.h). The Rust
-executable includes the production w3d_convert.rs and base_type.rs modules. For
-each scenario case, compare integer pixel outputs and IEEE-754 f32 bit patterns
-(normalizing NaN payloads while distinguishing +0.0 and -0.0). This is bounded
-host-compiler evidence, not proof for untested float/integer combinations.
+The pinned C++ digest covers both directions and round trips. Feed the original
+or C++-projected pixel into both executables on each valid display. The current
+Rust camera only exposes the pixel-to-logical direction. Check its f32 bits,
+including signed zero, and independently verify rejection of empty displays.
 """
 
 from __future__ import annotations
@@ -26,8 +23,7 @@ ROOT = Path(__file__).resolve().parents[4]
 CPP_SOURCE = "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/Common/W3DConvert.cpp"
 CPP_INCLUDE = "GeneralsMD/Code/GameEngineDevice/Include"
 CPP_HEADER = "GeneralsMD/Code/GameEngineDevice/Include/W3DDevice/Common/W3DConvert.h"
-RUST_SOURCE = "GeneralsRust/Code/GameEngine/GameClient/src/w3d_convert.rs"
-RUST_BASE_TYPE_SOURCE = "GeneralsRust/Code/GameEngine/Common/src/base_type.rs"
+RUST_SOURCE = "GeneralsRust/Code/Main/src/presentation_frame/session_view/camera/viewport.rs"
 DEFAULT_SCENARIO = "parity_scenarios/w3d_convert_grid.v1.json"
 DEFAULT_GOLDEN = "parity_golden/w3d_convert_grid_cpp.v1.json"
 
@@ -142,95 +138,45 @@ int main() {
 }
 '''
 
-GAME_ENGINE_LIB = r'''
-#[path = r#"__BASE_TYPE_SOURCE__"#]
-pub mod base_type;
-'''
-
 RUST_DRIVER = r'''
-#[path = r#"__RUST_SOURCE__"#]
-mod production;
-use production::{pixel_screen_to_w3d_logical_screen, w3d_logical_screen_to_pixel_screen};
-use std::io::{self, Read};
+use std::io::{self, BufRead};
+struct Vec2 { x: f32, y: f32 }
+impl Vec2 { fn new(x: f32, y: f32) -> Self { Self { x, y } } }
 
-fn f32_tag(value: f32) -> String {
-    if value.is_nan() {
-        "nan".to_owned()
-    } else {
-        format!("0x{:08x}", value.to_bits())
-    }
-}
-
-fn eval_l2p(log_x: f32, log_y: f32, width: i32, height: i32, mode: Option<&str>) -> (i32, i32) {
-    match mode {
-        Some("flip-y-sign") => w3d_logical_screen_to_pixel_screen(log_x, -log_y, width, height),
-        Some("round-instead-of-trunc") => {
-            let x = (((width as f32) * (log_x + 1.0)) / 2.0).round() as i32;
-            let y = (((height as f32) * (-log_y + 1.0)) / 2.0).round() as i32;
-            (x, y)
-        }
-        _ => w3d_logical_screen_to_pixel_screen(log_x, log_y, width, height),
-    }
-}
-
-fn eval_p2l(screen_x: i32, screen_y: i32, width: i32, height: i32, mode: Option<&str>) -> (f32, f32) {
-    let (log_x, log_y) = pixel_screen_to_w3d_logical_screen(screen_x, screen_y, width, height);
-    if mode == Some("flip-y-sign") {
-        (log_x, -log_y)
-    } else {
-        (log_x, log_y)
-    }
-}
+__VIEWPORT__
 
 fn main() {
-    let mode = std::env::args().nth(1);
-    let mode = mode.as_deref();
-    let mut input = String::new();
-    io::stdin().read_to_string(&mut input).unwrap();
-    let mut values = input.split_whitespace();
-    while let Some(kind) = values.next() {
-        match kind {
-            "l2p" => {
-                let x_bits = u32::from_str_radix(values.next().unwrap(), 16).unwrap();
-                let y_bits = u32::from_str_radix(values.next().unwrap(), 16).unwrap();
-                let width: i32 = values.next().unwrap().parse().unwrap();
-                let height: i32 = values.next().unwrap().parse().unwrap();
-                let (sx, sy) = eval_l2p(
-                    f32::from_bits(x_bits), f32::from_bits(y_bits), width, height, mode);
-                println!("l2p {sx} {sy}\nend");
+    let invert = std::env::args().nth(1).as_deref() == Some("flip-y-sign");
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let mut words = line.split_whitespace();
+        assert_eq!(words.next(), Some("p2l"));
+        let sx: i32 = words.next().unwrap().parse().unwrap();
+        let sy: i32 = words.next().unwrap().parse().unwrap();
+        let width = words.next().unwrap().parse().unwrap();
+        let height = words.next().unwrap().parse().unwrap();
+        match TacticalViewport::for_display(width, height) {
+            Ok(view) => {
+                let point = view.ndc(sx as f32, sy as f32);
+                let y = if invert { -point.y } else { point.y };
+                println!("p2l 0x{:08x} 0x{:08x}\nend", point.x.to_bits(), y.to_bits());
             }
-            "p2l" => {
-                let sx: i32 = values.next().unwrap().parse().unwrap();
-                let sy: i32 = values.next().unwrap().parse().unwrap();
-                let width: i32 = values.next().unwrap().parse().unwrap();
-                let height: i32 = values.next().unwrap().parse().unwrap();
-                let (lx, ly) = eval_p2l(sx, sy, width, height, mode);
-                println!("p2l {} {}\nend", f32_tag(lx), f32_tag(ly));
-            }
-            "rtp" => {
-                let sx: i32 = values.next().unwrap().parse().unwrap();
-                let sy: i32 = values.next().unwrap().parse().unwrap();
-                let width: i32 = values.next().unwrap().parse().unwrap();
-                let height: i32 = values.next().unwrap().parse().unwrap();
-                let (lx, ly) = eval_p2l(sx, sy, width, height, mode);
-                let (rx, ry) = eval_l2p(lx, ly, width, height, mode);
-                println!("p2l {} {}\nl2p {rx} {ry}\nend", f32_tag(lx), f32_tag(ly));
-            }
-            "rtl" => {
-                let x_bits = u32::from_str_radix(values.next().unwrap(), 16).unwrap();
-                let y_bits = u32::from_str_radix(values.next().unwrap(), 16).unwrap();
-                let width: i32 = values.next().unwrap().parse().unwrap();
-                let height: i32 = values.next().unwrap().parse().unwrap();
-                let (sx, sy) = eval_l2p(
-                    f32::from_bits(x_bits), f32::from_bits(y_bits), width, height, mode);
-                let (rx, ry) = eval_p2l(sx, sy, width, height, mode);
-                println!("l2p {sx} {sy}\np2l {} {}\nend", f32_tag(rx), f32_tag(ry));
-            }
-            other => panic!("unknown case kind: {other}"),
+            Err(_) => println!("rejected\nend"),
         }
     }
 }
 '''
+
+
+def viewport_source(repo: Path) -> str:
+    # Compile the real viewport constructor, dimension checks and ndc method.
+    # The other methods require unrelated GPU and camera types.
+    source = (repo / RUST_SOURCE).read_text()
+    start = source.index("pub(crate) struct TacticalViewport")
+    checked = source.index("    fn check_display(", start)
+    ndc = source.index("    pub(crate) fn ndc(", checked)
+    return (source[start:source.index("\n    }", checked) + 6]
+            + "\n" + source[ndc:source.index("\n    }", ndc) + 6] + "\n}")
 
 
 def run(command: list[str], *, input_text: str | None = None) -> str:
@@ -419,16 +365,9 @@ def main() -> int:
         (lib_dir / "BaseType.h").write_text(BASE_TYPE_STUB)
         cpp_driver = work / "driver.cpp"
         cpp_driver.write_text(CPP_DRIVER)
-        rust_source = repo / RUST_SOURCE
-        base_type_source = repo / RUST_BASE_TYPE_SOURCE
-        game_engine_src = work / "game_engine.rs"
-        game_engine_src.write_text(
-            GAME_ENGINE_LIB.replace("__BASE_TYPE_SOURCE__", str(base_type_source))
-        )
         rust_driver = work / "driver.rs"
-        rust_driver.write_text(RUST_DRIVER.replace("__RUST_SOURCE__", str(rust_source)))
+        rust_driver.write_text(RUST_DRIVER.replace("__VIEWPORT__", viewport_source(repo)))
         cpp_binary = work / "original"
-        game_engine_rlib = work / "libgame_engine.rlib"
         rust_binary = work / "ported"
         run(
             [
@@ -450,25 +389,8 @@ def main() -> int:
             [
                 args.rustc,
                 "--edition=2024",
-                "--crate-name",
-                "game_engine",
-                "--crate-type",
-                "rlib",
                 "-A",
                 "dead_code",
-                str(game_engine_src),
-                "-o",
-                str(game_engine_rlib),
-            ]
-        )
-        run(
-            [
-                args.rustc,
-                "--edition=2024",
-                "-A",
-                "dead_code",
-                "--extern",
-                f"game_engine={game_engine_rlib}",
                 str(rust_driver),
                 "-o",
                 str(rust_binary),
@@ -487,17 +409,30 @@ def main() -> int:
                     "review drift before --update-golden"
                 )
 
-        actual = records(run([str(rust_binary), "normal"], input_text=input_text), inputs)
-        if difference := first_difference(expected, actual, inputs):
-            print(f"FAIL (normal): {difference}")
+        # Use the pinned C++ output as input pixels for logical-origin cases.
+        # Always execute the reference conversion on the exact shared input.
+        pixels = []
+        invalid = []
+        for (kind, line, label), output in zip(inputs, expected, strict=True):
+            _, x, y, width, height = line.split()
+            if kind in ("l2p", "rtl"):
+                _, x, y = output[0].split()
+            case = ("p2l", f"p2l {x} {y} {width} {height}\n", label)
+            (pixels if int(width) > 0 and int(height) > 0 else invalid).append(case)
+        pixel_input = "".join(line for _, line, _ in pixels)
+        expected = records(run([str(cpp_binary)], input_text=pixel_input), pixels)
+        actual = records(run([str(rust_binary)], input_text=pixel_input), pixels)
+        if difference := first_difference(expected, actual, pixels):
+            print(f"FAIL (viewport): {difference}")
             return 1
 
-        # Mutate Y sign and rounding mode at the observer so the comparator is
-        # exercised independently of the production module's implementation.
-        for control in ("flip-y-sign", "round-instead-of-trunc"):
-            mutated = records(run([str(rust_binary), control], input_text=input_text), inputs)
-            if first_difference(expected, mutated, inputs) is None:
-                raise AssertionError(f"negative control {control!r} failed to detect mismatch")
+        mutated = records(run([str(rust_binary), "flip-y-sign"], input_text=pixel_input), pixels)
+        if first_difference(expected, mutated, pixels) is None:
+            raise AssertionError("negative control did not detect inverted Y")
+        invalid_input = "".join(line for _, line, _ in invalid)
+        rejected = records(run([str(rust_binary)], input_text=invalid_input), invalid)
+        if any(case != ["rejected"] for case in rejected):
+            raise AssertionError("viewport accepted a nonpositive extent")
 
     if args.update_golden:
         golden_path.parent.mkdir(parents=True, exist_ok=True)
@@ -505,8 +440,9 @@ def main() -> int:
         print(f"Updated C++ golden digest: {golden_path}")
 
     print(
-        f"PASS: {len(inputs)} C++/Rust cases; l2p/p2l/round-trips match bit-for-bit; "
-        "negative controls detected (flip-y-sign, round-instead-of-trunc)"
+        f"Matched {len(pixels)} tactical viewport pixel-to-logical conversions bit for bit. "
+        f"Rust rejected {len(invalid)} empty displays. Inverted Y was detected. "
+        "Logical-to-pixel conversion is covered only by the C++ digest."
     )
     return 0
 

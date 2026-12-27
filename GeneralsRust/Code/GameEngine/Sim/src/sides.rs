@@ -222,6 +222,15 @@ impl SidesList {
         self.sides.push(side);
     }
 
+    /// Skirmish preparation must retain at least one authored side.
+    pub(crate) fn remove_side(&mut self, index: usize) -> bool {
+        if index >= self.sides.len() || self.sides.len() <= 1 {
+            return false;
+        }
+        self.sides.remove(index);
+        true
+    }
+
     pub fn get_side_info(&self, index: usize) -> Option<&SidesInfo> {
         self.sides.get(index)
     }
@@ -333,10 +342,9 @@ impl SidesList {
                 index += 1;
                 continue;
             }
-            if self.sides.len() == 1 {
+            if !self.remove_side(index) {
                 break;
             }
-            self.sides.remove(index);
         }
 
         let mut got_scripts = false;
@@ -416,6 +424,11 @@ impl SidesList {
         self.add_team(&team_dict);
     }
 
+    /// The empty suffix represents Neutral. The prefix and player name are case-sensitive.
+    pub(crate) fn default_team_player_name(team_name: &str) -> Option<&str> {
+        team_name.strip_prefix("team")
+    }
+
     pub fn validate_sides(&mut self, mut key: impl FnMut(&str) -> u32) -> bool {
         let mut modified = false;
 
@@ -440,13 +453,10 @@ impl SidesList {
             let player_name = self.sides[side_index]
                 .get_dict()
                 .get_ascii_string(key("playerName"));
-            let mut default_team = String::from("team");
-            default_team.push_str(&player_name);
-            if let Some(index) =
-                self.teamrec.teams.iter().position(|team| {
-                    team.get_dict().get_ascii_string(key("teamName")) == default_team
-                })
-            {
+            if let Some(index) = self.teamrec.teams.iter().position(|team| {
+                let name = team.get_dict().get_ascii_string(key("teamName"));
+                Self::default_team_player_name(&name) == Some(player_name.as_str())
+            }) {
                 if let Some(team) = self.teamrec.teams.get_mut(index) {
                     if team.get_dict().get_ascii_string(key("teamOwner")) != player_name {
                         team.get_dict_mut()
@@ -460,7 +470,7 @@ impl SidesList {
                 }
             } else {
                 let mut dict = Dict::new();
-                dict.set_ascii_string(key("teamName"), default_team);
+                dict.set_ascii_string(key("teamName"), format!("team{player_name}"));
                 dict.set_ascii_string(key("teamOwner"), player_name.clone());
                 dict.set_bool(key("teamIsSingleton"), true);
                 pending_teams.push(dict);

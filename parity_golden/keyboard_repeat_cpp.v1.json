@@ -1,0 +1,9 @@
+{
+  "schema": "generals.keyboard_repeat.cpp_golden.v1",
+  "scenario": "keyboard_repeat_prepared_states",
+  "scenario_sha256": "e3aa09195e4f3138708edb177227e42ea5113fb14670abd6c5d532d1677f9cd9",
+  "cpp_source_sha256": "f7b24266b54fac9d9fdd3c814c98dee76c8fdcc3299a88ef1f06d3d298357c87",
+  "cpp_header_sha256": "65ddffd40e6ecff2a2d796a82d787595cf32a32c26bf1639ebc971463043746b",
+  "cases": 11124,
+  "cpp_output_sha256": "179a24d4ddf3d1f3fd54da84e031560b9a7767a535609d2199a9d8abc1a1e8ba"
+}

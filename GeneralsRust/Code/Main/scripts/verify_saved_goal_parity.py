@@ -2,7 +2,8 @@
 """Compare moving ground goal restoration on a zero-origin retail grid.
 
 Compile the coordinate math from both trees with standard floor on both sides.
-This covers valid saved cells, including the second rounding for even footprints.
+Check Classic against C++, including its second rounding for even footprints.
+Enhanced preserves the exact original anchor for those units (1b91a87939).
 It does not compare occupancy conflicts or subsequent simulation trajectories.
 """
 from pathlib import Path
@@ -64,6 +65,7 @@ int main() {
 def rust():
     route = (GRID / "grid_routing.rs").read_text()
     core = (GRID / "grid_core.rs").read_text()
+    occupancy = (GRID / "grid_routing/occupancy.rs").read_text()
     return "\n".join([
         """
 use std::io::{self, BufRead};
@@ -76,21 +78,19 @@ mod glam {
 struct Vec3 { x:f32, z:f32 }
 impl Vec3 { fn new(x:f32,_y:f32,z:f32)->Self { Self{x,z} } }
 fn real_to_int_floor(x:f32)->i32 { x.floor() as i32 }
-struct Grid { grid_size:f32, origin:Vec3 }
+struct Grid { grid_size:f32, origin:Vec3, courtesy:bool }
 """,
         between((GRID / "mod.rs").read_text(), "const MAX_PATHFIND_RADIUS:", "\n"),
         "impl Grid {",
         between(core, "fn cell_corner_xz(", "\n    }") + "\n}",
         between(route, "pub fn radius_and_center(", "\n    }") + "\n}",
         between(route, "pub fn cell_for_unit_position(", "\n    }") + "\n}",
-        "fn restore(&self, x:i32, y:i32) -> Vec3 {",
-        between(route[route.index("pub(crate) fn restore_path_goals("):],
-                "let corner = self.cell_corner_xz(", "\n            } else"),
+        between(occupancy, "fn saved_goal_position(", "\n    }"),
         """
     }
 }
 fn main() {
-    let grid = Grid { grid_size:10., origin:Vec3::new(0.,0.,0.) };
+    let mut grid = Grid { grid_size:10., origin:Vec3::new(0.,0.,0.), courtesy:false };
     for line in io::stdin().lock().lines() {
         let line = line.unwrap();
         let mut v = line.split_whitespace();
@@ -98,8 +98,12 @@ fn main() {
         let x = v.next().unwrap().parse().unwrap();
         let y = v.next().unwrap().parse().unwrap();
         let (radius, center) = Grid::radius_and_center(r, grid.grid_size);
-        let cell = grid.cell_for_unit_position(grid.restore(x,y), center);
-        println!("{} {} {} {}", radius, u8::from(center), cell.x, cell.y);
+        for courtesy in [false, true] {
+            grid.courtesy = courtesy;
+            let goal = grid.saved_goal_position(GridPos::new(x,y), r);
+            let cell = grid.cell_for_unit_position(goal, center);
+            println!("{} {} {} {}", radius, u8::from(center), cell.x, cell.y);
+        }
     }
 }
 """])
@@ -120,13 +124,27 @@ def main():
             results.append(subprocess.check_output(
                 [exe], input="\n".join(cases) + "\n", text=True).splitlines())
     shifts = 0
-    for case, original, port in zip(cases, *results, strict=True):
-        if original != port:
-            raise SystemExit(f"{case} C++={original} Rust={port}")
-        shifts += case.split()[1:] != original.split()[2:]
+    cpp_rows, rust_rows = results
+    for case, original, classic, enhanced in zip(
+        cases, cpp_rows, rust_rows[::2], rust_rows[1::2], strict=True
+    ):
+        if classic != original:
+            raise SystemExit(f"{case} C++={original} Classic={classic}")
+        _, x, y = case.split()
+        radius, center, cpp_x, cpp_y = map(int, original.split())
+        # The original loads the center of the saved cell for every unit.
+        # updateGoal rounds that position up once more for even footprints.
+        offset = 1 - center
+        if (cpp_x, cpp_y) != (int(x) + offset, int(y) + offset):
+            raise SystemExit(f"unexpected original anchor for {case}: {original}")
+        if enhanced != f"{radius} {center} {x} {y}":
+            raise SystemExit(f"{case} C++={original} Enhanced={enhanced}")
+        shifts += offset
     if not 0 < shifts < len(cases):
         raise SystemExit("expected both shifted and unchanged saved goals")
-    print(f"Matched {len(cases)} saved goals including {shifts} shifted cells")
+    print(f"Classic matched C++ for all {len(cases)} saved goals. "
+          f"Enhanced preserved all {len(cases)} anchors, including {shifts} "
+          "wide footprints where C++ shifts both axes by one.")
 
 
 if __name__ == "__main__":

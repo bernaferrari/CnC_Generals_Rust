@@ -10,13 +10,13 @@ executable compiles the unmodified sides.rs, dict.rs, ascii_string.rs, and
 build_list/mod.rs modules directly via rustc (no cargo), with minimal stubs for
 glam, log, and unused chunk-IO/scripting/NameKeyNamespace boundaries.
 
-Compares remove_team, remove_side, add_side (including MAX_PLAYER_COUNT cap),
+Compares remove_side, remove_team, add_side (including MAX_PLAYER_COUNT cap),
 add_team (including TEAM_ALLOC_CHUNK growth), find_side, find_team,
-is_player_default_team, add_player_by_template, validate_sides (neutral player,
+add_player_by_template, validate_sides (neutral player,
 default teams, owner/singleton repair, allies/enemies filtering, duplicate
 side/team names, bad/self owners), empty_sides, empty_teams, clear, and reset.
-Negative controls drop the `<= 1` guard in temporary copies of `remove_team`
-and `remove_side`.
+Removal uses the guarded operation from skirmish preparation. The default-team
+probe combines the prefix parser used in validate_sides with find_side_info.
 
 This is bounded host-compiler evidence for the core container/validation logic;
 it does not verify ParseSidesDataChunk, WriteSidesDataChunk,
@@ -869,7 +869,7 @@ mod sides;
 
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::dict::Dict;
-use sides::{SidesList, TeamsInfo};
+use sides::SidesList;
 use std::io::{self, Read};
 
 fn key_by_name(name: &str) -> u32 {
@@ -1028,12 +1028,9 @@ fn main() {
                 }
                 "is_player_default_team" => {
                     let name = decode_token(next(&mut it));
-                    let mut d = Dict::new();
-                    d.set_ascii_string(key_by_name("teamName"), name);
-                    let mut ti = TeamsInfo::default();
-                    ti.init(Some(&d));
-                    let res = sl.is_player_default_team(&ti, key_by_name);
-                    println!("is_player_default_team {}", u8::from(res));
+                    let player = SidesList::default_team_player_name(&name)
+                        .and_then(|owner| sl.find_side_info(owner, || key_by_name("playerName")));
+                    println!("is_player_default_team {}", u8::from(player.is_some()));
                 }
                 "validate_sides" => {
                     let modified = sl.validate_sides(key_by_name);
@@ -1361,18 +1358,22 @@ def main() -> int:
             print(f"FAIL (production): {difference}")
             return 1
 
-        # Negative controls compile temporary mutated copies of sides.rs with
-        # the `<= 1` last-element guard removed from remove_team / remove_side.
+        # Each temporary production mutation must change a recorded observation.
         controls = (
-            (
-                "drop-remove-team-guard",
-                "if index >= self.teams.len() || self.teams.len() <= 1 {",
-                "if index >= self.teams.len() {",
-            ),
             (
                 "drop-remove-side-guard",
                 "if index >= self.sides.len() || self.sides.len() <= 1 {",
                 "if index >= self.sides.len() {",
+            ),
+            (
+                "wrong-default-team-prefix",
+                'team_name.strip_prefix("team")',
+                'team_name.strip_prefix("Team")',
+            ),
+            (
+                "drop-remove-team-guard",
+                "if index >= self.teams.len() || self.teams.len() <= 1 {",
+                "if index >= self.teams.len() {",
             ),
         )
         for label, old, new in controls:
@@ -1401,8 +1402,8 @@ def main() -> int:
         print(f"Updated C++ golden digest: {golden_path}")
 
     print(
-        f"PASS: {len(parsed_cases)} C++/Rust cases ({total_ops} ops); "
-        "SidesList core behavior matches; both <= 1 guard negative controls detected"
+        f"Matched all {total_ops} operations in {len(parsed_cases)} cases. "
+        f"Detected all {len(controls)} negative controls."
     )
     return 0
 

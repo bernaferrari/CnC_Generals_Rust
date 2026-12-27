@@ -75,7 +75,7 @@ int main() {
 
 
 def rust():
-    obj = (LOGIC / "object/mod.rs").read_text()
+    obj = (LOGIC / "object/motion_helpers.rs").read_text()
     attack = (LOGIC / "world_tick/attack.rs").read_text()
     return "\n".join([
         """
