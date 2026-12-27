@@ -205,8 +205,8 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
     assert_eq!(original.next_damage_fx_time, deadline);
     assert_eq!(loaded.next_damage_fx_time, deadline);
     let second_hit_health = original.health.current;
-    // The attack order can end while the second shell is airborne. Issue
-    // the post-expiry shot explicitly in both the live and restored world.
+    // No second attack order. Even when this lone shooter flanks and its
+    // contact disappears from the survey, it must resume the original attack.
     assert!(running.world.get_current_frame() < u64::from(deadline));
     for _ in running.world.get_current_frame()..u64::from(deadline) {
         running.world.update();
@@ -216,7 +216,6 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
         let victim = session.world.host_object(session.victim).unwrap();
         assert_eq!(victim.next_damage_fx_time, deadline);
         assert_eq!(victim.health.current, second_hit_health);
-        session.queue_attack(2);
     }
     for _ in 0..100 {
         if running
