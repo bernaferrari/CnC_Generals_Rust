@@ -171,8 +171,8 @@ pub const SUPPLY_DROP_PARACHUTE_DIRECTLY: bool = true;
 /// Residual audio when AmericaCrateParachute residual chute opens.
 pub const CRATE_PARACHUTE_OPEN_AUDIO: &str = "ParachuteOpen";
 
-/// Residual audio when cargo crate residual lands.
-pub const CRATE_PARACHUTE_LAND_AUDIO: &str = "CrateLand";
+/// A heavy crate touches down. The game has no sound of its own for it.
+pub const CRATE_PARACHUTE_LAND_AUDIO: &str = "RocketBuggyLand";
 
 /// Activate audio residual when cargo flight queues (plane inbound).
 pub const SUPPLY_DROP_CARGO_APPROACH_AUDIO: &str = "CargoPlaneApproach";
