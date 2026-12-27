@@ -1,7 +1,7 @@
 //! What the dead leave behind. A body, a hull or a torn off part that has come
 //! to rest is taken over from the rules as it lies: its last pose is kept, no
 //! joint is solved again and no rule visits it. Blasts, tracks, rotors and
-//! builders can move it until it weathers away on the display clock.
+//! builders can move it until, in its own time, the ground takes it in.
 use super::contact::{over, Block};
 use super::{Blow, Mover, Rotor, Wave, WAVE_REACH};
 use crate::fow_rendering::{ObjectVisibility, PresentationFowGrid};
@@ -39,9 +39,9 @@ impl Kind {
     /// at rest, so even a long flight gets a visible landing.
     fn erosion(self, age: f32) -> f32 {
         let (hold, fade) = match self {
-            Self::Scrap => (2., 1.5),
-            Self::Body => (3., 2.),
-            Self::Hull => (6., 3.),
+            Self::Scrap => (14., 6.),
+            Self::Body => (18., 7.),
+            Self::Hull => (32., 10.),
         };
         ((age - hold) / fade).clamp(0., 1.)
     }
@@ -84,8 +84,6 @@ struct Relic {
     swept: Vec<u32>,
     /// Share that has turned to ash, once it is burning.
     ash: Option<f32>,
-    /// Keep the original dissolve pattern if the flash hits mid-fade.
-    erosion_at_flash: f32,
     /// Depth it has sunk to, when even the field in view is too crowded.
     sunk: f32,
     shown: bool,
@@ -179,7 +177,7 @@ impl Remains {
         // It already lies where it fell.
         body.rest();
         self.relics.push(Relic {
-            id: u.id, kind, items, bound: Some(pose), taken_at: now, taken, was: taken, now: taken, body, felt: now, swept: Vec::new(), ash: None, erosion_at_flash: 0., sunk: 0., shown: true,
+            id: u.id, kind, items, bound: Some(pose), taken_at: now, taken, was: taken, now: taken, body, felt: now, swept: Vec::new(), ash: None, sunk: 0., shown: true,
         });
     }
 
@@ -317,32 +315,19 @@ impl Relic {
         let at = self.was.at.lerp(self.now.at, share);
         let turn = self.was.turn.slerp(self.now.turn, share);
         let source = self.items[mesh].world_matrix;
-        let world = if self.sunk == 0. && at == self.taken.at && turn == self.taken.turn {
+        let sunk = self.sunk + self.erosion(tick) * (2. * self.body.half.y + 1.5);
+        let world = if sunk == 0. && at == self.taken.at && turn == self.taken.turn {
             source
         } else {
-            Mat4::from_translation(at - Vec3::Y * self.sunk)
+            Mat4::from_translation(at - Vec3::Y * sunk)
                 * Mat4::from_quat(turn * self.taken.turn.inverse())
                 * Mat4::from_translation(-self.taken.at) * source
         };
         if world != item.world_matrix { item.set_world_matrix(world); }
-        if let Some(ash) = self.ash.filter(|_| self.erosion_at_flash == 0.) {
-            item.construction_front = Some((ash, 3));
-        } else {
-            // Finish the same patches faster. Switching back to fresh ash
-            // would bring back missing triangles and their stencil shadow.
-            let start = self.erosion_at_flash;
-            let burned = start + (1. - start) * (self.ash.unwrap_or(0.) / 0.85).min(1.);
-            let fade = self.erosion(tick).max(burned);
-            if fade > 0. { item.construction_front = Some((fade, 5)); }
-        }
+        if let Some(ash) = self.ash { item.construction_front = Some((ash, 3)); }
     }
 
-    fn ignite(&mut self, since: u32) {
-        if self.ash.is_none() {
-            self.erosion_at_flash = self.erosion(f64::from(since));
-            self.ash = Some(0.01);
-        }
-    }
+    fn ignite(&mut self) { self.ash.get_or_insert(0.01); }
 
     fn throw(&mut self, away: Vec3, speed: f32) {
         self.body.blast(self.id.0, away, speed);
@@ -355,7 +340,7 @@ impl Relic {
             let far = away.length();
             if !w.arrives(at, 60., f64::from(since.max(self.felt)), &mut self.swept) { continue; }
             // Men are gone where the flash reached, metal only at its heart.
-            if far < match self.kind { Kind::Body => 130., Kind::Scrap => 90., Kind::Hull => 62. } { self.ignite(since); }
+            if far < match self.kind { Kind::Body => 130., Kind::Scrap => 90., Kind::Hull => 62. } { self.ignite(); }
             else { self.throw(away, blast_speed(700. * (1. - far / WAVE_REACH), self.kind.mass())); }
         }
         let felt = self.felt;
@@ -365,7 +350,7 @@ impl Relic {
             let near = 1. - away.length() / (1.25 * blow.reach.max(4.));
             if near <= 0. { continue; }
             if self.kind == Kind::Body && blow.damage * near > VAPORIZES * 0.4 && blow.damage > VAPORIZES && self.ash.is_none() {
-                self.ignite(since);
+                self.ignite();
                 continue;
             }
             let speed = blast_speed(blow.damage * near, self.kind.mass()) * if self.kind == Kind::Body { 0.75 } else { 1. };
@@ -412,7 +397,7 @@ mod tests {
         let pose = Pose { at: Vec3::new(10., 0., 0.), turn: Quat::IDENTITY };
         let mut body = Loose::new(Vec3::new(3., 1., 2.));
         body.rest();
-        Relic { id: ObjectId(4), kind, items: Vec::new(), bound: None, taken_at: 0, taken: pose, was: pose, now: pose, body, felt: 0, swept: Vec::new(), ash: None, erosion_at_flash: 0., sunk: 0., shown: true }
+        Relic { id: ObjectId(4), kind, items: Vec::new(), bound: None, taken_at: 0, taken: pose, was: pose, now: pose, body, felt: 0, swept: Vec::new(), ash: None, sunk: 0., shown: true }
     }
 
     fn run(kind: Kind, f: &Forces<'_>, ticks: u32) -> Relic {
@@ -433,7 +418,7 @@ mod tests {
             remains.relics.push(r);
         }
         let mut scattered = Vec::new();
-        for tick in [5, 45, 360] {
+        for tick in [5, 45, 1300] {
             remains.draw(tick as f64, tick, &NONE, |id| id == ObjectId(1), None,
                 &|_, _| Some(0.), &mut scattered, |_| false, |_| unreachable!());
             if tick == 45 { assert_eq!(remains.relics.len(), 3); }
@@ -441,7 +426,7 @@ mod tests {
         assert!(remains.idle(), "retired models must stop drawing and colliding");
         assert_eq!(remains.gone, [ObjectId(1)], "a body still in the world must not reappear");
         assert!(scattered.is_empty(), "normal decay should not trigger a second explosion");
-        remains.draw(361., 361, &NONE, |_| false, None, &|_, _| Some(0.),
+        remains.draw(1301., 1301, &NONE, |_| false, None, &|_, _| Some(0.),
             &mut scattered, |_| true, |_| unreachable!());
         assert!(remains.gone.is_empty());
     }
@@ -475,28 +460,21 @@ mod tests {
     }
 
     #[test]
-    fn a_flash_cannot_restore_a_fading_hull_or_its_shadow() {
+    fn the_ground_takes_a_hull_in_without_punching_holes_in_it() {
         let mut hull = relic(Kind::Hull);
         let at = hull.taken.at;
         let mut item = RenderItem::new(
             hull.id, "hull".into(), 0, at, Mat4::from_translation(at),
             &Default::default(), super::super::super::RenderPass::ForwardOpaque,
         );
-        item.casts_volume_shadow = true;
         hull.items.push(item.clone());
-        let tick = 8 * generals_sim::time::LOGIC_HZ;
-        hull.pose(0, 1., f64::from(tick), &mut item);
-        let (before, mode) = item.construction_front.unwrap();
-        assert_eq!(mode, 5);
-        assert!(!super::super::casts_volume_shadow(&item));
-        let waves = [Wave { launched: tick, at, id: 8, front: 10. }];
-        hull.stir(&Forces { waves: &waves, ..NONE }, tick);
-        assert!(hull.ash.is_some());
-        hull.pose(0, 1., f64::from(tick), &mut item);
-        let (after, mode) = item.construction_front.unwrap();
-        assert_eq!(mode, 5);
-        assert!(after > before);
-        assert!(!super::super::casts_volume_shadow(&item));
+        let mut last = at.y + 1e-3;
+        for second in 0..42 {
+            hull.pose(0, 1., f64::from(second) * 30., &mut item);
+            assert!(item.construction_front.is_none() && item.world_position.y <= last);
+            last = item.world_position.y;
+        }
+        assert!(last < at.y - 2. * hull.body.half.y);
     }
 
     #[test]

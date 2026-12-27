@@ -121,12 +121,17 @@ impl Bed {
         }
     }
 
-    pub(super) fn top(&self, p: Vec2) -> Option<f32> {
+    pub(super) fn top(&self, p: Vec2) -> Option<f32> { self.read(&self.top, p) }
+
+    /// The bare ground there.
+    pub(super) fn floor(&self, p: Vec2) -> Option<f32> { self.read(&self.ground, p) }
+
+    fn read(&self, map: &[f32], p: Vec2) -> Option<f32> {
         let c = (p - self.from) / self.step;
         if c.min_element() < 0. || c.max_element() >= BED as f32 - 1. { return None; }
         let (i, k) = (c.x as usize, c.y as usize);
         let f = c.fract();
-        let at = |i: usize, k: usize| self.top[k * BED + i];
+        let at = |i: usize, k: usize| map[k * BED + i];
         Some((at(i, k) * (1. - f.x) + at(i + 1, k) * f.x) * (1. - f.y) + (at(i, k + 1) * (1. - f.x) + at(i + 1, k + 1) * f.x) * f.y)
     }
 

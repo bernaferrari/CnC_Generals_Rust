@@ -22,6 +22,7 @@ pub(crate) struct GunfireTracker {
     wakes: Vec<Wake>,
     sites: Vec<Worksite>,
     beams: Vec<(u32, SkyBeam)>,
+    pub(crate) banks: game_client::effects::particle_renderer::GasBanks,
     zones: Vec<Standing>,
     hoses: Vec<Spout>,
     pub(crate) falls: Vec<gunnery::Fall>,
@@ -280,7 +281,7 @@ impl GunfireTracker {
     pub(crate) fn active(&self) -> bool {
         // A great bomb has no sprites of its own: its charge is all there is.
         self.charges.iter().any(|c| c.kind == ChargeKind::Blast)
-            || !self.rounds.is_empty() || !self.hulls.is_empty() || !self.motors.is_empty() || !self.wakes.is_empty() || !self.sites.is_empty() || !self.beams.is_empty() || !self.zones.is_empty() || !self.hoses.is_empty()
+            || !self.banks.is_empty() || !self.rounds.is_empty() || !self.hulls.is_empty() || !self.motors.is_empty() || !self.wakes.is_empty() || !self.sites.is_empty() || !self.beams.is_empty() || !self.zones.is_empty() || !self.hoses.is_empty()
     }
 
     /// Trails up to where each missile is shown, `lag` ticks behind the world.

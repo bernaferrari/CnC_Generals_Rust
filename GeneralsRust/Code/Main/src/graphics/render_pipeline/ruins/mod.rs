@@ -3,7 +3,8 @@
 //! land on, and whatever no longer rests on something that reaches the ground
 //! comes down after them. Repairs put pieces back. When it dies the rest lose
 //! their footing in a wave. While the rubble cools, blasts and vehicles
-//! can still scatter it. Loose ruins then crumble away.
+//! can still scatter it. Later it slumps, lies low for a while and is
+//! swallowed by the ground. Nothing dissolves in plain sight.
 //!
 //! Drawing only. The simulation has already opened the ground to traffic, so
 //! nothing here is saved or read back. A heap at rest costs one draw per
@@ -29,6 +30,11 @@ const STEP: f32 = 1. / 60.;
 const GRAVITY: f32 = 74.;
 /// Rise over run of the steepest side that broken masonry keeps.
 const REPOSE: f32 = 1.5;
+/// Broken pieces lock into each other, so a heap is lower than its slabs are thick.
+const PACKS: f32 = 0.7;
+/// Seconds a heap lies as it fell, until it has slumped to half its height,
+/// until the ground takes the rest, and until nothing is left.
+const AGES: [f32; 4] = [16., 30., 75., 95.];
 /// Heaps kept. Beyond that the oldest goes, out of sight if there is one.
 const MOST: usize = 44;
 
@@ -177,6 +183,9 @@ struct Body {
     lies: bool,
     /// It has lain here before. Whatever wakes it, the ground never lifts it.
     lain: bool,
+    /// How far above bare ground it was first carried. What slides in below it
+    /// later goes between, it does not jack it up.
+    bears: f32,
     /// Never built, or crumbled away.
     hidden: bool,
     solid: bool,
@@ -201,7 +210,7 @@ impl Body {
     }
 
     /// Height of its middle and the turn it has once it rests on `bed`.
-    fn bedded(&self, bed: &Bed, ground: &dyn Fn(f32, f32) -> Option<f32>) -> (f32, Quat) {
+    fn bedded(&self, bed: &Bed, ground: &dyn Fn(f32, f32) -> Option<f32>) -> (f32, Quat, f32) {
         let sole = self.sole();
         let flat = Quat::from_rotation_arc(sole, Vec3::Y) * self.turn;
         let mut sides = [Vec2::ZERO; 3];
@@ -210,7 +219,7 @@ impl Body {
         let (under, normal) = bed.rest(self.at, sides[0], sides[1], ground);
         let turn = (Quat::from_rotation_arc(sole, normal) * self.turn).normalize();
         let back = turn.conjugate() * normal;
-        (under + back.abs().dot(self.half) / normal.y, turn)
+        (under + back.abs().dot(self.half) / normal.y, turn, under)
     }
 }
 
@@ -271,6 +280,8 @@ pub(super) struct Ruin {
     /// The simulation still keeps the dead building.
     pub kept: bool,
     seen: bool,
+    /// Share of it that the ground had taken when it was last posed.
+    sunk: f32,
     /// Drawn in the last frame.
     pub(super) shows: bool,
     palette: Arc<Vec<Mat4>>,
@@ -335,7 +346,7 @@ impl Ruin {
                 // Floors stay where they are unless something digs them up.
                 lets_go: if *floor && near < 0.5 || !crumb && !room && near < 0.4 && stump(place, reaches) { f32::INFINITY }
                     else { 0.03 + (away.xz().length() / pace).min(2.4) + 0.3 * b(10) * (1. - near) },
-                landed: 0., lies: false, lain: false, hidden: built.is_some_and(|top| place.y - reaches.y > top && !floor),
+                landed: 0., lies: false, lain: false, bears: f32::MAX, hidden: built.is_some_and(|top| place.y - reaches.y > top && !floor),
                 solid: *solid, crumb: *crumb, floor: *floor, room: *room, mend: None,
             }
         }).collect();
@@ -343,7 +354,7 @@ impl Ruin {
         let mut ruin = Self {
             id, items, shade: Vec::new(), tall: 1., world, scale: size, reach, born: f64::from(tick), shown: f64::from(tick), owed: 0., bodies,
             joints: Vec::new(), built: Vec::new(), upright: false, bed: None, shaken: false, rounds: 0, broken: 0., left: 1., sagged: blow.is_none(), embers: match end.cause { Cause::Bullet | Cause::Weight => 0.12, _ => 1. }, marks: Marks::default(),
-            surface: None, pressed: false, awake: true, cleared_at: None, felt: tick, swept: Vec::new(), kept: false, seen: false, shows: true,
+            surface: None, pressed: false, awake: true, cleared_at: None, felt: tick, swept: Vec::new(), kept: false, seen: false, sunk: 0., shows: true,
             palette: Arc::default(), inside: Arc::default(),
         };
         ruin.tall = ruin.mean();
@@ -561,8 +572,8 @@ impl Ruin {
     /// under rotor wash. Never wait for physics to sleep to start clearing.
     fn erosion(&self) -> f32 {
         if self.upright || self.kept { return 0.; }
-        let lifetime = f64::from(crate::game_logic::gunnery::SMOULDER);
-        let natural = 2. * (self.shown - self.born) / lifetime - 1.;
+        let part = |a: usize| f64::from((self.age() - AGES[a]) / (AGES[a + 1] - AGES[a])).clamp(0., 1.);
+        let natural = 0.5 * (part(0) + part(2));
         let building = self.cleared_at.map_or(0., |start| {
             (self.shown - start) / f64::from(generals_sim::time::LOGIC_HZ)
         });
@@ -592,7 +603,8 @@ impl Ruin {
     /// shoves aside or topples what it cannot get over. People are far too
     /// light to move concrete, however many of them walk past.
     fn press(&mut self, c: &Climb, push: Vec3) {
-        if c.half.x < 3. { return; }
+        // One that is parked leaves the heap alone.
+        if c.half.x < 3. || push.length() < 1. { return; }
         let root = self.world.w_axis.truncate();
         if c.at.xz().distance(root.xz()) > self.reach + c.half.length() + 8. { return; }
         let (ahead, side, up) = (c.turn * Vec3::X, c.turn * Vec3::Z, c.turn * Vec3::Y);
@@ -623,6 +635,12 @@ impl Ruin {
             };
             let deep = look(b);
             if deep <= 0.05 { continue; }
+            if b.lies && deep > room && b.half.max_element() > 6. {
+                // Too heavy to shove. It crumbles away under the tracks.
+                b.at.y -= deep.min(0.5);
+                self.surface = None;
+                continue;
+            }
             if deep > room || !b.lies {
                 thrown.push(i as u32);
                 continue;
@@ -736,7 +754,7 @@ impl Ruin {
         self.shown = tick;
         if self.shaken { self.resettle(ground); }
         if !self.awake {
-            if std::mem::take(&mut self.pressed) { self.skin(); }
+            if std::mem::take(&mut self.pressed) || (self.erosion() - self.sunk).abs() > 0.002 { self.skin(); }
             return;
         }
         // Only what stands close enough to be hit.
@@ -803,14 +821,18 @@ impl Ruin {
             let tall = contact::rise(b.turn, b.half);
             let below = bed.top(b.at.xz()).or_else(|| ground(b.at.x, b.at.z)).unwrap_or(root.y);
             if b.at.y - tall > below + 4. { continue; }
-            let (height, goal) = b.bedded(bed, ground);
+            let (height, goal, under) = b.bedded(bed, ground);
+            let above = under - bed.floor(b.at.xz()).or_else(|| ground(b.at.x, b.at.z)).unwrap_or(root.y);
+            b.bears = if b.landed <= 0. { PACKS * above + 0.3 * noise(i as u32, 24) } else { b.bears.min(above) };
+            let height = height - (above - b.bears).max(0.);
             // Not down yet, as long as its lowest corner is clear of the heap.
             let sole = b.sole();
             let normal = goal * (b.turn.conjugate() * sole);
             let flat = (goal.conjugate() * normal).abs().dot(b.half) / normal.y;
             let low = height - flat + (b.turn.conjugate() * normal).abs().dot(b.half) / normal.y;
             let (low, height) = if b.lain { (low.min(b.at.y), height.min(b.at.y)) } else { (low, height) };
-            if b.at.y > low + 0.02 && b.landed <= 0. { continue; }
+            // Nor while it is still on its way up.
+            if b.landed <= 0. && (b.at.y > low + 0.02 || b.v.y > 0.) { continue; }
             // Loose rubble holds only so steep a side. What lands on top of
             // a narrow pile rolls off it, so no heap grows into a tower.
             if b.landed <= 0. && !b.lain && !b.floor && age < b.lets_go + 3. {
@@ -827,6 +849,8 @@ impl Ruin {
                     continue;
                 }
             }
+            // From now on it is part of the heap, for whatever comes down next.
+            if b.landed <= 0. && !b.crumb { bed.add(Vec3::new(b.at.x, height, b.at.z), goal, b.half); }
             b.landed += STEP;
             b.at.y += (low - b.at.y).clamp(if b.landed > 0.5 { -0.3 } else { 0. }, 0.4);
             if b.v.y < 0. { b.v.y = if b.v.y < -22. && b.landed < 0.05 && !b.floor { -0.16 * b.v.y } else { 0. }; }
@@ -870,6 +894,8 @@ impl Ruin {
     fn skin(&mut self) {
         let back = self.world.inverse();
         let size = Vec3::splat(self.scale);
+        self.sunk = self.erosion();
+        let (sunk, floor) = (self.sunk, self.world.w_axis.y);
         let mut palette = Vec::with_capacity(self.bodies.len() + 1);
         palette.push(Mat4::IDENTITY);
         let age = self.age();
@@ -879,12 +905,15 @@ impl Ruin {
             let (at, turn) = if self.awake && !b.lies && !b.stands() {
                 (b.previous.0.lerp(b.at, fraction), b.previous.1.slerp(b.turn, fraction))
             } else { (b.at, b.turn) };
+            // High pieces come down the most, so the heap flattens as it goes.
+            let deep = b.wide.min_element().max(b.half.min_element()) + 0.6;
+            let at = at - Vec3::Y * (sunk * ((at.y - floor).max(0.) + deep));
             back * Mat4::from_scale_rotation_translation(size, turn * b.frame.conjugate(), at) * Mat4::from_translation(-b.rest)
         }));
         // Gravel swells up under the slabs once most of them are down.
-        let up = if self.upright { 0. } else if self.awake { ((age - 0.5) / 3.).clamp(0., 1.) } else { 1. };
+        let up = if self.upright { 0. } else if self.awake { ((age - 0.3) / 1.6).clamp(0., 1.) } else { 1. };
         let up = (up * up * (3. - 2. * up)).max(1e-4);
-        palette.push(back * Mat4::from_translation(-Vec3::Y * (1. - up)) * self.world * Mat4::from_scale(Vec3::new(0.7 + 0.3 * up, up, 0.7 + 0.3 * up)));
+        palette.push(back * Mat4::from_translation(-Vec3::Y * (1. - up + 10. * sunk)) * self.world * Mat4::from_scale(Vec3::new(0.7 + 0.3 * up, up, 0.7 + 0.3 * up)));
         self.palette = Arc::new(palette);
         self.inside = if self.bodies[1..].iter().any(Body::stands) {
             let mut inside = Vec::clone(&self.palette);
@@ -1198,7 +1227,7 @@ impl super::RenderPipeline {
             if r.erosion() == 0. { r.receive_waves(&waves); }
             changed |= r.awake || r.pressed;
             r.advance(tick, &ground, &self.ruins.blocks);
-            changed |= r.erosion() > 0. && r.shows;
+            changed |= r.shows && r.erosion() > 0. && r.erosion() < 1. && (r.age() < AGES[1] || r.age() > AGES[2] || r.cleared_at.is_some());
         }
         if !changed { return; }
         for item in &mut self.render_items {
@@ -1438,7 +1467,7 @@ mod tests {
         assert!(!casts_volume_shadow(&item), "respect the scene shadow setting");
         item.casts_volume_shadow = true;
         let mut retired = false;
-        for tick in 0..crate::game_logic::gunnery::SMOULDER {
+        for tick in 0..AGES[3] as u32 * 30 {
             ruin.shown = f64::from(tick);
             ruin.bind(&mut item);
             let casts = casts_volume_shadow(&item);
@@ -1468,7 +1497,7 @@ mod tests {
         }
         field.heaps.push(Ruin::cracked(ObjectId(4), vec![], &shape, Mat4::IDENTITY, 100));
         let wash = [Rotor::Disc { at: Vec3::Y * 18., radius: 50. }];
-        for tick in 100..=460 {
+        for tick in 100..=100 + 30 * AGES[3] as u32 + 5 {
             field.draw(tick as f64, &[], &[], &wash, &[], &[], |id| match id.0 {
                 3 => Some(0.), // Still owned by the world, such as a map ruin.
                 4 => Some(0.7),
@@ -1490,7 +1519,7 @@ mod tests {
         field.raise(vec![], &shape, Mat4::from_translation(Vec3::X * 150.), &End { id: ObjectId(2), ..end(100, Cause::Shell) }, None);
         for (tick, expected) in [
             (150., &[0., 0.][..]), (165., &[0.5, 0.][..]), (180., &[0.][..]),
-            (220., &[0.][..]), (280., &[0.5][..]), (340., &[][..]),
+            (500., &[0.][..]), (2000., &[0.5][..]), (3000., &[][..]),
         ] {
             field.draw(tick, &[], &[], &[], &[], &[(Vec3::ZERO, 28.)], |_| None,
                 |_, _| true, None, &|_, _| Some(0.), |_| unreachable!());
@@ -1721,7 +1750,8 @@ mod tests {
         r.stir(&[Blow { at: Vec3::ZERO, tick: done as u32 + 5, damage: 600., reach: 30. }], &[]);
         assert!(r.awake);
         settle(&mut r, done);
-        assert!(r.bodies.iter().zip(&before).filter(|(b, p)| b.at.distance(**p) > 3.).count() > 20);
+        let moved = r.bodies.iter().zip(&before).filter(|(b, p)| b.at.distance(**p) > 3.).count();
+        assert!(moved > 20, "{moved}");
         held(&r);
     }
 
@@ -1790,18 +1820,23 @@ mod tests {
     }
 
     #[test]
-    fn what_has_settled_never_rises_again_and_is_gone_in_eight_seconds() {
+    fn a_heap_never_climbs_and_the_ground_takes_it_in() {
         for seed in 1..9 {
             let mut r = Ruin::new(ObjectId(seed), Vec::new(), &tower(), Mat4::IDENTITY, &end(100, Cause::Shell), &[], None);
-            let mut lay: Vec<Option<f32>> = vec![None; r.bodies.len()];
-            for i in 1..=crate::game_logic::gunnery::SMOULDER * 4 {
+            let (mut least, mut lay) = (f32::MAX, vec![None; r.bodies.len()]);
+            for i in 1..=(AGES[3] as u32 * 120 + 60) {
                 r.advance(100. + f64::from(i) / 4., &|_, _| Some(0.), &[]);
+                let shown = |k: usize| (r.world * r.palette[k]).transform_point3(r.bodies[k].rest).y;
+                let mean = (1..r.bodies.len()).map(shown).sum::<f32>() / 64.;
+                assert!(mean < least + 0.25, "seed {seed}, tick {i}: the heap rose from {least} to {mean}");
+                least = least.min(mean);
                 for (b, was) in r.bodies.iter().zip(&mut lay).skip(1) {
                     if let Some(y) = *was { assert!(b.at.y <= y + 1e-3, "seed {seed}: from {y} to {}", b.at.y); }
                     if b.lies { *was = Some(b.at.y); }
                 }
+                if i == 120 * 40 { assert!((0.45..0.55).contains(&r.erosion())); }
             }
-            assert!(r.erosion() >= 1.);
+            assert!(r.erosion() >= 1. && least < -1., "{least}");
         }
     }
 

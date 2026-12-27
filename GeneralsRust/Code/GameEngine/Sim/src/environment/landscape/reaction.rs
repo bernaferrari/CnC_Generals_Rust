@@ -4,7 +4,9 @@
 use super::*;
 
 /// Leaner than this, vapour smoulders away without a bang.
-const LEAN: f32 = 0.14;
+const LEAN: f32 = 0.4;
+/// Share of a bank that is left hanging, too starved of air to burn.
+const UNBURNT: f32 = 0.35;
 /// A flame, not ground merely warmed by the shell that spread the vapour.
 const FLAME: f32 = 0.78;
 /// Drop across one cell below which moving ground comes to rest.
@@ -58,7 +60,8 @@ impl Cell {
         if !self.flashes() {
             return None;
         }
-        let energy = std::mem::take(&mut self.gas);
+        let energy = self.gas * (1. - UNBURNT);
+        self.gas -= energy;
         self.heat = (self.heat + 0.7 * energy.min(1.5)).min(6.);
         self.smoke = (self.smoke + 0.25 * energy).min(8.);
         self.pressure = (self.pressure + 0.5 * energy).min(4.);

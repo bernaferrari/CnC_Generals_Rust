@@ -225,7 +225,7 @@ pub(crate) struct Knock {
 }
 
 /// Debris, smoke and the temporary infantry cover share one end point.
-pub(crate) const SMOULDER: u32 = 8 * generals_sim::time::LOGIC_HZ;
+pub(crate) const SMOULDER: u32 = 18 * generals_sim::time::LOGIC_HZ;
 
 impl GameLogic {
     /// Expire short-lived records once per tick. A burst can add hundreds
