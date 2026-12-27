@@ -92,6 +92,80 @@ impl GameLogic {
             .is_none().then_some(target)
     }
 
+    /// Aircraft can require a precise 3D docking point. Ground traffic
+    /// already checked the goal during routing, including any fallback.
+    pub(in crate::game_logic) fn precise_endpoint_layer(&self, unit: &Object, goal: Vec3) -> Option<u8> {
+        if !unit.ultra_accurate || !goal.is_finite()
+            || (self.motion_rules.enhanced() && GroundRole::of(unit).is_some())
+        {
+            return None;
+        }
+        Some(self.path_layer_for_point(goal))
+    }
+
+    /// Keep the intended parking spot within the cell the search admitted.
+    /// A neighboring cell may be a deliberate fallback around a building.
+    /// Direct orders, queued orders and retries must all honor that decision.
+    pub(in crate::game_logic) fn refine_ground_goal(
+        &self,
+        id: ObjectId,
+        route: &mut crate::game_logic::pathfinding::PathRoute,
+        goal: Vec3,
+        surfaces: u32,
+    ) {
+        use generals_sim::pathfinding::PathfindLayerEnum;
+        if !self.motion_rules.enhanced() || !goal.is_finite() || route.is_empty() {
+            return;
+        }
+        let Some(unit) = self.objects.get(&id) else { return };
+        if GroundRole::active(unit).is_none() {
+            return;
+        }
+        let grid = &self.pathfinding_system.grid;
+        // A start at the center of the destination cell produces a single
+        // node. Keep the start distinct from the point to walk toward.
+        if route.len() == 1 {
+            let layer = route.optimized_layer(0);
+            let end = route[0];
+            route.set_node_position(0, unit.get_position());
+            route.push(end);
+            route.set_node_layer(1, layer);
+        }
+        let index = route.nodes().len() - 1;
+        let endpoint = &route.nodes()[index];
+        let ground = PathfindLayerEnum::Ground;
+        let (_, centered) = crate::game_logic::PathfindingGrid::radius_and_center(
+            unit.geometry_info().bounding_circle_radius(), grid.grid_size(),
+        );
+        let cell = grid.cell_for_unit_position(goal, centered);
+        if cell != grid.cell_for_unit_position(endpoint.position, centered)
+            || endpoint.layer.is_some_and(|layer| layer != ground as u8)
+            || self.path_layer_for_point(goal) != ground as u8
+        {
+            return;
+        }
+
+        // Walk the centerline once. Only the parking maneuver needs the
+        // full hull sweep, whose bounding box can span a whole map.
+        let from = route[route.len() - 2];
+        let target = goal.with_y(endpoint.position.y);
+        let crush = unit.crusher_level > 0;
+        if !grid.ground_leg_clear(from, target, surfaces, crush) {
+            return;
+        }
+        let offset = glam::Vec2::new(target.x - from.x, target.z - from.z);
+        if let Some(axis) = offset.try_normalize() {
+            let hull = Hull::of(unit);
+            let radii = glam::Vec2::new(hull.half.x, hull.half.z);
+            let approach = offset.length().min(2. * grid.grid_size() + radii.x);
+            let parking = target - Vec3::new(axis.x, 0., axis.y) * approach;
+            if grid.steering_contact(parking, target, axis, radii, crush).is_some() {
+                return;
+            }
+        }
+        route.set_node_position(index, target);
+    }
+
     /// A grid detour around a pinched start can point behind the vehicle.
     /// Only remove it if both the live occupancy and the swept chassis fit.
     pub(in crate::game_logic) fn plan_departure(

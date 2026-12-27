@@ -1589,10 +1589,30 @@ impl PathfindingGrid {
     // Return the crossed face with the safe point. A corner has no unique
     // tangent, so keep both directions blocked there.
     fn solid_crossing(&self, from: Vec3, to: Vec3, crush_fences: bool) -> Option<(Vec3, Vec3)> {
+        self.first_blocked_crossing(from, to, |cell| {
+            self.is_static_blocked(cell) && !(crush_fences && self.is_obstacle_fence(cell))
+        })
+    }
+
+    /// A change inside an accepted goal cell can still send the approach
+    /// over a riverbank. Walk the actual segment, including corner ties.
+    pub(crate) fn ground_leg_clear(&self, from: Vec3, to: Vec3, surfaces: u32, crusher: bool) -> bool {
+        let blocked = |cell| {
+            !self.valid_movement_position(cell, PathfindLayerEnum::Ground, surfaces, crusher, 0)
+                || (self.is_static_blocked(cell) && !(crusher && self.is_obstacle_fence(cell)))
+        };
+        from.is_finite() && to.is_finite()
+            && self.is_valid_pos(self.world_to_grid(from))
+            && self.is_valid_pos(self.world_to_grid(to))
+            && !blocked(self.world_to_grid(to))
+            && self.first_blocked_crossing(from, to, blocked).is_none()
+    }
+
+    fn first_blocked_crossing(
+        &self, from: Vec3, to: Vec3, solid: impl Fn(GridPos) -> bool,
+    ) -> Option<(Vec3, Vec3)> {
         let mut cell = self.world_to_grid(from);
         let end = self.world_to_grid(to);
-        let solid = |c| self.is_static_blocked(c)
-            && !(crush_fences && self.is_obstacle_fence(c));
         if cell == end || !self.is_valid_pos(cell) {
             return None;
         }

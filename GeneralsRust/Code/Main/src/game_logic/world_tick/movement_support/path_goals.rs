@@ -49,7 +49,6 @@ impl GameLogic {
             if already {
                 return;
             }
-            {}
             if let Some(obj) = logic.objects.get_mut(&object_id) {
                 obj.set_ai_state(
                     state,
@@ -74,7 +73,7 @@ impl GameLogic {
             self.pathfinding_system
                 .set_adjust_goal(unit.is_final_goal && unit.adjust_destinations() && !projectile);
         }
-        let mut path = ({
+        let path = ({
             let ground_owner = self.world_services.terrain();
             let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
@@ -99,72 +98,41 @@ impl GameLogic {
         });
         self.pathfinding_system.set_adjust_goal(saved_adjust);
 
-        if let Some(route) = &mut path {
-            self.plan_departure(object_id, route, loco);
-        }
-        let mut need_closest = path.is_none();
-        let mut state_to_apply: Option<AIState> = None;
+        let need_closest = path.is_none();
         let fallback_state = ai_state_override.unwrap_or(AIState::Moving);
-        let mut accepted_goal: Option<Vec3> = None;
-        if let Some(obj) = self.objects.get_mut(&object_id) {
-            // C++ FollowPath onExit clears canPathThroughUnits. A new
-            // computePath replaces the factory-exit tunnel. A failed search
-            // does not.
-            if let Some(route) = path {
-                if route.len() >= 2 {
-                    obj.can_path_through_units = false;
-                    obj.movement.path = route;
-                    accepted_goal = obj.movement.path.last().copied();
-
-                    obj.movement.path_cursor = obj.movement.path.cursor_at_ordinal(1); // skip start node
-                    obj.movement.target_position = Some(obj.movement.path[1]);
-                    obj.is_attack_path = false;
-                    obj.is_exact_path = false;
-                    obj.waiting_for_path = false;
-                    obj.num_frames_blocked = 0;
-                    obj.is_blocked_and_stuck = false;
-                    obj.path_timestamp = self.frame;
-                    obj.refresh_follow_path_extra_distance();
-                    obj.start_move_at_frame(self.frame);
-                    obj.set_status_moving(true);
-                    self.movement_events.record(
-                        self.frame,
-                        object_id,
-                        Some([target_position.x, target_position.y, target_position.z]),
-                    );
-                    state_to_apply = Some(fallback_state.clone());
-                } else {
-                    obj.can_path_through_units = false;
-                    // A* found the goal cell (often start==goal after snap).
-                    let dest = route.last().copied().unwrap_or(target_position);
-                    let layer = route.optimized_layer(0);
-                    obj.movement.path =
-                        crate::game_logic::pathfinding::PathRoute::from_coords(vec![
-                            start_pos, dest,
-                        ]);
-                    obj.movement.path.set_node_layer(1, layer);
-                    accepted_goal = Some(dest);
-
-                    obj.movement.path_cursor = obj.movement.path.cursor_at_ordinal(1);
-                    obj.movement.target_position = Some(dest);
-                    obj.is_attack_path = false;
-                    obj.is_exact_path = false;
-                    obj.waiting_for_path = false;
-                    obj.num_frames_blocked = 0;
-                    obj.is_blocked_and_stuck = false;
-                    obj.path_timestamp = self.frame;
-                    obj.refresh_follow_path_extra_distance();
-                    obj.start_move_at_frame(self.frame);
-                    obj.set_status_moving(true);
-                    self.movement_events.record(
-                        self.frame,
-                        object_id,
-                        Some([dest.x, dest.y, dest.z]),
-                    );
-                    state_to_apply = Some(fallback_state.clone());
-                }
-            } else {
-                need_closest = true;
+        let mut state_to_apply = None;
+        let mut accepted_goal = None;
+        if let Some(mut route) = path {
+            // A successful same-cell search may return just one point.
+            // Normalize it once so both cases use the same movement state.
+            let same_cell = route.len() < 2;
+            if same_cell {
+                let end = route.last().copied().unwrap_or(target_position);
+                let layer = route.optimized_layer(0);
+                route = crate::game_logic::pathfinding::PathRoute::from_coords(vec![start_pos, end]);
+                route.set_node_layer(1, layer);
+            }
+            self.plan_departure(object_id, &mut route, loco);
+            self.refine_ground_goal(object_id, &mut route, target_position, loco);
+            if let Some(obj) = self.objects.get_mut(&object_id) {
+                let end = route[route.len() - 1];
+                accepted_goal = Some(end);
+                obj.can_path_through_units = false;
+                obj.movement.path_cursor = route.cursor_at_ordinal(1);
+                obj.movement.target_position = Some(route[1]);
+                obj.movement.path = route;
+                obj.is_attack_path = false;
+                obj.is_exact_path = false;
+                obj.waiting_for_path = false;
+                obj.num_frames_blocked = 0;
+                obj.is_blocked_and_stuck = false;
+                obj.path_timestamp = self.frame;
+                obj.refresh_follow_path_extra_distance();
+                obj.start_move_at_frame(self.frame);
+                obj.set_status_moving(true);
+                let event_goal = if same_cell { end } else { target_position };
+                self.movement_events.record(self.frame, object_id, Some(event_goal.to_array()));
+                state_to_apply = Some(fallback_state.clone());
             }
         }
         self.resolve_installed_path_layers(object_id);
@@ -715,50 +683,27 @@ impl GameLogic {
             return;
         }
         let pos = obj.get_position();
-        let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
-        let selection_radius = obj.selection_radius;
-        let (_, center) = crate::game_logic::PathfindingGrid::radius_and_center(
-            selection_radius,
-            self.pathfinding_system.grid.grid_size(),
-        );
-        let goal_cell = crate::game_logic::pathfinding::GridPos::new(stored.0, stored.1);
-        let adjusted = ({
-            let ground_owner = self.world_services.terrain();
-            let ground_loan = read_or_recover(ground_owner);
-            let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                ground_loan.geometry(),
-                self.map_loaded,
-                self.terrain.as_ref(),
-                &self.pathfinding_system.grid,
-            );
-            self.pathfinding_system.grid.adjust_coord_to_ground_cell(
-                goal_cell,
-                center,
-                &ground_source,
-            )
-        });
-        let dx = pos.x - adjusted.x;
-        let dz = pos.z - adjusted.z;
-        let beyond_one_cell = dx * dx + dz * dz >= cell * cell;
-        // Nobody is pulled onto the grid: he stands where he was sent.
+        // The swept position is already authoritative in interactive play.
+        // Only comparison runs need terrain and the legacy cell adjustment.
         let final_pos = if self.motion_rules.enhanced() {
             pos
-        } else if beyond_one_cell {
-            ({
-                let ground_owner = self.world_services.terrain();
-                let ground_loan = read_or_recover(ground_owner);
-                let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                    ground_loan.geometry(),
-                    self.map_loaded,
-                    self.terrain.as_ref(),
-                    &self.pathfinding_system.grid,
-                );
-                self.pathfinding_system
-                    .grid
-                    .snap_position(pos, center, &ground_source)
-            })
         } else {
-            adjusted
+            let grid = &self.pathfinding_system.grid;
+            let (_, center) = crate::game_logic::PathfindingGrid::radius_and_center(
+                obj.selection_radius, grid.grid_size(),
+            );
+            let terrain = read_or_recover(self.world_services.terrain());
+            let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
+                terrain.geometry(), self.map_loaded, self.terrain.as_ref(), grid,
+            );
+            let goal_cell = crate::game_logic::pathfinding::GridPos::new(stored.0, stored.1);
+            let adjusted = grid.adjust_coord_to_ground_cell(goal_cell, center, &ground);
+            let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
+            if (pos - adjusted).with_y(0.).length_squared() >= cell * cell {
+                grid.snap_position(pos, center, &ground)
+            } else {
+                adjusted
+            }
         };
         let layer = obj.pathfind_layer;
         if let Some(obj) = self.objects.get_mut(&id) {

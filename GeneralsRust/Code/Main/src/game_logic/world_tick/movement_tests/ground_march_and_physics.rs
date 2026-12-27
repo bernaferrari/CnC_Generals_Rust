@@ -1,6 +1,95 @@
 //! Host movement regression fixtures — ground march and physics.
 use super::*;
 
+#[test]
+fn short_ground_orders_stop_at_the_click_in_both_path_queues() {
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.override_world_size(1000., 1000.);
+    let id = ObjectId(9001);
+    let start = Vec3::new(321., 0., 321.);
+    let goal = Vec3::new(319., 0., 319.);
+    let mut unit = ranger_at(id.0, start);
+    unit.is_final_goal = true;
+    let surfaces = unit.locomotor_surfaces;
+    world.objects.insert(id, unit);
+    let (queued, _) = world
+        .compute_assigned_unit_path(id, start, goal, &[], false, surfaces, false, None)
+        .expect("open diagonal");
+    assert_eq!(queued.last(), Some(&goal));
+
+    world.move_object_with_pathfinding_for_test(id, goal, None);
+    assert_eq!(world.objects[&id].movement.path.last(), Some(&goal));
+    for _ in 0..60 {
+        world.update_movement_for_test(&[id], 1. / 30.);
+    }
+    let end = world.objects[&id].get_position();
+    assert!(end.distance(goal) < start.distance(goal), "walked past the click to {end:?}");
+}
+
+#[test]
+fn moving_within_a_cell_from_its_center_still_has_an_active_leg() {
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.override_world_size(1000., 1000.);
+    let id = ObjectId(9001);
+    let start = Vec3::new(315., 0., 315.);
+    let goal = Vec3::new(319., 0., 319.);
+    let mut unit = ranger_at(id.0, start);
+    unit.is_final_goal = true;
+    let surfaces = unit.locomotor_surfaces;
+    world.objects.insert(id, unit);
+    let (route, ground) = world
+        .compute_assigned_unit_path(id, start, goal, &[], false, surfaces, false, None)
+        .expect("open ground");
+    assert_eq!(route.coords(), [start, goal]);
+    assert!(world.apply_computed_unit_path(id, start, goal, route, ground));
+    assert_eq!(world.objects[&id].movement.target_position, Some(goal));
+}
+
+#[test]
+fn shifting_an_endpoint_inside_its_cell_cannot_cut_a_riverbank() {
+    use generals_sim::pathfinding::{PathfindCellType, SURFACE_GROUND, SURFACE_WATER};
+    let mut grid = PathfindingGrid::new(400., 400., 10.);
+    let from = Vec3::new(105., 0., 105.);
+    let center = Vec3::new(125., 0., 115.);
+    let corner = Vec3::new(129., 0., 111.);
+    grid.set_cell_type(grid.world_to_grid(Vec3::new(125., 0., 105.)), PathfindCellType::Water);
+    assert!(grid.ground_leg_clear(from, center, SURFACE_GROUND, false));
+    assert!(!grid.ground_leg_clear(from, corner, SURFACE_GROUND, false));
+    assert!(grid.ground_leg_clear(from, corner, SURFACE_GROUND | SURFACE_WATER, false));
+}
+
+#[test]
+fn exact_parking_never_undoes_a_reroute_or_cuts_a_sealed_corner() {
+    use crate::game_logic::pathfinding::PathRoute;
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.override_world_size(1000., 1000.);
+    let start = Vec3::new(105., 0., 105.);
+    let approved = Vec3::new(115., 0., 115.);
+    let id = ObjectId(9001);
+    let mut unit = ranger_at(id.0, start);
+    bind_fixture_locomotor(&mut unit, "BasicHumanLocomotor");
+    unit.set_ultra_accurate(true);
+    let surfaces = unit.locomotor_surfaces;
+    world.objects.insert(id, unit);
+    let mut path = PathRoute::from_coords(vec![start, approved]);
+    let adjacent = approved + Vec3::X * 10.;
+    world.refine_ground_goal(id, &mut path, adjacent, surfaces);
+    assert_eq!(path.last(), Some(&approved));
+    let grid = &mut world.pathfinding_system.grid;
+    for corner in [start + Vec3::X * 10., start + Vec3::Z * 10.] {
+        grid.set_cell_obstacle(grid.world_to_grid(corner), false, false);
+    }
+    world.refine_ground_goal(id, &mut path, approved + Vec3::new(1., 0., 1.), surfaces);
+    assert_eq!(path.last(), Some(&approved));
+    assert!(world.apply_computed_unit_path(id, start, adjacent, path, true));
+    let movement = &world.objects[&id].movement;
+    assert_eq!(movement.path.last(), Some(&approved));
+    assert_eq!(movement.target_position, Some(approved));
+}
+
 /// C++ computePath can retain a findClosestPath prefix after findPath fails
 /// (AIUpdate.cpp:1692-1701). It must never install a direct target through
 /// the sealed wall, including the former `distance < 20` skip.

@@ -397,7 +397,8 @@ impl GameLogic {
                         None
                     };
                     match found {
-                        Some(path) => {
+                        Some(mut path) => {
+                            self.refine_ground_goal(id, &mut path, goal, surfaces);
                             repaths.push((id, path, false));
                         }
                         None => {
@@ -488,25 +489,17 @@ impl GameLogic {
                 self.plan_departure(id, &mut path, surfaces);
             }
             let has_route = path.len() >= 2;
-            let adjusted_layer = self.objects.get(&id).and_then(|obj| {
-                if has_route && obj.ultra_accurate {
-                    obj.requested_destination
-                        .map(|dest| self.path_layer_for_point(dest))
-                } else {
-                    None
-                }
-            });
+            if has_route
+                && let Some(obj) = self.objects.get(&id)
+                && let Some(dest) = obj.requested_destination
+                && let Some(layer) = self.precise_endpoint_layer(obj, dest)
+            {
+                let last = path.nodes().len() - 1;
+                path.set_node_position(last, dest);
+                path.set_node_layer(last, Some(layer));
+            }
             if let Some(obj) = self.objects.get_mut(&id) {
                 if has_route {
-                    if obj.ultra_accurate {
-                        if let Some(dest) = obj.requested_destination {
-                            let last = path.nodes().len() - 1;
-                            path.set_node_position(last, dest);
-                            if let Some(layer) = adjusted_layer {
-                                path.set_node_layer(last, Some(layer));
-                            }
-                        }
-                    }
                     obj.movement.path = path;
                     obj.set_locomotor_goal_position_on_path();
                     obj.movement.path_cursor = obj.movement.path.cursor_at_ordinal(1);

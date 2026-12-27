@@ -462,13 +462,8 @@ impl GameLogic {
                 full_path.append_route(self.route_for_points(vec![destination]));
             }
         }
-        // Everybody has a spot of his own, not a grid cell shared with others.
-        if ground_search && self.motion_rules.enhanced() {
-            if let Some(last) = full_path.nodes().len().checked_sub(1) {
-                if horiz(full_path.nodes()[last].position, destination) < 1.5 * generals_sim::pathfinding::PATHFIND_CELL_SIZE_F {
-                    full_path.set_node_position(last, destination);
-                }
-            }
+        if ground_search {
+            self.refine_ground_goal(unit_id, &mut full_path, destination, loco);
         }
         self.pathfinding_system.set_adjust_goal(saved_adjust);
         Some((full_path, ground_search))
@@ -488,8 +483,10 @@ impl GameLogic {
                 .as_ref()
                 .is_some_and(|name| !name.is_empty())
                 || unit.locomotor_set_names.iter().any(|name| !name.is_empty());
-            (after_ground_search && unit.ultra_accurate && has_locomotor)
-                .then(|| self.path_layer_for_point(destination))
+            if !after_ground_search || !has_locomotor {
+                return None;
+            }
+            self.precise_endpoint_layer(unit, destination)
         });
         let Some(unit) = self.objects.get_mut(&unit_id) else {
             return false;
@@ -516,7 +513,7 @@ impl GameLogic {
             unit.movement.target_position = Some(full_path[1]);
         } else {
             unit.movement.path_cursor = full_path.cursor_start();
-            unit.movement.target_position = Some(destination);
+            unit.movement.target_position = full_path.last().copied().or(Some(destination));
         }
         unit.movement.path = full_path;
         unit.is_attack_path = false;
