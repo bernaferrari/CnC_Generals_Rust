@@ -1,19 +1,14 @@
 pub mod campaign;
-pub mod game_state;
 mod map_paths;
-pub mod replay;
 pub mod save_file;
 pub mod snapshot;
 
 // Re-export core functionality
 pub use campaign::*;
-pub use game_state::*;
-pub use replay::*;
 pub use save_file::*;
 pub use snapshot::*;
 
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 use std::time::SystemTime;
 
 /// Capture a wall-clock timestamp in the unchanged archive representation.
@@ -151,18 +146,9 @@ pub enum GameDifficulty {
     Hard,
 }
 
-/// C++ `UnicodeString::format(TheGameText->fetch("GUI:MissionSave"), label, n)`.
-pub fn format_mission_save_description(
-    format: &str,
-    campaign_label: &str,
-    mission_number: i32,
-) -> String {
-    game_engine::System::SaveGame::format_mission_save_description(
-        format,
-        campaign_label,
-        mission_number,
-    )
-}
+pub use game_engine::System::SaveGame::{
+    format_mission_save_description, normalize_default_save_description_from_map_name,
+};
 
 /// C++ `GameState::xfer` v2 header refresh (`GameState.cpp:1614-1640`).
 /// Campaign side is `TheCampaignManager` campaign `m_name`; mission number is
@@ -182,20 +168,6 @@ pub fn campaign_header_from_campaign_manager(
         .filter(|&number| number >= 0)
         .map(|number| number as u32);
     (Some(side), number)
-}
-
-/// C++ `PopupSaveLoad::setEditDescription` map-leaf strip (`PopupSaveLoad.cpp:438-452`).
-pub fn normalize_default_save_description_from_map_name(mut default_desc: String) -> String {
-    if let Some(pos) = default_desc.rfind('\\') {
-        default_desc = default_desc[pos + 1..].to_string();
-    }
-    let char_len = default_desc.chars().count();
-    if char_len >= 4 && default_desc.chars().nth(char_len - 4) == Some('.') {
-        for _ in 0..4 {
-            let _ = default_desc.pop();
-        }
-    }
-    default_desc
 }
 
 // Campaign.ini gives us a text key. Mods may supply a literal
@@ -329,139 +301,42 @@ pub(crate) fn popup_save_load_entries(
         .collect()
 }
 
-/// Main save/load manager singleton
-pub struct SaveLoadManager {
-    save_directory: PathBuf,
-    available_saves: Vec<AvailableGameInfo>,
-    current_save_info: Option<SaveGameInfo>,
-    in_load_operation: bool,
-}
-
-impl Default for SaveLoadManager {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl SaveLoadManager {
-    pub fn new() -> Self {
-        let save_directory = Self::default_save_directory();
-
-        Self {
-            save_directory,
-            available_saves: Vec::new(),
-            current_save_info: None,
-            in_load_operation: false,
-        }
-    }
-
-    /// Shared host + Popup save directory (`UserData/Save`, same as Common TheGameState).
-    ///
-    /// Previously the host listed `Save Games` next to the exe while Popup wrote
-    /// `UserData/Save`. One directory so `SaveFileManager::list_saves` sees both.
-    pub fn default_save_directory() -> PathBuf {
-        crate::subsystem_manager::resolve_save_directory()
-    }
-
-    /// Initialize save directory
-    pub fn init(&mut self) -> SaveLoadResult<()> {
-        // Create save directory if it doesn't exist
-        if !self.save_directory.exists() {
-            std::fs::create_dir_all(&self.save_directory)?;
-        }
-
-        // Scan for available save games
-        self.refresh_save_list()?;
-
-        Ok(())
-    }
-
-    /// Refresh list of available save games
-    pub fn refresh_save_list(&mut self) -> SaveLoadResult<()> {
-        self.available_saves.clear();
-
-        let entries = std::fs::read_dir(&self.save_directory)?;
-
-        for entry in entries {
-            let entry = entry?;
-            let path = entry.path();
-
-            if path.extension().is_some_and(|ext| ext == SAVE_EXTENSION) {
-                if let Some(filename) = path.file_stem().and_then(|s| s.to_str()) {
-                    match self.get_save_info_from_file(&path) {
-                        Ok(save_info) => {
-                            self.available_saves.push(AvailableGameInfo {
-                                filename: filename.to_string(),
-                                save_info,
-                            });
-                        }
-                        Err(e) => {
-                            log::warn!("Failed to read save info from {}: {}", path.display(), e);
-                        }
-                    }
-                }
+/// Complete the native replay directory preparation before the first match.
+pub(crate) fn prepare_replay_directory(directory: &std::path::Path) -> SaveLoadResult<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::fs::create_dir_all(directory)?;
+        for entry in std::fs::read_dir(directory)? {
+            let path = entry?.path();
+            if path.extension().is_some_and(|ext| ext == "tmp")
+                && let Err(error) = std::fs::remove_file(&path)
+            {
+                log::warn!("Could not remove incomplete replay {}: {error}", path.display());
             }
         }
-
-        // Sort by save date, newest first
-        self.available_saves
-            .sort_by(|a, b| b.save_info.save_date.cmp(&a.save_info.save_date));
-
-        Ok(())
     }
-
-    /// Read the archive's bounded save-list metadata when present.
-    pub fn get_save_info_from_file(&self, path: &std::path::Path) -> SaveLoadResult<SaveGameInfo> {
-        SaveFileManager::get_save_info_from_path(path)
-    }
-
-    /// Check if save file exists
-    pub fn save_exists(&self, filename: &str) -> bool {
-        is_save_slot_name(filename) && self.get_save_path(filename).exists()
-    }
-
-    /// Get full path for save file
-    pub fn get_save_path(&self, filename: &str) -> PathBuf {
-        let mut path = self.save_directory.clone();
-        path.push(format!("{}.{}", filename, SAVE_EXTENSION));
-        path
-    }
-
-    /// Get available save games
-    pub fn get_available_saves(&self) -> &[AvailableGameInfo] {
-        &self.available_saves
-    }
-
-}
-
-/// Global save/load manager instance
-use std::sync::{Arc, Mutex, OnceLock};
-
-/// Initialize the global save/load system
-pub fn init_save_load_system() -> SaveLoadResult<()> {
-    let services = crate::main_services::main_services();
-    let mut slot = services.save_load_manager.lock();
-    if slot.is_none() {
-        *slot = Some(Arc::new(Mutex::new(SaveLoadManager::new())));
-    }
-    let manager_arc = slot.as_ref().expect("save_load").clone();
-    drop(slot);
-    let mut manager = crate::lock_or_recover(&manager_arc);
-    manager.init()
-}
-
-/// Get the global save/load manager
-pub fn get_save_load_manager() -> Option<Arc<Mutex<SaveLoadManager>>> {
-    crate::main_services::main_services()
-        .save_load_manager
-        .lock()
-        .clone()
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn replay_preparation_only_removes_temporary_files_in_the_session_directory() {
+        let profile = tempfile::tempdir().unwrap();
+        let replays = profile.path().join("Save/Replays");
+        prepare_replay_directory(&replays).unwrap();
+        for file in ["partial.tmp", "last.rep"] {
+            std::fs::write(replays.join(file), b"contents").unwrap();
+        }
+        std::fs::write(profile.path().join("other.tmp"), b"keep").unwrap();
+        prepare_replay_directory(&replays).unwrap();
+        assert!(!replays.join("partial.tmp").exists());
+        assert!(replays.join("last.rep").exists());
+        assert!(profile.path().join("other.tmp").exists());
+    }
 
     #[test]
     fn concurrent_slot_replacements_only_publish_complete_saves() {
@@ -519,11 +394,10 @@ mod tests {
         files
             .save_game("menu_slot", &crate::game_logic::GameLogic::new(), &save_info)
             .expect("write game save");
-        let path = dir.join("menu_slot.sav");
-        let manager = SaveLoadManager::new();
-        let info = manager
-            .get_save_info_from_file(&path)
-            .expect("SaveLoadMenu must list the current archive");
+        let entries = files.list_saves().expect("menu inventory");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].filename, "menu_slot");
+        let info = &entries[0].save_info;
         assert_eq!(info.description, "Alpine mission");
         assert_eq!(info.save_type, SaveFileType::Normal);
         assert_eq!(info.campaign_side.as_deref(), Some("America"));

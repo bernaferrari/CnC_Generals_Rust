@@ -332,7 +332,12 @@ fn oil_derrick_deposits_cash_on_interval() {
         .unwrap_or(0);
     assert_eq!(mid, cash_before, "neutral derrick must not deposit");
 
-    // Capture residual: flip team to USA → InitialCaptureBonus.
+    // AutoDepositUpdate.cpp:126-137 arms the initial bonus while neutral.
+    game_logic.frame = OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES;
+    game_logic.update_oil_derrick_deposits();
+    assert_eq!(game_logic.oil_derricks().deposits(), 0);
+    let capture_frame = game_logic.frame + 1;
+    // Capture by USA after the first due update.
     if let Some((obj, ownership_events, fixture_partition_obj)) =
         game_logic.host_object_ownership_partition_mut(derrick_id)
     {
@@ -344,7 +349,7 @@ fn oil_derrick_deposits_cash_on_interval() {
             fixture_partition_obj,
         );
     }
-    game_logic.frame = 0;
+    game_logic.frame = capture_frame;
     game_logic.update_oil_derrick_deposits();
     let after_capture = game_logic
         .get_player_mut_by_team(Team::USA)
@@ -373,7 +378,7 @@ fn oil_derrick_deposits_cash_on_interval() {
     assert_eq!(capture_ft.amount, OIL_DERRICK_INITIAL_CAPTURE_BONUS);
     assert_eq!(capture_ft.text_key, "GUI:AddCash");
     assert_eq!(capture_ft.color_rgba, (0, 120, 255, 230));
-    assert!((capture_ft.position.y - 10.0).abs() < 0.01);
+    assert_eq!(capture_ft.position, Vec3::Y * 10.);
     // Periodic deposit not yet due (rescheduled after capture).
     assert_eq!(game_logic.oil_derricks().deposits(), 0);
 
@@ -386,7 +391,7 @@ fn oil_derrick_deposits_cash_on_interval() {
     assert_eq!(after_dup, after_capture, "capture bonus once only");
 
     // Periodic deposit after interval.
-    game_logic.frame = OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES;
+    game_logic.frame = capture_frame + OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES;
     game_logic.update_oil_derrick_deposits();
     let after_deposit = game_logic
         .get_player_mut_by_team(Team::USA)
@@ -413,7 +418,7 @@ fn oil_derrick_deposits_cash_on_interval() {
     assert_eq!(game_logic.oil_derrick_supply_lines_boost_cash_total(), 0);
 
     // Second interval.
-    game_logic.frame = OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES * 2;
+    game_logic.frame = capture_frame + OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES * 2;
     game_logic.update_oil_derrick_deposits();
     assert_eq!(game_logic.oil_derricks().deposits, 2);
     assert_eq!(
@@ -425,7 +430,7 @@ fn oil_derrick_deposits_cash_on_interval() {
     if let Some(p) = game_logic.get_player_mut_by_team(Team::USA) {
         p.unlock_science(UPGRADE_AMERICA_SUPPLY_LINES);
     }
-    game_logic.frame = OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES * 3;
+    game_logic.frame = capture_frame + OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES * 3;
     game_logic.update_oil_derrick_deposits();
     assert_eq!(game_logic.oil_derricks().deposits, 3);
     assert_eq!(
@@ -1045,4 +1050,71 @@ fn hacker_internet_center_deposits_cash() {
         game_logic.hacker_cash_total(),
         HACKER_CASH_REGULAR * 2
     );
+}
+
+#[test]
+fn oil_derrick_early_capture_restarts_clock_and_later_gain_pays_once_across_load() {
+    use crate::save_load::{SnapshotBuilder, WorldSnapshot};
+
+    fn fixture() -> GameLogic {
+        let mut world = GameLogic::new();
+        for team in [Team::USA, Team::China, Team::Neutral] {
+            ensure_test_player_for_team(&mut world, team);
+        }
+        world.admit_object_ini_sources([("derrick.ini".into(), r#"
+Object CustomWell
+  KindOf = STRUCTURE TECH_BUILDING
+  Body = ActiveBody BodyTag
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+  Behavior = AutoDepositUpdate Income
+    DepositTiming = 1000
+    DepositAmount = 50
+    InitialCaptureBonus = 123
+  End
+End
+"#.into())]).unwrap();
+        world
+    }
+    let mut live = fixture();
+    let id = live
+        .create_object("CustomWell", Team::Neutral, Vec3::new(45., 0., 45.))
+        .expect("the map places a neutral derrick before ownership changes");
+    let usa = live.host_default_team_id(0).unwrap();
+    let china = live.host_default_team_id(1).unwrap();
+    assert_eq!(live.oil_derricks().peek_next_deposit(id), Some(30));
+
+    // A capture before the first update resets the deadline without income.
+    live.frame = 29;
+    assert!(live.set_host_object_team(id, usa).unwrap());
+    assert_eq!(live.oil_derricks().peek_next_deposit(id), Some(59));
+    live.frame = 30;
+    live.update_oil_derrick_deposits();
+    assert_eq!(live.get_player(0).unwrap().resources.supplies, 100_000);
+    live.frame = 59;
+    live.update_oil_derrick_deposits();
+    assert_eq!(live.get_player(0).unwrap().resources.supplies, 100_050);
+    assert_eq!(live.oil_derricks().capture_bonuses(), 0);
+
+    let builder = SnapshotBuilder::new();
+    let saved = builder.create_world_snapshot(&live).unwrap();
+    let decoded = WorldSnapshot::from_bytes(&saved.to_bytes().unwrap()).unwrap();
+    let mut loaded = fixture();
+    builder.restore_from_snapshot(&decoded, &mut loaded).unwrap();
+    for world in [&mut live, &mut loaded] {
+        world.frame = 60;
+        world.update_oil_derrick_deposits();
+        assert_eq!(world.get_player(0).unwrap().resources.supplies, 100_050);
+        assert!(world.set_host_object_team(id, china).unwrap());
+        // Capture credits immediately, before the economy tick.
+        assert_eq!(world.get_player(1).unwrap().resources.supplies, 100_123);
+        assert_eq!(world.oil_derricks().peek_next_deposit(id), Some(90));
+        world.frame = 61;
+        assert!(world.set_host_object_team(id, usa).unwrap());
+        assert_eq!(world.oil_derricks().peek_next_deposit(id), Some(91));
+        world.update_oil_derrick_deposits();
+        assert_eq!(world.oil_derricks().capture_bonuses(), 1);
+        assert_eq!(world.get_player(0).unwrap().resources.supplies, 100_050);
+    }
 }

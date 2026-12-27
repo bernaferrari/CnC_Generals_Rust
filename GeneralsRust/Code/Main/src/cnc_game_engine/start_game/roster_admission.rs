@@ -718,9 +718,10 @@ impl CnCGameEngine {
             true
         };
         if recordable {
+            let rules = self.game_logic.motion_rules;
             self.game_logic
                 .replay_pending
-                .record_new_game_owned(mode, seed, difficulty, rank, max_fps);
+                .record_new_game_owned(mode, rules, seed, difficulty, rank, max_fps);
         }
     }
 }

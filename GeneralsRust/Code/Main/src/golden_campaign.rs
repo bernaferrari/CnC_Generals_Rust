@@ -1,7 +1,7 @@
 //! Single-player startup verification using mounted map scripts.
 //!
-//! A catalog walk validates Campaign.ini links. Only the selected map executes,
-//! and only a local winner observed in the simulation counts as a victory.
+//! The default gate runs the opening mission and its authored successor in
+//! separate mounted worlds. Only a win observed in simulation counts as victory.
 //! GEN_CAMPAIGN_HOST_SAFE=1 runs a separate non-campaign map smoke check.
 
 use crate::game_logic::script_loader::find_map_file;
@@ -37,7 +37,8 @@ pub const HOST_SAFE_MAP_CANDIDATES: &[&str] = &[
     "Dark Night",
 ];
 
-pub const DEFAULT_CAMPAIGN_FRAME_ADVANCE: u32 = 8;
+/// Two seconds of logic per mission in the default two-map smoke run.
+pub const DEFAULT_CAMPAIGN_FRAME_ADVANCE: u32 = 60;
 
 #[cfg(test)]
 const MISSION_ID: &str = "GOLDEN_USA_01";
@@ -293,6 +294,85 @@ pub fn run_golden_campaign_ex(
     frames: u32,
     force_full_campaign: bool,
 ) -> generals_sim::GameLogicResult<GoldenCampaignResult> {
+    Ok(run_campaign_mission(map_name, frames, force_full_campaign, false)?.0)
+}
+
+struct MissionLink {
+    mission_id: String,
+    map_name: String,
+}
+
+/// Exercise NextMission and the receiving campaign manager's checkpoint admission.
+/// No victory, mission objective, or unlock is injected into either simulation.
+#[cfg(feature = "game_client")]
+fn restored_successor(logic: &GameLogic, mission_id: &str) -> Result<MissionLink, String> {
+    use game_client::gui::campaign_manager::CampaignManager;
+
+    let (campaign, mission) = mission_id
+        .split_once('/')
+        .ok_or_else(|| "campaign opening has no mounted mission identity".to_string())?;
+    let local = logic
+        .local_player_id()
+        .and_then(|id| logic.get_player(id))
+        .ok_or_else(|| format!("{mission_id} has no local player"))?;
+    let mut outgoing = CampaignManager::new();
+    outgoing.init();
+    outgoing.set_campaign_and_mission(campaign, mission);
+    outgoing.set_rank_points(local.skill_points);
+    let next = outgoing
+        .goto_next_mission()
+        .ok_or_else(|| format!("{mission_id} has no NextMission"))?;
+    let link = MissionLink {
+        mission_id: format!("{campaign}/{}", next.name),
+        map_name: next.map_name.replace('\\', "/"),
+    };
+    let state = outgoing.capture_logic_chunk_state();
+    let mut receiving = CampaignManager::new();
+    receiving.init();
+    receiving.validate_logic_chunk_state(&state)?;
+    receiving.apply_logic_chunk_state(state);
+    let restored = receiving.capture_logic_chunk_state();
+    if restored.rank_points != local.skill_points
+        || format!("{}/{}", restored.campaign, restored.mission) != link.mission_id
+        || receiving
+            .get_current_map()
+            .map(|map| map.replace('\\', "/"))
+            .as_ref()
+            != Some(&link.map_name)
+    {
+        return Err(format!(
+            "campaign checkpoint did not retain the successor of {mission_id}"
+        ));
+    }
+    Ok(link)
+}
+
+/// Run the two linked missions. The first world is dropped before mounting the next.
+pub fn run_campaign_opening_route(
+    frames: u32,
+) -> generals_sim::GameLogicResult<[GoldenCampaignResult; 2]> {
+    use generals_sim::GameLogicError::Configuration;
+    let (opening, link) = run_campaign_mission(None, frames, true, true)?;
+    let link = link.ok_or_else(|| Configuration("missing retail campaign successor".into()))?;
+    let next = run_golden_campaign_ex(Some(&link.map_name), frames, true)?;
+    if next.mission_id != link.mission_id
+        || next.mission_id == opening.mission_id
+        || next.campaign_map_resolved == opening.campaign_map_resolved
+    {
+        return Err(Configuration(format!(
+            "expected a distinct successor {} on {}, received {} on {}",
+            link.mission_id, link.map_name, next.mission_id, next.host_map_identity
+        )));
+    }
+    Ok([opening, next])
+}
+
+fn run_campaign_mission(
+    map_name: Option<&str>,
+    frames: u32,
+    force_full_campaign: bool,
+    follow_link: bool,
+) -> generals_sim::GameLogicResult<(GoldenCampaignResult, Option<MissionLink>)> {
     let frames = frames.max(1);
     let definitions = crate::parallel_harness::RetailWorldDefinitions::load_for_verification()
         .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_string()))?;
@@ -588,7 +668,22 @@ pub fn run_golden_campaign_ex(
         "failed"
     };
 
-    Ok(GoldenCampaignResult {
+    #[cfg(feature = "game_client")]
+    let successor = if follow_link {
+        Some(
+            logic
+                .with_own_services(|| restored_successor(&logic, &mission_id))
+                .map_err(generals_sim::GameLogicError::Configuration)?,
+        )
+    } else {
+        None
+    };
+    #[cfg(not(feature = "game_client"))]
+    let successor = {
+        let _ = follow_link;
+        None
+    };
+    let result = GoldenCampaignResult {
         campaign_started,
         mission_id,
         briefing_objective_lines,
@@ -628,7 +723,8 @@ pub fn run_golden_campaign_ex(
         challenge_campaign_count,
         challenge_general_started,
         status: status.into(),
-    })
+    };
+    Ok((result, successor))
 }
 
 pub fn format_campaign_report(r: &GoldenCampaignResult) -> String {
@@ -766,6 +862,25 @@ mod tests {
                 result.mission_scripts_installed_count > 0 && result.campaign_script_count > 0,
                 "retail residual should install and decode campaign scripts: {report}"
             );
+        }
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn opening_route_restores_next_mission_and_ticks_both_retail_maps() {
+        let frames = 5;
+        let [opening, next] = run_campaign_opening_route(frames).unwrap();
+        for (result, stem) in [(&opening, "MD_USA01"), (&next, "MD_USA02")] {
+            assert!(result.host_map_identity.to_ascii_uppercase().contains(stem));
+            assert!(result.retail_campaign_map_loaded);
+            assert!(
+                result.campaign_playable_claim,
+                "{}",
+                format_campaign_report(result)
+            );
+            assert!(result.campaign_sit_through_ok);
+            assert!(result.mission_scripts_installed_count > 0);
+            assert!(result.frames_advanced >= frames);
         }
     }
 

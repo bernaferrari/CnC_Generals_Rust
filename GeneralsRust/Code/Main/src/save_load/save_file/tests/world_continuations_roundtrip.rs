@@ -308,7 +308,8 @@ fn projectile_deposit_and_object_status_records_round_trip_in_archive() {
         object.is_combat_chinook_transport = true;
     }
     source.hacker_income.start_hacking(object_id, 10, 3, 7);
-    source.oil_derricks.set_next_deposit(object_id, 3570);
+    source.oil_derricks.set_next_deposit(object_id, 0);
+    source.oil_derricks.try_deposit(object_id, 0, 3570, 0, 0);
     assert_eq!(source.oil_derricks.try_capture_bonus(object_id, 1000), 1000);
     source.black_markets.set_next_deposit(object_id, 48);
     source.projectile_streams.add_projectile(

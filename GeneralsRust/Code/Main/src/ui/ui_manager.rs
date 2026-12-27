@@ -160,6 +160,10 @@ pub struct UIManager {
 }
 
 impl UIManager {
+    pub(crate) fn admit_save_directory(&mut self, directory: &std::path::Path) {
+        self.save_load_menu.admit_save_directory(directory);
+    }
+
     /// Lend the owning engine's GameClient text catalog to the HUD and the
     /// save/load list (C++ `TheGameText` belongs to that one application).
     #[cfg(feature = "game_client")]
@@ -253,7 +257,6 @@ impl UIManager {
         self.options_menu.initialize()?;
         self.victory_screen.initialize()?;
         self.skirmish_menu.initialize()?;
-        self.save_load_menu.initialize()?;
 
         if self.quick_start_enabled {
             info!(

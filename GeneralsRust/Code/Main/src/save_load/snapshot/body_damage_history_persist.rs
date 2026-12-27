@@ -10,6 +10,9 @@ pub(super) struct ObjectBodySnapshot {
     pub(super) previous_health: f32,
     pub(super) damage_state: u8,
     pub(super) initial_health: f32,
+    /// Enhanced damage history for the +X, -X, +Z and -Z walls, in hit-point units.
+    #[serde(default)]
+    section_damage: [f32; 4],
     pub(super) kill_experience_awarded: bool,
     pub(super) next_fx_time: u32,
     pub(super) last_fx: Option<DamageType>,
@@ -26,6 +29,7 @@ impl ObjectBodySnapshot {
             previous_health: ledger.previous_health,
             damage_state: ledger.body_damage_state.ordinal(),
             initial_health: ledger.initial_health,
+            section_damage: object.section_damage,
             kill_experience_awarded: ledger.kill_experience_awarded,
             next_fx_time: ledger.next_damage_fx_time,
             last_fx: ledger.last_damage_fx_done,
@@ -41,6 +45,10 @@ impl ObjectBodySnapshot {
             || !self.previous_health.is_finite()
             || self.damage_state > 3
             || !self.initial_health.is_finite()
+            || self
+                .section_damage
+                .iter()
+                .any(|&hp| !hp.is_finite() || hp < 0.0)
         {
             return Err(SaveLoadError::Corrupted(
                 "invalid saved body history".into(),
@@ -56,6 +64,7 @@ impl ObjectBodySnapshot {
         object.active_body_ledger.last_damage_info_type = self.last_damage_type;
         object.active_body_ledger.previous_health = self.previous_health;
         object.active_body_ledger.initial_health = self.initial_health;
+        object.section_damage = self.section_damage;
         object.active_body_ledger.kill_experience_awarded = self.kill_experience_awarded;
         object.restore_body_observation(Some(generals_sim::object::BodyDamageType::from_ordinal(
             self.damage_state,

@@ -78,9 +78,8 @@ impl GameLogic {
 
 #[cfg(test)]
 mod tests {
-    use crate::game_logic::combat::DamageType;
+    use super::super::start_normal_death;
     use crate::game_logic::host_battlemaster::TERRAIN_DECAL_CRATE;
-    use crate::game_logic::host_usa_pilot::HostDeathType;
     use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
     use glam::Vec3;
 
@@ -98,19 +97,6 @@ mod tests {
         (world, id)
     }
 
-    fn kill(world: &mut GameLogic, id: crate::game_logic::ObjectId) {
-        let input = crate::game_logic::object::OnDieInput {
-            source: None,
-            damage_type: DamageType::Unresistable,
-            death_type: HostDeathType::Normal,
-            actual_damage_dealt: 100.0,
-            actual_damage_clipped: 100.0,
-        };
-        world
-            .mark_object_for_destruction_with_topple(id, None, input, None)
-            .expect("death start");
-    }
-
     #[test]
     fn object_death_removes_radar_and_starts_cpp_terrain_decal_fade_before_retirement() {
         let (mut world, id) = world();
@@ -123,7 +109,7 @@ mod tests {
             object.set_terrain_decal_fade_target(1.0, 0.25);
         }
 
-        kill(&mut world, id);
+        start_normal_death(&mut world, id);
 
         assert!(
             !world.radar.contains_object(id.0),
@@ -148,7 +134,7 @@ mod tests {
             object.set_terrain_decal_fade_target(1.0, 0.25);
         }
 
-        kill(&mut world, id);
+        start_normal_death(&mut world, id);
 
         assert!(!world.radar.contains_object(id.0));
         let object = world.objects.get(&id).unwrap();
@@ -168,7 +154,7 @@ mod tests {
             object.set_terrain_decal_fade_target(1.0, 0.25);
         }
 
-        peer.with_own_services(|| kill(&mut owner, id));
+        peer.with_own_services(|| start_normal_death(&mut owner, id));
 
         assert!(!owner.radar.contains_object(id.0));
         assert!(peer.radar.contains_object(id.0));
@@ -188,7 +174,7 @@ mod tests {
             object.set_terrain_decal_fade_target(0.0, -0.125);
         }
 
-        kill(&mut world, id);
+        start_normal_death(&mut world, id);
 
         let object = world.objects.get(&id).unwrap();
         assert_eq!(object.terrain_decal.fade_target, 0.0);

@@ -278,14 +278,14 @@ fn authored_auto_deposit_module_controls_market_and_derrick_income() {
     world.update_oil_derrick_deposits();
     assert_eq!(
         world.get_player(0).unwrap().resources.supplies,
-        123,
-        "the first ownership edge uses authored InitialCaptureBonus"
+        0,
+        "AutoDepositUpdate is not initialized when a player-owned derrick is created"
     );
 
     world.set_current_frame(29);
     world.update_black_market_deposits();
     world.update_oil_derrick_deposits();
-    assert_eq!(world.get_player(0).unwrap().resources.supplies, 123);
+    assert_eq!(world.get_player(0).unwrap().resources.supplies, 0);
 
     world.set_current_frame(30);
     world.update_black_market_deposits();
@@ -296,7 +296,7 @@ fn authored_auto_deposit_module_controls_market_and_derrick_income() {
         "both markets use DepositAmount 30 + authored boost 7; ActualMoney=Yes overrides the fake-name heuristic"
     );
     assert_eq!(world.oil_derrick_cash_total(), 59);
-    assert_eq!(world.get_player(0).unwrap().resources.supplies, 256);
+    assert_eq!(world.get_player(0).unwrap().resources.supplies, 133);
 
     // ScriptActions::doSetDrawIconUIMode suppresses new labels, without
     // erasing existing ones or changing deposits and their cadence.
@@ -310,13 +310,13 @@ fn authored_auto_deposit_module_controls_market_and_derrick_income() {
     world.update_black_market_deposits();
     world.update_oil_derrick_deposits();
     assert_eq!(counts(&world), before);
-    assert_eq!(world.get_player(0).unwrap().resources.supplies, 389);
+    assert_eq!(world.get_player(0).unwrap().resources.supplies, 266);
     world.set_draw_icon_ui(true);
     world.set_current_frame(90);
     world.update_black_market_deposits();
     world.update_oil_derrick_deposits();
     assert_eq!(counts(&world), (before.0 + 2, before.1 + 1));
-    assert_eq!(world.get_player(0).unwrap().resources.supplies, 522);
+    assert_eq!(world.get_player(0).unwrap().resources.supplies, 399);
 }
 
 #[test]
@@ -407,25 +407,6 @@ fn retail_harvesters_parse_and_accept_gather_through_live_command_authority() {
             .unwrap_or_else(|error| panic!("read mounted retail Object INI {path}: {error}"));
         String::from_utf8_lossy(&bytes).into_owned()
     };
-
-    fn selected_object_source(text: &str, name: &str) -> String {
-        let lines = text.lines().collect::<Vec<_>>();
-        let header = |line: &str| {
-            let mut words = line.split(';').next().unwrap_or("").split_whitespace();
-            let kind = words.next()?;
-            let name = words.next()?;
-            (["Object", "ChildObject", "ObjectReskin"].contains(&kind) && name != "=")
-                .then_some(name.to_string())
-        };
-        let start = lines
-            .iter()
-            .position(|line| header(line).as_deref() == Some(name))
-            .expect("actual retail Object declaration");
-        let end = (start + 1..lines.len())
-            .find(|&index| header(lines[index]).is_some())
-            .unwrap_or(lines.len());
-        format!("{}\n", lines[start..end].join("\n"))
-    }
 
     fn retail_definition(
         source_path: &str,

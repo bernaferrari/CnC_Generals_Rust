@@ -78,7 +78,8 @@ mod tests {
         let mut source = GameLogic::new();
         let derrick = ObjectId(11);
         let market = ObjectId(22);
-        source.oil_derricks.set_next_deposit(derrick, 3570);
+        source.oil_derricks.set_next_deposit(derrick, 0);
+        source.oil_derricks.try_deposit(derrick, 0, 3570, 0, 0);
         assert_eq!(source.oil_derricks.try_capture_bonus(derrick, 1000), 1000);
         source.oil_derricks.note_non_neutral_gain(derrick, 1);
         source.black_markets.set_next_deposit(market, 48);
@@ -134,7 +135,8 @@ mod typed_record_tests {
         let mut oil_derricks = HostOilDerrickRegistry::new();
         oil_derricks.deposits = 2;
         oil_derricks.cash_total = 400;
-        oil_derricks.set_next_deposit(ObjectId(11), 3600);
+        oil_derricks.set_next_deposit(ObjectId(11), 0);
+        oil_derricks.try_deposit(ObjectId(11), 0, 3600, 0, 0);
         assert_eq!(oil_derricks.try_capture_bonus(ObjectId(11), 1000), 1000);
         oil_derricks.note_non_neutral_gain(ObjectId(11), 1);
         oil_derricks.floating_texts.push(HostAutoDepositFloatingText {

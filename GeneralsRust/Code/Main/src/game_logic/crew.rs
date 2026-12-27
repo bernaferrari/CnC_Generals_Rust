@@ -4,9 +4,10 @@
 //! buried: nobody is ever shown who was not seen alive first. What burns or is
 //! stored in there goes off one room after another.
 //!
-//! They belong to nobody, so they change no score and no unit count, but they
-//! are ordinary men to everything else: blasts throw them, tanks scare them
-//! and fire burns them. Enhanced rules only, never saved.
+//! Civilian evacuees are neutral. Rangers return to their player. Both the
+//! evacuation and delayed damage must continue on the same ticks after load.
+mod continuation;
+pub(crate) use continuation::CrewContinuation;
 use super::gunnery::noise;
 use super::survivors::Walls;
 use super::{GameLogic, KindOf, Object, ObjectId, ScriptPresentationEffects, Team};
@@ -21,18 +22,18 @@ const HOPELESS: f32 = 0.25;
 /// Staff out in the open at once, over the whole field.
 const MOST: usize = 72;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Home { inside: u8, leaving: u8, next: u32, from: Vec2, lost: bool }
 
 /// Someone about to appear where a building was.
-#[derive(Clone, Debug)]
-struct Find { tick: u32, walls: Walls, at: Vec3, away: Vec2, who: &'static str, side: Option<u32>, fate: Fate }
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Find { tick: u32, walls: Walls, at: Vec3, away: Vec2, who: String, side: Option<u32>, fate: Fate }
 
 /// A store of fuel or ammunition about to go up inside a dying building.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Store { tick: u32, at: Vec3, power: f32 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 enum Fate {
     /// Out of the door while it is still coming down.
     Runs,
@@ -42,13 +43,14 @@ enum Fate {
     Serves,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Runner { id: ObjectId, until: u32, roof: Option<ObjectId> }
 
 /// Walls that come down on a tick. The building itself may be gone by then.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Masonry { tick: u32, id: ObjectId, at: Vec3, high: f32, reach: f32 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Crews {
     homes: BTreeMap<ObjectId, Home>,
     finds: Vec<Find>,
@@ -140,7 +142,7 @@ impl GameLogic {
                 (now + 75 + (150. * r(74)) as u32, Vec2::from_angle(r(72) * std::f32::consts::TAU), 0.88 + 0.12 * r(75), Fate::Digs)
             } else { continue };
             let flat = root.xz() + away * radius * out;
-            finds.push(Find { tick, walls: Walls::of(o), at: Vec3::new(flat.x, root.y, flat.y), away, who: worker(o, i), side, fate });
+            finds.push(Find { tick, walls: Walls::of(o), at: Vec3::new(flat.x, root.y, flat.y), away, who: worker(o, i).to_owned(), side, fate });
         }
         // The fire finds the stores, starting where the building was hit.
         // Bullets and rams light no fire: then it just comes down.
@@ -169,7 +171,7 @@ impl GameLogic {
             let away = Vec2::from_angle(turn + (i % 3) as f32 * 2.1 + 0.5 * r(86));
             let flat = root.xz() + away * radius * 0.92;
             self.crews.finds.push(Find {
-                tick: self.frame + 80 + i * 13 + (20. * r(87)) as u32, walls, at: Vec3::new(flat.x, root.y, flat.y), away, who, side: Some(side), fate: Fate::Serves,
+                tick: self.frame + 80 + i * 13 + (20. * r(87)) as u32, walls, at: Vec3::new(flat.x, root.y, flat.y), away, who: who.to_owned(), side: Some(side), fate: Fate::Serves,
             });
         }
     }
@@ -312,7 +314,7 @@ impl GameLogic {
             }
             let serves = find.fate == Fate::Serves;
             if !serves && self.crews.out.len() >= MOST { continue; }
-            let Some(man) = self.place_staff(find.who, find.at, find.side.filter(|_| serves), effects) else { continue };
+            let Some(man) = self.place_staff(&find.who, find.at, find.side.filter(|_| serves), effects) else { continue };
             if find.fate != Fate::Runs && let Some(o) = self.objects.get_mut(&man) {
                 o.health.current *= if serves { 0.7 } else { 0.4 };
             }

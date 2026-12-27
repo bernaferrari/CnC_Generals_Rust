@@ -18,26 +18,18 @@ fn template_occlusion_delay_frames(template: &ThingTemplate) -> u32 {
         )
 }
 
-/// True only when the template's AI behavior is `WorkerAIUpdate`, not `DozerAIUpdate`.
+/// Raw module and template fallbacks accept mixed separators and ignore unknown
+/// tokens. Use the same ordered flag names as the typed AIUpdate INI parser.
+pub(crate) fn parse_auto_acquire_idle_bits(text: &str) -> u32 {
+    use game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_ENEMIES_NAMES;
 
-fn parse_auto_acquire_idle_bits(text: &str) -> u32 {
-    use game_engine::common::thing::ai_update_data::{
-        AUTO_ACQUIRE_IDLE, AUTO_ACQUIRE_IDLE_ATTACK_BUILDINGS, AUTO_ACQUIRE_IDLE_NO,
-        AUTO_ACQUIRE_IDLE_NOT_WHILE_ATTACKING, AUTO_ACQUIRE_IDLE_STEALTHED,
-    };
-    let mut bits = 0u32;
-    for tok in text.split(|c: char| c.is_whitespace() || matches!(c, '+' | '|' | ',')) {
-        let t = tok.trim();
-        if t.is_empty() || t == "=" {
-            continue;
-        }
-        match t.to_ascii_uppercase().as_str() {
-            "YES" => bits |= AUTO_ACQUIRE_IDLE,
-            "STEALTHED" => bits |= AUTO_ACQUIRE_IDLE_STEALTHED,
-            "NO" => bits |= AUTO_ACQUIRE_IDLE_NO,
-            "NOTWHILEATTACKING" => bits |= AUTO_ACQUIRE_IDLE_NOT_WHILE_ATTACKING,
-            "ATTACK_BUILDINGS" => bits |= AUTO_ACQUIRE_IDLE_ATTACK_BUILDINGS,
-            _ => {}
+    let mut bits = 0;
+    for token in text.split(|c: char| c.is_whitespace() || matches!(c, '+' | '|' | ',')) {
+        if let Some(index) = AUTO_ACQUIRE_ENEMIES_NAMES
+            .iter()
+            .position(|name| token.eq_ignore_ascii_case(name))
+        {
+            bits |= 1 << index;
         }
     }
     bits

@@ -150,6 +150,8 @@ impl Default for DrawableXferPersist {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorldRuntimeSnapshot {
+    #[serde(default)]
+    pub(super) motion_rules: generals_sim::world_rules::MotionRules,
     pub rank_level_limit: i32,
     pub buildable_overrides: Vec<(String, i32)>,
     pub show_behind_building_markers: bool,
@@ -193,6 +195,9 @@ pub struct WorldRuntimeSnapshot {
     extras: game_engine::common::system::skirmish_game_info::MatchExtras,
     air_drops: crate::game_logic::air_drops::AirDrops,
     last_bases: crate::game_logic::last_bases::LastBases,
+    /// Damage and rescues that are due after the saved frame.
+    #[serde(default)]
+    pub(super) crews: crate::game_logic::crew::CrewContinuation,
     /// Inputs already admitted at save time but awaiting a simulation tick.
     pub(super) pending_commands: super::pending_commands::PendingCommands,
 }
@@ -200,6 +205,7 @@ pub struct WorldRuntimeSnapshot {
 impl Default for WorldRuntimeSnapshot {
     fn default() -> Self {
         Self {
+            motion_rules: Default::default(),
             rank_level_limit: 1000,
             landscape: Default::default(),
             atmosphere: Default::default(),
@@ -207,6 +213,7 @@ impl Default for WorldRuntimeSnapshot {
             extras: Default::default(),
             air_drops: Default::default(),
             last_bases: Default::default(),
+            crews: Default::default(),
             pending_commands: Default::default(),
             buildable_overrides: Vec::new(),
             show_behind_building_markers: true,
@@ -373,6 +380,7 @@ fn capture_world_runtime_impl(
 ) -> WorldRuntimeSnapshot {
     let mut persist = WorldRuntimeSnapshot::default();
 
+    persist.motion_rules = game_logic.motion_rules;
     persist.rank_level_limit = game_logic.rank_level_limit();
     persist.landscape = game_logic.landscape.clone();
     persist.atmosphere = game_logic.atmosphere.clone();
@@ -380,6 +388,7 @@ fn capture_world_runtime_impl(
     persist.extras = game_logic.skirmish_rules().extras;
     persist.air_drops = game_logic.air_drops.clone();
     persist.last_bases = game_logic.last_bases.clone();
+    persist.crews = crate::game_logic::crew::CrewContinuation::capture(game_logic);
     persist.pending_commands = super::pending_commands::PendingCommands::capture(game_logic);
     game_logic.note_held_up(&mut persist.fieldcraft.room);
     persist.show_behind_building_markers = game_logic.show_behind_building_markers();
@@ -689,6 +698,10 @@ pub(super) fn apply_world_runtime(
     if !persist.landscape.valid() || !persist.atmosphere.valid() {
         return Err(SaveLoadError::Corrupted("invalid landscape or atmospheric state".into()));
     }
+    persist.crews.validate(
+        game_logic.get_frame(),
+        |id| game_logic.get_player(id).is_some(),
+    ).map_err(|error| SaveLoadError::Corrupted(error.into()))?;
     game_logic.set_rank_level_limit(persist.rank_level_limit);
     game_logic.landscape.clone_from(&persist.landscape);
     game_logic.atmosphere.clone_from(&persist.atmosphere);
@@ -696,6 +709,7 @@ pub(super) fn apply_world_runtime(
     game_logic.set_match_extras(persist.extras);
     game_logic.air_drops.clone_from(&persist.air_drops);
     game_logic.last_bases.clone_from(&persist.last_bases);
+    persist.crews.restore(game_logic);
     persist.pending_commands.restore(game_logic);
     game_logic.restore_held_up();
     game_logic.set_draw_icon_ui(persist.draw_icon_ui);

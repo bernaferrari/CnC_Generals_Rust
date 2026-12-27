@@ -2,6 +2,44 @@
 #![allow(unused_imports, non_snake_case, unused_variables)]
 use super::super::*;
 
+/// Extract a single retail object definition, including its nested modules.
+pub(super) fn selected_object_source(text: &str, name: &str) -> String {
+    fn header(line: &str) -> Option<&str> {
+        let mut words = line.split(';').next().unwrap_or("").split_whitespace();
+        let kind = words.next()?;
+        let name = words.next()?;
+        (["Object", "ChildObject", "ObjectReskin"].contains(&kind) && name != "=")
+            .then_some(name)
+    }
+
+    let lines = text.lines().collect::<Vec<_>>();
+    let start = lines
+        .iter()
+        .position(|line| header(line) == Some(name))
+        .expect("actual retail Object declaration");
+    let end = (start + 1..lines.len())
+        .find(|&index| header(lines[index]).is_some())
+        .unwrap_or(lines.len());
+    format!("{}\n", lines[start..end].join("\n"))
+}
+
+/// SpawnBehavior and QueueProductionExitUpdate count update visits. Drive
+/// both once per frame in the order declared by the nexus template.
+pub(super) fn tick_nexus_spawn_modules(logic: &mut GameLogic, nid: ObjectId) {
+    let parent = logic.host_object(nid).unwrap();
+    let metadata = parent.get_template().production_exit_metadata.unwrap();
+    let before_spawn = parent.get_template().queue_exit_precedes_spawn_behavior();
+    if before_spawn {
+        logic.objects.get_mut(&nid).unwrap().tick_queue_exit(&metadata);
+    }
+    logic
+        .update_spawn_behavior_with_effects(&mut Default::default())
+        .unwrap();
+    if !before_spawn {
+        logic.objects.get_mut(&nid).unwrap().tick_queue_exit(&metadata);
+    }
+}
+
 /// Explicit authored retail content for timing fixtures; never an implicit
 /// constructor/player/template default (C++ GlobalData constructor stays zero).
 pub(super) fn admit_retail_production_energy_rules(logic: &mut GameLogic) {

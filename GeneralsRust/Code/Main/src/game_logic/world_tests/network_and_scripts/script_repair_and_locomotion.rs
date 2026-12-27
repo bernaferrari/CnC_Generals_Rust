@@ -151,11 +151,7 @@ fn live_player_repair_named_structure_queues_ai_repair() {
         .unwrap();
     logic.update_local_script_engine_with_owner(&engine).unwrap();
 
-    {
-        let mut mgr = std::mem::take(&mut logic.ai_manager);
-        mgr.update(&mut logic, 0.0);
-        logic.ai_manager = mgr;
-    }
+    crate::ai::AIManager::update_owned(&mut logic, 0.0);
 
     assert!(
         logic.command_queue.iter().any(|c| matches!(

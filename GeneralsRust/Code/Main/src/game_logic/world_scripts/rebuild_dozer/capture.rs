@@ -404,40 +404,10 @@ impl GameLogic {
             return Ok(());
         }
 
-        // C++ Player::becomingTeamMember → awardInitialCaptureBonus always
-        // resets depositOnFrame. Recapture must re-arm the 12s clock even
-        // when InitialCaptureBonus was already paid.
-        if crate::game_logic::host_oil_derrick::is_oil_derrick_template(
-            self.objects
-                .get(&object_id)
-                .map(|o| o.template_name.as_str())
-                .unwrap_or(""),
-        ) {
-            if new_team == Team::Neutral {
-                self.oil_derricks.mark_neutral_owner(object_id);
-            } else {
-                let owner_key = captured_owner_player_id.unwrap_or(u32::MAX);
-                if self
-                    .oil_derricks
-                    .note_non_neutral_gain(object_id, owner_key)
-                {
-                    let interval = self
-                        .objects
-                        .get(&object_id)
-                        .map_or(
-                            crate::game_logic::host_oil_derrick::LEGACY_OIL_DERRICK_AUTO_DEPOSIT,
-                            |object| {
-                                crate::game_logic::host_oil_derrick::auto_deposit_values(
-                                    object.get_template(),
-                                    crate::game_logic::host_oil_derrick::LEGACY_OIL_DERRICK_AUTO_DEPOSIT,
-                                )
-                            },
-                        )
-                        .deposit_interval_frames;
-                    self.oil_derricks
-                        .reschedule_after_capture(object_id, self.frame, interval);
-                }
-            }
+        // A direct capture can bypass team membership. Already observed
+        // gains have no effect here, including transfers within one player.
+        if capture_context.is_none() {
+            self.observe_derrick_owner(object_id);
         }
 
         // C++ TechBuildingBehavior MODELCONDITION_CAPTURED:

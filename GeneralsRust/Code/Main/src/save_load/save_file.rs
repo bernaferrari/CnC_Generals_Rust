@@ -510,7 +510,7 @@ impl SaveFileManager {
     }
 
     pub fn new() -> Self {
-        let save_dir = SaveLoadManager::default_save_directory();
+        let save_dir = crate::subsystem_manager::resolve_save_directory();
         Self::with_save_directory(save_dir)
     }
 
@@ -1228,14 +1228,19 @@ impl SaveFileManager {
         encode_versioned_save_archive(&archive)
     }
 
-    pub fn read_campaign_state(
+    pub(crate) fn read_mission_checkpoint(
         &self,
         filename: &str,
-    ) -> SaveLoadResult<game_engine::System::CampaignManagerXferState> {
-        let save_path = self.checked_slot_path(filename)?;
-        Self::read_archive(&save_path)?
-            .campaign_state
-            .ok_or_else(|| SaveLoadError::Corrupted("campaign state missing from save".into()))
+    ) -> SaveLoadResult<(SaveGameInfo, game_engine::System::CampaignManagerXferState)> {
+        let archive = Self::read_archive(&self.checked_slot_path(filename)?)?;
+        let mut info = archive.save_info;
+        if info.save_type != SaveFileType::Mission || info.map_name.trim().is_empty() {
+            return Err(SaveLoadError::Corrupted("mission checkpoint has no valid map".into()));
+        }
+        let state = archive.campaign_state
+            .ok_or_else(|| SaveLoadError::Corrupted("campaign state missing from save".into()))?;
+        info.filename = filename.to_owned();
+        Ok((info, state))
     }
 
     fn read_archive(path: &Path) -> SaveLoadResult<SaveArchive> {

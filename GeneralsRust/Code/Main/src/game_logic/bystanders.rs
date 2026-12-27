@@ -4,7 +4,7 @@
 //! all of it, better still behind a wall, and never through the danger to get
 //! there. When it has been quiet for a while he calms down and walks back.
 //!
-//! Enhanced rules only, never saved: whoever hears another shot starts anew.
+//! The hearing cursor and escape orders continue across saves.
 use super::gunnery::{ChargeKind, noise};
 use super::{AIState, GameLogic, KindOf, Object, ObjectId, ScriptPresentationEffects};
 use glam::{Vec2, Vec3, Vec3Swizzles};
@@ -21,10 +21,10 @@ const CALM: u32 = 420;
 /// Dangers closer together than this are one.
 const LUMP: f32 = 24.;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Danger { pub at: Vec2, pub tick: u32 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 enum Mood {
     /// Rooted to the spot until then.
     Frozen(u32),
@@ -33,10 +33,10 @@ enum Mood {
     Hiding,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Scare { mood: Mood, home: Vec3, to: Vec2, heard: u32, chose: u32 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Bystanders {
     dangers: Vec<Danger>,
     scares: BTreeMap<ObjectId, Scare>,
@@ -44,6 +44,47 @@ pub(super) struct Bystanders {
 }
 
 impl Bystanders {
+    pub(super) fn idle(&self) -> bool {
+        self.dangers.is_empty() && self.scares.is_empty()
+    }
+
+    pub(super) fn valid(&self, now: u32, valid_id: impl Fn(ObjectId) -> bool) -> bool {
+        self.read <= now.saturating_add(1)
+            && self.dangers.len() <= 160
+            && self.dangers.iter().all(|d| d.at.is_finite() && d.tick <= now)
+            && self.scares.iter().all(|(&id, s)| {
+                valid_id(id)
+                    && s.home.is_finite()
+                    && s.to.is_finite()
+                    && s.heard <= now
+                    && s.chose <= now
+                    && !matches!(s.mood, Mood::Frozen(until) if until.saturating_sub(now) > 63)
+            })
+    }
+
+    pub(super) fn write_crc(&self, crc: &mut game_engine::common::crc::WordCrc) {
+        crc.write_u32(self.read);
+        crc.write_u32(self.dangers.len() as u32);
+        for danger in &self.dangers {
+            for v in danger.at.to_array() { crc.write_f32(v); }
+            crc.write_u32(danger.tick);
+        }
+        crc.write_u32(self.scares.len() as u32);
+        for (id, scare) in &self.scares {
+            crc.write_u32(id.0);
+            match scare.mood {
+                Mood::Frozen(until) => { crc.write_u32(0); crc.write_u32(until); }
+                Mood::Running => crc.write_u32(1),
+                Mood::Hiding => crc.write_u32(2),
+            }
+            for v in scare.home.to_array().into_iter().chain(scare.to.to_array()) {
+                crc.write_f32(v);
+            }
+            crc.write_u32(scare.heard);
+            crc.write_u32(scare.chose);
+        }
+    }
+
     fn note(&mut self, at: Vec2, tick: u32) {
         let full = self.dangers.len() >= 160;
         match self.dangers.iter_mut().find(|d| d.at.distance_squared(at) < LUMP * LUMP) {

@@ -74,6 +74,9 @@ impl PlayerStatistics {
     pub(crate) fn record_built(&mut self, name: &str, mask: &KindOfMaskType) {
         self.score.add_object_built(name, mask, false);
     }
+    pub(crate) fn undo_structure_built(&mut self, name: &str, mask: &KindOfMaskType) {
+        self.score.remove_object_built(name, mask);
+    }
     pub(crate) fn record_lost(
         &mut self,
         name: &str,

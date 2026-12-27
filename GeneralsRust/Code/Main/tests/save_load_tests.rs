@@ -10,7 +10,6 @@
 */
 
 use generals_main::game_logic::*;
-use generals_main::save_load::GameMode as ReplayGameMode;
 use generals_main::save_load::*;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tempfile::TempDir;
@@ -170,62 +169,6 @@ fn test_campaign_progress_serialization() {
     assert_eq!(deserialized.current_campaign, Some(CampaignId::USACampaign));
     assert_eq!(deserialized.total_honor_points, 150);
     assert_eq!(deserialized.current_rank, 2);
-}
-
-#[test]
-fn test_replay_header_serialization() {
-    let mut header = ReplayHeader::default();
-    header.map_name = "Tournament Desert".to_string();
-    header.game_mode = ReplayGameMode::Multiplayer;
-    header.difficulty = GameDifficulty::Hard;
-    header.total_frames = 100000;
-
-    header.players.push(ReplayPlayerInfo {
-        player_id: 0,
-        player_name: "Player1".to_string(),
-        team: Team::USA,
-        is_human: true,
-        is_observer: false,
-        faction: "USA".to_string(),
-        color: [0.2, 0.4, 0.8, 1.0],
-        start_position: glam::Vec3::new(100.0, 0.0, 100.0),
-    });
-
-    // Serialize
-    let serialized = generals_save::codec::encode(&header).unwrap();
-
-    // Deserialize
-    let deserialized: ReplayHeader = generals_save::codec::decode_exact(&serialized).unwrap();
-
-    assert_eq!(deserialized.magic, *b"GZRP");
-    assert_eq!(deserialized.map_name, "Tournament Desert");
-    assert_eq!(deserialized.game_mode, ReplayGameMode::Multiplayer);
-    assert_eq!(deserialized.total_frames, 100000);
-    assert_eq!(deserialized.players.len(), 1);
-}
-
-#[test]
-fn test_replay_event_serialization() {
-    let event = ReplayEvent {
-        frame: 12345,
-        player_id: 0,
-        event_type: ReplayEventType::MoveCommand,
-        payload: ReplayEventPayload::Debug("move_payload".to_string()),
-    };
-
-    // Serialize
-    let serialized = generals_save::codec::encode(&event).unwrap();
-
-    // Deserialize
-    let deserialized: ReplayEvent = generals_save::codec::decode_exact(&serialized).unwrap();
-
-    assert_eq!(deserialized.frame, 12345);
-    assert_eq!(deserialized.player_id, 0);
-    assert_eq!(deserialized.event_type, ReplayEventType::MoveCommand);
-    assert!(matches!(
-        deserialized.payload,
-        ReplayEventPayload::Debug(ref s) if s == "move_payload"
-    ));
 }
 
 #[test]

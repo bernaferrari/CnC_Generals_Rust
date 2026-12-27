@@ -168,6 +168,41 @@ impl GameLogic {
         )
     }
 
+    /// AISkirmishPlayer.cpp:1081 invokes buildStructureNow even at frame zero.
+    /// Only the instant completion callback should count the replacement.
+    pub(crate) fn build_initial_skirmish_structure(
+        &mut self,
+        template: &str,
+        owner: u32,
+        position: Vec3,
+        ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> Option<ObjectId> {
+        if !self.ensure_host_spawn_template(template) {
+            return None;
+        }
+        if !self.templates.get(template)?.is_kind_of(KindOf::Structure) {
+            return self.create_object_for_player_with_effects(template, owner, position, None, ui);
+        }
+        let id = self
+            .create_prepared_instant_structure_with_effects(template, owner, position, 0.0, None, ui)
+            .unwrap_or_else(|error| {
+                log::error!("{error}");
+                None
+            })?;
+        let birth = std::sync::Arc::downgrade(&self.host_object(id)?.visual_draw_identity_token);
+        self.set_object_under_construction_with_effects(id, false, ui);
+        if !self.object_birth_matches(id, &birth) {
+            return None;
+        }
+        self.host_object_mut(id)?.status.reconstructing = false;
+        self.apply_researched_player_upgrades_to_object_with_effects(id, ui);
+        if !self.object_birth_matches(id, &birth) {
+            return None;
+        }
+        self.check_owned_ai_completed_supply_structure(owner, id);
+        Some(id)
+    }
+
     /// The structure arm of BuildAssistant::buildObjectNow after clearance.
     /// A campaign InitiallyBuilt placement has no constructor Object.
     pub(in crate::game_logic) fn create_prepared_instant_structure_with_effects(

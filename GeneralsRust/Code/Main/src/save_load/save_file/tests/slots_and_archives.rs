@@ -55,9 +55,11 @@ fn challenge_checkpoint_preserves_typed_lobby_record() {
     );
     saved.expect("write the typed campaign archive");
     assert_eq!(path, manager.get_save_path("00000000"));
-    let restored = manager
-        .read_campaign_state("00000000")
+    let (info, restored) = manager
+        .read_mission_checkpoint("00000000")
         .expect("decode the saved campaign");
+    assert_eq!(info.filename, "00000000");
+    assert_eq!(info.map_name, "Maps/Challenge/Challenge.map");
     assert_eq!(restored.campaign, state.campaign);
     assert_eq!(restored.campaign_label, state.campaign_label);
     assert_eq!(restored.mission, state.mission);
@@ -67,6 +69,13 @@ fn challenge_checkpoint_preserves_typed_lobby_record() {
     assert!(restored.is_challenge);
     assert_eq!(restored.challenge_info, state.challenge_info);
     assert_eq!(restored.generals_template, state.generals_template);
+
+    // An intact list entry must never authorize a restart with missing progress.
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes.truncate(bytes.len() - 4);
+    std::fs::write(&path, bytes).unwrap();
+    assert_eq!(manager.get_save_info("00000000").unwrap().save_type, SaveFileType::Mission);
+    assert!(manager.read_mission_checkpoint("00000000").is_err());
 }
 
 #[cfg(target_os = "macos")]
@@ -135,7 +144,7 @@ fn profile_slot_operations_cannot_target_an_external_archive() {
             Err(SaveLoadError::InvalidFormat)
         ));
         assert!(matches!(
-            manager.read_campaign_state(name),
+            manager.read_mission_checkpoint(name),
             Err(SaveLoadError::InvalidFormat)
         ));
         assert!(manager.rename_save(name, "outside").is_err());
@@ -257,7 +266,7 @@ fn oversized_slots_are_rejected_without_removing_scratch_maps() {
         Err(SaveLoadError::Corrupted(_))
     ));
     assert!(matches!(
-        manager.read_campaign_state("oversized"),
+        manager.read_mission_checkpoint("oversized"),
         Err(SaveLoadError::Corrupted(_))
     ));
     assert_eq!(std::fs::read(scratch).unwrap(), b"current map");
@@ -374,7 +383,7 @@ fn archives_from_unknown_formats_are_refused() {
 
 #[test]
 fn default_save_directory_is_user_data_save_like_popup() {
-    let host = SaveLoadManager::default_save_directory();
+    let host = crate::subsystem_manager::resolve_save_directory();
     let popup = crate::subsystem_manager::resolve_save_directory();
     assert_eq!(
         host, popup,

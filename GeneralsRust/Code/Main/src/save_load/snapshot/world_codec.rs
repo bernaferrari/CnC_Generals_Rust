@@ -52,6 +52,10 @@ pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResul
 }
 
 pub(super) fn validate_session_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
+    snapshot.world_runtime.crews.validate(
+        snapshot.frame_number as u32,
+        |id| snapshot.players.iter().any(|player| player.id == id),
+    ).map_err(|error| SaveLoadError::Corrupted(error.into()))?;
     snapshot.world_runtime.pending_commands.validate(snapshot)?;
     if let Some(queue) = &snapshot.ai_player_queue {
         queue.validate()?;

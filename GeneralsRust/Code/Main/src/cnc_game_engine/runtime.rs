@@ -971,82 +971,49 @@ impl RuntimeHostBridge {
     }
 
     pub(super) fn load_fallback_frame_png() -> (Option<Vec<u8>>, f32) {
+        use game_engine::common::system::file::FileAccess;
+        let language = crate::assets::manager::AssetManager::runtime_language();
         let candidates = [
-            "Data/English/Art/Textures/loadpageuserinterface.tga",
-            "Data/English/Art/Textures/TitleScreenuserinterface.tga",
-            "MapsZH/Maps/ShellMapMD/ShellMapMD.tga",
+            format!("Data/{language}/Art/Textures/loadpageuserinterface.tga"),
+            format!("Data/{language}/Art/Textures/TitleScreenuserinterface.tga"),
+            "Art/Textures/loadpageuserinterface.tga".into(),
+            "Art/Textures/TitleScreenuserinterface.tga".into(),
+            "MapsZH/Maps/ShellMapMD/ShellMapMD.tga".into(),
         ];
 
-        // Use the mounted game file system first (C++ W3DFileSystem semantics).
-        {
-            let fs = game_engine::common::system::file_system::get_file_system();
-            let fs_guard_result = fs.lock();
-            if let Ok(mut fs_guard) = fs_guard_result {
-                for candidate in candidates {
-                    if let Some(mut file) = fs_guard.open_file(
-                        candidate,
-                        game_engine::common::system::file::FileAccess::READ
-                            .combine(game_engine::common::system::file::FileAccess::BINARY),
-                    ) {
-                        let Ok(bytes) = file.read_entire_and_close() else {
-                            continue;
-                        };
-                        let Ok(image) = image::load_from_memory(&bytes) else {
-                            continue;
-                        };
-                        let rgba = image.to_rgba8();
-                        let luma = if rgba.is_empty() {
-                            0.0
-                        } else {
-                            let sum = rgba
-                                .chunks_exact(4)
-                                .map(|px| {
-                                    0.2126 * px[0] as f32 / 255.0
-                                        + 0.7152 * px[1] as f32 / 255.0
-                                        + 0.0722 * px[2] as f32 / 255.0
-                                })
-                                .sum::<f32>();
-                            (sum / (rgba.len() as f32 / 4.0)).clamp(0.0, 1.0) * 255.0
-                        };
-                        let mut png_bytes = Vec::new();
-                        let mut cursor = std::io::Cursor::new(&mut png_bytes);
-                        if image.write_to(&mut cursor, image::ImageFormat::Png).is_ok() {
-                            return (Some(png_bytes), luma);
-                        }
-                    }
+        // Mounted files retain priority over all loose-file candidates.
+        let mounted = game_engine::common::system::file_system::get_file_system();
+        for from_archive in [true, false] {
+            for path in &candidates {
+                let bytes = if from_archive {
+                    mounted.lock().ok().and_then(|mut fs| {
+                        fs.open_file(path, FileAccess::READ.combine(FileAccess::BINARY))?
+                            .read_entire_and_close().ok()
+                    })
+                } else {
+                    fs::read(path).ok()
+                };
+                if let Some((png, luma)) = bytes.as_deref().and_then(Self::backdrop_png) {
+                    return (Some(png), luma);
                 }
             }
         }
-
-        // Final local fallback: try plain filesystem copies.
-        for candidate in candidates {
-            let Ok(bytes) = fs::read(candidate) else {
-                continue;
-            };
-            let Ok(image) = image::load_from_memory(&bytes) else {
-                continue;
-            };
-            let rgba = image.to_rgba8();
-            let luma = if rgba.is_empty() {
-                0.0
-            } else {
-                let sum = rgba
-                    .chunks_exact(4)
-                    .map(|px| {
-                        0.2126 * px[0] as f32 / 255.0
-                            + 0.7152 * px[1] as f32 / 255.0
-                            + 0.0722 * px[2] as f32 / 255.0
-                    })
-                    .sum::<f32>();
-                (sum / (rgba.len() as f32 / 4.0)).clamp(0.0, 1.0) * 255.0
-            };
-            let mut png_bytes = Vec::new();
-            let mut cursor = std::io::Cursor::new(&mut png_bytes);
-            if image.write_to(&mut cursor, image::ImageFormat::Png).is_ok() {
-                return (Some(png_bytes), luma);
-            }
-        }
         Self::build_procedural_fallback_png()
+    }
+
+    fn backdrop_png(bytes: &[u8]) -> Option<(Vec<u8>, f32)> {
+        // TGA has no reliable magic prefix for image::load_from_memory.
+        let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Tga).ok()?;
+        let rgba = image.into_rgba8();
+        if rgba.is_empty() {
+            return None;
+        }
+        let luma = rgba.pixels().map(|pixel| {
+            0.2126 * pixel[0] as f32 + 0.7152 * pixel[1] as f32 + 0.0722 * pixel[2] as f32
+        }).sum::<f32>() / (rgba.len() / 4) as f32;
+        let mut png = Vec::new();
+        rgba.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
+        Some((png, luma))
     }
 
     pub(super) fn build_procedural_fallback_png() -> (Option<Vec<u8>>, f32) {
@@ -1124,4 +1091,18 @@ mod clicker_aim_status_tests {
             "empty gadget list must omit gadget_hit keys: {status}"
         );
     }
+}
+
+#[test]
+fn presentation_regression_runtime_backdrop_decodes_tga_without_a_magic_header() {
+    let mut tga = vec![0u8; 18];
+    tga[2] = 2;
+    tga[12] = 1;
+    tga[14] = 1;
+    tga[16] = 24;
+    tga.extend([0, 0, 255]);
+    let (png, luma) = RuntimeHostBridge::backdrop_png(&tga).expect("one red TGA pixel");
+    assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+    assert!((luma - 54.213).abs() < 0.01);
+    assert!(RuntimeHostBridge::backdrop_png(&tga[..17]).is_none());
 }

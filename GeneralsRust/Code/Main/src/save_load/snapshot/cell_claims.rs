@@ -45,7 +45,8 @@ impl CellClaims {
         )
     }
 
-    /// Make every ground cell say what it said when the game was saved.
+    /// Restore last-writer ownership of occupied cells. Classic reconstructs
+    /// its goal cells from AI state, including the original half-cell shift.
     pub(super) fn apply(&self, world: &mut GameLogic) {
         let known = |id: u32| if world.objects.get(&ObjectId(id)).is_some() { id } else { 0 };
         let saved: std::collections::HashMap<_, _> = self
@@ -60,6 +61,7 @@ impl CellClaims {
                 })
             })
             .collect();
+        let restore_goals = world.motion_rules.enhanced();
         let grid = &mut world.pathfinding_system.grid;
         // A radius of nothing is a footprint of one cell.
         let one = |unit_id| PathPositionFootprint { unit_id, radius: 0., layer: GROUND, on_ground: true };
@@ -80,6 +82,9 @@ impl CellClaims {
             if now.standing != then.standing && now.standing != 0 {
                 grid.clear_path_position_square(now.standing, 0., (now.x, now.y), GROUND);
             }
+            if !restore_goals {
+                continue;
+            }
             for (was, is) in [(now.heading, then.heading), (now.flying, then.flying)] {
                 if was != is && was != 0 {
                     grid.clear_path_goal_square(was, 0., (now.x, now.y), GROUND);
@@ -92,6 +97,9 @@ impl CellClaims {
             let middle = origin + Vec3::new(then.x as f32 + 0.5, 0., then.y as f32 + 0.5) * size;
             if then.standing != 0 && now.standing != then.standing {
                 grid.update_path_position_cell(&one(then.standing), (-1, -1), middle);
+            }
+            if !restore_goals {
+                continue;
             }
             if then.heading != 0 && now.heading != then.heading {
                 grid.update_path_goal_cell(PathGoalUpdate {

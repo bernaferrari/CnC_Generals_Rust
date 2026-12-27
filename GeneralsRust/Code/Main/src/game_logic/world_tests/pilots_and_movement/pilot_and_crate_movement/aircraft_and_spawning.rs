@@ -136,24 +136,6 @@ fn avenger_air_laser_spawns_laser_beam_object() {
     );
 }
 
-/// One original frame of the nexus' authored module order: SpawnBehavior and
-/// QueueProductionExitUpdate each count update visits, so both must be driven
-/// every frame (C++ visits them in module order).
-fn tick_nexus_spawn_modules(logic: &mut GameLogic, nid: ObjectId) {
-    let parent = logic.host_object(nid).unwrap();
-    let metadata = parent.get_template().production_exit_metadata.unwrap();
-    let before_spawn = parent.get_template().queue_exit_precedes_spawn_behavior();
-    if before_spawn {
-        logic.objects.get_mut(&nid).unwrap().tick_queue_exit(&metadata);
-    }
-    logic
-        .update_spawn_behavior_with_effects(&mut Default::default())
-        .unwrap();
-    if !before_spawn {
-        logic.objects.get_mut(&nid).unwrap().tick_queue_exit(&metadata);
-    }
-}
-
 #[test]
 fn angry_mob_spawns_member_objects_on_nexus() {
     use crate::game_logic::host_angry_mob::{

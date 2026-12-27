@@ -190,7 +190,7 @@ impl CnCGameEngine {
             .map_err(|err| HostLoadFailure::Staging(format!("{err}")))?;
         if save_info.save_type == SaveFileType::Mission {
             return self
-                .host_restart_mission_from_save(slot, save_info)
+                .host_restart_mission_from_save(slot)
                 .map_err(HostLoadFailure::Staging);
         }
         let campaign_context = self
@@ -207,73 +207,32 @@ impl CnCGameEngine {
             .validate_admission()
             .map_err(HostLoadFailure::Staging)?;
         let active_mode = self.game_logic.game_mode();
-        let template_catalog = self.game_logic.templates.clone();
-
         #[cfg(feature = "game_client")]
-        let staged_result = (|| -> Result<StagedRestoreWorld, String> {
-            use crate::game_logic::NativeMapAdmission;
-            let policy =
-                super::super::native_view_effects::receiving_native_drawable_policy_for(&self.game_logic);
-            let mut candidate = super::super::map_native_admission::NativeMapCandidate::with_epoch(
-                self.next_native_world_epoch(),
-            );
-            let mut retirement = game_client::core::game_client::NativeParticleRetirementService;
-            let mut attempt = candidate
-                .attempt(
-                    self.render_pipeline.borrow_native_draw_services(),
-                    &mut self.graphics_system,
-                    self.current_player_id,
-                    policy,
-                    &mut retirement,
-                    super::super::map_native_admission::receiving_candidate_audio(&self.subsystem_manager),
-                )?
-                .with_pristine_bones(self.application_assets.as_ref());
-            let result = Self::stage_saved_world_for_restore_with_native(
-                &mut self.save_file_manager,
-                slot,
-                active_mode,
-                campaign_context.clone(),
-                RestoreTemplateCatalog {
-                    templates: &template_catalog,
-                    ..RestoreTemplateCatalog::from_world(&self.game_logic)
-                },
-                &self.game_logic.weapon_definition_base,
-                &self.game_logic.projectile_definitions,
-                &self.game_logic.ocl_application_definitions(),
-                self.game_logic.ai_definitions.baseline(),
-                self.game_logic.production_energy_baseline(),
-                self.game_logic.combat_system.historic_damage_limit(),
-                self.game_logic.physics_rules_baseline(),
-                self.game_logic.effective_terrain_definitions(),
-                self.game_logic.current_armor_definitions(),
-                self.game_logic.session_view.camera.settings,
-                self.game_logic.session_view.camera.clip_policy,
-                self.game_logic.session_view.camera.shake_policy,
-                self.game_logic.session_view.camera.movement_policy,
-                self.game_logic.session_view.camera.input_policy,
-                &self.game_logic.world_services,
-                Some(&mut attempt),
-            );
-            // Staging errors retire/discard before their logical owner drops;
-            // do not replay an already failed candidate destructor here.
-            drop(attempt);
-            let mut staged = match result {
-                Ok(staged) => staged,
-                Err(failure) => return Err(self.retain_staging_failure(failure, candidate)),
-            };
-            staged.native_map = candidate;
-            Ok(staged)
-        })();
+        let mut candidate = super::super::map_native_admission::NativeMapCandidate::with_epoch(
+            self.next_native_world_epoch(),
+        );
         #[cfg(not(feature = "game_client"))]
-        let staged_result = Self::stage_saved_world_for_restore_with_native(
+        let candidate = Default::default();
+        #[cfg(feature = "game_client")]
+        let mut retirement = game_client::core::game_client::NativeParticleRetirementService;
+        #[cfg(feature = "game_client")]
+        let mut attempt = candidate
+            .attempt(
+                self.render_pipeline.borrow_native_draw_services(),
+                &mut self.graphics_system,
+                self.current_player_id,
+                super::super::native_view_effects::receiving_native_drawable_policy_for(&self.game_logic),
+                &mut retirement,
+                super::super::map_native_admission::receiving_candidate_audio(&self.subsystem_manager),
+            )
+            .map_err(HostLoadFailure::Staging)?
+            .with_pristine_bones(self.application_assets.as_ref());
+        let result = Self::stage_saved_world_for_restore_with_native(
             &mut self.save_file_manager,
             slot,
             active_mode,
             campaign_context,
-            RestoreTemplateCatalog {
-                templates: &template_catalog,
-                ..RestoreTemplateCatalog::from_world(&self.game_logic)
-            },
+            RestoreTemplateCatalog::from_world(&self.game_logic),
             &self.game_logic.weapon_definition_base,
             &self.game_logic.projectile_definitions,
             &self.game_logic.ocl_application_definitions(),
@@ -289,17 +248,22 @@ impl CnCGameEngine {
             self.game_logic.session_view.camera.movement_policy,
             self.game_logic.session_view.camera.input_policy,
             &self.game_logic.world_services,
+            #[cfg(feature = "game_client")]
+            Some(&mut attempt),
+            #[cfg(not(feature = "game_client"))]
             None,
-        )
-        .map_err(|failure| self.retain_staging_failure(failure, Default::default()));
-        let staged = match staged_result {
+        );
+        // The attempt borrows the candidate. Staging already retires failed
+        // resources, so only transfer ownership here.
+        #[cfg(feature = "game_client")]
+        drop(attempt);
+        let mut staged = match result {
             Ok(staged) => staged,
-            Err(err) => {
-                return Err(HostLoadFailure::Staging(err));
+            Err(failure) => {
+                return Err(HostLoadFailure::Staging(self.retain_staging_failure(failure, candidate)));
             }
         };
-
-        let mut staged = staged;
+        staged.native_map = candidate;
         if let Err(failure) = Self::validate_staged_native_fade(&staged.logic) {
             if let Err(cleanup) =
                 self.reject_receiving_world_candidate(staged.logic, staged.native_map)
@@ -344,9 +308,7 @@ impl CnCGameEngine {
             return Err(HostLoadFailure::Staging(reason));
         }
         let save_info = staged.info.clone();
-        if let Err(err) = self.host_replace_staged_restore_world(staged, entry) {
-            return Err(HostLoadFailure::Committed(err));
-        }
+        self.host_replace_staged_restore_world(staged, entry)?;
         #[cfg(feature = "game_client")]
         {
             let source = self.game_logic.map_definition_source.as_deref()
@@ -398,36 +360,34 @@ impl CnCGameEngine {
     fn host_restart_mission_from_save(
         &mut self,
         slot: &str,
-        mut save_info: SaveGameInfo,
     ) -> Result<SaveGameInfo, String> {
-        let mut rank_points = 0;
-        let mut is_campaign_session = false;
-        let mut is_challenge_session = false;
-        if let Ok(state) = self.save_file_manager.read_campaign_state(slot) {
-            #[cfg(not(feature = "game_client"))]
-            if crate::save_load::campaign_state_requires_owner(&state) {
-                return Err("mission campaign save requires a receiving campaign owner".into());
-            }
-            #[cfg(feature = "game_client")]
-            self.game_client
-                .campaign_manager()
-                .validate_logic_chunk_state(&state)?;
-            save_info.difficulty = match state.difficulty {
-                0 => GameDifficulty::Easy,
-                2 => GameDifficulty::Hard,
-                _ => GameDifficulty::Medium,
-            };
-            if !state.campaign.is_empty() {
-                save_info.campaign_side = Some(state.campaign.clone());
-            }
-            rank_points = state.rank_points;
-            is_campaign_session = crate::save_load::campaign_state_requires_owner(&state);
-            is_challenge_session = state.is_challenge;
-            #[cfg(feature = "game_client")]
-            self.game_client
-                .campaign_manager_mut()
-                .apply_logic_chunk_state(state);
+        // Listing metadata can be intact even when the campaign payload is
+        // corrupt. Admit map and progress together before touching the match.
+        let (mut save_info, state) = self.save_file_manager.read_mission_checkpoint(slot)
+            .map_err(|err| format!("Cannot read mission checkpoint '{slot}': {err}"))?;
+        #[cfg(not(feature = "game_client"))]
+        if crate::save_load::campaign_state_requires_owner(&state) {
+            return Err("mission campaign save requires a receiving campaign owner".into());
         }
+        #[cfg(feature = "game_client")]
+        self.game_client
+            .campaign_manager()
+            .validate_logic_chunk_state(&state)?;
+        save_info.difficulty = match state.difficulty {
+            0 => GameDifficulty::Easy,
+            2 => GameDifficulty::Hard,
+            _ => GameDifficulty::Medium,
+        };
+        if !state.campaign.is_empty() {
+            save_info.campaign_side = Some(state.campaign.clone());
+        }
+        let rank_points = state.rank_points;
+        let is_campaign_session = crate::save_load::campaign_state_requires_owner(&state);
+        let is_challenge_session = state.is_challenge;
+        #[cfg(feature = "game_client")]
+        self.game_client
+            .campaign_manager_mut()
+            .apply_logic_chunk_state(state);
         #[cfg(feature = "game_client")]
         {
             self.game_logic.seed_fx_random(0);

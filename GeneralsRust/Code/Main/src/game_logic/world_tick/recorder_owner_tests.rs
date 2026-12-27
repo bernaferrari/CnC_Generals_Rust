@@ -37,7 +37,7 @@ fn actual_tick_records_receiving_crc_cadence_without_touching_global_command_lis
             world.replay_pending.recording_lobby_owned(lobby, 0);
             world
                 .replay_pending
-                .record_new_game_owned(GameMode::Skirmish, 23, 1, 0, 30);
+                .record_new_game_owned(GameMode::Skirmish, Default::default(), 23, 1, 0, 30);
             world.process_commands();
             assert!(world.replay_pending.recorder_owned().is_recording());
             let filename = format!(

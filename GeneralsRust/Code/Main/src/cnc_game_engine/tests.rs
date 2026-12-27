@@ -423,6 +423,68 @@ fn owned_new_game_map_preserves_peer_pending_file_and_precedes_fallback() {
 }
 
 #[test]
+fn stream_filters_preserve_senders_and_launch_metadata() {
+    use game_engine::common::message_stream::{
+        ClientShellMapLaunch, GameMessage, GameMessageArgumentType, GameMessageType, MessageStream,
+    };
+
+    let mut stream = MessageStream::new();
+    let mut shell = GameMessage::with_player(GameMessageType::NewGame, 5);
+    shell.append_integer_argument(4);
+    shell.set_shell_map_launch(ClientShellMapLaunch {
+        map: "Maps/Shell.map".into(),
+        seed: 42,
+    });
+    stream.append_message_value(shell);
+    stream.append_message_value(GameMessage::with_player(
+        GameMessageType::SwitchWeapons(1),
+        3,
+    ));
+    let mut invalid = GameMessage::with_player(GameMessageType::NewGame, 4);
+    invalid.append_string_argument("unparsed".into());
+    stream.append_message_value(invalid);
+    let mut stale_shell = GameMessage::with_player(GameMessageType::NewGame, 1);
+    stale_shell.append_integer_argument(4);
+    stream.append_message_value(stale_shell);
+    stream.append_message_value(GameMessage::with_player(GameMessageType::ClearGameData, 2));
+    let mut skirmish = GameMessage::with_player(GameMessageType::NewGame, 6);
+    skirmish.append_integer_argument(2);
+    skirmish.set_owned_new_game_map("Maps/Host.map".into());
+    stream.append_message_value(skirmish);
+
+    let commands =
+        crate::command_executor::take_dispatch_commands_from_common_stream(&mut stream, &[]);
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0].player_id, 3);
+    CnCGameEngine::take_shell_new_game_messages_from_common_stream(&mut stream);
+    assert!(CnCGameEngine::take_clear_game_data_from_common_stream(
+        &mut stream
+    ));
+    assert!(!CnCGameEngine::take_clear_game_data_from_common_stream(
+        &mut stream
+    ));
+    let kept: Vec<_> = stream.get_messages().iter().collect();
+    assert_eq!(kept.len(), 3);
+    assert_eq!(kept[0].get_player_index(), 5);
+    let launch = kept[0].shell_map_launch().unwrap();
+    assert_eq!(launch.map, "Maps/Shell.map");
+    assert_eq!(launch.seed, 42);
+    assert_eq!(kept[1].get_player_index(), 4);
+    assert_eq!(kept[2].get_player_index(), 6);
+    assert_eq!(kept[2].owned_new_game_map(), Some("Maps/Host.map"));
+
+    let dispatch = CnCGameEngine::take_new_game_dispatch_from_common_stream(&mut stream).unwrap();
+    assert_eq!(dispatch.game_mode, GameMode::Skirmish);
+    assert_eq!(stream.message_count(), 1);
+    let survivor = stream.get_messages().iter().next().unwrap();
+    assert_eq!(survivor.get_player_index(), 4);
+    assert!(matches!(
+        survivor.get_argument(0),
+        Some(GameMessageArgumentType::String(value)) if value == "unparsed"
+    ));
+}
+
+#[test]
 fn deferred_runtime_new_game_keeps_its_map_after_shell_command_precedes_it() {
     with_global_and_startup_state_snapshot_restored(
         deferred_runtime_new_game_keeps_its_map_after_shell_command_precedes_it_body,
@@ -453,27 +515,18 @@ fn deferred_runtime_new_game_keeps_its_map_after_shell_command_precedes_it_body(
     host_new_game.append_integer_argument(0);
     host_new_game.append_integer_argument(30);
     host_new_game.set_owned_new_game_map("Maps/Host/Owned.map".into());
-    CnCGameEngine::append_common_message_to_stream(&mut ordered, &host_new_game);
+    ordered.append_message_value(host_new_game);
 
     assert!(CnCGameEngine::new_game_drain_waits_for_owned_launch(
         ordered.get_messages()
     ));
 
-    // The shell handler consumes its message while the host NewGame remains
-    // ordered. Rebuild through Main's production forwarding helper, which
-    // must retain the exact request-local map descriptor.
-    let deferred_host_message = ordered
-        .get_messages()
-        .iter()
-        .last()
-        .expect("host NewGame remains after Shell")
-        .clone();
-    let mut deferred = MessageStream::new();
-    CnCGameEngine::append_common_message_to_stream(&mut deferred, &deferred_host_message);
+    // Consume the descriptor-bearing shell launch, leaving the request-local map in place.
+    ordered.consume_messages(|message| message.shell_map_launch().is_some());
     assert!(!CnCGameEngine::new_game_drain_waits_for_owned_launch(
-        deferred.get_messages()
+        ordered.get_messages()
     ));
-    let forwarded = deferred.get_messages().iter().next().unwrap();
+    let forwarded = ordered.get_messages().iter().next().unwrap();
     assert_eq!(forwarded.owned_new_game_map(), Some("Maps/Host/Owned.map"));
     let dispatch = CnCGameEngine::startup_new_game_dispatch_from_message(forwarded)
         .expect("deferred NewGame remains a valid command");

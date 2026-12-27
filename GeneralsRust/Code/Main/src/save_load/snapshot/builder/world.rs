@@ -672,9 +672,8 @@ impl SnapshotBuilder {
         // This direct API mutates the receiver below and may subsequently fail.
         // Its transient result must not describe the previous world after a
         // partial restore. Production loading isolates this work in a candidate.
-        // A saved match always uses live interactive physics. A comparison
-        // harness may have put the outgoing receiver into classic mode.
-        game_logic.motion_rules = Default::default();
+        // Apply the saved rules before constructing any actors or paths.
+        game_logic.motion_rules = snapshot.world_runtime.motion_rules;
         game_logic.native_hulk_max_lifetime_override =
             snapshot.native_hulk_max_lifetime_override;
         game_logic.replay_fork_origin =
@@ -1140,11 +1139,11 @@ impl SnapshotBuilder {
         // C++ Pathfinder cells are transient; AI loadPostProcess registers
         // goals again after the receiving actors and their state exist.
         game_logic.pathfinding_system.map_ready = pathfinder_ready;
+        game_logic.pathfinding_system.grid.courtesy = game_logic.motion_rules.enhanced();
         let restored_path_goals = game_logic
             .pathfinding_system
             .grid
             .restore_path_goals(game_logic.objects.read(), pathfinder_ready);
-        game_logic.pathfinding_system.grid.courtesy = game_logic.motion_rules.enhanced();
         if let Some(record) = snapshot.lifecycle_records.ai_teams.as_ref() {
             game_logic.parked_hulls = record.parked_hulls.clone();
             game_logic.mark_parked_hulls();
@@ -1157,13 +1156,14 @@ impl SnapshotBuilder {
                 .objects
                 .get_mut(&goal.object_id)
                 .expect("restored AI remains registered");
-            // On the ground the saved cell is the truth; see `CellClaims`.
+            // Preserve the saved standing claim in both modes. Only Enhanced
+            // reinstates saved goals over the AI post-load calculations.
             let ground = cell_claims.is_some() && object.pathfind_layer == 1 && object.pathfind_goal_layer == 1;
-            if ground {
+            if ground && game_logic.motion_rules.enhanced() {
                 continue;
             }
             object.pathfind_goal_cell = goal.cell;
-            if let Some(position_cell) = goal.position_cell {
+            if !ground && let Some(position_cell) = goal.position_cell {
                 object.pathfind_cur_cell = position_cell;
             }
             if let Some(ground) = goal.ground_layer {

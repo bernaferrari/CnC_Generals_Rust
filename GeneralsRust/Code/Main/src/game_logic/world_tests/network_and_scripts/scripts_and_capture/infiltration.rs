@@ -551,25 +551,6 @@ fn retail_pilot_metadata_drives_starting_veteran_and_same_owner_recrew() {
     use crate::command_system::{CommandType, GameCommand};
     use crate::game_logic::VeterancyLevel;
 
-    fn selected_object_source(text: &str, name: &str) -> String {
-        let lines = text.lines().collect::<Vec<_>>();
-        let header = |line: &str| {
-            let mut words = line.split(';').next().unwrap_or("").split_whitespace();
-            let kind = words.next()?;
-            let name = words.next()?;
-            (["Object", "ChildObject", "ObjectReskin"].contains(&kind) && name != "=")
-                .then_some(name.to_string())
-        };
-        let start = lines
-            .iter()
-            .position(|line| header(line).as_deref() == Some(name))
-            .expect("actual retail Object declaration");
-        let end = (start + 1..lines.len())
-            .find(|&index| header(lines[index]).is_some())
-            .unwrap_or(lines.len());
-        format!("{}\n", lines[start..end].join("\n"))
-    }
-
     let mut game_logic = GameLogic::new();
     ensure_test_tank_template(&mut game_logic);
     // CPP VeterancyCrateCollide requires the receiving vehicle's authored

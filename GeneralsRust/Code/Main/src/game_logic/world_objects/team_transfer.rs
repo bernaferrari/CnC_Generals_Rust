@@ -136,6 +136,9 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
         // adjusted first, then active battle-plan bonuses are added on entry
         // or inverted/removed on departure.
         if entering {
+            // Player.cpp:1039-1048 runs before battle-plan bonuses. Even a
+            // new team with the same controller restarts the deposit clock.
+            self.world.derrick_joined_team(ObjectId(object_id));
             self.world
                 .apply_battle_plan_bonuses_for_object(ObjectId(object_id));
         } else {

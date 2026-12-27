@@ -117,8 +117,7 @@ impl GameLogic {
 
 #[cfg(test)]
 mod tests {
-    use crate::game_logic::combat::DamageType;
-    use crate::game_logic::host_usa_pilot::HostDeathType;
+    use super::super::start_normal_death;
     use crate::game_logic::{GameLogic, ObjectId, Player, Team};
     use glam::Vec3;
 
@@ -163,24 +162,11 @@ End
         (world, parent, child)
     }
 
-    fn kill(world: &mut GameLogic, id: ObjectId) {
-        let input = crate::game_logic::object::OnDieInput {
-            source: None,
-            damage_type: DamageType::Unresistable,
-            death_type: HostDeathType::Normal,
-            actual_damage_dealt: 100.0,
-            actual_damage_clipped: 100.0,
-        };
-        world
-            .mark_object_for_destruction_with_topple(id, None, input, None)
-            .expect("death start");
-    }
-
     #[test]
     fn object_death_spawn_notification_enqueues_cpp_delay_and_removes_exact_child() {
         let (mut world, parent, child) = fixture(false);
 
-        kill(&mut world, child);
+        start_normal_death(&mut world, child);
 
         let parent_object = world.host_object(parent).unwrap();
         assert_eq!(parent_object.spawn_behavior.schedule.replacement_times(), &[52]);
@@ -198,7 +184,7 @@ End
                 .spawn_behavior.forget_child(child, &birth)
         );
 
-        kill(&mut world, child);
+        start_normal_death(&mut world, child);
 
         let parent_object = world.host_object(parent).unwrap();
         assert!(parent_object.spawn_behavior.schedule.replacement_times().is_empty());
@@ -209,7 +195,7 @@ End
     fn object_death_spawn_aggregate_last_spawn_queues_spawner_direct_destruction() {
         let (mut world, parent, child) = fixture(true);
 
-        kill(&mut world, child);
+        start_normal_death(&mut world, child);
 
         assert_eq!(world.host_object(parent).unwrap().spawn_behavior.schedule.spawn_count, 0);
         assert!(world.host_object(parent).unwrap().status.destroyed);
@@ -228,7 +214,7 @@ End
         let (peer, peer_parent, peer_child) = fixture(false);
         assert_eq!((parent, child), (peer_parent, peer_child));
 
-        peer.with_own_services(|| kill(&mut owner, child));
+        peer.with_own_services(|| start_normal_death(&mut owner, child));
 
         assert_eq!(
             owner.host_object(parent).unwrap().spawn_behavior.schedule.replacement_times(),

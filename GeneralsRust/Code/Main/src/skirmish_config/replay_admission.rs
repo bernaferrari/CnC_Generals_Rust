@@ -311,7 +311,7 @@ fn recording_preserves_random_lobby_draws_through_genrep() {
             };
             let mut recorder = Recorder::new_owned(inputs.clone());
             recorder.set_recording_lobby(info, local);
-            recorder.set_recording_seed(lobby.random_seed);
+            recorder.set_recording_match(lobby.random_seed, false);
             recorder.start_recording(1, 2, 0, 30).unwrap();
             let filename = format!("{}{}", recorder.last_replay_filename(), recorder.replay_extension());
             recorder.stop_recording();
