@@ -475,7 +475,16 @@ impl GameLogic {
                         .objects
                         .get(&rider)
                         .ok_or(generals_sim::GameLogicError::InvalidObject(rider.0))?;
-                    Vec3::Y * rider_obj.geometry_info().max_height_above_position()
+                    // The lines end at the top of what is seen, whatever its size.
+                    let shown = rider_obj.disguise.shown_template.as_deref()
+                        .filter(|_| rider_obj.status.disguised)
+                        .and_then(|name| self.templates.get(name));
+                    let (geometry, size) = shown.map_or_else(
+                        || (*rider_obj.geometry_info(), rider_obj.thing().template.asset_scale),
+                        |t| (t.geometry_info, t.asset_scale),
+                    );
+                    let grown = if size > 0. { rider_obj.drawable_instance_scale / size } else { 1. };
+                    Vec3::Y * geometry.max_height_above_position() * grown
                 }
             };
             let cache = self

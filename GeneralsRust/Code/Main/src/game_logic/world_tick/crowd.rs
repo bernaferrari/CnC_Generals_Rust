@@ -119,13 +119,16 @@ impl Crowd {
     pub(super) fn survey(world: &GameLogic) -> Self {
         let mut crowd = Self { fan: steering_fan(), ..Self::default() };
         for (_, o) in world.objects.registered() {
-            let wreck = o.is_kind_of(KindOf::Hulk);
+            // A prize on the ground is walked around like a wreck.
+            let prize = world.air_drops.lies_there(o.id);
+            let wreck = prize || o.is_kind_of(KindOf::Hulk);
             let Some(role) = GroundRole::of(o).or(wreck.then_some(GroundRole::Vehicle)) else { continue };
-            if !collidable(o, world.frame) || o.status.destroyed || (!wreck && !o.is_alive()) { continue; }
+            if !prize && !collidable(o, world.frame) || o.status.destroyed || (!wreck && !o.is_alive()) { continue; }
             let man = role == GroundRole::Walker;
             let shape = o.geometry_info();
             let radius = if man { walker_radius(o) } else { shape.minor_radius.min(shape.major_radius).max(2.) };
-            let half = if man { 0. } else { (shape.major_radius.max(shape.minor_radius) - radius).max(0.) };
+            let radius = if prize { crate::game_logic::air_drops::PRIZE_ROOM } else { radius };
+            let half = if man || prize { 0. } else { (shape.major_radius.max(shape.minor_radius) - radius).max(0.) };
             let going = o.movement.velocity.xz();
             let sent = matches!(o.ai_state(), AIState::Moving | AIState::AttackMoving)
                 || crate::game_logic::elbow_room::hauling(o)

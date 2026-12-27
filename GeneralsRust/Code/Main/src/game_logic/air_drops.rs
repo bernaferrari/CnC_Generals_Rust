@@ -32,6 +32,14 @@ const FALL_STEP: f32 = 0.8;
 /// No crate lands on somebody's roof or beside his guns.
 const FROM_BUILDINGS: f32 = 420.;
 const EVERYBODY_SEES: f32 = 150.;
+/// Large enough to be read from the usual height of the camera.
+const CRATE_SCALE: f32 = 2.6;
+const BOXES_SCALE: f32 = 3.8;
+const CHUTE_SCALE: f32 = 2.4;
+/// Nobody stands this close to the middle of what landed.
+pub(crate) const PRIZE_ROOM: f32 = 11.;
+/// A stack of ammunition boxes, for the prize that brings its own guns.
+const SQUAD_CRATE: &str = "2FreeCrusadersCrate";
 
 const SQUADS: &[(&str, u32)] = &[
     ("AmericaInfantryRanger", 5), ("AmericaInfantryMissileDefender", 4),
@@ -128,6 +136,11 @@ impl AirDrops {
         self.live.as_ref().is_some_and(|d| d.crate_id() == Some(id))
     }
 
+    /// The prize itself, once it is down.
+    pub(in crate::game_logic) fn lies_there(&self, id: ObjectId) -> bool {
+        self.live.as_ref().is_some_and(|d| matches!(d.stage, Stage::Landed { crate_id, .. } if crate_id == id))
+    }
+
     /// How far around this object everybody sees.
     pub(in crate::game_logic) fn reveals(&self, id: ObjectId) -> f32 {
         let Some(drop) = &self.live else { return 0. };
@@ -218,7 +231,10 @@ impl GameLogic {
             }
             Stage::Landed { crate_id, since, .. } => {
                 if !self.crate_is_there(crate_id) { return Ok(Some(self.ended(drop, None))); }
-                if now % LOOK == 0 { self.hold_ground(drop); }
+                if now % LOOK == 0 {
+                    self.hold_ground(drop);
+                    self.stand_clear(crate_id, drop.site);
+                }
                 if let Some(winner) = drop.holder.filter(|_| drop.held >= HOLD) {
                     self.hand_over(winner, drop, effects)?;
                     return Ok(Some(self.ended(drop, Some(winner))));
@@ -236,6 +252,7 @@ impl GameLogic {
         let Some(at) = self.objects.get(&crate_id).map(Object::get_position) else { return Ok(()) };
         let Some(id) = self.create_object_with_script_effects(SUPPLY_DROP_PUT_IN_CONTAINER, Team::Neutral, at, None, effects) else { return Ok(()) };
         if let Some(chute) = self.objects.get_mut(&id) {
+            chute.drawable_instance_scale *= CHUTE_SCALE;
             chute.health = Health { current: 1e6, maximum: 1e6 };
             chute.set_parachute_override_destination(site);
         }
@@ -289,6 +306,19 @@ impl GameLogic {
         }
     }
 
+    /// Whoever idles where the prize came down makes room for it.
+    fn stand_clear(&mut self, prize: ObjectId, site: Vec3) {
+        let inside: Vec<_> = self.objects.registered_values()
+            .filter(|o| holds_ground(o) && o.ai_state() == super::AIState::Idle && !o.movement_yield.is_moving_away())
+            .map(|o| (o.id, o.get_position().xz() - site.xz(), PRIZE_ROOM + o.geometry_info().bounding_circle_radius()))
+            .filter(|(_, off, room)| off.length() < *room).collect();
+        for (id, off, room) in inside {
+            let angle = id.0 as f32 * 2.4;
+            let way = off.try_normalize().unwrap_or(Vec2::new(angle.p_cos(), angle.p_sin()));
+            self.stroll(id, prize, site.xz() + way * (room + 4.));
+        }
+    }
+
     /// Whatever fell out of the sky joins the winner.
     fn hand_over(&mut self, winner: u32, drop: &Drop, effects: &mut ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
         let sound = match &drop.prize {
@@ -297,7 +327,15 @@ impl GameLogic {
                 "CrateMoney"
             }
             Prize::Squad { template, count } => { self.enlist(winner, template, *count, drop.site, effects)?; "CrateFreeUnit" }
-            Prize::Vehicle { template } => { self.enlist(winner, template, 1, drop.site, effects)?; "CrateFreeUnit" }
+            // It has stood there all along: he only gets in.
+            Prize::Vehicle { template } => {
+                let facing = drop.crate_id().and_then(|id| self.objects.get(&id)).map(Object::get_orientation);
+                if let Some(id) = self.create_object_for_player_with_effects(template, winner, drop.site, None, effects)
+                    && let (Some(facing), Some(o)) = (facing, self.objects.get_mut(&id)) {
+                    o.set_orientation_with_partition_owner(facing, &mut self.partition_manager);
+                }
+                "CrateFreeUnit"
+            }
         };
         self.queue_audio_event(AudioEventRequest::new(sound).with_position(drop.site).with_priority(120));
         Ok(())
@@ -312,12 +350,10 @@ impl GameLogic {
             taken.push((at, 6.));
             let at = at.with_y(self.terrain_ground_height_at(at).unwrap_or(site.y));
             let Some(id) = self.create_object_for_player_with_effects(template, winner, at, None, effects) else { continue };
-            if count > 1 {
-                let health = self.veterancy_health_bonus;
-                self.with_object_veterancy_feedback_and_locomotors(id, |o, audio, feedback, locomotors| {
-                    if o.is_trainable() { o.gain_exp_for_level_in(1, true, audio, feedback, Some(&health), locomotors); }
-                });
-            }
+            let health = self.veterancy_health_bonus;
+            self.with_object_veterancy_feedback_and_locomotors(id, |o, audio, feedback, locomotors| {
+                if o.is_trainable() { o.gain_exp_for_level_in(1, true, audio, feedback, Some(&health), locomotors); }
+            });
         }
         Ok(())
     }
@@ -354,17 +390,40 @@ impl GameLogic {
             SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE
         };
         let id = self.create_object_with_script_effects(name, Team::Neutral, drop.site.with_y(drop.from.y), None, effects)?;
+        // A vehicle hangs there as itself, true to size.
+        let looks = match &drop.prize {
+            Prize::Money(_) => None,
+            Prize::Squad { .. } => Some(SQUAD_CRATE).filter(|name| self.ensure_host_spawn_template(name)),
+            Prize::Vehicle { template } => Some(template.as_str()),
+        };
+        let own_size = looks.and_then(|name| self.templates.get(name)).map(|t| t.asset_scale);
         let o = self.objects.get_mut(&id)?;
+        if let Some(size) = own_size { o.drawable_instance_scale = size; }
+        o.drawable_instance_scale *= match drop.prize {
+            Prize::Money(_) => CRATE_SCALE,
+            Prize::Squad { .. } => BOXES_SCALE,
+            Prize::Vehicle { .. } => 1.,
+        };
+        o.dress_as(looks);
         o.apply_crate_parachuting();
         // It outlives the shells meant for others.
         o.health = Health { current: 1e6, maximum: 1e6 };
         Some(id)
     }
 
-    /// Calls a drop on this very spot, for a staged picture of one.
-    pub(crate) fn stage_air_drop(&mut self, at: Vec3) {
+    /// Calls a drop on this very spot, for a staged picture of one. The wish
+    /// is an amount, a vehicle, or soldiers and how many.
+    pub(crate) fn stage_air_drop(&mut self, at: Vec3, wish: &str) {
         let site = at.with_y(self.terrain_ground_height_at(at).unwrap_or(at.y));
-        self.air_drops.live = Some(self.call_drop_on(site));
+        let mut drop = self.call_drop_on(site);
+        if let Ok(amount) = wish.parse() {
+            drop.prize = Prize::Money(amount);
+        } else if let Some((name, count)) = wish.split_once('*') {
+            drop.prize = Prize::Squad { template: name.into(), count: count.parse().unwrap_or(1) };
+        } else if !wish.is_empty() {
+            drop.prize = Prize::Vehicle { template: wish.into() };
+        }
+        self.air_drops.live = Some(drop);
     }
 
     fn call_drop(&mut self) -> Option<Drop> { self.drop_site().map(|site| self.call_drop_on(site)) }

@@ -12,6 +12,8 @@ fn world() -> GameLogic {
     admit_fixture_content(&mut world, &[
         FixtureObject::new("Hall").kind_of("STRUCTURE MP_COUNT_FOR_VICTORY").health(500.),
         FixtureObject::new("Rifle").kind_of("INFANTRY SELECTABLE").health(100.).walker().armed("Gun"),
+        FixtureObject::new("Tank").kind_of("VEHICLE SELECTABLE").health(300.),
+        FixtureObject::new("SupplyDropZoneCrate").kind_of("PARACHUTABLE CRATE"),
     ], &[FixtureWeapon::new("Gun").damage(1.).range(10.)]);
     for (id, team) in [(A, Team::USA), (B, Team::GLA)] {
         let mut player = Player::new(id, team, "Player", false);
@@ -81,6 +83,26 @@ fn the_winner_gets_what_was_in_it() {
         assert!(a.xz().distance(Vec2::new(500., 500.)) < 80.);
         assert!(squad[i + 1..].iter().all(|b| a.xz().distance(b.xz()) > 4.), "nobody inside another");
     }
+}
+
+/// A tank hangs under the parachute as a tank, and is his where it stands.
+#[test]
+fn a_vehicle_is_seen_for_what_it_is_and_taken_where_it_stands() {
+    let mut w = world();
+    let mut effects = ScriptPresentationEffects::default();
+    let mut drop = landed(Prize::Vehicle { template: "Tank".into() });
+    let id = w.release_crate(&drop, &mut effects).unwrap();
+    let seen = w.host_object(id).unwrap();
+    assert!(seen.status.disguised);
+    assert_eq!(seen.disguise.shown_template.as_deref(), Some("Tank"));
+    drop.stage = Stage::Landed { plane: None, crate_id: id, since: 0 };
+    w.hand_over(A, &drop, &mut effects).unwrap();
+    let tank = w.host_objects().registered_values().find(|o| o.owner_player_id == Some(A)).unwrap();
+    assert!(tank.get_position().xz().distance(drop.site.xz()) < 0.1);
+
+    let cash = w.release_crate(&landed(Prize::Money(3_000)), &mut effects).unwrap();
+    assert!(!w.host_object(cash).unwrap().status.disguised, "money comes in a plain crate");
+    assert!(w.host_object(cash).unwrap().drawable_instance_scale > 2.);
 }
 
 #[test]

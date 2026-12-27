@@ -51,6 +51,13 @@ impl Object {
         }
     }
 
+    /// Looks like something else to everybody, and is nobody's secret.
+    pub(crate) fn dress_as(&mut self, template: Option<&str>) {
+        self.disguise.shown_template = template.map(str::to_owned);
+        self.disguise.shown_team = template.map(|_| Team::Neutral);
+        self.set_status_disguised(template.is_some());
+    }
+
     /// Apply Bomb Truck disguise (StealthUpdate::disguiseAsObject).
     ///
     /// C++ residual: start DisguiseTransitionTime frames; at halfpoint

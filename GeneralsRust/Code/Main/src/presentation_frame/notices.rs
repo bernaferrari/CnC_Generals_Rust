@@ -1,7 +1,7 @@
 //! What the whole table is told: a crate on its way, who is taking it, and
 //! whose last buildings lie open. Frozen with the frame that shows them.
 use crate::game_logic::GameLogic;
-use crate::game_logic::air_drops::{HOLD, Prize, Stage};
+use crate::game_logic::air_drops::{CIRCLE, HOLD, Prize, Stage};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -38,11 +38,32 @@ pub struct DropNotice {
     /// Who jumps out of the crate, and how many.
     pub template: String,
     pub count: u32,
+    /// Their picture, by name.
+    pub art: Option<String>,
     pub state: DropState,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BaseNotice { pub of: Side, pub buildings: usize, pub at: Vec3 }
+
+impl DropNotice {
+    /// The ground that has to be held, and whose colour it has for now.
+    pub(crate) fn circle(&self) -> Option<(f32, [f32; 4])> {
+        let warm = [1., 0.72, 0.3, 0.55];
+        let color = match &self.state {
+            DropState::Coming(_) | DropState::Waiting => warm,
+            DropState::Contested => [1., 0.3, 0.2, 0.7],
+            DropState::Held { by, .. } => {
+                let (r, g, b) = by.color;
+                // Dark player colours would vanish on the ground.
+                let lift = |c: u8| f32::from(c) / 255. * 0.75 + 0.25;
+                [lift(r), lift(g), lift(b), 0.75]
+            }
+            DropState::Taken(_) => return None,
+        };
+        Some((CIRCLE, color))
+    }
+}
 
 impl MatchNotices {
     pub(super) fn read(world: &GameLogic, viewer: u32) -> Self {
@@ -55,7 +76,8 @@ impl MatchNotices {
                 Prize::Squad { template, count } => (0, template.clone(), *count),
                 Prize::Vehicle { template } => (0, template.clone(), 1),
             };
-            DropNotice { at, money, template, count, state }
+            let art = world.planned_cameo(&template);
+            DropNotice { at, money, template, count, art, state }
         };
         let drops = &world.air_drops;
         let drop = if let Some(live) = &drops.live {

@@ -277,9 +277,10 @@ impl super::CnCGameEngine {
                     world.landscape.ground.burn(strike.at.into(), 1.2);
                     return Ok(());
                 }
-                if strike.weapon == "drop" {
+                // `drop`, or with a wish: `drop:Soldier*5`, `drop:Tank`, `drop:4000`.
+                if let Some(wish) = strike.weapon.strip_prefix("drop") {
                     world.set_match_extras(game_engine::common::system::skirmish_game_info::MatchExtras { air_drops: true, reveal_last_bases: true });
-                    world.stage_air_drop(glam::Vec3::new(strike.at[0], 0., strike.at[1]));
+                    world.stage_air_drop(glam::Vec3::new(strike.at[0], 0., strike.at[1]), wish.trim_start_matches(':'));
                     return Ok(());
                 }
                 // `sky:rain`, `sky:sandstorm`, `sky:dusk`.

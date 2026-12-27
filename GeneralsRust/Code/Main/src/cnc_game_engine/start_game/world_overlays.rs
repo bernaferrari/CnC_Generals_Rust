@@ -144,6 +144,10 @@ impl CnCGameEngine {
         // Active guard-area residual for selected units (C++ Guard area ring).
         const GUARD_AREA_RADIUS: f32 = 100.0; // matches RadiusCursor GUARD_AREA
         if let Some(frame) = self.last_presentation_frame.as_ref() {
+            // Where one has to stand for the air drop.
+            if let Some(drop) = &frame.notices.drop && let Some((radius, color)) = drop.circle() {
+                out.push(GroundCircle { effect: GroundEffect::Radius, position: drop.at.with_y(0.), radius, color });
+            }
             for obj in &frame.objects {
                 if obj.destroyed || !obj.selected {
                     continue;

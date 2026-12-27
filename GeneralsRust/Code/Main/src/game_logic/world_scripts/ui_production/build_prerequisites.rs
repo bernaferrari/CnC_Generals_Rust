@@ -67,7 +67,6 @@ impl GameLogic {
         self.prereqs_satisfied(template_name, player_id, Some(team), None)
     }
 
-    #[cfg(gpui_menu_native)]
     pub(crate) fn planned_cameo(&self, name: &str) -> Option<String> {
         let template = self.receiving_module_content.as_ref()?.admitted_template(name)?;
         let image = template.button_image_name();
