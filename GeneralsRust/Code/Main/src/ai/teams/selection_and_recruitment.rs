@@ -393,6 +393,21 @@ impl AIPlayer {
         (self.base_center, self.base_center_set)
     }
 
+    /// Recruitment and field orders must agree about who is still spoken
+    /// for. A reinforcement can be identified before its work order appears.
+    pub(in super::super) fn queued_unit_ids(&self) -> HashSet<ObjectId> {
+        let mut assigned = HashSet::new();
+        for team in self.team_queue.iter().chain(&self.team_ready_queue) {
+            if team.reinforcement {
+                assigned.extend(team.reinforcement_id);
+            }
+            for order in &team.work_orders {
+                assigned.extend(order.observed_unit_ids.iter().copied());
+            }
+        }
+        assigned
+    }
+
     pub(in super::super) fn try_to_recruit(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
@@ -404,12 +419,7 @@ impl AIPlayer {
     ) -> Option<ObjectId> {
 
         let game_logic = &AiWorldView::new(game_logic);
-        let mut assigned: HashSet<ObjectId> = HashSet::new();
-        for team in self.team_queue.iter().chain(self.team_ready_queue.iter()) {
-            for order in &team.work_orders {
-                assigned.extend(order.observed_unit_ids.iter().copied());
-            }
-        }
+        let assigned = self.queued_unit_ids();
         self.try_to_recruit_excluding(
             game_logic,
             dest_team_name,
@@ -551,12 +561,7 @@ impl AIPlayer {
         for team in self.team_queue.iter_mut() {
             Self::bind_inactive_team_handle(&team_factory, team);
         }
-        let mut assigned: HashSet<ObjectId> = HashSet::new();
-        for team in self.team_queue.iter().chain(self.team_ready_queue.iter()) {
-            for order in &team.work_orders {
-                assigned.extend(order.observed_unit_ids.iter().copied());
-            }
-        }
+        let mut assigned = self.queued_unit_ids();
         let jobs: Vec<(usize, usize, String, Option<u32>, String, Vec3, bool, u32)> = self
             .team_queue
             .iter()

@@ -540,3 +540,22 @@ fn a_ready_team_keeps_its_escort_out_of_the_drop_party_until_released() {
     assert!(sent(&mut world, &mut ai) >= 2);
     assert!(escort.iter().any(|&id| ai.general.party.has(id)));
 }
+
+#[test]
+fn a_ready_reinforcement_releases_its_scout_claim_and_is_not_sent_to_the_drop() {
+    let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
+    world.world_services.shroud().lock().unwrap().init_shroud_grid(640., 640.);
+    let drop = world.air_drops.live.take();
+    assert_eq!(sent(&mut world, &mut ai), 0);
+    let scout = world.host_objects().registered_values().find(|o| ai.general.scouts(o.id)).unwrap().id;
+    let mut node = AITeamQueue::new("Reinforcement".into(), vec![], false, 0);
+    node.reinforcement = true;
+    node.reinforcement_id = Some(scout);
+    ai.team_ready_queue.push_back(node);
+    world.air_drops.live = drop;
+    let before = world.host_object(scout).unwrap().requested_destination;
+    assert!(sent(&mut world, &mut ai) >= 2);
+    assert!(!ai.general.scouts(scout) && !ai.general.party.has(scout));
+    assert_eq!(world.host_object(scout).unwrap().requested_destination, before);
+    assert!(ai.general.valid_continuation());
+}

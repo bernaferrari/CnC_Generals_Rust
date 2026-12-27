@@ -160,6 +160,21 @@ impl General {
 
     pub(super) fn scouts(&self, id: ObjectId) -> bool { self.scout.is_some_and(|s| s.0 == id) }
 
+    /// Release stale claims before defense or an early return for lack of
+    /// enemies. Scripted teams may recruit a scout between reviews.
+    fn refresh_assignments(&mut self, army: &[Fighter], now: u32) {
+        let available = |id: &ObjectId| fighter(army, *id).is_some_and(Fighter::can_depart);
+        self.force.retain(available);
+        self.halted.retain(|id| self.force.contains(id));
+        if self.scout.is_some_and(|(id, _)| !available(&id)) {
+            self.scout = None;
+            self.next_scout = now + 75 * 30;
+        }
+        self.posted.retain(|id| {
+            available(id) && !self.force.contains(id) && self.scout.is_none_or(|s| s.0 != *id)
+        });
+    }
+
     /// Somebody else commands him now.
     pub(super) fn release(&mut self, id: ObjectId) {
         self.force.remove(&id);
@@ -222,11 +237,7 @@ impl AIPlayer {
     pub(super) fn lead_free_army(&mut self, world: &mut GameLogic) {
         // Players take turns, so their reviews never land on the same frame.
         if world.frame % REVIEW != self.player_id * 7 % REVIEW { return; }
-        // The ready-team fallback commands observed members directly, even
-        // when a group has no team instance yet. Reserve them by identity.
-        let committed: BTreeSet<_> = self.team_queue.iter().chain(&self.team_ready_queue)
-            .flat_map(|team| &team.work_orders)
-            .flat_map(|order| order.observed_unit_ids.iter().copied()).collect();
+        let committed = self.queued_unit_ids();
         self.take_command(world, &committed);
         let mut army = self.muster(world, &committed);
         let homes = self.look_around(world);
@@ -246,9 +257,7 @@ impl AIPlayer {
         self.general.feared = (self.general.feared * 0.996).max(seen);
         let ours: f32 = army.iter().map(|f| f.power).sum();
         self.general.outgunned = world.motion_rules.enhanced() && self.general.feared > 1.2 * ours + 1_000.;
-        self.general.force.retain(|id| fighter(&army, *id).is_some_and(Fighter::can_depart));
-        self.general.halted.retain(|id| self.general.force.contains(id));
-        self.general.posted.retain(|id| fighter(&army, *id).is_some_and(|f| f.free));
+        self.general.refresh_assignments(&army, world.frame);
         // Enemy selection is a live query, not a saved pointer. A restored
         // army must be able to resume even on maps without supply scripts.
         if !self.enemy_player_id.is_some_and(|enemy| self.may_keep_enemy(world, enemy)) {
@@ -267,7 +276,7 @@ impl AIPlayer {
     }
 
     /// Men of finished scripted teams join the free army.
-    fn take_command(&mut self, world: &mut GameLogic, committed: &BTreeSet<ObjectId>) {
+    fn take_command(&mut self, world: &mut GameLogic, committed: &HashSet<ObjectId>) {
         let raising: Vec<_> = self.team_queue.iter().chain(&self.team_ready_queue).filter_map(|team| team.team_id).collect();
         let mut recruits: Vec<_> = world.host_objects().registered()
             .filter(|(_, o)| world.object_owned_by_player(o, self.player_id) && can_take_orders(o)
@@ -286,7 +295,7 @@ impl AIPlayer {
     }
 
     /// Everybody of ours who fights, oldest first.
-    fn muster(&self, world: &GameLogic, committed: &BTreeSet<ObjectId>) -> Vec<Fighter> {
+    fn muster(&self, world: &GameLogic, committed: &HashSet<ObjectId>) -> Vec<Fighter> {
         let mut army: Vec<_> = world.host_objects().registered()
             .filter(|(_, o)| world.object_owned_by_player(o, self.player_id) && o.is_alive() && o.is_mobile()
                 && !o.is_contained() && !o.is_kind_of(KindOf::Projectile) && (o.can_attack() || o.weapon.is_some())
@@ -484,6 +493,7 @@ impl AIPlayer {
                     && (flat(f.at, area) < 350. || flat(f.at, self.base_center) < 400.)).map(|f| f.id).collect();
                 if since_raised.len() >= skill.last_wave + HOME_GUARD {
                     let wave = &since_raised[..since_raised.len() - HOME_GUARD];
+                    for id in wave { self.general.posted.remove(id); }
                     self.general.force.extend(wave.iter().copied());
                     self.general.marches += 1;
                     self.order_attack_move(world, wave, to);
@@ -551,10 +561,6 @@ impl AIPlayer {
         let now = world.frame;
         if let Some((id, to)) = self.general.scout {
             match fighter(army, id).filter(|f| f.can_depart()) {
-                None => {
-                    self.general.scout = None;
-                    self.general.next_scout = now + 75 * 30;
-                }
                 Some(f) if f.idle || flat(f.at, to) < 60. || now > self.general.scout_since + 100 * 30 => {
                     self.general.scout_since = now;
                     self.general.spot += 1;
@@ -577,6 +583,7 @@ impl AIPlayer {
             .max_by(|a, b| (a.speed / a.cost.max(100) as f32).total_cmp(&(b.speed / b.cost.max(100) as f32)).then(b.id.cmp(&a.id)));
         let Some(scout) = pick else { return };
         let to = self.scouting_spot(world);
+        self.general.posted.remove(&scout.id);
         self.general.scout = Some((scout.id, to));
         self.general.scout_since = now;
         self.order_move(world, &[scout.id], to);

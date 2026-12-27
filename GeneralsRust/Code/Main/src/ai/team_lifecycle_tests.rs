@@ -415,3 +415,54 @@ fn singleton_disband_transfers_members_without_destruction_callbacks() {
         },
     );
 }
+
+#[test]
+fn disband_cannot_reclaim_captured_or_reassigned_members_of_an_expired_team() {
+    let (mut world, id, member) = owner_world(true);
+    world.add_player(Player::new(2, Team::USA, "Other", false));
+    let captured = world.create_object_for_player("OwnedTeamMember", 2, Vec3::X).unwrap();
+    let transferred = world.create_object_for_player("OwnedTeamMember", 1, Vec3::Z).unwrap();
+    let mut actor = controller(&world, 1, id, member, false);
+    let mut queue = queued(id, member);
+    queue.work_orders[0].observed_unit_ids.extend([captured, transferred]);
+    world.host_object_mut(captured).unwrap().team_instance_name = "OtherOwner".into();
+    let escort = {
+        let mut factory = world.team_factory.lock().unwrap();
+        factory.init_team("NewEscort".into(), "".into(), true, None).unwrap();
+        factory.create_inactive_team("NewEscort").unwrap()
+    };
+    let escort_id = escort.read().unwrap().get_id();
+    actor.assign_host_unit_to_team(&mut world, transferred, Some(escort_id), "NewEscort");
+    let default = world.team_factory.lock().unwrap().instances()
+        .first_for_prototype("teamTeamOwner").unwrap();
+    assert!(!default.read().unwrap().has_member(transferred.0));
+    actor.disband_queued_team_with_owner(&mut world, &queue, false, &mut |_, _, _, _| {
+        panic!("singleton was deleted");
+    });
+    assert_eq!(world.host_object(member).unwrap().team_instance_name, "teamTeamOwner");
+    assert_eq!(world.host_object(captured).unwrap().team_instance_name, "OtherOwner");
+    assert_eq!(world.host_object(transferred).unwrap().team_instance_name, "NewEscort");
+    assert_eq!(world.host_object(transferred).unwrap().team_instance_id, Some(escort_id));
+    assert!(escort.read().unwrap().has_member(transferred.0));
+    let default = default.read().unwrap();
+    assert!(default.has_member(member.0));
+    assert!(!default.has_member(captured.0));
+    assert!(!default.has_member(transferred.0));
+}
+
+#[test]
+fn an_expired_reinforcement_request_preserves_the_receiving_squad() {
+    let (mut world, id, unit) = owner_world(false);
+    let mut ai = controller(&world, 1, id, unit, true);
+    ai.team_ready_queue.clear();
+    let request = ai.team_queue.front_mut().unwrap();
+    request.reinforcement = true;
+    request.work_orders = vec![AIWorkOrder::new("OwnedTeamMember".into(), 1, 0)];
+    world.ai_manager.ai_players.insert(1, ai);
+    world.frame = 30;
+    world.check_owned_ai_queued_teams(1, 1.);
+    let ai = &world.ai_manager.ai_players[&1];
+    assert!(ai.team_queue.is_empty() && ai.team_ready_queue.is_empty());
+    assert_eq!(ai.instance_member_ids(Some(id)), vec![unit.0]);
+    assert_eq!(world.host_object(unit).unwrap().team_instance_id, Some(id));
+}

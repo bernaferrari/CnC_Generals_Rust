@@ -47,11 +47,15 @@ impl GameLogic {
                 .copied()
                 .map(ObjectId)
                 .collect();
+            // A queued reinforcement may have changed teams or been
+            // captured while the rest of its old squad was still forming.
+            let reinforcement = node.reinforcement_id.filter(|id| {
+                members.contains(id) && self.host_object(*id).is_some_and(|object| {
+                    object.has_ai_update_interface() && self.object_owned_by_player(object, player)
+                })
+            });
             let (mut all_idle, any_idle) = if node.reinforcement {
-                match node.reinforcement_id.filter(|id| {
-                    self.host_object(*id)
-                        .is_some_and(|object| object.has_ai_update_interface())
-                }) {
+                match reinforcement {
                     Some(id) => {
                         let idle = self.ready_object_is_idle(id);
                         (idle, idle)
@@ -104,11 +108,8 @@ impl GameLogic {
             let ordinary = ai.ordinary_timing.is_some();
             ai.activity_count = ai.activity_count.saturating_add(1);
             if node.reinforcement {
-                if let Some(id) = node.reinforcement_id.filter(|id| {
-                    self.host_object(*id)
-                        .is_some_and(|object| object.has_ai_update_interface())
-                }) {
-                    AIPlayer::join_team_reinforcement_host(self, id, &members);
+                if let Some(id) = reinforcement {
+                    AIPlayer::join_team_reinforcement_host(self, player, id, &members);
                 }
             } else {
                 write_or_recover(&team).set_active();
@@ -312,6 +313,31 @@ mod tests {
         assert!(world.ai_manager.ai_players[&1].team_ready_queue.is_empty());
         assert_eq!(world.ai_manager.ai_players.len(), 1);
     }
+    #[test]
+    fn stale_reinforcement_cannot_give_or_receive_orders_after_capture_or_transfer() {
+        let (mut world, leader, team) = fixture();
+        world.add_player(Player::new(2, Team::USA, "Other", false));
+        world.host_object_mut(leader).unwrap().restore_ai_state(AIState::Moving);
+        let escort = world.create_object_for_player("ReadyInfantry", 1, Vec3::X).unwrap();
+        let roster = world.team_factory.lock().unwrap().instances().find_by_id(team).unwrap();
+        let mut node = world.ai_manager.ai_players.get_mut(&1).unwrap()
+            .team_ready_queue.pop_front().unwrap();
+        node.reinforcement = true;
+        node.reinforcement_id = Some(escort);
+        for (leader_owner, escort_owner, still_member) in [(1, 1, false), (1, 2, true), (2, 1, true)] {
+            if still_member {
+                roster.write().unwrap().add_member(escort.0);
+            }
+            world.host_object_mut(leader).unwrap().owner_player_id = Some(leader_owner);
+            world.host_object_mut(escort).unwrap().owner_player_id = Some(escort_owner);
+            world.ai_manager.ai_players.get_mut(&1).unwrap().team_ready_queue.push_back(node.clone());
+            world.check_owned_ai_ready_teams(1);
+            assert!(world.ai_manager.ai_players[&1].team_ready_queue.is_empty());
+            assert_eq!(world.host_object(escort).unwrap().ai_state(), AIState::Idle);
+            assert!(world.host_object(escort).unwrap().requested_destination.is_none());
+        }
+    }
+
     #[test]
     fn activation_runs_real_on_create_once_at_next_owned_script_tick() {
         use generals_sim::scripting::program::{

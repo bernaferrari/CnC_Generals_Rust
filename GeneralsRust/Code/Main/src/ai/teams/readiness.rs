@@ -4,6 +4,16 @@ use super::*;
 
 use crate::lock_factory;
 
+impl AITeamQueue {
+    /// Check the live controller and team before acting on an old roster.
+    pub(in super::super) fn still_controls(&self, world: &GameLogic, player: u32, id: ObjectId) -> bool {
+        world.host_object(id).is_some_and(|obj| {
+            world.object_owned_by_player(obj, player)
+                && obj.team_instance_id.is_none_or(|current| Some(current) == self.team_id)
+        })
+    }
+}
+
 impl AIPlayer {
     /// C++ `AIPlayer::aiPreTeamDestroy(const Team *deletedTeam)`.
     /// Drop TeamInQueue entries whose `m_team` is the deleted instance.
@@ -154,22 +164,29 @@ impl AIPlayer {
         skirmish: bool,
         notify: &mut super::super::team_lifecycle::TeamDestroyObserver<'_>,
     ) {
+        // The reinforcement request borrows an existing squad. Expiry
+        // cancels the request alone, even when its factory was destroyed.
+        if team.reinforcement { return; }
         let default_name =
             game_logic.default_host_team_instance_name(Some(self.player_id), self.team);
-        let mut member_ids: HashSet<u32> = self
-            .instance_member_ids(team.team_id)
-            .into_iter()
+        // A work order remembers production, not subsequent transfer or
+        // capture. Clean the old roster, but only move current members.
+        let mut roster = self.instance_member_ids(team.team_id);
+        roster.extend(team.work_orders.iter().flat_map(|order| {
+            order.observed_unit_ids.iter().map(|id| id.0)
+        }));
+        roster.sort_unstable();
+        roster.dedup();
+        let members: Vec<_> = roster.iter().copied().map(ObjectId)
+            .filter(|&id| team.still_controls(game_logic, self.player_id, id))
             .collect();
-        for order in &team.work_orders {
-            member_ids.extend(order.observed_unit_ids.iter().map(|id| id.0));
-        }
-        for mid in &member_ids {
-            if let Some(obj) = game_logic.host_object_mut(ObjectId(*mid)) {
-                obj.team_instance_name = default_name.clone();
-            }
-        }
 
         let Some(src_id) = team.team_id else {
+            for &id in &members {
+                if let Some(obj) = game_logic.host_object_mut(id) {
+                    obj.team_instance_name = default_name.clone();
+                }
+            }
             if skirmish {
                 if let Some(engine) = game_logic.script_interpreter() {
                     engine
@@ -191,22 +208,22 @@ impl AIPlayer {
         }
         if let Some(default_arc) = default_arc {
             if let Ok(mut dg) = default_arc.write() {
-                for mid in &member_ids {
-                    dg.add_member(*mid);
+                for id in &members {
+                    dg.add_member(id.0);
                 }
             }
-            // C++ Team::transferUnitsTo -> Object::setTeam retargets m_team.
-            for mid in &member_ids {
-                if let Some(obj) = game_logic.host_object_mut(ObjectId(*mid)) {
-                    obj.team_instance_id = default_id;
-                }
+        }
+        for id in members {
+            if let Some(obj) = game_logic.host_object_mut(id) {
+                obj.team_instance_name = default_name.clone();
+                obj.team_instance_id = default_id;
             }
         }
         if let Ok(factory) = self.team_factory.lock() {
             if let Some(src) = factory.instances().find_by_id(src_id) {
                 if let Ok(mut sg) = src.write() {
-                    for mid in &member_ids {
-                        sg.remove_member(*mid);
+                    for id in roster {
+                        sg.remove_member(id);
                     }
                 }
             }
@@ -380,6 +397,9 @@ impl AIPlayer {
             .work_orders
             .iter()
             .flat_map(|order| order.observed_unit_ids.iter().copied())
+            .filter(|&id| game_logic.host_object(id).is_some_and(|o| {
+                o.is_alive() && game_logic.object_owned_by_player(o, self.player_id)
+            }))
             .collect();
 
         let mut activated_id = None;
@@ -422,7 +442,7 @@ impl AIPlayer {
 
         if team.reinforcement {
             if let Some(obj_id) = team.reinforcement_id {
-                Self::join_team_reinforcement_host(game_logic, obj_id, &members);
+                Self::join_team_reinforcement_host(game_logic, self.player_id, obj_id, &members);
             }
         } else {
             if let Some(engine) = game_logic.script_interpreter() {
@@ -440,24 +460,19 @@ impl AIPlayer {
     /// teammate's current order. Reinforcements never invent AttackMove.
     pub(in super::super) fn join_team_reinforcement_host(
         game_logic: &mut GameLogic,
+        player: u32,
         obj_id: ObjectId,
         members: &[ObjectId],
     ) {
-        let mobile = game_logic
-            .host_object(obj_id)
-            .map(|o| o.is_alive() && o.is_mobile())
-            .unwrap_or(false);
-        if !mobile {
+        // A captured reinforcement must neither receive our orders nor
+        // act as a leader whose target or location we can still read.
+        let ours = |id| game_logic.host_object(id).is_some_and(|o| {
+            o.is_alive() && o.is_mobile() && game_logic.object_owned_by_player(o, player)
+        });
+        if !ours(obj_id) {
             return;
         }
-        let other_id = members.iter().copied().find(|&id| {
-            id != obj_id
-                && game_logic
-                    .host_object(id)
-                    .map(|o| o.is_alive() && !o.is_kind_of(crate::game_logic::KindOf::Immobile))
-                    .unwrap_or(false)
-        });
-        let Some(other_id) = other_id else {
+        let Some(other_id) = members.iter().copied().find(|&id| id != obj_id && ours(id)) else {
             return;
         };
         let (other_idle, other_pos, other_state, other_target) =

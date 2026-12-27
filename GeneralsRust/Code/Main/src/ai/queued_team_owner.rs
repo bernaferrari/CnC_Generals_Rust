@@ -878,6 +878,9 @@ impl GameLogic {
     }
 
     fn disband_owned_ai_queued_team(&mut self, player: u32, team: &AITeamQueue, skirmish: bool) {
+        // Reinforcement nodes point at the existing receiving squad.
+        // Timing out a replacement must not dismantle that squad.
+        if team.reinforcement { return; }
         let Some(ai) = self.ai_manager.ai_players.get(&player) else {
             return;
         };
@@ -907,6 +910,10 @@ impl GameLogic {
                 return;
             };
             for id in members {
+                if !team.still_controls(self, player, ObjectId(id)) {
+                    write_or_recover(&source_team).remove_member(id);
+                    continue;
+                }
                 let Some(object) = self.host_object_mut(ObjectId(id)) else {
                     continue;
                 };
