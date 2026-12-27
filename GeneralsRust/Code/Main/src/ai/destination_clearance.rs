@@ -1,99 +1,104 @@
+//! Clear the exit lane of a factory without disturbing unrelated orders.
 use super::*;
-
-/// Leftover `iterateCellsAlongLine` Bresenham (AIPathfind.cpp / tall_buildings.rs).
-fn dest_line_cells(sx: i32, sy: i32, ex: i32, ey: i32) -> Vec<(i32, i32)> {
-    if sx == ex && sy == ey {
-        return vec![(sx, sy)];
-    }
-    let mut out = Vec::new();
-    let delta_x = (ex - sx).abs();
-    let delta_y = (ey - sy).abs();
-    let mut x = sx;
-    let mut y = sy;
-    let (mut xinc1, mut xinc2) = if ex >= sx { (1, 1) } else { (-1, -1) };
-    let (mut yinc1, mut yinc2) = if ey >= sy { (1, 1) } else { (-1, -1) };
-    let (den, mut num, numadd, numpixels);
-    if delta_x >= delta_y {
-        xinc1 = 0;
-        yinc2 = 0;
-        den = delta_x;
-        num = delta_x / 2;
-        numadd = delta_y;
-        numpixels = delta_x;
-    } else {
-        xinc2 = 0;
-        yinc1 = 0;
-        den = delta_y;
-        num = delta_y / 2;
-        numadd = delta_x;
-        numpixels = delta_y;
-    }
-    for _ in 0..=numpixels {
-        out.push((x, y));
-        num += numadd;
-        if den != 0 && num >= den {
-            num -= den;
-            x += xinc1;
-            y += yinc1;
-            out.push((x, y));
-        }
-        x += xinc2;
-        y += yinc2;
-    }
-    out
-}
+use crate::game_logic::pathfinding::line_cells;
+use game_engine::common::{fast_hash::FxHashSet, game_common::Relationship};
 
 impl GameLogic {
-    /// C++ `Pathfinder::moveAlliesAwayFromDestination` (AIPathfind.cpp:6911-6922).
-    /// Factory-exit destination line resolves only this match's objects.
+    /// Inspect each body once, including newly produced units that have not
+    /// yet appeared in the partition. Only bodies on the same floor can yield.
     pub fn move_allies_away_from_destination(&mut self, unit_id: ObjectId, destination: Vec3) {
         let Some(unit) = self.objects.get(&unit_id) else {
             return;
         };
         let from = unit.get_position();
-        let ignore = unit.ignored_obstacle_id;
-        let mover_player = unit.owner_player_id.unwrap_or(unit.team as u32);
-        let mover_team = unit.team;
-
-        let from_c = self.pathfinding_system.grid.world_to_grid(from);
-        let to_c = self.pathfinding_system.grid.world_to_grid(destination);
-        let cells = dest_line_cells(from_c.x, from_c.y, to_c.x, to_c.y);
-
-        let mut nudged = Vec::new();
-        for (cx, cy) in cells {
-            for obj in self.objects.registered_values() {
-                if obj.id == unit_id || !obj.is_alive() || ignore == Some(obj.id) {
-                    continue;
-                }
-                if obj.is_kind_of(KindOf::Structure) || obj.is_kind_of(KindOf::Immobile) {
-                    continue;
-                }
-                let other_p = obj.owner_player_id.unwrap_or(obj.team as u32);
-                if other_p != mover_player && obj.team != mover_team {
-                    continue;
-                }
-                if !obj.movement.path.is_empty()
-                    || obj.movement.velocity.length_squared() > 0.25
-                    || obj.status.attacking
-                    || obj.status.using_ability
-                    || obj.deploy_style.as_ref().is_some_and(|d| d.is_busy())
-                {
-                    continue;
-                }
-                let oc = self
-                    .pathfinding_system
-                    .grid
-                    .world_to_grid(obj.get_position());
-                if oc.x == cx && oc.y == cy && !nudged.contains(&obj.id) {
-                    nudged.push(obj.id);
-                }
-            }
+        let grid = &self.pathfinding_system.grid;
+        let start = grid.world_to_grid(from);
+        let end = grid.world_to_grid(destination);
+        if !from.is_finite()
+            || !destination.is_finite()
+            || !grid.is_valid_pos(start)
+            || !grid.is_valid_pos(end)
+        {
+            return;
         }
 
+        // The corridor iterator can include an extra clearance cell after
+        // the destination. A parked unit beyond the exit can stay put.
+        let lane: FxHashSet<_> = line_cells(start, end)
+            .take_while(|&p| p != end)
+            .chain(std::iter::once(end))
+            .collect();
+        let legacy = unit.owner_player_id.is_none()
+            && unit.team != Team::Neutral
+            && (self.get_players().is_empty()
+                || self.unique_player_id_for_team(unit.team).is_some())
+            && self.uses_legacy_team_ownership_fallback();
+        let mut nudged = Vec::new();
+        for obj in self.objects.registered_values() {
+            if obj.id == unit_id
+                || unit.ignored_obstacle_id == Some(obj.id)
+                || unit.pathfind_layer != obj.pathfind_layer
+                || !lane.contains(&grid.world_to_grid(obj.get_position()))
+            {
+                continue;
+            }
+            let allied = match (unit.owner_player_id, obj.owner_player_id) {
+                (Some(a), Some(b)) => {
+                    a == b || self.player_relationship(a, b) == Relationship::Allies
+                }
+                (None, None) => legacy && unit.team == obj.team,
+                _ => false,
+            };
+            if allied
+                && obj.is_alive()
+                && !obj.is_contained()
+                && !obj.is_significantly_above_terrain()
+                && obj.movement.path.is_empty()
+                && obj.movement.target_position.is_none()
+                && obj.physical_velocity().length_squared() <= 0.25
+                && !obj.status.attacking
+                && !obj.status.using_ability
+                && !obj.deploy_style.as_ref().is_some_and(|d| d.is_busy())
+            {
+                nudged.push(obj.id);
+            }
+        }
         for ally in nudged {
             if let Some(obj) = self.objects.get_mut(&ally) {
                 obj.ai_move_away_from_unit(unit_id, from);
             }
         }
+    }
+}
+
+#[test]
+fn factory_exit_respects_alliances_floors_and_active_destinations() {
+    let mut world = GameLogic::new();
+    for (id, team, alliance) in [(0, Team::USA, 1), (1, Team::USA, 2), (2, Team::China, 1)] {
+        let mut player = Player::new(id, team, &format!("Factory{id}"), id == 0);
+        player.alliance_team = alliance;
+        world.add_player(player);
+    }
+    let mut template = ThingTemplate::new("ExitInfantry");
+    template.add_kind_of(KindOf::Infantry).set_health(100.);
+    world.templates.insert(template.name.clone(), template);
+    let [mover, enemy, ally, deck, busy] =
+        [(0, 5.), (1, 15.), (2, 25.), (0, 35.), (0, 45.)].map(|(id, x)| {
+            world
+                .create_object_for_player("ExitInfantry", id, Vec3::new(x, 0., 5.))
+                .unwrap()
+        });
+    world.host_object_mut(deck).unwrap().pathfind_layer =
+        generals_sim::pathfinding::PathfindLayerEnum::Top as u8;
+    world
+        .host_object_mut(busy)
+        .unwrap()
+        .movement
+        .target_position = Some(Vec3::Z * 100.);
+    world.move_allies_away_from_destination(mover, Vec3::new(55., 0., 5.));
+    let yielded = |id| world.host_object(id).unwrap().movement_yield.move_away_from;
+    assert_eq!(yielded(ally), Some(mover));
+    for id in [enemy, deck, busy] {
+        assert_eq!(yielded(id), None);
     }
 }

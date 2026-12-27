@@ -488,6 +488,7 @@ mod grid_flight;
 mod grid_layers;
 mod grid_routing;
 mod group_ground;
+pub(crate) use group_ground::line_cells;
 mod group_ground_owner;
 #[cfg(test)]
 mod group_ground_tests;

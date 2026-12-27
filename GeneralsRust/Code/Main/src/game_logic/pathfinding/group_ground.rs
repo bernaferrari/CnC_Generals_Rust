@@ -190,7 +190,7 @@ impl PathfindingGrid {
 
 /// Original line iterator includes the intermediate orthogonal cell at every
 /// numerator crossing, including the final crossing (AIPathfind.cpp:9097).
-fn line_cells(start: GridPos, end: GridPos) -> impl Iterator<Item = GridPos> {
+pub(crate) fn line_cells(start: GridPos, end: GridPos) -> impl Iterator<Item = GridPos> {
     let dx = (end.x - start.x).abs();
     let dy = (end.y - start.y).abs();
     let sx = if end.x >= start.x { 1 } else { -1 };
