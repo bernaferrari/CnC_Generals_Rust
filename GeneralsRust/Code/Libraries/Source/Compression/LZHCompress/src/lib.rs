@@ -1,27 +1,11 @@
 #![cfg_attr(test, cfg(feature = "internal"))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
-#![allow(unexpected_cfgs)]
 //! # LZH Compression Library
 //!
-//! Modern Rust implementation of the LZH (Lempel-Ziv-Huffman) compression algorithm
-//! with advanced optimizations and features:
-//!
-//! - **SIMD Acceleration** - Vectorized operations for pattern matching
-//! - **Dictionary Compression** - Advanced dictionary management
-//! - **Multi-threading** - Parallel compression across CPU cores
-//!
-//! ## Algorithm Overview
-//!
-//! LZH combines:
-//! 1. **LZ77** dictionary coding for pattern matching
-//! 2. **Huffman** coding for statistical compression
-//! 3. **Sliding window** for memory-efficient operation
-//!
-//! ## Performance
-//!
-//! Performance depends on the compression level, input shape, and enabled SIMD/parallel
-//! features. Measure with the LZH benchmarks rather than relying on a single fixed speedup.
-//! Parallel compression is available through the `parallel` feature.
+//! The Rust stream combines LZ77 sliding-window matches with a fixed
+//! codebook. The optional parallel encoder joins independently compressed
+//! chunks before padding and emits one ordinary stream with a single CRC.
+//! Retail LZHL interoperability is unverified.
 //!
 //! ## Example Usage
 //!
@@ -40,7 +24,7 @@
 use thiserror::Error;
 
 #[cfg(feature = "parallel")]
-use rayon::prelude::*;
+pub use compress::compress_parallel;
 
 pub mod compress;
 pub mod decompress;
@@ -265,11 +249,9 @@ pub struct CompressionStats {
 }
 
 impl CompressionStats {
-
     pub fn space_saving(&self) -> f64 {
         1.0 - self.compression_ratio
     }
-
 }
 
 /// High-level compression function
@@ -300,134 +282,6 @@ pub fn calc_max_compressed_size_raw(uncompressed_size: usize) -> usize {
     compress::LzhCompressor::calc_max_compressed_size_raw(uncompressed_size)
 }
 
-/// Parallel compression for large data
-#[cfg(feature = "parallel")]
-pub fn compress_parallel(
-    data: &[u8],
-    level: CompressionLevel,
-    chunk_size: usize,
-) -> Result<Vec<u8>> {
-    if data.len() <= chunk_size {
-        return compress(data, level);
-    }
-
-    // Split data into overlapping chunks for better compression
-    let overlap_size = level.window_size() / 2;
-
-    let chunks: Vec<_> = data
-        .par_chunks(chunk_size)
-        .enumerate()
-        .map(|(i, chunk)| {
-            let start = i * chunk_size;
-            let overlap_start = start.saturating_sub(overlap_size);
-            let end = std::cmp::min(start + chunk.len(), data.len());
-            let overlap_end = std::cmp::min(end + overlap_size, data.len());
-
-            (
-                &data[overlap_start..overlap_end],
-                start - overlap_start,
-                chunk.len(),
-            )
-        })
-        .collect();
-
-    let compressed_chunks: Result<Vec<_>> = chunks
-        .par_iter()
-        .map(|(chunk_data, offset, original_len)| {
-            let mut compressor = compress::LzhCompressor::new(level);
-            let compressed = compressor.compress_chunk(chunk_data, *offset, *original_len)?;
-            Ok(compressed)
-        })
-        .collect();
-
-    let compressed_chunks = compressed_chunks?;
-
-    // Combine chunks with metadata
-    combine_compressed_chunks(&compressed_chunks, data.len(), level)
-}
-
-/// Combine compressed chunks into single stream
-fn combine_compressed_chunks(
-    chunks: &[Vec<u8>],
-    original_size: usize,
-    level: CompressionLevel,
-) -> Result<Vec<u8>> {
-    let mut result = Vec::new();
-
-    // Calculate total compressed size
-    let total_compressed: usize = chunks.iter().map(|c| c.len()).sum();
-    let crc32 = crc32fast::hash(&[]); // TODO: Calculate actual CRC32
-
-    // Create header for multi-chunk format
-    let header = LzhHeader::new(level, original_size as u64, total_compressed as u64, crc32);
-    result.extend_from_slice(&header.to_bytes());
-
-    // Add multi-chunk marker
-    result.extend_from_slice(b"MCHT"); // Multi-CHunk Token
-    result.extend_from_slice(&(chunks.len() as u32).to_le_bytes());
-
-    // Add chunk data
-    for chunk in chunks {
-        result.extend_from_slice(&(chunk.len() as u32).to_le_bytes());
-        result.extend_from_slice(chunk);
-    }
-
-    Ok(result)
-}
-
-/// Calculate Shannon entropy
-fn calculate_entropy(data: &[u8]) -> f64 {
-    let mut counts = [0u32; 256];
-    for &byte in data {
-        counts[byte as usize] += 1;
-    }
-
-    let len = data.len() as f64;
-    let mut entropy = 0.0;
-
-    for &count in &counts {
-        if count > 0 {
-            let p = count as f64 / len;
-            entropy -= p * p.log2();
-        }
-    }
-
-    entropy / 8.0 // Normalize to 0-1 range
-}
-
-/// Calculate repetition ratio for pattern detection
-fn calculate_repetition_ratio(data: &[u8]) -> f64 {
-    if data.len() < 8 {
-        return 0.0;
-    }
-
-    let mut repetitions = 0;
-    let pattern_size = 4;
-    let max_search = std::cmp::min(data.len() / 4, 256);
-
-    for i in 0..max_search {
-        let start = i * pattern_size;
-        if start + pattern_size > data.len() {
-            break;
-        }
-
-        let pattern = &data[start..start + pattern_size];
-
-        // Search for pattern in subsequent data
-        for j in (start + pattern_size..data.len()).step_by(pattern_size) {
-            if j + pattern_size > data.len() {
-                break;
-            }
-
-            if &data[j..j + pattern_size] == pattern {
-                repetitions += 1;
-            }
-        }
-    }
-
-    repetitions as f64 / max_search as f64
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -445,7 +299,8 @@ mod tests {
         for level in &levels {
             assert!(level.window_size() >= 4096);
             assert!(level.max_match_length() >= 32);
-            assert!(level.hash_table_size() >= 4096);
+            let dictionary = dictionary::Dictionary::new(level.window_size());
+            assert_eq!(dictionary.window_size(), level.window_size());
             assert!(level.search_depth() >= 4);
         }
 
@@ -478,32 +333,6 @@ mod tests {
 
         let zero_distance = LzhMatch::new(10, 0); // Zero distance
         assert!(!zero_distance.is_valid());
-    }
-
-    #[test]
-    fn test_entropy_calculation() {
-        // All same bytes = low entropy
-        let uniform_data = vec![42u8; 1000];
-        let entropy = calculate_entropy(&uniform_data);
-        assert!(entropy < 0.1);
-
-        // Random-like data = high entropy
-        let diverse_data: Vec<u8> = (0..1000).map(|i| (i * 37 % 256) as u8).collect();
-        let entropy = calculate_entropy(&diverse_data);
-        assert!(entropy > 0.8);
-    }
-
-    #[test]
-    fn test_repetition_ratio() {
-        // Highly repetitive data
-        let repetitive = b"abcdabcdabcdabcd".repeat(10);
-        let ratio = calculate_repetition_ratio(&repetitive);
-        assert!(ratio > 0.5);
-
-        // Non-repetitive data
-        let unique: Vec<u8> = (0..255).collect();
-        let ratio = calculate_repetition_ratio(&unique);
-        assert!(ratio < 0.1);
     }
 
     #[test]
@@ -542,20 +371,6 @@ mod tests {
             assert_eq!(header.uncompressed_size, parsed.uncompressed_size);
             assert_eq!(header.compressed_size, parsed.compressed_size);
             assert_eq!(header.crc32, parsed.crc32);
-        }
-
-        #[test]
-        fn test_entropy_bounds(data in any::<Vec<u8>>()) {
-            if !data.is_empty() {
-                let entropy = calculate_entropy(&data);
-                assert!(entropy >= 0.0 && entropy <= 1.0);
-            }
-        }
-
-        #[test]
-        fn test_repetition_ratio_bounds(data in any::<Vec<u8>>()) {
-            let ratio = calculate_repetition_ratio(&data);
-            assert!(ratio >= 0.0 && ratio <= 1.0);
         }
     }
 }

@@ -33,11 +33,6 @@ impl Default for DecoderConfig {
 /// High-performance EAC decoder
 pub struct Decoder {
     config: DecoderConfig,
-    // Reusable buffers for performance
-    #[allow(dead_code)] // Pre-allocated for future decoder optimization
-    work_buffer: Vec<u8>,
-    #[allow(dead_code)] // Pre-allocated for future decoder verification
-    verify_buffer: Vec<u8>,
 }
 
 impl Decoder {
@@ -48,45 +43,14 @@ impl Decoder {
 
     /// Create decoder with custom configuration
     pub fn with_config(config: DecoderConfig) -> Self {
-        Self {
-            config,
-            work_buffer: Vec::new(),
-            verify_buffer: Vec::new(),
-        }
+        Self { config }
     }
 
     /// Decode EAC compressed data
     pub fn decode(&mut self, data: &[u8]) -> Result<Vec<u8>> {
-        if data.len() < EacHeader::SIZE {
-            return Err(EacError::BufferTooSmall {
-                needed: EacHeader::SIZE,
-                available: data.len(),
-            });
-        }
-
-        // Parse header
         let header = EacHeader::from_bytes(data)?;
-        let compressed_data = &data[EacHeader::SIZE..];
-
-        log::debug!(
-            "Decoding {} compressed data, expected size: {}",
-            header.compression_type.name(),
-            header.uncompressed_size
-        );
-
-        // Check if this is multi-part compressed data
-        if compressed_data.len() >= 4 && &compressed_data[0..4] == b"MULT" {
-            self.decode_multipart(compressed_data, &header)
-        } else {
-            self.decode_single_part(compressed_data, &header)
-        }
-    }
-
-    /// Decode single-part compressed data
-    fn decode_single_part(&mut self, data: &[u8], header: &EacHeader) -> Result<Vec<u8>> {
+        let payload = &data[EacHeader::SIZE..];
         let expected_size = header.uncompressed_size as usize;
-
-        // Check memory limit
         if expected_size > self.config.memory_limit {
             return Err(EacError::DecompressionFailed(format!(
                 "Decompressed size {} exceeds memory limit {}",
@@ -94,6 +58,22 @@ impl Decoder {
             )));
         }
 
+        if Self::is_multipart(&header, payload) {
+            self.decode_multipart(payload, &header)
+        } else {
+            self.decode_single_part(payload, &header)
+        }
+    }
+
+    fn is_multipart(header: &EacHeader, payload: &[u8]) -> bool {
+        // A plain, uncompressed buffer can itself begin with 'MULT'.
+        payload.starts_with(b"MULT")
+            && !(header.compression_type == CompressionType::None
+                && payload.len() == header.uncompressed_size as usize)
+    }
+
+    fn decode_single_part(&self, data: &[u8], header: &EacHeader) -> Result<Vec<u8>> {
+        let expected_size = header.uncompressed_size as usize;
         let result = match header.compression_type {
             CompressionType::None => {
                 if data.len() != expected_size {
@@ -105,9 +85,9 @@ impl Decoder {
                 }
                 data.to_vec()
             }
-            CompressionType::RefPack => self.decode_refpack(data, expected_size)?,
-            CompressionType::BTree => self.decode_btree(data, expected_size)?,
-            CompressionType::Huffman => self.decode_huffman(data, expected_size)?,
+            CompressionType::RefPack => crate::decompress_refpack(data, expected_size)?,
+            CompressionType::BTree => crate::decompress_btree(data, expected_size)?,
+            CompressionType::Huffman => crate::decompress_huffman(data, expected_size)?,
         };
 
         // Verify integrity if enabled
@@ -134,91 +114,54 @@ impl Decoder {
         let chunk_count = u32::from_le_bytes([data[4], data[5], data[6], data[7]]) as usize;
         let chunk_size = u32::from_le_bytes([data[8], data[9], data[10], data[11]]) as usize;
 
-        log::debug!("Decoding {} chunks of size {}", chunk_count, chunk_size);
-
-        // Parse chunk metadata
+        let size = header.uncompressed_size as usize;
+        // Validate before allocating from a count supplied by the stream. Each
+        // child has a length prefix and its own ordinary EAC header.
+        if chunk_size == 0
+            || chunk_count != size.div_ceil(chunk_size)
+            || chunk_count > (data.len() - 12) / (4 + EacHeader::SIZE)
+        {
+            return Err(EacError::DecompressionFailed(
+                "Invalid chunk dimensions".into(),
+            ));
+        }
         let mut chunks = Vec::with_capacity(chunk_count);
-        let mut offset = 12;
-
-        for _ in 0..chunk_count {
-            if offset + 4 > data.len() {
+        let mut remaining = &data[12..];
+        for index in 0..chunk_count {
+            let Some((len, rest)) = remaining.split_first_chunk::<4>() else {
+                return Err(EacError::DecompressionFailed("Missing chunk length".into()));
+            };
+            let Some((chunk, rest)) = rest.split_at_checked(u32::from_le_bytes(*len) as usize)
+            else {
+                return Err(EacError::DecompressionFailed("Truncated chunk".into()));
+            };
+            let child = EacHeader::from_bytes(chunk)?;
+            let expected = chunk_size.min(size - index * chunk_size);
+            if child.uncompressed_size as usize != expected
+                || child.compression_type != header.compression_type
+            {
                 return Err(EacError::DecompressionFailed(
-                    "Unexpected end of chunk metadata".to_string(),
+                    "Inconsistent chunk header".into(),
                 ));
             }
-
-            let chunk_compressed_size = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]) as usize;
-            offset += 4;
-
-            if offset + chunk_compressed_size > data.len() {
-                return Err(EacError::DecompressionFailed(
-                    "Chunk data extends beyond buffer".to_string(),
-                ));
-            }
-
-            chunks.push(&data[offset..offset + chunk_compressed_size]);
-            offset += chunk_compressed_size;
+            chunks.push((child, &chunk[EacHeader::SIZE..]));
+            remaining = rest;
+        }
+        if !remaining.is_empty() {
+            return Err(EacError::DecompressionFailed(
+                "Unexpected trailing chunks".into(),
+            ));
         }
 
-        // Decode chunks in parallel if enabled
-        let decompressed_chunks: Result<Vec<_>> = if self.config.parallel && chunk_count > 1 {
-            chunks
-                .par_iter()
-                .map(|chunk_data| {
-                    let mut decoder = Decoder::with_config(self.config.clone());
-                    decoder.decode(chunk_data)
-                })
-                .collect()
+        // The encoder writes independent single frames. Avoid recursively
+        // interpreting arbitrary payloads as another multipart container.
+        let decode = |(child, body): &(EacHeader, &[u8])| self.decode_single_part(body, child);
+        let decoded: Result<Vec<_>> = if self.config.parallel && chunk_count > 1 {
+            chunks.par_iter().map(decode).collect()
         } else {
-            chunks
-                .iter()
-                .map(|chunk_data| self.decode(chunk_data))
-                .collect()
+            chunks.iter().map(decode).collect()
         };
-
-        let decompressed_chunks = decompressed_chunks?;
-
-        // Combine chunks
-        let mut result = Vec::with_capacity(header.uncompressed_size as usize);
-        for chunk in decompressed_chunks {
-            result.extend_from_slice(&chunk);
-        }
-
-        // Verify total size
-        if self.config.verify_integrity && result.len() != header.uncompressed_size as usize {
-            return Err(EacError::DecompressionFailed(format!(
-                "Multi-part size verification failed: expected {}, got {}",
-                header.uncompressed_size,
-                result.len()
-            )));
-        }
-
-        Ok(result)
-    }
-
-    /// Decode RefPack compressed data
-    fn decode_refpack(&mut self, data: &[u8], expected_size: usize) -> Result<Vec<u8>> {
-        crate::ref_decode(data).map(|mut out| {
-            if expected_size > 0 && out.len() > expected_size {
-                out.truncate(expected_size);
-            }
-            out
-        })
-    }
-
-    /// Decode BTree compressed data
-    fn decode_btree(&mut self, data: &[u8], expected_size: usize) -> Result<Vec<u8>> {
-        crate::btree::decode(data, expected_size)
-    }
-
-    /// Decode Huffman compressed data
-    fn decode_huffman(&mut self, data: &[u8], expected_size: usize) -> Result<Vec<u8>> {
-        crate::huffman::decode(data, expected_size)
+        Ok(decoded?.concat())
     }
 
     /// Get information about compressed data without decompressing
@@ -233,7 +176,7 @@ impl Decoder {
         let header = EacHeader::from_bytes(data)?;
         let compressed_data = &data[EacHeader::SIZE..];
 
-        let is_multipart = compressed_data.len() >= 4 && &compressed_data[0..4] == b"MULT";
+        let is_multipart = Self::is_multipart(&header, compressed_data);
 
         let (chunk_count, chunk_size) = if is_multipart && compressed_data.len() >= 12 {
             let chunk_count = u32::from_le_bytes([
@@ -301,7 +244,6 @@ pub struct CompressionInfo {
 }
 
 impl CompressionInfo {
-
     pub fn is_compressed(&self) -> bool {
         self.compression_type != CompressionType::None
     }
@@ -310,7 +252,7 @@ impl CompressionInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CompressionType, compress};
+    use crate::{CompressionType, compress, encoder::Encoder};
 
     #[test]
     fn test_decoder_config_default() {
@@ -326,7 +268,9 @@ mod tests {
 
         // Create uncompressed data
         let original = b"Hello, World!";
-        let compressed = compress(original, CompressionType::None).unwrap();
+        let compressed = Encoder::new()
+            .encode(original, CompressionType::None)
+            .unwrap();
         let decompressed = decoder.decode(&compressed).unwrap();
 
         assert_eq!(original, &decompressed[..]);
@@ -357,24 +301,72 @@ mod tests {
 
         // Invalid data (too short)
         let invalid_data = b"ABC";
-        assert!(!decoder.validate(invalid_data).unwrap());
+        assert!(matches!(
+            decoder.validate(invalid_data),
+            Err(EacError::BufferTooSmall { .. })
+        ));
     }
 
     #[test]
     fn test_compression_info() {
-        let info = CompressionInfo {
-            compression_type: CompressionType::RefPack,
-            uncompressed_size: 1000,
-            compressed_size: 600,
-            is_multipart: false,
-            chunk_count: 1,
-            chunk_size: 600,
-            compression_ratio: 0.6,
-        };
-
-        assert_eq!(info.compression_percentage(), 60.0);
-        assert_eq!(info.space_saving_percentage(), 40.0);
+        let mut bytes = EacHeader::new(CompressionType::RefPack, 1000)
+            .to_bytes()
+            .to_vec();
+        bytes.resize(600, 0);
+        let info = Decoder::new().probe(&bytes).unwrap();
+        assert_eq!(info.compression_ratio, 0.6);
         assert!(info.is_compressed());
+    }
+
+    #[test]
+    fn multipart_uses_one_format_for_both_encoders_and_decoders() {
+        let input = b"MULT remains ordinary data, including inside a chunk";
+        let mut encoder = Encoder::with_config(crate::encoder::EncoderConfig {
+            adaptive: false,
+            chunk_size: 7,
+            ..Default::default()
+        });
+        for kind in [
+            CompressionType::None,
+            CompressionType::RefPack,
+            CompressionType::BTree,
+            CompressionType::Huffman,
+        ] {
+            let encoded = crate::compress_parallel(input, kind, 7).unwrap();
+            assert_eq!(encoder.encode(input, kind).unwrap(), encoded);
+            assert_eq!(crate::decompress(&encoded).unwrap(), input);
+            let mut decoder = Decoder::with_config(DecoderConfig {
+                parallel: false,
+                ..Default::default()
+            });
+            let info = decoder.probe(&encoded).unwrap();
+            assert_eq!(info.chunk_count, input.len().div_ceil(7));
+            assert_eq!(info.chunk_size, 7);
+            assert_eq!(decoder.decode(&encoded).unwrap(), input);
+            assert!(crate::compress_parallel(input, kind, 0).is_err());
+        }
+        let single = compress(input, CompressionType::None).unwrap();
+        assert!(!Decoder::new().probe(&single).unwrap().is_multipart);
+        assert_eq!(crate::decompress(&single).unwrap(), input);
+    }
+
+    #[test]
+    fn multipart_validates_limits_counts_and_sizes_before_decoding() {
+        let encoded = crate::compress_parallel(b"abcdefghijkl", CompressionType::BTree, 5).unwrap();
+        let mut limited = Decoder::with_config(DecoderConfig {
+            memory_limit: 8,
+            ..Default::default()
+        });
+        assert!(limited.decode(&encoded).is_err());
+        for offset in [12, 16, 20, 28] {
+            let mut bad = encoded.clone();
+            bad[offset..offset + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+            assert!(crate::decompress(&bad).is_err());
+        }
+        let mut bad = encoded.clone();
+        bad[16..20].fill(0);
+        assert!(crate::decompress(&bad).is_err());
+        assert!(crate::decompress(&encoded[..encoded.len() - 1]).is_err());
     }
 
     #[test]
@@ -388,13 +380,13 @@ mod tests {
 
         // Try to decode data that would exceed memory limit
         let large_data = vec![0u8; 1000];
-        let compressed = compress(&large_data, CompressionType::None).unwrap();
+        let compressed = Encoder::new()
+            .encode(&large_data, CompressionType::None)
+            .unwrap();
 
-        let result = decoder.decode(&compressed);
-        assert!(result.is_err());
-
-        if let Err(EacError::DecompressionFailed(msg)) = result {
-            assert!(msg.contains("exceeds memory limit"));
-        }
+        assert!(matches!(
+            decoder.decode(&compressed),
+            Err(EacError::DecompressionFailed(msg)) if msg.contains("exceeds memory limit")
+        ));
     }
 }

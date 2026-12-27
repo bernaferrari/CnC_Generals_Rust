@@ -1,34 +1,13 @@
-//! LZH Decompression Implementation
-//!
-//! This module implements LZH decompression, reversing the compression process.
-//!
-//! Based on the C++ implementation from:
-//! /GeneralsMD/Code/Libraries/Source/Compression/LZHCompress/NoxCompress.cpp
-//! Functions: LZHLDecompress, DecompressMemory, DecompressFile
-//!
-//! ## Decompression Algorithm
-//!
-//! 1. Read LZH header to get metadata
-//! 2. Read Huffman tree definitions
-//! 3. Decode compressed stream:
-//!    - Read flag bit (0=literal, 1=match)
-//!    - For literals: decode byte and output
-//!    - For matches: decode (length, distance), copy from history
-//! 4. Verify output size and CRC32
+//! Decoder for the Rust LZH fixed-table stream and optional CRC header.
 
-use crate::{LzhError, LzhHeader, Result};
+use crate::{
+    LzhError, LzhHeader, Result,
+    compress::{DISTANCE_BITS, FIXED_TABLE_MARKER, MIN_MATCH_LENGTH},
+};
 
 /// LZH Decompressor state
 pub struct LzhDecompressor {
-    // Output buffer (sliding window)
-    window: Vec<u8>,
-    window_pos: usize,
     window_size: usize,
-
-    // Huffman decoder tables
-    literal_decoder: HuffmanDecoder,
-    length_decoder: HuffmanDecoder,
-    distance_decoder: HuffmanDecoder,
 
     // Bit reader state
     bit_buffer: u32,
@@ -45,12 +24,7 @@ impl LzhDecompressor {
     /// Create decompressor with specific window size
     pub fn with_window_size(window_size: usize) -> Self {
         Self {
-            window: vec![0; window_size],
-            window_pos: 0,
             window_size,
-            literal_decoder: HuffmanDecoder::new(),
-            length_decoder: HuffmanDecoder::new(),
-            distance_decoder: HuffmanDecoder::new(),
             bit_buffer: 0,
             bit_count: 0,
             input_pos: 0,
@@ -77,7 +51,14 @@ impl LzhDecompressor {
 
         // Setup for decompression
         let compressed_data = &input[LzhHeader::SIZE..];
-        let output_size = header.uncompressed_size as usize;
+        if header.compressed_size != compressed_data.len() as u64 {
+            return Err(LzhError::InvalidHeader(
+                "Compressed length mismatch".to_string(),
+            ));
+        }
+        let output_size = usize::try_from(header.uncompressed_size).map_err(|_| {
+            LzhError::InvalidHeader("Output size exceeds address space".to_string())
+        })?;
 
         // Decompress the data
         let decompressed = self.decompress_internal(compressed_data, output_size)?;
@@ -99,137 +80,53 @@ impl LzhDecompressor {
         self.decompress_internal(input, expected_size)
     }
 
-    /// Internal decompression implementation
-    ///
-    /// Matches C++ function: LZHLDecompress
     fn decompress_internal(&mut self, input: &[u8], output_size: usize) -> Result<Vec<u8>> {
-        self.input_pos = 0;
+        if input.is_empty() && output_size == 0 {
+            return Ok(Vec::new());
+        }
+        if input.first() != Some(&FIXED_TABLE_MARKER) {
+            return Err(LzhError::DecompressionFailed(
+                "Missing fixed table marker".to_string(),
+            ));
+        }
+        self.input_pos = 1;
         self.bit_buffer = 0;
         self.bit_count = 0;
-        self.window_pos = 0;
 
-        let mut output = Vec::with_capacity(output_size);
-
-        // Read Huffman tree headers
-        self.read_tree_headers(input)?;
-
-        // Decompress until we have enough data
-        while output.len() < output_size && self.input_pos < input.len() {
-            // Read flag bit
-            let is_match = self.read_bit(input)?;
-
-            if is_match {
-                // Decode match
-                let (length, distance) = self.decode_match(input)?;
-
-                // Validate match parameters
-                if distance == 0 || distance > output.len() {
+        // A declared size alone must not cause an unbounded allocation.
+        let mut output = Vec::with_capacity(output_size.min(input.len()));
+        while output.len() < output_size {
+            if self.read_bit(input)? {
+                let length = self.read_bits(8, input)? as usize + MIN_MATCH_LENGTH;
+                let distance = self.read_bits(DISTANCE_BITS, input)? as usize;
+                if distance == 0 || distance > output.len() || distance > self.window_size {
                     return Err(LzhError::DecompressionFailed(format!(
                         "Invalid match distance: {} (output size: {})",
                         distance,
                         output.len()
                     )));
                 }
-
-                if length < 3 {
-                    return Err(LzhError::DecompressionFailed(format!(
-                        "Invalid match length: {}",
-                        length
-                    )));
+                if length > output_size - output.len() {
+                    return Err(LzhError::DecompressionFailed(
+                        "Match exceeds expected output size".to_string(),
+                    ));
                 }
-
-                // Copy from history
+                // Recalculate after each byte so the back-reference can overlap
+                // the region being appended. The output itself is the window.
                 for _ in 0..length {
-                    if output.len() >= output_size {
-                        break;
-                    }
-
-                    let copy_pos = output.len() - distance;
-                    let byte = output[copy_pos];
-                    output.push(byte);
-
-                    // Update sliding window
-                    self.window[self.window_pos] = byte;
-                    self.window_pos = (self.window_pos + 1) % self.window_size;
+                    output.push(output[output.len() - distance]);
                 }
             } else {
-                // Decode literal
-                let byte = self.decode_literal(input)?;
-                output.push(byte);
-
-                // Update sliding window
-                self.window[self.window_pos] = byte;
-                self.window_pos = (self.window_pos + 1) % self.window_size;
+                // Literal codes arrive MSB first, unlike the match fields.
+                output.push((self.read_bits(8, input)? as u8).reverse_bits());
             }
         }
-
-        // Verify we got the expected size
-        if output.len() != output_size {
-            return Err(LzhError::DecompressionFailed(format!(
-                "Size mismatch: expected {}, got {}",
-                output_size,
-                output.len()
-            )));
-        }
-
-        Ok(output)
-    }
-
-    /// Read Huffman tree headers from compressed stream
-    fn read_tree_headers(&mut self, input: &[u8]) -> Result<()> {
-        // Check for tree header marker
-        if self.input_pos >= input.len() {
+        if self.input_pos != input.len() {
             return Err(LzhError::DecompressionFailed(
-                "Unexpected end of input reading tree headers".to_string(),
+                "Trailing bytes after compressed data".to_string(),
             ));
         }
-
-        let marker = input[self.input_pos];
-        self.input_pos += 1;
-
-        if marker == 0xFF {
-            // Trees are present - read them
-            // For now, use default/canonical trees
-            self.literal_decoder.build_canonical();
-            self.length_decoder.build_canonical();
-            self.distance_decoder.build_canonical();
-        } else {
-            return Err(LzhError::DecompressionFailed(format!(
-                "Invalid tree header marker: 0x{:02X}",
-                marker
-            )));
-        }
-
-        Ok(())
-    }
-
-    /// Decode a literal byte
-    fn decode_literal(&mut self, input: &[u8]) -> Result<u8> {
-        // Read bits directly to avoid borrow issues
-        let mut code = 0u32;
-        let mut length = 0u8;
-
-        // Read up to 8 bits for literal
-        while length < 8 {
-            let bit = self.read_bit(input)?;
-            code = (code << 1) | (bit as u32);
-            length += 1;
-        }
-
-        Ok((code & 0xFF) as u8)
-    }
-
-    /// Decode a match (length, distance) pair
-    fn decode_match(&mut self, input: &[u8]) -> Result<(usize, usize)> {
-        // Decode length (read 8 bits)
-        let length_code = self.read_bits(8, input)? as usize;
-        let length = length_code + 3; // Offset by minimum match length
-
-        // Decode distance (read up to 15 bits)
-        let distance_code = self.read_bits(15, input)? as usize;
-        let distance = distance_code;
-
-        Ok((length, distance))
+        Ok(output)
     }
 
     /// Read a single bit from input
@@ -272,74 +169,6 @@ impl Default for LzhDecompressor {
     }
 }
 
-/// Huffman decoder for reading variable-length codes
-#[allow(dead_code)] // C++ parity: LZH Huffman decoder, retained for future decompression integration
-struct HuffmanDecoder {
-    // Lookup table for fast decoding
-    lookup: Vec<DecoderEntry>,
-    max_code_length: u8,
-}
-
-#[derive(Clone, Copy)]
-#[allow(dead_code)] // C++ parity: LZH Huffman decoder entry
-#[derive(Default)]
-struct DecoderEntry {
-    symbol: u8,
-    length: u8,
-}
-
-impl HuffmanDecoder {
-    fn new() -> Self {
-        Self {
-            lookup: vec![DecoderEntry::default(); 512],
-            max_code_length: 9,
-        }
-    }
-
-    /// Build canonical Huffman decoder
-    fn build_canonical(&mut self) {
-        // Build a simple canonical Huffman code
-        // This is a simplified version - real implementation would
-        // read code lengths from stream
-
-        // For now, use a basic code where symbols map directly
-        for i in 0..256 {
-            if i < self.lookup.len() {
-                self.lookup[i] = DecoderEntry {
-                    symbol: i as u8,
-                    length: 8,
-                };
-            }
-        }
-    }
-
-    /// Decode next symbol from input
-    #[allow(dead_code)] // C++ parity: LZH Huffman decode, retained for future decompression integration
-    fn decode(&self, decompressor: &mut LzhDecompressor, input: &[u8]) -> Result<u8> {
-        // Read bits and look up in table
-        let mut code = 0u32;
-        let mut length = 0u8;
-
-        // Read up to max code length
-        while length < self.max_code_length {
-            let bit = decompressor.read_bit(input)?;
-            code = (code << 1) | (bit as u32);
-            length += 1;
-
-            // Check if we have a valid code
-            if (code as usize) < self.lookup.len() {
-                let entry = self.lookup[code as usize];
-                if entry.length == length {
-                    return Ok(entry.symbol);
-                }
-            }
-        }
-
-        // If no valid code found, use the code value directly as symbol
-        Ok((code & 0xFF) as u8)
-    }
-}
-
 /// Decompress raw data without header
 pub fn decompress_raw(input: &[u8], output_size: usize) -> Result<Vec<u8>> {
     let mut decompressor = LzhDecompressor::new();
@@ -378,6 +207,79 @@ mod tests {
         let decompressed = decompressor.decompress(&compressed).unwrap();
 
         assert_eq!(original.as_ref(), decompressed.as_slice());
+    }
+
+    #[test]
+    fn fixed_stream_has_exact_literal_and_match_codes() {
+        // 0xff, three MSB-first literal codes, then a match of length 3
+        // and distance 3. Fields straddle byte boundaries.
+        let wire = [0xff, 0x04, 0x09, 0x11, 0x0e, 0x30, 0, 0];
+        let mut compressor = LzhCompressor::new(CompressionLevel::Default);
+        assert_eq!(compressor.compress_raw(b"ABCABC").unwrap(), wire);
+        assert_eq!(compressor.literals_encoded(), 3);
+        assert_eq!(compressor.matches_found(), 1);
+        assert_eq!(decompress_raw(&wire, 6).unwrap(), b"ABCABC");
+
+        for end in 0..wire.len() {
+            assert!(decompress_raw(&wire[..end], 6).is_err());
+        }
+        assert!(decompress_raw(&wire, 5).is_err());
+        assert!(decompress_raw(&wire, 7).is_err());
+        assert!(decompress_raw(&[0xff, 1, 0, 0], 3).is_err());
+        assert!(
+            LzhDecompressor::with_window_size(2)
+                .decompress_raw(&wire, 6)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn independent_streams_reset_the_dictionary_and_statistics() {
+        let mut compressor = LzhCompressor::new(CompressionLevel::Default);
+        let mut decoder = LzhDecompressor::new();
+        for bytes in [b"ABCABC".as_slice(), b"ABC", b"", b"ABC"] {
+            let raw = compressor.compress_raw(bytes).unwrap();
+            assert_eq!(decoder.decompress_raw(&raw, bytes.len()).unwrap(), bytes);
+            assert_eq!(compressor.matches_found(), usize::from(bytes.len() > 3));
+            assert_eq!(compressor.literals_encoded(), bytes.len().min(3));
+        }
+    }
+
+    #[test]
+    fn roundtrip_across_windows_and_block_boundaries() {
+        let mut bytes = b"ABC".to_vec();
+        bytes.resize(32768, 0);
+        bytes.extend_from_slice(b"ABC");
+        bytes.extend((0u8..=255).cycle().take(470000));
+        for level in [
+            CompressionLevel::Fast,
+            CompressionLevel::Default,
+            CompressionLevel::High,
+            CompressionLevel::Maximum,
+        ] {
+            let mut compressor = LzhCompressor::new(level);
+            let compressed = compressor.compress(&bytes).unwrap();
+            assert!(compressed.len() < bytes.len());
+            assert!(compressor.matches_found() > 0);
+            assert_eq!(
+                LzhDecompressor::new().decompress(&compressed).unwrap(),
+                bytes
+            );
+        }
+    }
+
+    #[test]
+    fn framed_stream_rejects_bad_length_and_crc() {
+        let mut compressor = LzhCompressor::new(CompressionLevel::High);
+        let compressed = compressor.compress(b"abcabc").unwrap();
+        for offset in [8, 16, 24] {
+            let mut malformed = compressed.clone();
+            malformed[offset] ^= 1;
+            assert!(LzhDecompressor::new().decompress(&malformed).is_err());
+        }
+        let mut malformed = compressed;
+        malformed[8..16].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert!(LzhDecompressor::new().decompress(&malformed).is_err());
     }
 
     #[test]

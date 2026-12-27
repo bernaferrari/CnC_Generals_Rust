@@ -1,10 +1,6 @@
-//! High-performance EAC encoder with SIMD optimizations
-//!
-//! This module provides unified encoding interface for all EAC compression algorithms
-//! with advanced features like parallel processing and adaptive compression.
+//! EAC algorithm selection and serial or parallel frame encoding.
 
 use crate::{CompressionType, EacHeader, Result};
-use rayon::prelude::*;
 
 /// Configuration options for encoding
 #[derive(Debug, Clone)]
@@ -39,11 +35,6 @@ impl Default for EncoderConfig {
 /// High-performance EAC encoder
 pub struct Encoder {
     config: EncoderConfig,
-    // Reusable buffers for performance
-    #[allow(dead_code)] // Pre-allocated for future encoder optimization
-    work_buffer: Vec<u8>,
-    #[allow(dead_code)] // Pre-allocated for future encoder optimization
-    temp_buffer: Vec<u8>,
 }
 
 impl Encoder {
@@ -54,18 +45,13 @@ impl Encoder {
 
     /// Create encoder with custom configuration
     pub fn with_config(config: EncoderConfig) -> Self {
-        let chunk_size = config.chunk_size;
-        Self {
-            config,
-            work_buffer: Vec::with_capacity(chunk_size),
-            temp_buffer: Vec::new(),
-        }
+        Self { config }
     }
 
     /// Encode data using specified compression type
     pub fn encode(&mut self, data: &[u8], compression_type: CompressionType) -> Result<Vec<u8>> {
         if data.is_empty() {
-            return Ok(self.create_empty_compressed());
+            return Ok(EacHeader::new(CompressionType::None, 0).to_bytes().to_vec());
         }
 
         // Adaptive compression type selection
@@ -76,52 +62,11 @@ impl Encoder {
         };
 
         // Choose encoding strategy based on data size and configuration
-        if self.config.parallel && data.len() > self.config.chunk_size * 4 {
-            self.encode_parallel(data, actual_type)
+        if self.config.parallel && data.len() > self.config.chunk_size.saturating_mul(4) {
+            crate::compress_parallel(data, actual_type, self.config.chunk_size)
         } else {
-            self.encode_single_threaded(data, actual_type)
+            crate::compress(data, actual_type)
         }
-    }
-
-    /// Single-threaded encoding
-    fn encode_single_threaded(
-        &mut self,
-        data: &[u8],
-        compression_type: CompressionType,
-    ) -> Result<Vec<u8>> {
-        let compressed = match compression_type {
-            CompressionType::None => data.to_vec(),
-            CompressionType::RefPack => self.encode_refpack(data)?,
-            CompressionType::BTree => self.encode_btree(data)?,
-            CompressionType::Huffman => self.encode_huffman(data)?,
-        };
-
-        self.create_compressed_data(data.len(), compression_type, compressed)
-    }
-
-    /// Parallel encoding for large data
-    fn encode_parallel(
-        &mut self,
-        data: &[u8],
-        compression_type: CompressionType,
-    ) -> Result<Vec<u8>> {
-        let chunks: Vec<_> = data.par_chunks(self.config.chunk_size).collect();
-
-        log::debug!("Encoding {} chunks in parallel", chunks.len());
-
-        // Compress chunks in parallel
-        let compressed_chunks: Result<Vec<_>> = chunks
-            .par_iter()
-            .map(|chunk| {
-                let mut encoder = Encoder::with_config(self.config.clone());
-                encoder.encode_single_threaded(chunk, compression_type)
-            })
-            .collect();
-
-        let compressed_chunks = compressed_chunks?;
-
-        // Combine chunks with metadata
-        self.combine_compressed_chunks(data.len(), compression_type, compressed_chunks)
     }
 
     /// Select optimal compression type based on data analysis
@@ -158,41 +103,9 @@ impl Encoder {
         }
     }
 
-    /// Calculate Shannon entropy using SIMD when possible
-    #[cfg(feature = "simd")]
+    /// Shannon entropy normalized to the eight bits in a byte.
     fn calculate_entropy(&self, data: &[u8]) -> f64 {
-        let mut counts = [0u32; 256];
-
-        // SIMD-accelerated counting
-        let simd_chunks = data.len() / 32;
-        for i in 0..simd_chunks {
-            let chunk = &data[i * 32..(i + 1) * 32];
-            for &byte in chunk {
-                counts[byte as usize] += 1;
-            }
-        }
-
-        // Handle remaining bytes
-        for &byte in &data[simd_chunks * 32..] {
-            counts[byte as usize] += 1;
-        }
-
-        let len = data.len() as f64;
-        let mut entropy = 0.0;
-
-        for &count in &counts {
-            if count > 0 {
-                let p = count as f64 / len;
-                entropy -= p * p.log2();
-            }
-        }
-
-        entropy / 8.0 // Normalize to 0-1 range
-    }
-
-    #[cfg(not(feature = "simd"))]
-    fn calculate_entropy(&self, data: &[u8]) -> f64 {
-        let mut counts = [0u32; 256];
+        let mut counts = [0usize; 256];
         for &byte in data {
             counts[byte as usize] += 1;
         }
@@ -210,30 +123,22 @@ impl Encoder {
         entropy / 8.0
     }
 
-    /// Calculate repetition ratio for pattern detection
+    /// Equal pairs per aligned four-byte pattern. This score can exceed one.
+    /// Each occurrence adds exactly one pair for each previous occurrence.
     fn calculate_repetition_ratio(&self, data: &[u8]) -> f64 {
-        if data.len() < 8 {
+        let (patterns, _) = data.as_chunks::<4>();
+        if patterns.len() < 2 {
             return 0.0;
         }
 
-        let mut repetitions = 0;
-        let pattern_size = 4;
-        let max_patterns = data.len() / pattern_size;
-
-        for i in 0..max_patterns {
-            let pattern_start = i * pattern_size;
-            let pattern = &data[pattern_start..pattern_start + pattern_size];
-
-            // Look for this pattern in the rest of the data
-            for j in (i + 1)..max_patterns {
-                let search_start = j * pattern_size;
-                if &data[search_start..search_start + pattern_size] == pattern {
-                    repetitions += 1;
-                }
-            }
+        let mut counts = std::collections::HashMap::new();
+        let mut pairs = 0u128;
+        for &pattern in patterns {
+            let previous = counts.entry(pattern).or_insert(0usize);
+            pairs += *previous as u128;
+            *previous += 1;
         }
-
-        repetitions as f64 / max_patterns as f64
+        pairs as f64 / patterns.len() as f64
     }
 
     /// Count distinct patterns in data
@@ -250,69 +155,6 @@ impl Encoder {
         }
 
         patterns.len()
-    }
-
-    /// Encode using RefPack with optimizations
-    fn encode_refpack(&mut self, data: &[u8]) -> Result<Vec<u8>> {
-        Ok(crate::encode_ref_decode_body(data))
-    }
-
-    /// Encode using BTree algorithm
-    fn encode_btree(&mut self, data: &[u8]) -> Result<Vec<u8>> {
-        crate::btree::encode(data)
-    }
-
-    /// Encode using Huffman algorithm  
-    fn encode_huffman(&mut self, data: &[u8]) -> Result<Vec<u8>> {
-        crate::huffman::encode(data)
-    }
-
-    /// Create empty compressed data
-    fn create_empty_compressed(&self) -> Vec<u8> {
-        let header = EacHeader::new(CompressionType::None, 0);
-        header.to_bytes().to_vec()
-    }
-
-    /// Create compressed data with header
-    fn create_compressed_data(
-        &self,
-        original_size: usize,
-        compression_type: CompressionType,
-        compressed_data: Vec<u8>,
-    ) -> Result<Vec<u8>> {
-        let header = EacHeader::new(compression_type, original_size as u32);
-        let mut result = Vec::with_capacity(EacHeader::SIZE + compressed_data.len());
-        result.extend_from_slice(&header.to_bytes());
-        result.extend_from_slice(&compressed_data);
-        Ok(result)
-    }
-
-    /// Combine parallel compressed chunks
-    fn combine_compressed_chunks(
-        &self,
-        original_size: usize,
-        compression_type: CompressionType,
-        chunks: Vec<Vec<u8>>,
-    ) -> Result<Vec<u8>> {
-        // Create multi-part compressed format
-        let mut result = Vec::new();
-
-        // Main header
-        let header = EacHeader::new(compression_type, original_size as u32);
-        result.extend_from_slice(&header.to_bytes());
-
-        // Multi-part marker
-        result.extend_from_slice(b"MULT");
-        result.extend_from_slice(&(chunks.len() as u32).to_le_bytes());
-        result.extend_from_slice(&(self.config.chunk_size as u32).to_le_bytes());
-
-        // Chunk data
-        for chunk in chunks {
-            result.extend_from_slice(&(chunk.len() as u32).to_le_bytes());
-            result.extend_from_slice(&chunk);
-        }
-
-        Ok(result)
     }
 
     /// Get compression statistics
@@ -344,7 +186,7 @@ pub struct CompressionStats {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
+    use proptest::prelude::*;
 
     #[test]
     fn test_encoder_config_default() {
@@ -393,17 +235,40 @@ mod tests {
         assert!(entropy > 0.5);
     }
 
-    #[test]
-    fn test_compression_stats() {
-        let stats = CompressionStats {
-            original_size: 1000,
-            compressed_size: 600,
-            compression_ratio: 0.6,
-            space_saving: 0.4,
-        };
+    proptest! {
+        #[test]
+        fn adaptive_entropy_is_normalized(data in any::<Vec<u8>>()) {
+            let entropy = Encoder::new().calculate_entropy(&data);
+            prop_assert!((0.0..=1.0).contains(&entropy));
+        }
 
-        assert_eq!(stats.compression_percentage(), 60.0);
-        assert_eq!(stats.space_saving_percentage(), 40.0);
+        #[test]
+        fn adaptive_repetition_matches_aligned_pairs(
+            pattern_ids in prop::collection::vec(0u8..8, 1..64),
+            tail in prop::collection::vec(any::<u8>(), 0..4),
+        ) {
+            let mut data: Vec<_> = pattern_ids.iter().flat_map(|&id| [id; 4]).collect();
+            data.extend(tail);
+            let mut pairs = 0;
+            for (i, id) in pattern_ids.iter().enumerate() {
+                pairs += pattern_ids[..i].iter().filter(|&other| other == id).count();
+            }
+            let expected = pairs as f64 / pattern_ids.len() as f64;
+            prop_assert_eq!(Encoder::new().calculate_repetition_ratio(&data), expected);
+        }
     }
 
+    #[test]
+    fn adaptive_repetition_handles_more_than_i32_max_pairs() {
+        let data = vec![0; 512 * 1024];
+        let score = Encoder::new().calculate_repetition_ratio(&data);
+        assert_eq!(score, (data.len() / 4 - 1) as f64 / 2.0);
+    }
+
+    #[test]
+    fn test_compression_stats() {
+        let stats = Encoder::new().get_stats(1000, 600);
+        assert_eq!(stats.compression_ratio, 0.6);
+        assert_eq!(stats.space_saving, 0.4);
+    }
 }
