@@ -298,24 +298,8 @@ impl HierarchyLoader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::loaders::support::chunk;
     use std::io::Cursor;
-
-    /// Helper: Create a chunk with header
-    fn create_chunk(chunk_type: u32, has_sub_chunks: bool, data: &[u8]) -> Vec<u8> {
-        let mut result = Vec::new();
-        result.extend_from_slice(&chunk_type.to_le_bytes());
-
-        let size = data.len() as u32;
-        let size_with_flag = if has_sub_chunks {
-            size | 0x80000000
-        } else {
-            size
-        };
-        result.extend_from_slice(&size_with_flag.to_le_bytes());
-        result.extend_from_slice(data);
-
-        result
-    }
 
     /// Helper: Create test hierarchy header
     fn create_test_hierarchy_header(num_pivots: u32) -> Vec<u8> {
@@ -362,7 +346,7 @@ mod tests {
     #[test]
     fn test_read_hierarchy_header() {
         let header_data = create_test_hierarchy_header(3);
-        let chunk = create_chunk(W3DChunkType::HierarchyHeader.as_u32(), false, &header_data);
+        let chunk = chunk(W3DChunkType::HierarchyHeader, false, &header_data);
 
         let mut reader = ChunkReader::new(Cursor::new(&chunk));
         reader.open_chunk().unwrap();
@@ -386,13 +370,13 @@ mod tests {
         header_data.extend_from_slice(&1u32.to_le_bytes()); // 1 pivot (will become 2)
 
         let header_chunk =
-            create_chunk(W3DChunkType::HierarchyHeader.as_u32(), false, &header_data);
+            chunk(W3DChunkType::HierarchyHeader, false, &header_data);
         hierarchy_data.extend_from_slice(&header_chunk);
 
         // Single pivot (will have synthetic root added)
         let pivot_data = create_pivot_data("Bone00", -1, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]);
 
-        let pivots_chunk = create_chunk(W3DChunkType::Pivots.as_u32(), false, &pivot_data);
+        let pivots_chunk = chunk(W3DChunkType::Pivots, false, &pivot_data);
         hierarchy_data.extend_from_slice(&pivots_chunk);
 
         // Load hierarchy
@@ -419,7 +403,7 @@ mod tests {
         // Header
         let header_data = create_test_hierarchy_header(5);
         let header_chunk =
-            create_chunk(W3DChunkType::HierarchyHeader.as_u32(), false, &header_data);
+            chunk(W3DChunkType::HierarchyHeader, false, &header_data);
         hierarchy_data.extend_from_slice(&header_chunk);
 
         // Pivots
@@ -465,7 +449,7 @@ mod tests {
             [1.0, 0.0, 0.0, 0.0],
         ));
 
-        let pivots_chunk = create_chunk(W3DChunkType::Pivots.as_u32(), false, &pivots_data);
+        let pivots_chunk = chunk(W3DChunkType::Pivots, false, &pivots_data);
         hierarchy_data.extend_from_slice(&pivots_chunk);
 
         // Load

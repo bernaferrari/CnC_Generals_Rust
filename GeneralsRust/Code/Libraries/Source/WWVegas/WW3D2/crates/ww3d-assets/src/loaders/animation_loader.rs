@@ -642,23 +642,8 @@ impl AnimationLoader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::loaders::support::chunk;
     use std::io::Cursor;
-
-    fn create_chunk(chunk_type: u32, has_sub_chunks: bool, data: &[u8]) -> Vec<u8> {
-        let mut result = Vec::new();
-        result.extend_from_slice(&chunk_type.to_le_bytes());
-
-        let size = data.len() as u32;
-        let size_with_flag = if has_sub_chunks {
-            size | 0x80000000
-        } else {
-            size
-        };
-        result.extend_from_slice(&size_with_flag.to_le_bytes());
-        result.extend_from_slice(data);
-
-        result
-    }
 
     #[test]
     fn test_read_animation_header() {
@@ -679,11 +664,7 @@ mod tests {
         // flavor
         header_data.extend_from_slice(&0u16.to_le_bytes());
 
-        let chunk = create_chunk(
-            W3DChunkType::CompressedAnimationHeader.as_u32(),
-            false,
-            &header_data,
-        );
+        let chunk = chunk(W3DChunkType::CompressedAnimationHeader, false, &header_data);
 
         let mut reader = ChunkReader::new(Cursor::new(&chunk));
         reader.open_chunk().unwrap();
