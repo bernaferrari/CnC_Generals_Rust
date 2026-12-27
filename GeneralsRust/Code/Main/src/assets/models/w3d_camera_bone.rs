@@ -58,7 +58,7 @@ impl W3DModel {
         alt_turret_degrees: (f32, f32),
         weapon_controls: &[W3dWeaponVisualControl],
     ) -> Option<Vec<(i32, Mat4)>> {
-        let (_, hierarchy) = self.rigid_hlod_context()?;
+        let (_, _, hierarchy) = self.static_hlod_parent_context()?;
         let mut capture_controls = Vec::new();
         for (bone_index, transform) in Self::turret_capture_controls(
             hierarchy,

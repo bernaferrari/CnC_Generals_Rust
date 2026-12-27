@@ -5,8 +5,8 @@
 use crate::chunks::W3DChunkType;
 use crate::errors::{W3DError, W3DResult};
 use crate::w3d_format::*;
-use binrw::{BinRead, BinWrite};
-use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+use binrw::BinRead;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 /// W3D file reader
@@ -994,6 +994,7 @@ pub fn load_w3d_file<P: AsRef<Path>>(path: P) -> W3DResult<Vec<W3DChunk>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
 
     #[test]
     fn chunk_containers_keep_siblings_and_propagate_errors() {

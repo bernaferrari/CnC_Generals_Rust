@@ -153,6 +153,7 @@ pub struct GPUTexture {
 
 /// Texture manager for loading and caching textures
 pub struct TextureManager {
+    localized_root: String,
     packages: super::models::packages::Packages,
     /// Cache of loaded raw textures
     raw_cache: HashMap<String, Arc<RawTexture>>,
@@ -175,7 +176,12 @@ pub struct TextureManager {
     known_missing_textures: HashMap<String, String>,
 }
 
+/// Standalone conversion uses the default retail language.
 pub fn texture_candidate_paths(requested_name: &str) -> Vec<String> {
+    texture_paths_in(requested_name, "Data/English/Art/Textures/")
+}
+
+fn texture_paths_in(requested_name: &str, localized_root: &str) -> Vec<String> {
     fn push_unique_case_insensitive(
         items: &mut Vec<String>,
         seen: &mut HashSet<String>,
@@ -233,7 +239,7 @@ pub fn texture_candidate_paths(requested_name: &str) -> Vec<String> {
         Some("dds") | Some("tga") | Some("bmp") | Some("jpg") | Some("jpeg") | Some("png")
     );
     if is_known_texture_ext {
-        for prefix in ["Data/English/Art/Textures/", "Art/Textures/"] {
+        for prefix in [localized_root, "Art/Textures/"] {
             let candidate = format!("{prefix}{normalized}");
             push_unique_case_insensitive(&mut candidates, &mut seen_candidates, candidate);
             if let Some(swapped) = swap_texture_extension(&format!("{prefix}{normalized}")) {
@@ -256,6 +262,28 @@ impl TextureManager {
         Self { packages: super::models::packages::Packages::discover(), ..Self::new() }
     }
 
+    /// Bind the immutable search root before any raw or GPU textures are cached.
+    pub(super) fn for_game_language(language: &str) -> Self {
+        let mut manager = Self::for_game();
+        if !language.trim().is_empty() {
+            manager.localized_root = format!("Data/{}/Art/Textures/", language.trim());
+        }
+        manager
+    }
+
+    #[cfg(any(test, gpui_menu_native))]
+    pub(super) fn menu_texture_paths(&self, stem: &str) -> [(String, image::ImageFormat); 4] {
+        use image::ImageFormat::{Dds, Tga};
+        // Menu pages prefer the localized TGA, then localized DDS. The
+        // base-game fallback keeps the existing DDS-first order.
+        [
+            (format!("{}{stem}.tga", self.localized_root), Tga),
+            (format!("{}{stem}.dds", self.localized_root), Dds),
+            (format!("Art/Textures/{stem}.dds"), Dds),
+            (format!("Art/Textures/{stem}.tga"), Tga),
+        ]
+    }
+
     fn normalize_texture_lookup_key(texture_name: &str) -> String {
         texture_name.trim().to_ascii_lowercase()
     }
@@ -267,6 +295,7 @@ impl TextureManager {
     /// Create new texture manager
     pub fn new() -> Self {
         Self {
+            localized_root: "Data/English/Art/Textures/".into(),
             packages: Default::default(),
             raw_cache: HashMap::new(),
             shared: crate::assets::ww3d_asset_manager::SharedRetailContent::for_current_application(),
@@ -448,7 +477,7 @@ impl TextureManager {
 
         debug!("Loading raw texture from archive: {}", requested_name);
         let mut last_error = None;
-        let candidates = Self::build_texture_candidates(requested_name);
+        let candidates = texture_paths_in(requested_name, &self.localized_root);
         let package = self.packages.entry("texture", &texture_key, || {
             // Share directory probes with the subsequent read on a package miss.
             super::models::packages::origin_with_local(archive_system, &candidates, |name| {
@@ -609,10 +638,6 @@ impl TextureManager {
     pub fn warmup_texture_path_index(&mut self, archive_system: &ArchiveFileSystem) -> usize {
         let _ = archive_system;
         0
-    }
-
-    fn build_texture_candidates(requested_name: &str) -> Vec<String> {
-        texture_candidate_paths(requested_name)
     }
 
     pub fn get_texture_or_default_sync(
@@ -866,201 +891,61 @@ impl TextureManager {
         })
     }
 
-    /// Parse BMP texture format
+    /// Decode Windows BMP textures, retaining the game's uncompressed pixel conventions.
     fn parse_bmp(&self, data: &[u8], name: String) -> Result<RawTexture> {
-        debug!("Parsing BMP texture: {}", name);
+        use image::ImageDecoder;
 
-        if data.len() < 54 {
-            return Err(anyhow!("BMP file too small: {} bytes", data.len()));
-        }
+        let decoder = image::codecs::bmp::BmpDecoder::new(std::io::Cursor::new(data))?;
+        let (width, height) = decoder.dimensions();
+        image::Limits::default().reserve_buffer(width, height, image::ColorType::Rgba8)?;
+        anyhow::ensure!(width > 0 && height > 0, "Empty BMP texture");
+        let header = data.get(..54).ok_or_else(|| anyhow!("Missing BMP info header"))?;
+        let info_size = u32::from_le_bytes(header[14..18].try_into()?);
+        let offset = u32::from_le_bytes(header[10..14].try_into()?) as usize;
+        let depth = u16::from_le_bytes(header[28..30].try_into()?);
+        anyhow::ensure!(info_size >= 40 && offset >= 14 + info_size as usize, "Invalid BMP layout");
+        anyhow::ensure!(header[30..34] == [0; 4], "Compressed BMP texture");
 
-        // BMP header parsing based on Windows BITMAPFILEHEADER and BITMAPINFOHEADER
-        if &data[0..2] != b"BM" {
-            return Err(anyhow!("Invalid BMP magic number"));
-        }
-
-        let _file_size = u32::from_le_bytes([data[2], data[3], data[4], data[5]]);
-        let data_offset = u32::from_le_bytes([data[10], data[11], data[12], data[13]]) as usize;
-        let info_header_size = u32::from_le_bytes([data[14], data[15], data[16], data[17]]);
-
-        if info_header_size < 40 {
-            return Err(anyhow!(
-                "Invalid BMP info header size: {}",
-                info_header_size
-            ));
-        }
-
-        let width = i32::from_le_bytes([data[18], data[19], data[20], data[21]]) as u32;
-        let height_signed = i32::from_le_bytes([data[22], data[23], data[24], data[25]]);
-        let height = height_signed.unsigned_abs();
-        let planes = u16::from_le_bytes([data[26], data[27]]);
-        let bits_per_pixel = u16::from_le_bytes([data[28], data[29]]);
-        let compression = u32::from_le_bytes([data[30], data[31], data[32], data[33]]);
-        let _image_size = u32::from_le_bytes([data[34], data[35], data[36], data[37]]);
-
-        debug!(
-            "BMP: {}x{}, {} bpp, compression: {}, planes: {}",
-            width, height, bits_per_pixel, compression, planes
-        );
-
-        if width == 0 || height == 0 {
-            return Err(anyhow!("Invalid BMP dimensions: {}x{}", width, height));
-        }
-
-        if planes != 1 {
-            return Err(anyhow!("Unsupported BMP planes: {}", planes));
-        }
-
-        if compression != 0 {
-            return Err(anyhow!(
-                "Compressed BMP files not supported: {}",
-                compression
-            ));
-        }
-
-        if data_offset >= data.len() {
-            return Err(anyhow!("BMP data offset beyond file size"));
-        }
-
-        let image_data = &data[data_offset..];
-        let mut rgba_data = Vec::with_capacity((width * height * 4) as usize);
-
-        // Calculate row padding (BMP rows are padded to 4-byte boundaries)
-        let bytes_per_pixel = bits_per_pixel as usize / 8;
-        let row_size_no_padding = width as usize * bytes_per_pixel;
-        let row_padding = (4 - (row_size_no_padding % 4)) % 4;
-        let row_size_with_padding = row_size_no_padding + row_padding;
-
-        match bits_per_pixel {
-            24 => {
-                // 24-bit BGR format
-                for row in 0..height {
-                    let actual_row = if height_signed > 0 {
-                        height - 1 - row
+        let rgba = match depth {
+            8 | 24 => image::DynamicImage::from_decoder(decoder)?.into_rgba8(),
+            // BI_RGB defaults to RGB555 or opaque BGRX in image. The existing
+            // material path expects RGB565 (zero low bits) or authored BGRA.
+            16 | 32 => {
+                let step = usize::from(depth / 8);
+                let row_len = width as usize * step;
+                let stride = row_len.next_multiple_of(4);
+                let needed = (height as usize - 1) * stride + row_len;
+                let pixels = data
+                    .get(offset..)
+                    .and_then(|bytes| bytes.get(..needed))
+                    .ok_or_else(|| anyhow!("Truncated BMP texture"))?;
+                let top_down = i32::from_le_bytes(header[22..26].try_into()?) < 0;
+                image::RgbaImage::from_fn(width, height, |x, y| {
+                    let row = if top_down { y } else { height - 1 - y };
+                    let start = row as usize * stride + x as usize * step;
+                    let p = &pixels[start..start + step];
+                    if depth == 32 {
+                        image::Rgba([p[2], p[1], p[0], p[3]])
                     } else {
-                        row
-                    };
-                    let row_start = (actual_row as usize) * row_size_with_padding;
-
-                    if row_start + row_size_no_padding > image_data.len() {
-                        return Err(anyhow!("BMP image data truncated"));
+                        let rgb = u16::from_le_bytes([p[0], p[1]]);
+                        image::Rgba([
+                            ((rgb & 0xf800) >> 8) as u8,
+                            ((rgb & 0x07e0) >> 3) as u8,
+                            ((rgb & 0x001f) << 3) as u8,
+                            255,
+                        ])
                     }
-
-                    let row_data = &image_data[row_start..row_start + row_size_no_padding];
-
-                    for chunk in row_data.chunks_exact(3) {
-                        rgba_data.push(chunk[2]); // R
-                        rgba_data.push(chunk[1]); // G
-                        rgba_data.push(chunk[0]); // B
-                        rgba_data.push(255); // A
-                    }
-                }
+                })
             }
-            32 => {
-                // 32-bit BGRA format
-                for row in 0..height {
-                    let actual_row = if height_signed > 0 {
-                        height - 1 - row
-                    } else {
-                        row
-                    };
-                    let row_start = (actual_row as usize) * row_size_with_padding;
-
-                    if row_start + row_size_no_padding > image_data.len() {
-                        return Err(anyhow!("BMP image data truncated"));
-                    }
-
-                    let row_data = &image_data[row_start..row_start + row_size_no_padding];
-
-                    for chunk in row_data.chunks_exact(4) {
-                        rgba_data.push(chunk[2]); // R
-                        rgba_data.push(chunk[1]); // G
-                        rgba_data.push(chunk[0]); // B
-                        rgba_data.push(chunk[3]); // A
-                    }
-                }
-            }
-            16 => {
-                // 16-bit RGB565 format
-                for row in 0..height {
-                    let actual_row = if height_signed > 0 {
-                        height - 1 - row
-                    } else {
-                        row
-                    };
-                    let row_start = (actual_row as usize) * row_size_with_padding;
-
-                    if row_start + row_size_no_padding > image_data.len() {
-                        return Err(anyhow!("BMP image data truncated"));
-                    }
-
-                    let row_data = &image_data[row_start..row_start + row_size_no_padding];
-
-                    for chunk in row_data.chunks_exact(2) {
-                        let pixel = u16::from_le_bytes([chunk[0], chunk[1]]);
-                        rgba_data.push(((pixel & 0xF800) >> 8) as u8); // R
-                        rgba_data.push(((pixel & 0x07E0) >> 3) as u8); // G
-                        rgba_data.push(((pixel & 0x001F) << 3) as u8); // B
-                        rgba_data.push(255); // A
-                    }
-                }
-            }
-            8 => {
-                // 8-bit paletted format - need to read palette
-                let palette_offset = 54; // After info header
-                let palette_size = 256 * 4; // 256 colors * 4 bytes (BGRA)
-
-                if data.len() < palette_offset + palette_size {
-                    return Err(anyhow!("BMP palette data missing"));
-                }
-
-                let palette_data = &data[palette_offset..palette_offset + palette_size];
-
-                for row in 0..height {
-                    let actual_row = if height_signed > 0 {
-                        height - 1 - row
-                    } else {
-                        row
-                    };
-                    let row_start = (actual_row as usize) * row_size_with_padding;
-
-                    if row_start + row_size_no_padding > image_data.len() {
-                        return Err(anyhow!("BMP image data truncated"));
-                    }
-
-                    let row_data = &image_data[row_start..row_start + row_size_no_padding];
-
-                    for &index in row_data {
-                        let palette_index = (index as usize) * 4;
-                        if palette_index + 3 < palette_data.len() {
-                            rgba_data.push(palette_data[palette_index + 2]); // R
-                            rgba_data.push(palette_data[palette_index + 1]); // G
-                            rgba_data.push(palette_data[palette_index]); // B
-                            rgba_data.push(255); // A
-                        } else {
-                            rgba_data.extend_from_slice(&[0, 0, 0, 255]); // Black fallback
-                        }
-                    }
-                }
-            }
-            _ => {
-                warn!("Unsupported BMP bit depth: {}", bits_per_pixel);
-                return Ok(RawTexture::solid_color(
-                    name,
-                    width,
-                    height,
-                    [50, 150, 100, 255],
-                ));
-            }
-        }
-
+            _ => return Err(anyhow!("Unsupported BMP texture depth {depth}")),
+        };
         Ok(RawTexture {
             name,
             width,
             height,
-            data: rgba_data,
+            data: rgba.into_raw(),
             format: TextureFormat::BMP,
-            has_alpha: bits_per_pixel == 32,
+            has_alpha: depth == 32,
             dds_compression: None,
             dds_levels: Vec::new(),
         })
@@ -1086,6 +971,41 @@ impl TextureManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn presentation_regression_bmp_preserves_material_channels_and_row_order() {
+        fn bmp(depth: u16, height: i32, palette: &[u8], pixels: &[u8]) -> Vec<u8> {
+            let mut data = vec![0; 54];
+            data[..2].copy_from_slice(b"BM");
+            data[10..14].copy_from_slice(&(54 + palette.len() as u32).to_le_bytes());
+            data[14..18].copy_from_slice(&40_u32.to_le_bytes());
+            data[18..22].copy_from_slice(&1_i32.to_le_bytes());
+            data[22..26].copy_from_slice(&height.to_le_bytes());
+            data[26..28].copy_from_slice(&1_u16.to_le_bytes());
+            data[28..30].copy_from_slice(&depth.to_le_bytes());
+            data[46..50].copy_from_slice(&(palette.len() as u32 / 4).to_le_bytes());
+            data.extend_from_slice(palette);
+            data.extend_from_slice(pixels);
+            let size = data.len() as u32;
+            data[2..6].copy_from_slice(&size.to_le_bytes());
+            data
+        }
+        let manager = TextureManager::new();
+        let decode = |data: Vec<u8>| manager.parse_bmp(&data, "panel.bmp".into());
+        let palette = [0, 0, 0, 0, 3, 2, 1, 0];
+        let indexed = decode(bmp(8, 1, &palette, &[1, 0, 0, 0])).unwrap();
+        assert_eq!(indexed.data, [1, 2, 3, 255]);
+        let rgb = decode(bmp(24, 2, &[], &[6, 5, 4, 0, 3, 2, 1, 0])).unwrap();
+        assert_eq!(rgb.data, [1, 2, 3, 255, 4, 5, 6, 255]);
+        let rgb565 = decode(bmp(16, 2, &[], &[0xe0, 7, 0, 0, 0x1f, 0xf8, 0, 0])).unwrap();
+        assert_eq!(rgb565.data, [248, 0, 248, 255, 0, 252, 0, 255]);
+        assert!(!rgb565.has_alpha);
+        let bgra = decode(bmp(32, -2, &[], &[3, 2, 1, 64, 6, 5, 4, 0])).unwrap();
+        assert_eq!(bgra.data, [1, 2, 3, 64, 4, 5, 6, 0]);
+        assert!(bgra.has_alpha);
+        assert!(decode(bmp(32, 2, &[], &[0; 4])).is_err());
+        assert!(decode(bmp(4, 1, &[0; 64], &[0; 4])).is_err());
+    }
 
     fn build_dds(width: u32, height: u32, four_cc: [u8; 4], payload: &[u8]) -> Vec<u8> {
         let mut dds = vec![0u8; 128];
@@ -1170,6 +1090,36 @@ mod tests {
     }
 
     #[test]
+    fn presentation_regression_texture_search_keeps_each_games_language_and_base_fallback() {
+        let root = tempfile::tempdir().unwrap();
+        for (prefix, red) in [
+            ("Art/Textures", 1),
+            ("Data/English/Art/Textures", 2),
+            ("Data/French/Art/Textures", 3),
+        ] {
+            let dir = root.path().join(prefix);
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut tga = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 0x20];
+            tga.extend_from_slice(&[0, 0, red]);
+            std::fs::write(dir.join("BoundLanguageTest.tga"), tga).unwrap();
+        }
+        for (language, expected) in [("French", 3), ("German", 1), ("English", 2)] {
+            let mut manager = TextureManager::for_game_language(language);
+            manager.packages = Default::default();
+            let mut archive = ArchiveFileSystem::new();
+            archive.set_local_search_roots([root.path().to_owned()]);
+            manager.prime_raw_texture_sync(&mut archive, "BoundLanguageTest.tga").unwrap();
+            let texture = manager.get_raw_texture("BoundLanguageTest.tga").unwrap();
+            assert_eq!(texture.data, [expected, 0, 0, 255]);
+            let paths = manager.menu_texture_paths("Panel");
+            assert_eq!(paths[0].0, format!("Data/{language}/Art/Textures/Panel.tga"));
+            assert_eq!(paths[1].0, format!("Data/{language}/Art/Textures/Panel.dds"));
+            assert_eq!(paths[2].0, "Art/Textures/Panel.dds");
+            assert_eq!(paths[3].0, "Art/Textures/Panel.tga");
+        }
+    }
+
+    #[test]
     fn texture_candidate_paths_have_cpp_roots_only() {
         let candidates = texture_candidate_paths("  PTPalm02a.tga ");
 
@@ -1191,7 +1141,7 @@ mod tests {
 
     #[test]
     fn texture_candidate_paths_normalize_backslashes() {
-        let candidates = TextureManager::build_texture_candidates("Art\\W3D\\PTXBIRCH05.tga");
+        let candidates = texture_candidate_paths("Art\\W3D\\PTXBIRCH05.tga");
 
         assert_eq!(candidates[0], "Art/W3D/PTXBIRCH05.tga");
         assert_eq!(candidates[1], "Art/W3D/PTXBIRCH05.dds");

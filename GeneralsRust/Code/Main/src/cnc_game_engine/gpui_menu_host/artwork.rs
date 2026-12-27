@@ -35,21 +35,10 @@ pub(super) fn decode_menu_page(
     filename: &str,
     assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
 ) -> Option<image::DynamicImage> {
-    use image::ImageFormat;
     let filename = filename.replace('\\', "/");
     let stem = Path::new(&filename).file_stem()?.to_str()?;
     let mut assets = assets.lock().ok()?;
-    // Localized Zero Hour textures (e.g. Zero Hour logo and lobby icons
-    // in EnglishZH.big) live under Data/English/Art/Textures/ and must
-    // win over base-game Art/Textures/ fallbacks.
-    [
-        (format!("Data/English/Art/Textures/{stem}.tga"), ImageFormat::Tga),
-        (format!("Data/English/Art/Textures/{stem}.dds"), ImageFormat::Dds),
-        (format!("Art/Textures/{stem}.dds"), ImageFormat::Dds),
-        (format!("Art/Textures/{stem}.tga"), ImageFormat::Tga),
-    ]
-    .into_iter()
-    .find_map(|(path, format)| {
+    assets.menu_texture_paths(stem).into_iter().find_map(|(path, format)| {
         let bytes = assets.archive_file_system_mut().open_file_sync(&path).ok()?;
         image::load_from_memory_with_format(&bytes, format).ok()
     })

@@ -29,7 +29,7 @@
 //! ```
 
 use crate::chunk_reader::{ChunkReader, ChunkResult};
-use glam::{Quat, Vec3};
+use glam::Quat;
 use std::io::{Read, Seek};
 use ww3d_core::W3DChunkType;
 

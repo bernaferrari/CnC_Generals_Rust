@@ -9,7 +9,6 @@ pub mod animation;
 pub mod assets;
 pub mod chunk_reader;
 pub mod dazzle;
-pub mod hlod_anim_pose;
 pub mod image;
 pub mod loader;
 pub mod loaders;

@@ -14,6 +14,11 @@ use std::collections::HashSet;
 use std::path::Path;
 
 impl AssetManager {
+    #[cfg(gpui_menu_native)]
+    pub(crate) fn menu_texture_paths(&self, stem: &str) -> [(String, image::ImageFormat); 4] {
+        self.texture_manager.menu_texture_paths(stem)
+    }
+
     fn should_resolve_object_texture_name(name: &str) -> bool {
         let trimmed = name.trim();
         if trimmed.is_empty() {
