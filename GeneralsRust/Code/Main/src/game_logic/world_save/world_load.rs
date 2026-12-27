@@ -63,42 +63,26 @@ impl GameLogic {
             .then(|| map.to_owned())
     }
 
-    pub(in super::super) fn ground_loaded_map_objects_to_terrain(
-        &mut self,
-        objects: &[super::script_loader::PlacedObject],
-        spawned_object_ids: &[(ObjectId, usize)],
-        effects: &mut ScriptPresentationEffects<'_>,
-    ) {
-        if self.terrain.is_none() || spawned_object_ids.is_empty() {
+    #[cfg(feature = "game_client")]
+    fn ground_loaded_map_objects_to_terrain(&mut self, effects: &mut ScriptPresentationEffects<'_>) {
+        let Some(settings) = self.last_map_settings.as_ref() else {
             return;
-        }
-
-        let mut grounded_positions = Vec::with_capacity(spawned_object_ids.len());
-        for &(_, index) in spawned_object_ids {
-            let object = &objects[index];
-            let ground_height = self
-                .terrain_ground_height_at(Vec3::new(object.position.x, 0.0, object.position.y))
-                .unwrap_or(0.0);
-            grounded_positions.push((
-                index,
-                object.position.x,
-                object.position.z + ground_height,
-                object.position.y,
-            ));
-        }
-
+        };
+        // Sample the entire placement list before moving any object or firing effects.
+        let grounded: Vec<_> = self.spawned_map_object_ids.iter().map(|&(id, index)| {
+            let pos = &settings.metadata.objects[index].position;
+            let mut at = Vec3::new(pos.x, 0.0, pos.y);
+            at.y = pos.z + self.terrain_ground_height_at(at).unwrap_or(0.0);
+            (id, at)
+        }).collect();
         let frame = self.frame;
-        for ((object_id, _), (_, x, y, z)) in
-            spawned_object_ids.iter().copied().zip(grounded_positions)
-        {
-            if self.set_owned_object_position_with_effects(object_id, Vec3::new(x, y, z), frame, effects) {
-                let Some(object) = self.objects.get_mut(&object_id) else { continue };
-                // y is world height after grounding; residual height sample = y when terrain present.
-                object.set_ground_height_residual(y, true);
-                {}
+        for (id, at) in grounded {
+            if self.set_owned_object_position_with_effects(id, at, frame, effects)
+                && let Some(object) = self.objects.get_mut(&id)
+            {
+                object.set_ground_height_residual(at.y, true);
             }
         }
-        let _ = objects;
     }
 
     /// Load a map with optional milestone progress reporting.
@@ -313,49 +297,12 @@ impl GameLogic {
         })
     }
 
-    pub(super) fn load_map_contents_with_definition_source_and_progress<F>(
+    fn reset_map_contents(
         &mut self,
         map_name: &str,
         definition_source: Option<&str>,
-        map_script_difficulty: Option<generals_game_domain::AIDifficulty>,
-        water_delivery: Option<&mut dyn FnMut(&generals_sim::terrain::WaterGridState)>,
-        mut native: Option<&mut dyn crate::game_logic::NativeMapAdmission>,
-        campaign_context: crate::save_load::CampaignMapContext,
-        mut report_progress: F,
-    ) -> Result<bool, String>
-    where
-        F: FnMut(
-            &mut game_engine::common::random_value::RandomState,
-            &game_engine::common::audio::script_policy::ScriptAudioPolicy,
-            f32,
-            &str,
-        ) -> Result<(), String>,
-    {
-        let preloaded_chunky = self.take_owned_chunky_map_preload(map_name);
-        if !self.objects.registered_is_empty() || self.has_pending_object_removals() {
-            log::error!("Map contents require completed outgoing Object retirement");
-            return Ok(false);
-        }
-        if self.receiving_module_content.is_some() && self.receiving_template_baseline.is_none() {
-            log::error!("Receiving map admission has no accepted host template baseline");
-            return Ok(false);
-        }
-        // The interpreter belongs to the session even when map decoding fails.
-        // A loan must be returned before destructive map admission can begin.
-        let Some(interpreter) = self.script_interpreter_mut() else {
-            log::error!("Map admission requires the receiving script interpreter to be returned");
-            return Ok(false);
-        };
-        // ScriptEngine.cpp:5252–5405 resets map state and retains debug controls.
-        interpreter.reset_for_map();
-        report_progress(
-            &mut self.session_view.audio_random,
-            self.queued_audio_events.policy(),
-            0.26,
-            "Preparing map data",
-        )?;
-        log::info!("Loading map: {}", map_name);
-        let load_started = Instant::now();
+        campaign_context: &crate::save_load::CampaignMapContext,
+    ) -> Result<(), String> {
         // A failed decode must never leave the previous map marked playable.
         // `load_map_with_progress` mutates the world incrementally, so the
         // successful tail below is the only place allowed to set this back to
@@ -405,10 +352,8 @@ impl GameLogic {
             self.production_energy.base.value_per_supply_box;
         self.locomotor_definitions
             .set_admitted(self.locomotor_definition_base.clone());
-        if let Err(error) = self.restore_projectile_definition_base() {
-            log::error!("Cannot restore receiving projectile base: {error}");
-            return Ok(false);
-        }
+        self.restore_projectile_definition_base()
+            .map_err(|error| format!("Cannot restore receiving projectile base: {error}"))?;
         self.body_damage_definitions.effective = self.body_damage_definitions.base;
         self.combat_particles.reset_body_auto_particle_map_rules();
         self.restore_combat_bonus_baseline();
@@ -425,9 +370,8 @@ impl GameLogic {
         self.atmosphere = Default::default();
         self.ground_surface = None;
         self.landscape = Default::default();
-        self.atmosphere = Default::default();
         self.runtime_terrain_texture_classes.clear();
-        self.configure_victory_rules_for_map(map_name, &campaign_context);
+        self.configure_victory_rules_for_map(map_name, campaign_context);
         self.scripts_loaded = false;
         self.script_event_pump_in_flight
             .store(false, Ordering::Release);
@@ -451,8 +395,170 @@ impl GameLogic {
         self.script_superweapon_display_enabled = true;
         self.script_superweapon_hidden_objects.clear();
         self.eva_superweapon_science_hidden.clear();
-        self.mission_objectives = self.load_campaign_objectives(&campaign_context);
+        self.mission_objectives = self.load_campaign_objectives(campaign_context);
         self.rebuild_objective_lookup();
+        Ok(())
+    }
+
+    /// Apply Map.ini then Solo.ini to each catalog in dependency order.
+    fn apply_map_companions(&mut self, sources: &[String]) -> Result<(), String> {
+        let mut damage_fx = self.damage_fx_base.clone();
+        for source in sources {
+            damage_fx.apply_source(source)
+                .map_err(|error| format!("Cannot admit receiving map DamageFX definitions: {error}"))?;
+        }
+        self.damage_fx_definitions = damage_fx;
+        self.admit_locomotor_companion_sources(sources)
+            .map_err(|error| format!("Cannot admit receiving map locomotors: {error}"))?;
+        if !sources.is_empty() && let Some(base) = &self.player_template_definitions {
+            let mut candidate = base.clone();
+            for source in sources {
+                candidate.apply_companion_source(source)
+                    .map_err(|error| format!("Cannot admit receiving map PlayerTemplate rules: {error}"))?;
+            }
+            self.player_template_definitions = Some(candidate);
+        }
+        self.admit_body_damage_companion_sources(sources)
+            .map_err(|error| format!("Cannot admit receiving map Body rules: {error}"))?;
+        self.admit_tunnel_capacity_companion_sources(sources)
+            .map_err(|error| format!("Cannot admit receiving map tunnel capacity: {error}"))?;
+        self.admit_combat_bonus_companion_sources(sources)
+            .map_err(|error| format!("Cannot admit receiving map combat bonuses: {error}"))?;
+        self.admit_lighting_companion_sources(sources)
+            .map_err(|error| format!("Cannot admit receiving map lighting rules: {error}"))?;
+        self.apply_receiving_module_overrides(sources)
+            .map_err(|error| format!("Cannot admit receiving map Object modules: {error}"))?;
+        self.apply_camera_input_overrides(sources)
+            .map_err(|error| format!("Cannot admit receiving map camera input overrides: {error}"))?;
+        self.apply_camera_movement_overrides(sources)
+            .map_err(|error| format!("Cannot admit receiving map camera movement rule: {error}"))?;
+        self.apply_receiving_ocl_overrides(sources)
+            .map_err(|error| format!("Cannot admit receiving map OCL overrides: {error}"))?;
+        self.apply_receiving_weapon_overrides(sources)
+            .map_err(|error| format!("Cannot admit map weapon overrides: {error}"))?;
+        #[cfg(feature = "game_client")]
+        self.admit_fx_companion_sources(sources)
+            .map_err(|error| format!("Cannot admit receiving map FX definitions: {error}"))?;
+        Ok(())
+    }
+
+    fn map_definition_baseline(&self) -> super::script_loader::MapMetadata {
+        super::script_loader::MapMetadata {
+            upgrade_definitions: Some(self.upgrade_definition_base.clone()),
+            terrain_definitions: Some(Arc::clone(self.effective_terrain_definitions())),
+            road_definitions: Some(self.terrain_road_baseline().clone()),
+            armor_definitions: self.current_armor_definitions().cloned(),
+            camera_clip_rules: Some(self.session_view.camera.clip_policy.current()),
+            camera_shake_rules: Some(self.session_view.camera.shake_policy.current()),
+            camera_rules: Some(self.session_view.camera.settings.current()),
+            production_energy: Some(*self.production_energy_rules()),
+            power_bar_rules: Some(self.power_bar_baseline()),
+            body_auto_particle_rules: Some(self.combat_particles.body_auto_particle_baseline().clone()),
+            physics_rules: Some(self.physics_definitions.effective),
+            ..Default::default()
+        }
+    }
+
+    #[cfg(feature = "game_client")]
+    fn load_external_heightmap(
+        &mut self,
+        native: &mut Option<&mut dyn crate::game_logic::NativeMapAdmission>,
+    ) -> Result<(), String> {
+        use game_client::terrain::height_map::HeightMap;
+        use crate::game_logic::pathfinding::PathfindingGround;
+        let Some(path) = self.heightmap_hint() else { return Ok(()) };
+        let Some(name) = path.to_str() else { return Ok(()) };
+        let loaded = match path.extension().and_then(|ext| ext.to_str()) {
+            Some("hmp") => HeightMap::load_hmp(name),
+            Some("tga") => HeightMap::load_tga(name),
+            Some("raw") => HeightMap::load_raw(name),
+            _ => {
+                log::warn!("Unsupported heightmap '{name}'");
+                return Ok(());
+            }
+        };
+        let mut heightmap = match loaded {
+            Ok(map) => map,
+            Err(error) => {
+                log::warn!("Failed to load heightmap '{name}': {error}");
+                return Ok(());
+            }
+        };
+        let border_size = heightmap.border_size;
+        apply_cpp_heightmap_xy_and_border(&mut heightmap, border_size);
+        let border = heightmap.border_size.max(0) as u32;
+        self.terrain = Some(super::terrain::TerrainData::from_heightmap(
+            heightmap, self.world_min, self.world_max, border,
+        ));
+        if self.last_map_settings.is_some() {
+            let mut effects = native.as_mut().map(|native| native.effects()).unwrap_or_default();
+            self.ground_loaded_map_objects_to_terrain(&mut effects);
+        }
+        self.seed_pathfinding_from_terrain_with_effects_checked(
+            &mut native.as_mut().map(|native| native.effects()).unwrap_or_default(),
+        ).map_err(|error| error.to_string())?;
+        let wall_height = self.pathfind_ai_rules().wall_height;
+        let ground = crate::read_or_recover(self.world_services.terrain());
+        let source = if self.map_loaded || ground.has_height_map() {
+            PathfindingGround::receiving(ground.geometry())
+        } else {
+            PathfindingGround::mapless(self.terrain.as_ref(), &self.pathfinding_system.grid)
+        };
+        self.pathfinding_system.apply_structure_static_blocks(
+            self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
+            wall_height,
+            &source,
+        );
+        Ok(())
+    }
+
+    pub(super) fn load_map_contents_with_definition_source_and_progress<F>(
+        &mut self,
+        map_name: &str,
+        definition_source: Option<&str>,
+        map_script_difficulty: Option<generals_game_domain::AIDifficulty>,
+        water_delivery: Option<&mut dyn FnMut(&generals_sim::terrain::WaterGridState)>,
+        mut native: Option<&mut dyn crate::game_logic::NativeMapAdmission>,
+        campaign_context: crate::save_load::CampaignMapContext,
+        mut report_progress: F,
+    ) -> Result<bool, String>
+    where
+        F: FnMut(
+            &mut game_engine::common::random_value::RandomState,
+            &game_engine::common::audio::script_policy::ScriptAudioPolicy,
+            f32,
+            &str,
+        ) -> Result<(), String>,
+    {
+        let preloaded_chunky = self.take_owned_chunky_map_preload(map_name);
+        if !self.objects.registered_is_empty() || self.has_pending_object_removals() {
+            log::error!("Map contents require completed outgoing Object retirement");
+            return Ok(false);
+        }
+        if self.receiving_module_content.is_some() && self.receiving_template_baseline.is_none() {
+            log::error!("Receiving map admission has no accepted host template baseline");
+            return Ok(false);
+        }
+        // The interpreter belongs to the session even when map decoding fails.
+        // A loan must be returned before destructive map admission can begin.
+        let Some(interpreter) = self.script_interpreter_mut() else {
+            log::error!("Map admission requires the receiving script interpreter to be returned");
+            return Ok(false);
+        };
+        // ScriptEngine.cpp:5252–5405 resets map state and retains debug controls.
+        interpreter.reset_for_map();
+        report_progress(
+            &mut self.session_view.audio_random,
+            self.queued_audio_events.policy(),
+            0.26,
+            "Preparing map data",
+        )?;
+        log::info!("Loading map: {}", map_name);
+        let load_started = Instant::now();
+        if let Err(error) = self.reset_map_contents(map_name, definition_source, &campaign_context) {
+            log::error!("{error}");
+            return Ok(false);
+        }
 
         // Try to locate the real map file so scripts and future terrain loaders have a source.
         report_progress(
@@ -516,75 +622,16 @@ impl GameLogic {
                 } else {
                     super::script_loader::read_weapon_override_companions(&definition_source)
                 };
-                let weapon_overrides: Vec<_> = companion_sources
-                    .iter()
-                    .map(|(_, text)| text.clone())
-                    .collect();
-                let mut damage_fx = self.damage_fx_base.clone();
-                for source in &weapon_overrides {
-                    if let Err(error) = damage_fx.apply_source(source) {
-                        log::error!("Cannot admit receiving map DamageFX definitions: {error}");
-                        return Ok(false);
-                    }
-                }
-                self.damage_fx_definitions = damage_fx;
-                if let Err(error) = self.admit_locomotor_companion_sources(&weapon_overrides) {
-                    log::error!("Cannot admit receiving map locomotors: {error}");
+                // Catalogs consume a slice of texts. Keep paths beside them for the
+                // settings parser without cloning the contents of either INI.
+                let (paths, sources): (Vec<_>, Vec<_>) = companion_sources.into_iter().unzip();
+                if let Err(error) = self.apply_map_companions(&sources) {
+                    log::error!("{error}");
                     return Ok(false);
                 }
-                if let Some(base) = self.player_template_definitions.as_ref() {
-                    let mut candidate = base.clone();
-                    for source in &weapon_overrides {
-                        if let Err(error) = candidate.apply_companion_source(source) {
-                            log::error!("Cannot admit receiving map PlayerTemplate rules: {error}");
-                            return Ok(false);
-                        }
-                    }
-                    self.player_template_definitions = Some(candidate);
-                }
-                if let Err(error) = self.admit_body_damage_companion_sources(&weapon_overrides) {
-                    log::error!("Cannot admit receiving map Body rules: {error}");
-                    return Ok(false);
-                }
-                if let Err(error) = self.admit_tunnel_capacity_companion_sources(&weapon_overrides)
-                {
-                    log::error!("Cannot admit receiving map tunnel capacity: {error}");
-                    return Ok(false);
-                }
-                if let Err(error) = self.admit_combat_bonus_companion_sources(&weapon_overrides) {
-                    log::error!("Cannot admit receiving map combat bonuses: {error}");
-                    return Ok(false);
-                }
-                if let Err(error) = self.admit_lighting_companion_sources(&weapon_overrides) {
-                    log::error!("Cannot admit receiving map lighting rules: {error}");
-                    return Ok(false);
-                }
-                if let Err(error) = self.apply_receiving_module_overrides(&weapon_overrides) {
-                    log::error!("Cannot admit receiving map Object modules: {error}");
-                    return Ok(false);
-                }
-                if let Err(error) = self.apply_camera_input_overrides(&weapon_overrides) {
-                    log::error!("Cannot admit receiving map camera input overrides: {error}");
-                    return Ok(false);
-                }
-                if let Err(error) = self.apply_camera_movement_overrides(&weapon_overrides) {
-                    log::error!("Cannot admit receiving map camera movement rule: {error}");
-                    return Ok(false);
-                }
-                if let Err(error) = self.apply_receiving_ocl_overrides(&weapon_overrides) {
-                    log::error!("Cannot admit receiving map OCL overrides: {error}");
-                    return Ok(false);
-                }
-                if let Err(error) = self.apply_receiving_weapon_overrides(&weapon_overrides) {
-                    log::error!("Cannot admit map weapon overrides: {error}");
-                    return Ok(false);
-                }
-                #[cfg(feature = "game_client")]
-                if let Err(error) = self.admit_fx_companion_sources(&weapon_overrides) {
-                    log::error!("Cannot admit receiving map FX definitions: {error}");
-                    return Ok(false);
-                }
-                if let Some(chunks) = super::script_loader::inspect_map_chunks_from_chunky(&chunky)
+                let companion_sources: Vec<_> = paths.into_iter().zip(sources).collect();
+                if log::log_enabled!(log::Level::Debug)
+                    && let Some(chunks) = super::script_loader::inspect_map_chunks_from_chunky(&chunky)
                 {
                     log::debug!(
                         "Map '{}' contains chunky sections: {}",
@@ -604,7 +651,6 @@ impl GameLogic {
                     chunky.toc.len(),
                     chunky.body_offset
                 );
-                // Replace the test map with parsed object placements for basic fidelity.
                 let settings_started = Instant::now();
                 report_progress(
                     &mut self.session_view.audio_random,
@@ -616,32 +662,19 @@ impl GameLogic {
                 let mut asset_guard = application_assets
                     .as_ref()
                     .map(|assets| crate::lock_or_recover(assets));
-                let parsed =
-                    super::script_loader::parse_map_settings_from_chunky_with_owned_definition_catalogs(
-                        &chunky,
-                        &mut ai_draft,
-                        &definition_source,
-                        Some(*self.production_energy_rules()),
-                        Some(self.power_bar_baseline()),
-                        Some(self.combat_particles.body_auto_particle_baseline().clone()),
-                        Some(self.physics_definitions.effective),
-                        Some(self.session_view.camera.settings.current()),
-                        Some(self.session_view.camera.clip_policy.current()),
-                        Some(self.session_view.camera.shake_policy.current()),
-                        Arc::clone(self.effective_terrain_definitions()),
-                        self.terrain_road_baseline().clone(),
-                        self.current_armor_definitions().cloned(),
-                        (application_assets.is_some() || self.receiving_module_content.is_some())
-                            .then_some(companion_sources.as_slice()),
-                        self.upgrade_definition_base.clone(),
-                        self.receiving_module_content
-                            .as_ref()
-                            .map(|content| content.science_facts())
-                            .unwrap_or_default(),
-                        self.player_template_definitions.is_some(),
-                        self.locomotor_definition_base.is_some(),
-                        asset_guard.as_mut().map(|assets| assets.archive_file_system_mut()),
-                    );
+                let parsed = super::script_loader::parse_map_settings_from_loaded_chunky(
+                    &definition_source,
+                    &chunky,
+                    self.map_definition_baseline(),
+                    Some(&mut ai_draft),
+                    Some(self.receiving_module_content.as_ref()
+                        .map(|content| content.science_facts()).unwrap_or_default()),
+                    (application_assets.is_some() || self.receiving_module_content.is_some())
+                        .then_some(companion_sources.as_slice()),
+                    self.player_template_definitions.is_some(),
+                    self.locomotor_definition_base.is_some(),
+                    asset_guard.as_mut().map(|assets| assets.archive_file_system_mut()),
+                );
                 drop(asset_guard);
                 let parsed_settings = match parsed {
                     Ok(mut meta) => match self.admit_ai_map_overrides(ai_draft) {
@@ -1193,14 +1226,7 @@ impl GameLogic {
                         .as_mut()
                         .map(|native| native.effects())
                         .unwrap_or_default();
-                    if let Some(settings) = self.last_map_settings.clone() {
-                        let spawned_map_object_ids = self.spawned_map_object_ids.clone();
-                        self.ground_loaded_map_objects_to_terrain(
-                            &settings.metadata.objects,
-                            &spawned_map_object_ids,
-                            &mut effects,
-                        );
-                    }
+                    self.ground_loaded_map_objects_to_terrain(&mut effects);
                     if let Err(error) = self
                         .register_landmark_bridges_from_spawned_objects_with_effects_checked(&mut effects)
                     {
@@ -1254,85 +1280,12 @@ impl GameLogic {
             }
         }
 
-        // Terrain hookup: if a heightmap path was discovered next to the map, load it for height
-        // queries and derive a first-pass impassability mask for the pathfinding grid.
         #[cfg(feature = "game_client")]
+        if self.terrain.is_none()
+            && let Err(error) = self.load_external_heightmap(&mut native)
         {
-            if self.terrain.is_none() {
-                if let Some(heightmap_path) = self.heightmap_hint() {
-                    if let Some(path_str) = heightmap_path.to_str() {
-                        let loaded = if path_str.ends_with(".hmp") {
-                            game_client::terrain::height_map::HeightMap::load_hmp(path_str).ok()
-                        } else if path_str.ends_with(".tga") {
-                            game_client::terrain::height_map::HeightMap::load_tga(path_str).ok()
-                        } else if path_str.ends_with(".raw") {
-                            game_client::terrain::height_map::HeightMap::load_raw(path_str).ok()
-                        } else {
-                            None
-                        };
-
-                        if let Some(mut heightmap) = loaded {
-                            let border_size = heightmap.border_size;
-                            apply_cpp_heightmap_xy_and_border(&mut heightmap, border_size);
-                            let border = heightmap.border_size.max(0) as u32;
-                            let terrain = super::terrain::TerrainData::from_heightmap(
-                                heightmap,
-                                self.world_min,
-                                self.world_max,
-                                border,
-                            );
-                            self.terrain = Some(terrain);
-                            if let Some(settings) = self.last_map_settings.clone() {
-                                let spawned_map_object_ids = self.spawned_map_object_ids.clone();
-                                self.ground_loaded_map_objects_to_terrain(
-                                    &settings.metadata.objects,
-                                    &spawned_map_object_ids,
-                                    &mut native
-                                        .as_mut()
-                                        .map(|native| native.effects())
-                                        .unwrap_or_default(),
-                                );
-                            }
-                            if let Err(error) = self
-                                .seed_pathfinding_from_terrain_with_effects_checked(
-                                    &mut native
-                                        .as_mut()
-                                        .map(|native| native.effects())
-                                        .unwrap_or_default(),
-                                )
-                            {
-                                log::error!("Map native child construction rejected: {error}");
-                                return Ok(false);
-                            }
-                            let wall_height = self.pathfind_ai_rules().wall_height;
-                            ({
-                                let ground_owner = self.world_services.terrain();
-                                let ground_loan =
-                                    crate::read_or_recover(ground_owner);
-                                let ground_source = if self.map_loaded
-                                    || ground_loan.has_height_map()
-                                {
-                                    crate::game_logic::pathfinding::PathfindingGround::receiving(
-                                        ground_loan.geometry(),
-                                    )
-                                } else {
-                                    crate::game_logic::pathfinding::PathfindingGround::mapless(
-                                        self.terrain.as_ref(),
-                                        &self.pathfinding_system.grid,
-                                    )
-                                };
-                                self.pathfinding_system.apply_structure_static_blocks(
-                                    self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
-                                    wall_height,
-                                    &ground_source,
-                                )
-                            });
-                        } else {
-                            log::warn!("Failed to load heightmap '{}'", path_str);
-                        }
-                    }
-                }
-            }
+            log::error!("Map native child construction rejected: {error}");
+            return Ok(false);
         }
 
         // C++ Pathfinder::newMap marks the classified grid ready before

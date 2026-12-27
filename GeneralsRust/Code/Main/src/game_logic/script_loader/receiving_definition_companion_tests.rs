@@ -19,7 +19,7 @@ fn frozen_receiving_companions_survive_replacement_without_reopening_source() {
     fs::remove_file(&solo_ini).unwrap();
     assert_eq!(
         selected_map_definition_companion(directory.path(), &["Map.ini", "map.ini"], Some(&frozen)),
-        Some(frozen[0].clone())
+        Some(std::borrow::Cow::Borrowed(frozen[0].1.as_str()))
     );
     assert_eq!(
         selected_map_definition_companion(
@@ -27,7 +27,7 @@ fn frozen_receiving_companions_survive_replacement_without_reopening_source() {
             &["Solo.ini", "solo.ini"],
             Some(&frozen)
         ),
-        Some(frozen[1].clone())
+        Some(std::borrow::Cow::Borrowed(frozen[1].1.as_str()))
     );
     assert!(
         selected_map_definition_companion(directory.path(), &["Map.ini", "map.ini"], Some(&[]))

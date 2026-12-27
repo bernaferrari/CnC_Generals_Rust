@@ -2,6 +2,16 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
 
+/// Apply every layer in the admitted order and retain the failing source.
+fn overlay_startup_rules<T: Default, E: std::fmt::Display>(
+    sources: &[(&str, String)],
+    apply: impl Fn(T, &str) -> std::result::Result<T, E>,
+) -> anyhow::Result<T> {
+    sources.iter().try_fold(T::default(), |rules, (path, text)| {
+        apply(rules, text).map_err(|error| anyhow::anyhow!("{path}: {error}"))
+    })
+}
+
 impl CnCGameEngine {
     pub(super) async fn new_with_startup(
         window: Arc<HostWindow>,
@@ -204,37 +214,8 @@ impl CnCGameEngine {
         };
         audio_binding_timer.finish();
 
-        // C++ Eva::init loads these definitions before they are used. Each
-        // application admits its own source into its own mutable speaker.
         #[cfg(feature = "game_client")]
-        let eva_speaker = {
-            let eva_timer = BootStageTimer::start("boot.eva_ini_load_parse");
-            let result = match Self::load_startup_ini_texts_with_images(
-                &["Data/INI/Eva.ini"],
-                None,
-                archive_images,
-            ) {
-                Ok(sources) if sources.is_empty() => {
-                    warn!("Eva.ini is unavailable at startup");
-                    game_client::eva::Eva::new()
-                }
-                Ok(sources) => match game_client::eva::Eva::from_ordered_ini_sources(
-                    sources.iter().map(|(_, source)| source.as_str()),
-                ) {
-                    Ok(speaker) => speaker,
-                    Err(error) => {
-                        warn!("Eva.ini load failed: {error}");
-                        game_client::eva::Eva::new()
-                    }
-                },
-                Err(error) => {
-                    warn!("Eva.ini load failed: {error}");
-                    game_client::eva::Eva::new()
-                }
-            };
-            eva_timer.finish();
-            result
-        };
+        let eva_speaker = Self::load_startup_eva(archive_images);
 
         let audio_flags_timer = BootStageTimer::start("boot.audio_channel_flags");
         Self::apply_startup_audio_channel_flags(&mut subsystem_manager);
@@ -338,9 +319,6 @@ impl CnCGameEngine {
         // Note: Common ini_weapon store (filled later from archives) is separate;
         // host create_object binds via gamelogic WeaponStore — see weapon_bootstrap.
         let weapon_seed_timer = BootStageTimer::start("boot.host_weapon_seed");
-        if let Err(e) = gamelogic::initialize_weapon_store() {
-            warn!("Early WeaponStore init failed (will retry via assets): {e}");
-        }
         let seeded = crate::game_logic::ensure_host_weapon_store();
         weapon_seed_timer.finish();
         if seeded > 0 {
@@ -404,12 +382,6 @@ impl CnCGameEngine {
             asset_duration.as_secs_f32()
         );
 
-        // Model preloading will be done after graphics system is ready
-        // This is handled in the run loop after engine creation
-        // Models are preloaded later; keep placeholder timer for consistency if needed.
-
-        // No direct wgpu initialization needed - graphics system handles this
-
         // Initialize platform-specific message handling
         let initial_fullscreen = window.fullscreen().is_some();
         let message_handler =
@@ -453,7 +425,7 @@ impl CnCGameEngine {
             camera_input_base,
             camera_options_path,
             replay_fast_forward,
-        ) = Self::load_camera_rules_baseline(startup_sources.clone(), application_paths.root())
+        ) = Self::load_camera_rules_baseline(&startup_sources, application_paths.root())
             .map_err(anyhow::Error::msg)?;
         // C++ GameEngine.cpp339 then357: application INI before CLI.
         // Reuse the actual ordered CLI decoder; never copy late GlobalData.
@@ -479,83 +451,11 @@ impl CnCGameEngine {
         // and each archive-backed definition family because these reads compose
         // much of the visible boot cost while the helpers themselves stay foreign.
         let startup_rules_timer = BootStageTimer::start("boot.startup_rules_ini_chain");
-        let ocl_sources_timer = BootStageTimer::start("boot.ocl_sources_load");
-        let ocl_sources = Self::load_ocl_application_sources(&application_assets)
-            .map_err(anyhow::Error::msg)?;
-        ocl_sources_timer.finish();
-
-        let map_victory_timer = BootStageTimer::start("boot.map_victory_rules_load_parse");
-        let map_victory_rule_sources = Self::load_map_victory_rule_sources(&application_assets)
-            .map_err(anyhow::Error::msg)?;
-        let map_victory_rules = Arc::new(
-            crate::game_logic::victory_conditions::MapVictoryRules::from_ordered_sources(
-                &map_victory_rule_sources,
-            ),
-        );
-        map_victory_timer.finish();
-
-        let armor_definitions_timer = BootStageTimer::start("boot.armor_definitions_load");
-        let armor_definition_seed = Self::load_application_armor_definitions(&application_assets)
-            .map_err(anyhow::Error::msg)?;
-        armor_definitions_timer.finish();
-
-        let terrain_definitions_timer = BootStageTimer::start("boot.terrain_definitions_load");
-        let terrain_definition_seed =
-            Self::load_application_terrain_definitions(&application_assets)
-                .map_err(anyhow::Error::msg)?;
-        terrain_definitions_timer.finish();
-        let historic_damage_limit = startup_sources.iter().try_fold(
-            game_engine::common::ini::ini_game_data::HistoricDamageLimitRules::default(),
-            |rules, (path, text)| {
-                rules
-                    .overlay_ini_text(text)
-                    .map_err(|error| anyhow::anyhow!("{path}: {error}"))
-            },
+        let (mut game_logic, map_victory_rules) = Self::create_startup_world(
+            &application_channels,
+            &application_assets,
+            &startup_sources,
         )?;
-        let sell_percentage = startup_sources.iter().try_fold(
-            game_engine::common::ini::ini_game_data::SellPercentageRules::default(),
-            |rules, (path, text)| {
-                rules
-                    .overlay_ini_text(text)
-                    .map_err(|error| anyhow::anyhow!("{path}: {error}"))
-            },
-        )?;
-        let tunnel_capacity = startup_sources.iter().try_fold(
-            game_engine::common::ini::ini_game_data::TunnelCapacityRules::default(),
-            |rules, (path, text)| {
-                rules
-                    .overlay_ini_text(text)
-                    .map_err(|error| anyhow::anyhow!("{path}: {error}"))
-            },
-        )?;
-        let combat_bonus = startup_sources.iter().try_fold(
-            game_engine::common::ini::ini_game_data::CombatBonusRules::default(),
-            |rules, (path, text)| {
-                rules
-                    .overlay_ini_text(text)
-                    .map_err(|error| anyhow::anyhow!("{path}: {error}"))
-            },
-        )?;
-        let mut game_logic = GameLogic::in_application(&application_channels);
-        game_logic.bind_application_assets(Arc::clone(&application_assets));
-        game_logic.admit_combat_bonus_baseline(combat_bonus);
-        game_logic.admit_tunnel_capacity_baseline(tunnel_capacity.max_capacity);
-        game_logic.admit_historic_damage_limit(historic_damage_limit.frames);
-        game_logic.admit_sell_percentage(sell_percentage.percentage);
-        game_logic.admit_armor_definitions(armor_definition_seed);
-        game_logic
-            .admit_terrain_definitions(terrain_definition_seed)
-            .map_err(anyhow::Error::msg)?;
-        let road_definitions_timer = BootStageTimer::start("boot.road_definitions_load");
-        let road_definition_seed = Self::load_application_road_definitions(&application_assets)
-            .map_err(anyhow::Error::msg)?;
-        road_definitions_timer.finish();
-        game_logic
-            .admit_terrain_road_definitions(road_definition_seed)
-            .map_err(anyhow::Error::msg)?;
-        game_logic
-            .admit_ocl_application_sources(&ocl_sources)
-            .map_err(anyhow::Error::msg)?;
         game_logic.admit_camera_application_clip(camera_clip_base);
         game_logic.admit_camera_application_movement(camera_movement_base);
         game_logic.admit_camera_application_input(camera_input_base);
@@ -565,55 +465,13 @@ impl CnCGameEngine {
         game_logic
             .admit_camera_application_rules(camera_rule_base)
             .map_err(anyhow::Error::msg)?;
-        let body_damage_timer = BootStageTimer::start("boot.body_damage_baseline_load");
-        let body_damage_baseline = Self::load_body_damage_baseline(&application_assets)
-            .map_err(anyhow::Error::msg)?;
-        body_damage_timer.finish();
-        game_logic.admit_body_damage_baseline(body_damage_baseline);
-
-        let lighting_rules_timer = BootStageTimer::start("boot.lighting_rules_baseline_load");
-        let lighting_rules_baseline =
-            Self::load_lighting_rules_baseline(&command_line.raw_args, &application_assets)
-                .map_err(anyhow::Error::msg)?;
-        lighting_rules_timer.finish();
-        startup_terrain_lod.admit(&mut game_logic, lighting_rules_baseline);
-        // Copy the application-selected mask into the receiving simulation;
-        // live OCL calls then advance a per-world debris generation counter.
-        game_logic.admit_dynamic_debris_skip_mask(
-            game_engine::common::ini::ini_game_lod::get_game_lod_manager()
-                .dynamic_debris_skip_mask() as u32,
-        );
-        let physics_rules_timer = BootStageTimer::start("boot.physics_rules_baseline_load");
-        let physics_rules_base = Self::load_physics_rules_baseline(&application_assets)
-            .map_err(|error| anyhow::anyhow!(error))?;
-        physics_rules_timer.finish();
-        game_logic
-            .admit_physics_rules_base(physics_rules_base)
-            .map_err(|error| anyhow::anyhow!(error))?;
-
-        let production_energy_timer =
-            BootStageTimer::start("boot.production_energy_baseline_load");
-        let production_energy_base = Self::load_production_energy_baseline(&application_assets)
-            .map_err(|err| anyhow::anyhow!(err))?;
-        production_energy_timer.finish();
-        game_logic.admit_production_energy_base(production_energy_base);
-
-        let power_bar_timer = BootStageTimer::start("boot.power_bar_baseline_parse");
-        let power_bar_base = Self::load_power_bar_baseline(&startup_sources)
-            .map_err(|error| anyhow::anyhow!(error))?;
-        power_bar_timer.finish();
-        game_logic.admit_power_bar_base(power_bar_base);
-        let body_auto_particle_rules = startup_sources.iter().try_fold(
-            game_engine::common::ini::ini_game_data::BodyAutoParticleRules::default(),
-            |rules, (path, text)| {
-                rules
-                    .overlay_ini_text(text)
-                    .map_err(|error| anyhow::anyhow!("{path}: {error}"))
-            },
+        Self::admit_startup_world_rules(
+            &mut game_logic,
+            &application_assets,
+            &startup_sources,
+            &command_line.raw_args,
+            startup_terrain_lod,
         )?;
-        // The live session needs this baseline even if its startup worker is
-        // cancelled before the prepared map can be installed.
-        game_logic.admit_body_auto_particle_baseline(body_auto_particle_rules);
         startup_rules_timer.finish();
 
         let persistence_timer = BootStageTimer::start("boot.recorder_resource_savefile_init");
@@ -643,8 +501,6 @@ impl CnCGameEngine {
         )?;
         minimap_timer.finish();
 
-        let camera_target = Vec3::ZERO;
-        let camera_zoom = 1.0;
         let aspect = size.width as f32 / size.height as f32;
         let projection_matrix = perspective_rh_from_horizontal_fov(
             DEFAULT_VIEW_FOV_RADIANS,
@@ -664,39 +520,21 @@ impl CnCGameEngine {
         let (draw_rmb_scroll_anchor, move_rmb_scroll_anchor) =
             game_engine::common::user_preferences::load_rmb_scroll_anchor_preferences();
 
-        let startup_initial_file = Self::startup_initial_file_from_command_line(
-            &command_line,
-            Self::allow_debug_startup_flags(),
-        );
-
-        let (startup_initial_map, startup_initial_replay) =
-            Self::split_startup_initial_file(startup_initial_file);
-
-        if startup_initial_map.is_some() {
-            let mut global = game_engine::common::global_data::write();
-            global.writable.shell_map_on = false;
-            global.writable.play_intro = false;
-        }
-
-        if let Some(initial_replay) = startup_initial_replay.as_ref() {
-            // C++ parity: `.rep` startup is delegated to the recorder path and does not
-            // force shell/intro flags or clear `pending_file` here.
-            info!("Replay startup override requested: {}", initial_replay);
-        }
-
+        let (initial_map, initial_replay) = Self::admit_startup_initial_file(&command_line);
+        // Only the client and the worker both need to own the initial filename.
+        #[cfg(feature = "game_client")]
+        let client_initial_file = initial_map
+            .as_ref()
+            .or(initial_replay.as_ref())
+            .cloned()
+            .unwrap_or_default();
         // C++ treats `-file` as the startup initial file, not as a direct `-map` request.
         let startup_map_requested_from_cli = false;
-        let startup_map_requested_from_initial_file = startup_initial_map.is_some();
-        let startup_replay_requested_from_initial_file = startup_initial_replay.is_some();
-        let startup_requested_map = startup_initial_map.clone();
-        let startup_requested_replay = startup_initial_replay.clone();
-        let start_in_menu = startup_requested_map.is_none() && startup_requested_replay.is_none();
+        let startup_map_requested_from_initial_file = initial_map.is_some();
+        let startup_replay_requested_from_initial_file = initial_replay.is_some();
+        let start_in_menu = initial_map.is_none() && initial_replay.is_none();
         let startup_shell_map = Self::configured_startup_shell_map();
-        let map_to_load = if start_in_menu {
-            startup_shell_map
-        } else {
-            startup_requested_map
-        };
+        let map_to_load = if start_in_menu { startup_shell_map } else { initial_map };
 
         // C++ parity (GameEngine.cpp): if intro is disabled by INI/flags, startup enters
         // the post-intro state after shell-map validation.
@@ -732,7 +570,7 @@ impl CnCGameEngine {
                 map_to_load,
                 startup_map_requested_from_cli,
                 startup_map_requested_from_initial_file,
-                startup_requested_replay.clone(),
+                initial_replay,
                 startup_replay_requested_from_initial_file,
                 command_line.player_name.clone(),
                 camera_rule_base,
@@ -757,28 +595,23 @@ impl CnCGameEngine {
             defaults.pitch_degrees,
             defaults.yaw_degrees,
         );
-        let camera_pitch_radians = 0.0;
-        let camera_yaw_radians = 0.0;
+        let camera = &game_logic.session_view.camera;
         let (camera_position, camera_look) = native_camera.basis().pose(
-            camera_target,
-            camera_zoom,
-            camera_pitch_radians,
-            camera_yaw_radians,
+            Vec3::ZERO,
+            camera.camera_zoom,
+            camera.camera_pitch_radians,
+            camera.camera_yaw_radians,
         );
         let view_matrix = Mat4::look_at_rh(camera_position, camera_look, Vec3::Y);
 
-        let pending_shell_model_prewarm = if start_in_menu {
-            // C++ shell startup does not run this extra Rust-only synchronous prewarm loop.
-            // Keep shell-scene warmup disabled here and rely on the render pipeline's
-            // incremental non-blocking budget instead so the menu can paint first.
-            VecDeque::new()
-        } else {
+        // Both shell and gameplay rely on incremental loading, without a blocking prewarm.
+        if !start_in_menu {
             info!("Skipping blocking startup model preload for gameplay startup");
-            VecDeque::new()
-        };
+        }
 
         let ui_manager_timer = BootStageTimer::start("boot.ui_manager_initialize");
         let mut ui_manager = UIManager::new(size.width, size.height);
+        ui_manager.admit_save_directory(save_file_manager.save_directory());
         ui_manager.admit_options_preferences(camera_options);
         if command_line.quick_start {
             ui_manager.enable_quick_start();
@@ -794,59 +627,17 @@ impl CnCGameEngine {
         let initial_state = GameState::Loading;
         let pending_state = None;
 
-        let camera_settings = game_logic.session_view.camera.settings;
-        let camera_clip_policy = game_logic.session_view.camera.clip_policy;
-        let camera_shake_policy = game_logic.session_view.camera.shake_policy;
-        let camera_movement_policy = game_logic.session_view.camera.movement_policy;
-        let camera_input_policy = game_logic.session_view.camera.input_policy;
-        game_logic.session_view.camera = crate::presentation_frame::camera::SessionCamera {
-            settings: camera_settings,
-            clip_policy: camera_clip_policy,
-            shake_policy: camera_shake_policy,
-            movement_policy: camera_movement_policy,
-            input_policy: camera_input_policy,
-            viewport: crate::presentation_frame::camera::viewport::TacticalViewport::for_display(
-                logical_w, logical_h,
-            )
-            .map_err(anyhow::Error::msg)?,
-            camera_follow_factor: -1.0,
-            constraints: Default::default(),
-            camera_follow_snap_immediate: false,
-            camera_position,
-            scripted_camera_constraint_widen: None,
-            camera_zoom,
-            camera_zoom_target: None,
-            camera_zoom_start: camera_zoom,
-            camera_zoom_duration: 0.0,
-            camera_zoom_frame: 0,
-            camera_zoom_ease_in: 0.0,
-            camera_zoom_ease_out: 0.0,
-            native_camera,
-            #[cfg(feature = "game_client")]
-            native_filter_scroll: glam::Vec2::ZERO,
-            #[cfg(feature = "game_client")]
-            native_filter_previous_target: Vec3::ZERO,
-            camera_pitch_radians,
-            camera_pitch_target: None,
-            camera_pitch_start: camera_pitch_radians,
-            camera_pitch_duration: 0.0,
-            camera_pitch_frame: 0,
-            camera_pitch_ease_in: 0.0,
-            camera_pitch_ease_out: 0.0,
-            camera_fx_pitch: 1.0,
-            camera_yaw_radians,
-            rotation_registers: Default::default(),
-            rotation: Default::default(),
-            camera_yaw_frame: 0,
-            camera_shake_rotation: Vec3::ZERO,
-            reduced_motion: false,
-            shake_percent: 100,
-            script_camera_shakers: Vec::new(),
-            camera_slave_mode: None,
-            view_matrix,
-            projection_matrix,
-            terrain_center_refresh_pending: false,
-        };
+        // GameLogic created the default camera, then admitted the five application
+        // policies above. Only the host viewport, native pose and matrices remain.
+        let camera = &mut game_logic.session_view.camera;
+        camera.viewport = crate::presentation_frame::camera::viewport::TacticalViewport::for_display(
+            logical_w, logical_h,
+        )
+        .map_err(anyhow::Error::msg)?;
+        camera.native_camera = native_camera;
+        camera.camera_position = camera_position;
+        camera.view_matrix = view_matrix;
+        camera.projection_matrix = projection_matrix;
 
         let application_map_fallback = Self::allow_debug_startup_flags()
             .then(|| command_line.map_name.as_deref())
@@ -878,10 +669,7 @@ impl CnCGameEngine {
             }
             client.bind_options_preferences_path(&camera_options_path)
                 .map_err(anyhow::Error::msg)?;
-            client.bind_native_audio_instance(
-                std::sync::Arc::clone(&native_audio_device),
-                audio_instance,
-            );
+            client.bind_native_audio_instance(native_audio_device, audio_instance);
             game_client_create_timer.finish();
             client
         };
@@ -893,7 +681,6 @@ impl CnCGameEngine {
             subsystem_manager,
             #[cfg(feature = "game_client")]
             menu_audio,
-            window: window.clone(),
             command_line,
 
             // C++ SAGE equivalent rendering subsystems
@@ -1068,6 +855,7 @@ impl CnCGameEngine {
             displayed_max_selection_warning: false,
             lmb_context_started_physically: false,
             is_windowed: window.fullscreen().is_none(),
+            window,
             rmb_scroll_anchor: None,
             is_rmb_scrolling: false,
             move_rmb_scroll_anchor,
@@ -1152,7 +940,7 @@ impl CnCGameEngine {
             match_damage_applied: 0.0,
             match_kills: 0,
             runtime_host_pending_capture: false,
-            pending_shell_model_prewarm,
+            pending_shell_model_prewarm: VecDeque::new(),
             menu_enter_frame: None,
             shell_ui_enqueued_frame: None,
             last_shell_prewarm_log: None,
@@ -1177,236 +965,8 @@ impl CnCGameEngine {
         Self::initialize_cpp_startup_masks();
 
         #[cfg(feature = "game_client")]
-        {
-            let game_text_timer = BootStageTimer::start("boot.game_text_store_load");
-            let text = engine.game_client.ensure_game_text_store();
-            engine.ui_manager.admit_game_text(text);
-            game_text_timer.finish();
-        }
-
-        // C++ parity: GameClient::init() creates WindowManager, Shell, FontLibrary, etc.
-        // BUT it also tries to create a PlatformContext (new window + OpenGL context)
-        // which deadlocks on macOS when called inside the winit event loop.
-        // Only init the non-display subsystems that don't conflict with our wgpu pipeline.
-        #[cfg(feature = "game_client")]
-        {
-            let game_client_early_timer =
-                BootStageTimer::start("boot.game_client_core_asset_input_init");
-            if let Err(e) = engine.game_client.init_core_subsystems() {
-                warn!("GameClient core subsystems init failed: {}", e);
-            }
-            if let Err(e) = engine.game_client.init_asset_systems() {
-                warn!("GameClient asset systems init failed: {}", e);
-            }
-            if let Err(e) = engine.game_client.init_message_translators() {
-                warn!("GameClient message translators init failed: {}", e);
-            }
-            if let Err(e) = engine.game_client.init_input_subsystems() {
-                warn!("GameClient input subsystems init failed: {}", e);
-            }
-            game_client_early_timer.finish();
-            {
-                let settings = game_engine::common::global_data::read();
-                engine.game_client.configure_shell_map(
-                    game_client::gui::campaign_launch_host_bridge::ShellMapSettings {
-                        initial_file: startup_initial_map
-                            .as_ref()
-                            .or(startup_initial_replay.as_ref())
-                            .cloned()
-                            .unwrap_or_default(),
-                        enabled: settings.writable.shell_map_on,
-                        map: settings.writable.shell_map_name.clone(),
-                    },
-                );
-            }
-            let replay_menu_inputs = engine.receiving_replay_menu_inputs();
-            let wnd_assets = Arc::clone(&engine.application_assets);
-            engine
-                .game_client
-                .window_manager_owner()
-                .with_manager(|manager| {
-                    manager.bind_layout_source(move |path| {
-                        super::super::startup_definition_source::read_optional_text(&wnd_assets, path)
-                    });
-                });
-            let game_client_display_timer =
-                BootStageTimer::start("boot.game_client_display_init");
-            // Retail movies are loose siblings of the mounted archives. The
-            // standalone client already handles explicit asset overrides.
-            let movie_root = if std::env::var_os("GENERALS_ASSETS_DIR").is_none()
-                && std::env::var_os("GENERALS_RETAIL_DIR").is_none()
-            {
-                engine.application_assets.lock().ok().and_then(|mut assets| {
-                    let files = assets.archive_file_system_mut();
-                    files.get_archive_filename_for_file("Data/INI/Video.ini")
-                        .and_then(|owner| movie_install_root(&owner))
-                        .or_else(|| files.get_loaded_archives().iter().find_map(|p| movie_install_root(p)))
-                })
-            } else {
-                None
-            };
-            let video_catalog = game_client::video_player::VideoIniCatalogSources::read_from(|path| {
-                match super::super::startup_definition_source::read_optional_bytes(
-                    engine.application_assets.as_ref(),
-                    path,
-                ) {
-                    Ok(source) => source,
-                    Err(error) => {
-                        warn!("Receiving video catalog read failed: {error}");
-                        None
-                    }
-                }
-            });
-            if let Err(e) = engine
-                .game_client
-                .init_display_subsystems_with_startup_content(
-                    Some(replay_menu_inputs),
-                    &video_catalog,
-                    movie_root,
-                )
-            {
-                warn!("GameClient display subsystems init failed: {}", e);
-            }
-            game_client_display_timer.finish();
-
-            // C++ GameEngine::init updates MapCache after TheGameText exists
-            // and before shell-map startup checks. Display initialization has
-            // loaded this client's localized catalog at that point.
-            let map_cache_timer = BootStageTimer::start("boot.map_cache_update");
-            lock_or_recover(&engine.ensure_receiving_map_cache()).update_cache();
-            map_cache_timer.finish();
-            engine.game_client.set_drawable_texture_provider(Some(
-                crate::graphics::render_pipeline::drawable_pipeline_texture_provider(Arc::clone(
-                    &engine.application_assets,
-                )),
-            ));
-
-            // Create UIRenderer from GraphicsSystem instead of PlatformContext.
-            // C++ SAGE uses PlatformContext (OpenGL window) for UI rendering, but we skip
-            // PlatformContext creation to avoid macOS winit deadlock (second EventLoop).
-            // The GraphicsSystem holds the same wgpu device/queue we need.
-            {
-                use game_client::gui::ui_renderer::UIRenderer;
-
-                let ui_renderer_timer = BootStageTimer::start("boot.ui_renderer_create");
-                let device = engine.graphics_system.device_arc();
-                let queue = engine.graphics_system.queue_arc();
-                let format = engine.graphics_system.color_format();
-
-                match UIRenderer::new(device, queue, format) {
-                    Ok(renderer) => {
-                        engine.game_client.set_ui_renderer(renderer);
-                        info!(
-                            "UIRenderer created from GraphicsSystem (format: {:?})",
-                            format
-                        );
-                    }
-                    Err(err) => {
-                        return Err(anyhow::anyhow!(
-                            "UIRenderer creation from GraphicsSystem failed: {err}"
-                        ));
-                    }
-                }
-                ui_renderer_timer.finish();
-            }
-
-            let game_client_tail_timer =
-                BootStageTimer::start("boot.game_client_game_audio_init");
-            if let Err(e) = engine.game_client.init_game_subsystems() {
-                warn!("GameClient game subsystems init failed: {}", e);
-            }
-            if let Err(e) = engine.game_client.post_process_display_strings() {
-                warn!("GameClient post-process display strings failed: {}", e);
-            }
-            // init_display_subsystems loaded GameText; publish its completed
-            // immutable labels before any native event can open ReplayMenu.
-            engine.admit_replay_menu_application_metadata();
-
-            if let Err(e) = engine.game_client.init_audio_subsystems() {
-                warn!("GameClient audio subsystems init failed: {}", e);
-            }
-            game_client_tail_timer.finish();
-
-            // Native Recorder lives in the receiving GameLogic. Standalone
-            // Core owns its separate explicit bridge; do not install it here.
-
-            engine
-                .game_client
-                .bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
-                    &engine.game_logic.world_services,
-                )));
-
-            // CampaignManager.cpp:226 resolves one file through the application's
-            // local and BIG archive mounts.
-            let campaign_definitions_timer =
-                BootStageTimer::start("boot.campaign_definitions_admission");
-            use game_engine::common::ini::ini_campaign::CampaignStore;
-            let campaign_definitions = super::super::startup_definition_source::read_optional_text(
-                engine.application_assets.as_ref(),
-                "Data/INI/Campaign.ini",
-            )
-            .and_then(|source| {
-                source
-                    .as_deref()
-                    .map(CampaignStore::from_ini_text)
-                    .transpose()
-                    .map_err(|error| error.to_string())
-            });
-            match campaign_definitions {
-                Ok(Some(campaigns)) => engine.game_client
-                    .mark_initialized_with_campaign_definitions(&campaigns),
-                Ok(None) => engine.game_client.mark_initialized(),
-                Err(error) => {
-                    warn!("Receiving Campaign.ini admission failed: {error}");
-                    engine.game_client.mark_initialized();
-                }
-            }
-            campaign_definitions_timer.finish();
-            info!("GameClient: all subsystems initialized");
-        }
-
-        // Application admission freezes actual parsed animation/image definitions
-        // for this Client and this session. Runtime promotion never selects globals.
-        let presentation_definitions_timer =
-            BootStageTimer::start("boot.presentation_definitions_load");
-        let promotion_images =
-            game_engine::common::ini::ini_mapped_image::get_mapped_image_collection()
-                .map(|collection| {
-                    game_engine::common::ini::ini_mapped_image::OwnedMappedImages::from_collection(
-                        &collection.read(),
-                    )
-                })
-                .unwrap_or_default();
-        let presentation_definitions = Self::load_presentation_definitions(
-            &startup_sources,
-            &|name| promotion_images.find(name).is_some(),
-            &engine.application_assets,
-        )
-        .map_err(anyhow::Error::msg)?;
-        presentation_definitions_timer.finish();
-        #[cfg(gpui_menu_native)]
-        engine.control_bar.set_native_hud(
-            engine.game_client.host_presents_startup()
-                && engine.command_line.get_option_value("hud_backend").is_none_or(|mode| mode == "gpui"),
-        );
-        #[cfg(feature = "game_client")]
-        engine
-            .control_bar
-            .set_receiving_cameo_images(&promotion_images);
-        #[cfg(feature = "game_client")]
-        engine
-            .game_client
-            .admit_receiving_ui_images(&promotion_images);
-        #[cfg(feature = "game_client")]
-        engine.game_client.admit_owned_world_animations(
-            presentation_definitions.animation_templates(),
-            &promotion_images,
-        );
-        engine
-            .game_logic
-            .admit_presentation_definitions(presentation_definitions)
-            .map_err(anyhow::Error::msg)?;
-
+        engine.initialize_client_content(client_initial_file)?;
+        engine.initialize_presentation_content(&startup_sources)?;
         let subsystem_reset_timer = BootStageTimer::start("boot.subsystem_reset_after_init");
         #[cfg(feature = "game_client")]
         let reset_result = engine
@@ -1432,73 +992,465 @@ impl CnCGameEngine {
             return Ok(engine);
         }
 
-        // Start background music
-        // DISABLED: Using proper AssetManager audio system instead of synthetic tones
-        // engine.start_background_music();
-
-        // Display subsystem status
         let stats = engine.subsystem_manager.get_stats();
-        info!("📊 Subsystem Status:");
-        info!("  ✅ {} subsystems initialized", stats.total_subsystems);
-        if let Some(init_time) = stats.initialization_time {
-            info!("  ⏱️ Total init time: {:.2}ms", init_time.as_millis());
-        }
-
-        info!("🎉 C&C Game Engine with Enhanced Subsystem Architecture initialized successfully!");
         let total_duration = total_timer.finish();
         info!(
-            "⏱️ Total Engine Initialization Time: {:.2}s",
-            total_duration.as_secs_f32()
+            "Initialized {} subsystems in {:.2}s (assets {:.2}s)",
+            stats.total_subsystems,
+            total_duration.as_secs_f32(),
+            asset_duration.as_secs_f32()
         );
-        if asset_duration > Duration::ZERO {
-            info!("   Asset Manager: {:.2}s", asset_duration.as_secs_f32());
-        } else {
-            info!("   Asset Manager: initialized during engine setup");
-        }
-        info!("🎮 Controls:");
-        info!("  WASD - Move camera");
-        info!("  Mouse - Select units");
-        info!("  Right click - Move/Attack command");
-        info!("  SPACE - Pause game");
-        info!("  F1 - Toggle debug info");
-        info!("  M - Toggle music");
-        info!("  ESC - Exit game");
+        engine.begin_shell_loading().await?;
+        Ok(engine)
+    }
 
-        engine
+    fn create_startup_world(
+        application_channels: &Arc<game_engine::common::common_services::ApplicationChannels>,
+        application_assets: &Arc<StartupAssets>,
+        startup_sources: &[(&str, String)],
+    ) -> anyhow::Result<(
+        GameLogic,
+        Arc<crate::game_logic::victory_conditions::MapVictoryRules>,
+    )> {
+        let ocl_sources_timer = BootStageTimer::start("boot.ocl_sources_load");
+        let ocl_sources =
+            Self::load_ocl_application_sources(application_assets).map_err(anyhow::Error::msg)?;
+        ocl_sources_timer.finish();
+
+        let map_victory_timer = BootStageTimer::start("boot.map_victory_rules_load_parse");
+        let map_victory_rule_sources =
+            Self::load_map_victory_rule_sources(application_assets).map_err(anyhow::Error::msg)?;
+        let map_victory_rules = Arc::new(
+            crate::game_logic::victory_conditions::MapVictoryRules::from_ordered_sources(
+                &map_victory_rule_sources,
+            ),
+        );
+        map_victory_timer.finish();
+
+        let armor_definitions_timer = BootStageTimer::start("boot.armor_definitions_load");
+        let armor_definition_seed =
+            Self::load_application_armor_definitions(application_assets).map_err(anyhow::Error::msg)?;
+        armor_definitions_timer.finish();
+
+        let terrain_definitions_timer = BootStageTimer::start("boot.terrain_definitions_load");
+        let terrain_definition_seed = Self::load_application_terrain_definitions(application_assets)
+            .map_err(anyhow::Error::msg)?;
+        terrain_definitions_timer.finish();
+        use game_engine::common::ini::ini_game_data::{
+            CombatBonusRules, HistoricDamageLimitRules, SellPercentageRules, TunnelCapacityRules,
+        };
+        let historic_damage_limit =
+            overlay_startup_rules(startup_sources, HistoricDamageLimitRules::overlay_ini_text)?;
+        let sell_percentage =
+            overlay_startup_rules(startup_sources, SellPercentageRules::overlay_ini_text)?;
+        let tunnel_capacity =
+            overlay_startup_rules(startup_sources, TunnelCapacityRules::overlay_ini_text)?;
+        let combat_bonus = overlay_startup_rules(startup_sources, CombatBonusRules::overlay_ini_text)?;
+        let mut game_logic = GameLogic::in_application(application_channels);
+        game_logic.bind_application_assets(Arc::clone(application_assets));
+        game_logic.admit_combat_bonus_baseline(combat_bonus);
+        game_logic.admit_tunnel_capacity_baseline(tunnel_capacity.max_capacity);
+        game_logic.admit_historic_damage_limit(historic_damage_limit.frames);
+        game_logic.admit_sell_percentage(sell_percentage.percentage);
+        game_logic.admit_armor_definitions(armor_definition_seed);
+        game_logic
+            .admit_terrain_definitions(terrain_definition_seed)
+            .map_err(anyhow::Error::msg)?;
+        let road_definitions_timer = BootStageTimer::start("boot.road_definitions_load");
+        let road_definition_seed =
+            Self::load_application_road_definitions(application_assets).map_err(anyhow::Error::msg)?;
+        road_definitions_timer.finish();
+        game_logic
+            .admit_terrain_road_definitions(road_definition_seed)
+            .map_err(anyhow::Error::msg)?;
+        game_logic
+            .admit_ocl_application_sources(&ocl_sources)
+            .map_err(anyhow::Error::msg)?;
+        Ok((game_logic, map_victory_rules))
+    }
+
+    fn admit_startup_world_rules(
+        game_logic: &mut GameLogic,
+        application_assets: &StartupAssets,
+        startup_sources: &[(&str, String)],
+        raw_args: &[String],
+        startup_terrain_lod: StartupTerrainLod,
+    ) -> anyhow::Result<()> {
+        let body_damage_timer = BootStageTimer::start("boot.body_damage_baseline_load");
+        let body_damage_baseline =
+            Self::load_body_damage_baseline(application_assets).map_err(anyhow::Error::msg)?;
+        body_damage_timer.finish();
+        game_logic.admit_body_damage_baseline(body_damage_baseline);
+
+        let lighting_rules_timer = BootStageTimer::start("boot.lighting_rules_baseline_load");
+        let lighting_rules_baseline = Self::load_lighting_rules_baseline(raw_args, application_assets)
+            .map_err(anyhow::Error::msg)?;
+        lighting_rules_timer.finish();
+        startup_terrain_lod.admit(game_logic, lighting_rules_baseline);
+        // Copy the application-selected mask into the receiving simulation;
+        // live OCL calls then advance a per-world debris generation counter.
+        game_logic.admit_dynamic_debris_skip_mask(
+            game_engine::common::ini::ini_game_lod::get_game_lod_manager().dynamic_debris_skip_mask()
+                as u32,
+        );
+        let physics_rules_timer = BootStageTimer::start("boot.physics_rules_baseline_load");
+        let physics_rules_base = Self::load_physics_rules_baseline(application_assets)
+            .map_err(|error| anyhow::anyhow!(error))?;
+        physics_rules_timer.finish();
+        game_logic
+            .admit_physics_rules_base(physics_rules_base)
+            .map_err(|error| anyhow::anyhow!(error))?;
+
+        let production_energy_timer = BootStageTimer::start("boot.production_energy_baseline_load");
+        let production_energy_base = Self::load_production_energy_baseline(application_assets)
+            .map_err(|err| anyhow::anyhow!(err))?;
+        production_energy_timer.finish();
+        game_logic.admit_production_energy_base(production_energy_base);
+
+        let power_bar_timer = BootStageTimer::start("boot.power_bar_baseline_parse");
+        let power_bar_base =
+            Self::load_power_bar_baseline(startup_sources).map_err(|error| anyhow::anyhow!(error))?;
+        power_bar_timer.finish();
+        game_logic.admit_power_bar_base(power_bar_base);
+        let body_auto_particle_rules = overlay_startup_rules(
+            startup_sources,
+            game_engine::common::ini::ini_game_data::BodyAutoParticleRules::overlay_ini_text,
+        )?;
+        // The live session needs this baseline even if its startup worker is
+        // cancelled before the prepared map can be installed.
+        game_logic.admit_body_auto_particle_baseline(body_auto_particle_rules);
+        Ok(())
+    }
+
+    // C++ Eva::init loads the receiving application's ordered speaker definitions.
+    #[cfg(feature = "game_client")]
+    fn load_startup_eva(
+        archive_images: &[crate::assets::archive::ArchiveImage],
+    ) -> game_client::eva::Eva {
+        let eva_timer = BootStageTimer::start("boot.eva_ini_load_parse");
+        let result =
+            match Self::load_startup_ini_texts_with_images(&["Data/INI/Eva.ini"], None, archive_images)
+            {
+                Ok(sources) if sources.is_empty() => {
+                    warn!("Eva.ini is unavailable at startup");
+                    game_client::eva::Eva::new()
+                }
+                Ok(sources) => match game_client::eva::Eva::from_ordered_ini_sources(
+                    sources.iter().map(|(_, source)| source.as_str()),
+                ) {
+                    Ok(speaker) => speaker,
+                    Err(error) => {
+                        warn!("Eva.ini load failed: {error}");
+                        game_client::eva::Eva::new()
+                    }
+                },
+                Err(error) => {
+                    warn!("Eva.ini load failed: {error}");
+                    game_client::eva::Eva::new()
+                }
+            };
+        eva_timer.finish();
+        result
+    }
+
+    fn admit_startup_initial_file(command_line: &CommandLineArgs) -> (Option<String>, Option<String>) {
+        let startup_initial_file = Self::startup_initial_file_from_command_line(
+            command_line,
+            Self::allow_debug_startup_flags(),
+        );
+
+        let (map, replay) = Self::split_startup_initial_file(startup_initial_file);
+
+        if map.is_some() {
+            let mut global = game_engine::common::global_data::write();
+            global.writable.shell_map_on = false;
+            global.writable.play_intro = false;
+        }
+
+        if let Some(initial_replay) = replay.as_ref() {
+            // C++ parity: `.rep` startup is delegated to the recorder path and does not
+            // force shell/intro flags or clear `pending_file` here.
+            info!("Replay startup override requested: {}", initial_replay);
+        }
+
+        (map, replay)
+    }
+
+    #[cfg(feature = "game_client")]
+    fn initialize_client_content(&mut self, initial_file: String) -> anyhow::Result<()> {
+        let game_text_timer = BootStageTimer::start("boot.game_text_store_load");
+        let text = self.game_client.ensure_game_text_store();
+        self.ui_manager.admit_game_text(text);
+        game_text_timer.finish();
+
+        // The host owns the window and GPU. Starting another event loop for
+        // the Client here would deadlock on macOS.
+        let game_client_early_timer =
+            BootStageTimer::start("boot.game_client_core_asset_input_init");
+        if let Err(e) = self.game_client.init_core_subsystems() {
+            warn!("GameClient core subsystems init failed: {}", e);
+        }
+        if let Err(e) = self.game_client.init_asset_systems() {
+            warn!("GameClient asset systems init failed: {}", e);
+        }
+        if let Err(e) = self.game_client.init_message_translators() {
+            warn!("GameClient message translators init failed: {}", e);
+        }
+        if let Err(e) = self.game_client.init_input_subsystems() {
+            warn!("GameClient input subsystems init failed: {}", e);
+        }
+        game_client_early_timer.finish();
+        {
+            let settings = game_engine::common::global_data::read();
+            self.game_client.configure_shell_map(
+                game_client::gui::campaign_launch_host_bridge::ShellMapSettings {
+                    initial_file,
+                    enabled: settings.writable.shell_map_on,
+                    map: settings.writable.shell_map_name.clone(),
+                },
+            );
+        }
+        let replay_menu_inputs = self.receiving_replay_menu_inputs();
+        let wnd_assets = Arc::clone(&self.application_assets);
+        self
+            .game_client
+            .window_manager_owner()
+            .with_manager(|manager| {
+                manager.bind_layout_source(move |path| {
+                    super::super::startup_definition_source::read_optional_text(&wnd_assets, path)
+                });
+            });
+        let game_client_display_timer =
+            BootStageTimer::start("boot.game_client_display_init");
+        // Retail movies are loose siblings of the mounted archives. The
+        // standalone client already handles explicit asset overrides.
+        let movie_root = if std::env::var_os("GENERALS_ASSETS_DIR").is_none()
+            && std::env::var_os("GENERALS_RETAIL_DIR").is_none()
+        {
+            self.application_assets.lock().ok().and_then(|mut assets| {
+                let files = assets.archive_file_system_mut();
+                files.get_archive_filename_for_file("Data/INI/Video.ini")
+                    .and_then(|owner| movie_install_root(&owner))
+                    .or_else(|| files.get_loaded_archives().iter().find_map(|p| movie_install_root(p)))
+            })
+        } else {
+            None
+        };
+        let video_catalog = game_client::video_player::VideoIniCatalogSources::read_from(|path| {
+            match super::super::startup_definition_source::read_optional_bytes(
+                self.application_assets.as_ref(),
+                path,
+            ) {
+                Ok(source) => source,
+                Err(error) => {
+                    warn!("Receiving video catalog read failed: {error}");
+                    None
+                }
+            }
+        });
+        if let Err(e) = self
+            .game_client
+            .init_display_subsystems_with_startup_content(
+                Some(replay_menu_inputs),
+                &video_catalog,
+                movie_root,
+            )
+        {
+            warn!("GameClient display subsystems init failed: {}", e);
+        }
+        game_client_display_timer.finish();
+
+        // C++ GameEngine::init updates MapCache after TheGameText exists
+        // and before shell-map startup checks. Display initialization has
+        // loaded this client's localized catalog at that point.
+        let map_cache_timer = BootStageTimer::start("boot.map_cache_update");
+        lock_or_recover(&self.ensure_receiving_map_cache()).update_cache();
+        map_cache_timer.finish();
+        self.game_client.set_drawable_texture_provider(Some(
+            crate::graphics::render_pipeline::drawable_pipeline_texture_provider(Arc::clone(
+                &self.application_assets,
+            )),
+        ));
+
+        // Create UIRenderer from GraphicsSystem instead of PlatformContext.
+        // C++ SAGE uses PlatformContext (OpenGL window) for UI rendering, but we skip
+        // PlatformContext creation to avoid macOS winit deadlock (second EventLoop).
+        // The GraphicsSystem holds the same wgpu device/queue we need.
+        {
+            use game_client::gui::ui_renderer::UIRenderer;
+
+            let ui_renderer_timer = BootStageTimer::start("boot.ui_renderer_create");
+            let device = self.graphics_system.device_arc();
+            let queue = self.graphics_system.queue_arc();
+            let format = self.graphics_system.color_format();
+
+            match UIRenderer::new(device, queue, format) {
+                Ok(renderer) => {
+                    self.game_client.set_ui_renderer(renderer);
+                    info!(
+                        "UIRenderer created from GraphicsSystem (format: {:?})",
+                        format
+                    );
+                }
+                Err(err) => {
+                    return Err(anyhow::anyhow!(
+                        "UIRenderer creation from GraphicsSystem failed: {err}"
+                    ));
+                }
+            }
+            ui_renderer_timer.finish();
+        }
+
+        let game_client_tail_timer =
+            BootStageTimer::start("boot.game_client_game_audio_init");
+        if let Err(e) = self.game_client.init_game_subsystems() {
+            warn!("GameClient game subsystems init failed: {}", e);
+        }
+        if let Err(e) = self.game_client.post_process_display_strings() {
+            warn!("GameClient post-process display strings failed: {}", e);
+        }
+        // init_display_subsystems loaded GameText; publish its completed
+        // immutable labels before any native event can open ReplayMenu.
+        self.admit_replay_menu_application_metadata();
+
+        if let Err(e) = self.game_client.init_audio_subsystems() {
+            warn!("GameClient audio subsystems init failed: {}", e);
+        }
+        game_client_tail_timer.finish();
+
+        // Native Recorder lives in the receiving GameLogic. Standalone
+        // Core owns its separate explicit bridge; do not install it here.
+
+        self
+            .game_client
+            .bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
+                &self.game_logic.world_services,
+            )));
+
+        // CampaignManager.cpp:226 resolves one file through the application's
+        // local and BIG archive mounts.
+        let campaign_definitions_timer =
+            BootStageTimer::start("boot.campaign_definitions_admission");
+        use game_engine::common::ini::ini_campaign::CampaignStore;
+        let campaign_definitions = super::super::startup_definition_source::read_optional_text(
+            self.application_assets.as_ref(),
+            "Data/INI/Campaign.ini",
+        )
+        .and_then(|source| {
+            source
+                .as_deref()
+                .map(CampaignStore::from_ini_text)
+                .transpose()
+                .map_err(|error| error.to_string())
+        });
+        match campaign_definitions {
+            Ok(Some(campaigns)) => self.game_client
+                .mark_initialized_with_campaign_definitions(&campaigns),
+            Ok(None) => self.game_client.mark_initialized(),
+            Err(error) => {
+                warn!("Receiving Campaign.ini admission failed: {error}");
+                self.game_client.mark_initialized();
+            }
+        }
+        campaign_definitions_timer.finish();
+        Ok(())
+    }
+
+    fn initialize_presentation_content(&mut self, startup_sources: &[(&str, String)]) -> anyhow::Result<()> {
+        // Application admission freezes actual parsed animation/image definitions
+        // for this Client and this session. Runtime promotion never selects globals.
+        let presentation_definitions_timer =
+            BootStageTimer::start("boot.presentation_definitions_load");
+        let promotion_images =
+            game_engine::common::ini::ini_mapped_image::get_mapped_image_collection()
+                .map(|collection| {
+                    game_engine::common::ini::ini_mapped_image::OwnedMappedImages::from_collection(
+                        &collection.read(),
+                    )
+                })
+                .unwrap_or_default();
+        let presentation_definitions = Self::load_presentation_definitions(
+            startup_sources,
+            &|name| promotion_images.find(name).is_some(),
+            &self.application_assets,
+        )
+        .map_err(anyhow::Error::msg)?;
+        presentation_definitions_timer.finish();
+        #[cfg(gpui_menu_native)]
+        self.control_bar.set_native_hud(
+            self.game_client.host_presents_startup()
+                && self.command_line.get_option_value("hud_backend").is_none_or(|mode| mode == "gpui"),
+        );
+        #[cfg(feature = "game_client")]
+        self
+            .control_bar
+            .set_receiving_cameo_images(&promotion_images);
+        #[cfg(feature = "game_client")]
+        self
+            .game_client
+            .admit_receiving_ui_images(&promotion_images);
+        #[cfg(feature = "game_client")]
+        self.game_client.admit_owned_world_animations(
+            presentation_definitions.animation_templates(),
+            &promotion_images,
+        );
+        self
+            .game_logic
+            .admit_presentation_definitions(presentation_definitions)
+            .map_err(anyhow::Error::msg)?;
+        Ok(())
+    }
+
+    async fn begin_shell_loading(&mut self) -> anyhow::Result<()> {
+        self
             .window
             .set_title("Command & Conquer Generals Zero Hour - Loading...");
         #[cfg(gpui_menu_native)]
-        if engine.game_client.host_presents_startup() {
+        if self.game_client.host_presents_startup() {
             // During construction the GPUI view has no engine yet. Preserve
             // logical sizing and progress without constructing a hidden WND.
-            let (width, height) = super::super::types::logical_window_extent_for_mode(&engine.window, false);
-            engine.game_client.window_manager_owner_ref().with_manager(|manager| {
+            let (width, height) = super::super::types::logical_window_extent_for_mode(&self.window, false);
+            self.game_client.window_manager_owner_ref().with_manager(|manager| {
                 manager.set_screen_size(width as i32, height as i32);
             });
             let play_intro = {
                 let global = game_engine::common::global_data::read();
                 global.writable.play_intro && global.writable.play_sizzle
             };
-            engine.game_client.begin_host_startup_notice(play_intro);
-            engine.loading_overlay_active = true;
+            self.game_client.begin_host_startup_notice(play_intro);
+            self.loading_overlay_active = true;
         }
-        engine
+        self
             .ensure_shell_loading_overlay()
             .map_err(anyhow::Error::msg)?;
         // The browser must return to the event loop while the legal screen
         // is visible. The load-screen pump already submitted its first frame.
         #[cfg(all(target_arch = "wasm32", feature = "game_client"))]
-        if engine.active_load_screen == Some(game_client::gui::load_screen::LoadScreenKind::ShellGame)
+        if self.active_load_screen == Some(game_client::gui::load_screen::LoadScreenKind::ShellGame)
         {
             gloo_timers::future::TimeoutFuture::new(
                 game_client::gui::load_screen::SHELL_GAME_LEGAL_HOLD_MILLIS,
             )
             .await;
         }
-        engine
+        self
             .update_shell_loading_progress(0.0, Some("Loading assets..."))
             .map_err(anyhow::Error::msg)?;
 
-        Ok(engine)
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod startup_overlay_tests {
+    use super::overlay_startup_rules;
+
+    #[test]
+    fn startup_overlay_preserves_order_and_the_first_failing_source() {
+        let sources = [("base", "1".to_owned()), ("mod", "7".to_owned())];
+        let fold = |n: u32, value: &str| value.parse::<u32>().map(|v| n * 10 + v);
+        assert_eq!(overlay_startup_rules(&sources, fold).unwrap(), 17);
+        let invalid = [("mod", "broken".to_owned()), ("next", "invalid".to_owned())];
+        assert!(overlay_startup_rules(&invalid, fold).unwrap_err().to_string().starts_with("mod:"));
     }
 }
