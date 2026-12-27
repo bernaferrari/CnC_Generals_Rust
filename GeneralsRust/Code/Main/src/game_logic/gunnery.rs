@@ -253,8 +253,9 @@ impl GameLogic {
             id, at: o.get_position(), radius: o.geometry_info().bounding_circle_radius(), tick: now,
             cause: last.map_or(Cause::Bullet, |k| k.cause), from: last.map_or(o.get_position(), |k| k.at),
         };
+        let fall_cause = fall.cause;
         self.falls.push(fall);
-        self.bury_crew(id);
+        self.bury_crew(id, fall_cause);
         self.drop_masonry(id);
     }
 

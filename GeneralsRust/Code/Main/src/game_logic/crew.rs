@@ -119,7 +119,7 @@ impl GameLogic {
     }
 
     /// The building is dead. Decide what became of everyone in it.
-    pub(super) fn bury_crew(&mut self, id: ObjectId) {
+    pub(super) fn bury_crew(&mut self, id: ObjectId, cause: super::hit_cause::Cause) {
         let Some(count) = self.objects.get(&id).and_then(staff) else { return };
         let home = self.crews.homes.remove(&id).unwrap_or(Home { inside: count, leaving: 0, next: 0, from: Vec2::X, lost: true });
         let Some(o) = self.objects.get(&id) else { return };
@@ -135,13 +135,17 @@ impl GameLogic {
             let (tick, away, out, fate) = if fate < 0.5 {
                 (now + 3 + (34. * r(74)) as u32, Vec2::from_angle(2.6 * (r(72) - 0.5)).rotate(-home.from), 0.95, Fate::Runs)
             } else if fate < 0.8 {
-                (now + 150 + (420. * r(74)) as u32, Vec2::from_angle(r(72) * std::f32::consts::TAU), 0.55 + 0.4 * r(75), Fate::Digs)
+                // Nobody climbs out of the middle of a heap: the edge is where a man
+                // can free himself, and while there still is a heap to free himself from.
+                (now + 75 + (150. * r(74)) as u32, Vec2::from_angle(r(72) * std::f32::consts::TAU), 0.88 + 0.12 * r(75), Fate::Digs)
             } else { continue };
             let flat = root.xz() + away * radius * out;
             finds.push(Find { tick, walls: Walls::of(o), at: Vec3::new(flat.x, root.y, flat.y), away, who: worker(o, i), side, fate });
         }
         // The fire finds the stores, starting where the building was hit.
-        let stores = if !army || !whole { 0 } else if o.is_kind_of(KindOf::CommandCenter) { 6 } else { ((radius / 15.) as u32).clamp(1, 4) };
+        // Bullets and rams light no fire: then it just comes down.
+        let lit = cause.throws() || cause == super::hit_cause::Cause::Fire;
+        let stores = if !army || !whole || !lit { 0 } else if o.is_kind_of(KindOf::CommandCenter) { 6 } else { ((radius / 15.) as u32).clamp(1, 4) };
         let mut when = now + 9;
         for i in 0..stores {
             let r = |lane| noise(id.0 ^ i.wrapping_mul(0x85EB_CA6B), lane);
