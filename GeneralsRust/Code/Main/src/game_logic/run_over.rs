@@ -100,17 +100,18 @@ impl Object {
 /// Other owners still pass through the full relationship and bumper tests.
 #[derive(Default)]
 struct FootTraffic {
+    frame: u32,
     patches: game_engine::common::fast_hash::FxHashMap<(i32, i32, u8), Vec<(Option<u32>, Vec<u32>)>>,
 }
 
 impl FootTraffic {
     fn cell(p: Vec2) -> (i32, i32) {
-        let p = (p / 64.).floor();
+        let p = (p / 32.).floor();
         (p.x as i32, p.y as i32)
     }
 
     fn survey(world: &GameLogic) -> Self {
-        let mut field = Self::default();
+        let mut field = Self { frame: world.frame, ..Self::default() };
         for (_, o) in world.objects.registered() {
             if !o.walks_about() { continue; }
             let (x, z) = Self::cell(o.get_position().xz());
@@ -134,7 +135,12 @@ impl FootTraffic {
                 let Some(patch) = self.patches.get(&(x, z, driver.pathfind_layer)) else { continue };
                 for (owner, members) in patch {
                     if owner.is_none() || *owner != driver.owner_player_id {
-                        ids.extend_from_slice(members);
+                        // Select before sorting, never sort an entire packed army per hull.
+                        let seed = driver.id.0.wrapping_mul(0x9e37_79b9)
+                            .wrapping_add(self.frame.wrapping_mul(32)) as usize;
+                        for part in super::partition_manager::crowd_slices(members, seed, 32) {
+                            ids.extend_from_slice(part);
+                        }
                     }
                 }
             }
@@ -157,12 +163,18 @@ impl GameLogic {
     /// A player sent this vehicle against a man on foot: it does not stop
     /// short of him to shoot. One or two of a group are enough for that.
     pub(crate) fn order_to_ram(&mut self, driver: ObjectId, man: ObjectId) {
-        self.fieldcraft.room.rams.remove(&driver);
+        let room = &mut self.fieldcraft.room;
+        if let Some(old) = room.rams.remove(&driver) {
+            room.ram_claims.remove(&(old, driver));
+        }
         let fits = self.objects.get(&driver).zip(self.objects.get(&man)).is_some_and(|(o, m)| {
             o.rams() && m.walks_about() && self.may_ram(o, m) && o.get_position().distance(m.get_position()) < 260.
         });
-        if fits && self.fieldcraft.room.rams.values().filter(|&&m| m == man).count() < 2 {
-            self.fieldcraft.room.rams.insert(driver, man);
+        let room = &mut self.fieldcraft.room;
+        if fits && room.ram_claims.range((man, ObjectId(0))..=(man, ObjectId(u32::MAX)))
+            .take(2).count() < 2 {
+            room.rams.insert(driver, man);
+            room.ram_claims.insert((man, driver));
         }
     }
 
@@ -178,6 +190,7 @@ impl GameLogic {
         if !self.fieldcraft.room.rams.is_empty() {
             let mut rams = std::mem::take(&mut self.fieldcraft.room.rams);
             rams.retain(|id, man| self.objects.get(id).is_some_and(|o| o.is_alive() && o.target == Some(*man)));
+            self.fieldcraft.room.ram_claims.retain(|(man, id)| rams.get(id) == Some(man));
             self.fieldcraft.room.rams = rams;
         }
         let mut pedestrians = None;

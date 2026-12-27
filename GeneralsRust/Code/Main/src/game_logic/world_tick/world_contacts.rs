@@ -313,7 +313,7 @@ impl WorldContacts {
         // Skip a whole field of friendly ranks when no foreign hull or
         // structure can touch the gun. A mixed cell always falls through.
         let mut cells = WalkerCells::default();
-        let mut patches = crate::game_logic::partition_manager::ContactPatches::default();
+        let mut patches = crate::game_logic::partition_manager::ContactPatches::new(world.frame);
         let mut nearby = Vec::new();
         let mut correction_cells = WalkerCells::default();
         for a in active {
@@ -373,7 +373,7 @@ impl WorldContacts {
             // A gun can span several cells. Share the hull contact budget
             // in crowded patches and keep the original ID order for ties.
             if world.objects.registered_len() >= 256 && x1.saturating_sub(x0) < 16
-                && z1.saturating_sub(z0) < 16 && world.traffic_class(a).is_some()
+                && z1.saturating_sub(z0) < 16
             {
                 nearby.clear();
                 for z in z0..=z1 {

@@ -56,30 +56,33 @@ impl ContactBatch {
     }
 }
 
-// A friendly pile has many interchangeable neighbours, but even a
-// single enemy, pickup or wall inside it must still reach exact dispatch.
-// Split a crowded COI cell by owner, layer, body class and small patch.
-// A patch admits every body at ordinary density. Once over capacity it
-// behaves like a ring of springs: each member sees neighbours on both
-// sides, including the seam. The ring is stable across frames. No RNG.
+// Partition each crowded cell once. Each body samples a small ring within
+// its patch. Cross-patch samples advance each frame, so even a stationary
+// mass of opponents cannot permanently hide the same actors. Small patches
+// (a lone enemy, pickup or wall) are always included in full.
 use super::{CellOccupant, FxHashMap};
 pub(in crate::game_logic) type TrafficClass = (u32, u8, bool);
 
 #[derive(Default)]
 pub(in crate::game_logic) struct ContactPatches {
     cells: FxHashMap<(i32, i32), Option<Vec<Patch>>>,
+    phase: usize,
 }
 
 impl ContactPatches {
+    pub(in crate::game_logic) fn new(frame: u32) -> Self {
+        Self { phase: (frame as usize).wrapping_mul(Patch::CAPACITY), ..Self::default() }
+    }
+
     pub(in crate::game_logic) fn visit(
         &mut self, key: (i32,i32), rows: &[CellOccupant], id: u32,
         classify: impl Fn(u32) -> Option<TrafficClass>,
         mut visit: impl FnMut(&[CellOccupant]),
     ) {
-        if rows.len() > 32 && let Some(source) = classify(id)
+        if rows.len() > 32
             && let Some(groups) = self.cells.entry(key).or_insert_with(|| Patch::split(rows, classify))
         {
-            for group in groups.iter() { group.visit(source, id, &mut visit); }
+            for group in groups.iter() { group.visit(id, self.phase, &mut visit); }
         } else {
             visit(rows);
         }
@@ -87,7 +90,6 @@ impl ContactPatches {
 }
 
 struct Patch {
-    class: Option<TrafficClass>,
     rows: Vec<CellOccupant>,
 }
 
@@ -103,19 +105,20 @@ impl Patch {
             } else {
                 None
             };
-            let key = class.map(|c| {
-                let side = if c.2 { 8. } else { 20. };
-                (c, (row.x / side).floor() as i32, (row.z / side).floor() as i32)
-            });
+            let side = if class.is_some_and(|c| c.2) { 8. } else { 20. };
+            let key = (class, (row.x / side).floor() as i32, (row.z / side).floor() as i32);
             let i = *slots.entry(key).or_insert_with(|| {
-                patches.push(Self { class, rows: Vec::new() });
+                // Huge footprints or out-of-map actors can all occupy an
+                // edge cell. Never let that turn into one patch per actor.
+                if patches.len() == 64 { return 63; }
+                patches.push(Self { rows: Vec::new() });
                 patches.len() - 1
             });
             patches[i].rows.push(row);
         }
         let mut crowded = false;
         for patch in &mut patches {
-            if patch.class.is_some() && patch.rows.len() > Self::CAPACITY {
+            if patch.rows.len() > Self::CAPACITY {
                 patch.rows.sort_unstable_by_key(|r| r.id);
                 crowded = true;
             }
@@ -123,11 +126,9 @@ impl Patch {
         crowded.then_some(patches)
     }
 
-    fn visit(&self, source: TrafficClass, id: u32, mut visit: impl FnMut(&[CellOccupant])) {
+    fn visit(&self, id: u32, phase: usize, mut visit: impl FnMut(&[CellOccupant])) {
         let rows = &self.rows;
-        // Walkers never obscure armor or vice versa. Foreign owners and
-        // gameplay triggers retain every pair regardless of density.
-        if rows.len() <= Self::CAPACITY || self.class.is_none_or(|c| c.0 != source.0 || c.1 != source.1) {
+        if rows.len() <= Self::CAPACITY {
             visit(rows);
             return;
         }
@@ -135,7 +136,7 @@ impl Patch {
         let own = rows.get(pos).is_some_and(|r| r.id == id);
         // An outside arrival samples across the patch instead of choosing
         // the first actor for every arrival from another formation.
-        let center = if own { pos } else { id.wrapping_mul(0x9e37_79b9) as usize % rows.len() };
+        let center = if own { pos } else { (id.wrapping_mul(0x9e37_79b9) as usize).wrapping_add(phase) % rows.len() };
         let start = (center + rows.len() - Self::CAPACITY / 2) % rows.len();
         let count = Self::CAPACITY + usize::from(own);
         let first = count.min(rows.len() - start);
@@ -397,4 +398,34 @@ fn compacting_a_moving_bucket_matches_individual_restamps_in_dirty_order() {
     assert_eq!(batched.captured_cell_id_rows(), single.captured_cell_id_rows());
     assert_eq!(batched.bounds_by_id, single.bounds_by_id);
     assert_eq!(batched.occupied_dense_cells, single.occupied_dense_cells);
+}
+
+#[test]
+fn opposing_armies_and_trigger_piles_have_bounded_rotating_contacts() {
+    let mut grid = super::PartitionManager::new();
+    for id in 1..=3000 {
+        grid.register_object_footprint(id, 60., 60., 3.);
+    }
+    let [x, z, ..] = grid.cell_box_for_xz(glam::Vec3::splat(60.), glam::Vec3::splat(60.));
+    let rows = grid.cell_slice(x, z).unwrap();
+    assert_eq!(rows.len(), 3000);
+    let mut sampled = super::FxHashSet::default();
+    for frame in 0..125 {
+        let mut index = ContactPatches::new(frame);
+        for id in 1..=if frame == 0 { 3000 } else { 1 } {
+            let mut counts = [0; 3];
+            index.visit((1, 1), rows, id,
+                |n| (n <= 2000).then_some(((n - 1) / 1000, 0, true)),
+                |slice| for row in slice {
+                    if row.id != id {
+                        counts[((row.id - 1) / 1000) as usize] += 1;
+                        if id == 1 && (1001..=2000).contains(&row.id) {
+                            sampled.insert(row.id);
+                        }
+                    }
+                });
+            assert_eq!(counts, [8; 3]);
+        }
+    }
+    assert_eq!(sampled.len(), 1000);
 }

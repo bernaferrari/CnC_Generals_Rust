@@ -13,6 +13,9 @@ use glam::{Vec2, Vec3Swizzles};
 
 /// How far ahead along his way a driver looks for a gap.
 const SIGHT: f32 = 200.;
+// Queue only a bounded number of live choke points per world. Other
+// passages retain normal local steering until a ticket expires.
+const MAX_QUEUES: usize = 48;
 const STEP: f32 = 8.;
 
 /// Those who will come through a gap: who, which way, and how far still.
@@ -133,7 +136,7 @@ impl GameLogic {
         // Those known already come first, and with them whose turn it is.
         let mut doors: Vec<(Gap, Coming)> = std::mem::take(&mut self.fieldcraft.room.gaps).into_iter()
             .filter(|g| now.wrapping_sub(g.seen) <= 15 && self.narrows(g.at, g.axis, g.width + 8.).is_some())
-            .map(|g| (g, Vec::new())).collect();
+            .take(MAX_QUEUES).map(|g| (g, Vec::new())).collect();
         let ground = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
         let bound = |b: &Body| {
             if b.man || !b.moving || b.layer != ground || b.owner.is_none() { return None; }
@@ -191,7 +194,11 @@ impl GameLogic {
             }
             let Some((gap, left, dir)) = found[i].clone() else { continue };
             let k = doors.iter().position(|d| d.0.at.distance(gap.at) < 30. && d.0.axis.dot(gap.axis).abs() > 0.7)
-                .unwrap_or_else(|| { doors.push((gap, Vec::new())); doors.len() - 1 });
+                .unwrap_or(doors.len());
+            if k == doors.len() {
+                if k == MAX_QUEUES { continue; }
+                doors.push((gap, Vec::new()));
+            }
             let side = if dir.dot(doors[k].0.axis) >= 0. { 1. } else { -1. };
             doors[k].1.push((me.id, side, left));
         }

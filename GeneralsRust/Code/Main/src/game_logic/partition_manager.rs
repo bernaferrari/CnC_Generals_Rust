@@ -6,6 +6,17 @@ mod radius_query;
 
 use game_engine::common::fast_hash::{FxHashMap, FxHashSet};
 use std::collections::{HashMap, HashSet};
+// Read a circular sample as at most two contiguous runs, so bulk
+// queries can keep SIMD loops and avoid allocating a temporary vector.
+// Small bins always retain registration order regardless of phase.
+#[inline]
+pub(super) fn crowd_slices<T>(rows: &[T], seed: usize, budget: usize) -> [&[T]; 2] {
+    if rows.len() <= budget { return [rows, &[]]; }
+    let start = seed % rows.len();
+    let first = budget.min(rows.len() - start);
+    [&rows[start..start + first], &rows[..budget - first]]
+}
+
 mod partition_contacts;
 mod partition_containment;
 mod partition_continuation;
@@ -839,6 +850,34 @@ impl PartitionManager {
         out.sort_unstable();
         out.dedup();
         out
+    }
+
+    /// Repeated short-range combat queries. Use direct cell lookups even
+    /// at the map border, where an exact radius iterator may scan the world.
+    /// Limit pending *work entries* before testing bounds, so a long queue
+    /// of distant movers does not cost one full traversal per hit.
+    pub(super) fn combat_neighbors(
+        &self, center: glam::Vec3, radius: f32, seed: usize, out: &mut Vec<u32>,
+    ) {
+        let (cx, cz) = self.receiving_cell_coords(center.x, center.z);
+        let [x0,z0,x1,z1] = self.cell_box_for_xz(center - radius, center + radius);
+        for z in z0.max(cz.saturating_sub(8))..=z1.min(cz.saturating_add(8)) {
+            for x in x0.max(cx.saturating_sub(8))..=x1.min(cx.saturating_add(8)) {
+                let Some(rows) = self.cell_slice(x, z) else { continue };
+                for part in crowd_slices(rows, seed, 24) {
+                    out.extend(part.iter().map(|row| row.id));
+                }
+            }
+        }
+        for part in crowd_slices(&self.dirty, seed, 64) {
+            for work in part {
+                if let PartitionWork::Object(row) = work
+                    && row.update_cells && self.pending_cell_updates.may_reach(row.object_id, center, radius)
+                {
+                    out.push(row.object_id);
+                }
+            }
+        }
     }
 
     /// Include incoming movers before the next partition update. A stale

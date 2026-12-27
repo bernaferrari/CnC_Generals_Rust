@@ -248,7 +248,7 @@ impl Crowd {
     pub(super) fn near(&self, at: Vec2, reach: f32) -> impl Iterator<Item = &Body> {
         let (lo, hi) = (cell(at - reach), cell(at + reach));
         (lo.1..=hi.1).flat_map(move |y| (lo.0..=hi.0).map(move |x| (x, y)))
-            .filter_map(|key| self.cells.get(&key)).flatten()
+            .filter_map(|key| self.cells.get(&key)).flat_map(|bin| bin.iter().take(64))
             .map(|&i| &self.bodies[i as usize])
     }
 
@@ -422,15 +422,18 @@ impl Sight<'_> {
     fn course(&self, crowd: &Crowd, o: &Object, want: Vec3, left: f32) -> Option<Plan> {
         let me = *crowd.bodies.get(*crowd.places.get(&o.id)? as usize)?;
         let mut want = want.xz().try_normalize()?;
-        // Packed infantry attack-moves have no individual reserved posts.
-        // Reuse the short-range field while ranks are dense. Keep the long
-        // look-ahead for mixed traffic and for the final approach.
-        if me.man && left > 28. && o.ai_state() == AIState::AttackMoving
-            && crowd.cells.get(&cell(me.at)).is_some_and(|ids| ids.len() >= 8)
-            && ((!crowd.foot.is_empty() && !crowd.mixed.contains(&cell(me.at)))
-                || crowd.rank_near(&me, 24.).all(|b| b.man || b.at.distance_squared(me.at) > 24. * 24.))
-            && let Some(v) = crowd.rank_course(o, Vec3::new(want.x, 0., want.y))
+        // In a mass infantry battle the pressure field already accounts
+        // for crossing and opposing streams. A separate fifteen-heading
+        // search per soldier is only useful near hulls, gaps and goals.
+        if me.man && left > 16. && !crowd.foot.is_empty()
+            && !crowd.mixed.contains(&cell(me.at))
+            && !crowd.bays.contains_key(&me.id) && !crowd.leads.contains_key(&me.id)
+            && !crowd.queue.contains_key(&me.id)
+            && (crowd.bodies.len() >= 512 || (left > 28. && o.ai_state() == AIState::AttackMoving
+                && crowd.cells.get(&cell(me.at)).is_some_and(|ids| ids.len() >= 8)))
+            && let Some(v) = crowd.foot_course(&me, want)
         {
+            let v = Vec3::new(v.x, 0., v.y);
             return Some(Plan { course: Some(Course {
                 heading: v.normalize_or_zero(),
                 speed_limit: o.effective_max_speed() * v.length(),

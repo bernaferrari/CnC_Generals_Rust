@@ -380,9 +380,8 @@ impl GameLogic {
         self.update_owned_partition_with_effects_inner(effects)
     }
 
-    // Only ordinary ground traffic may share friendly contact work.
-    // Crates, boarding, reclamation, trains and weapon triggers must see
-    // the original pair even when surrounded by hundreds of soldiers.
+    // Keep rare gameplay interactions in a separate patch so a mass
+    // of ordinary units cannot crowd them out of the contact budget.
     pub(super) fn traffic_class(&self, o: &Object) -> Option<crate::game_logic::partition_manager::TrafficClass> {
         use super::contact_policy::GroundRole;
         let owner = o.owner_player_id?;
@@ -420,7 +419,7 @@ impl GameLogic {
         // groups and classic rules retain interleaved maintenance.
         let large = self.motion_rules.enhanced() && self.objects.registered_len() >= 256;
         let batch = large && self.partition_manager.many_dirty();
-        let mut patches = crate::game_logic::partition_manager::ContactPatches::default();
+        let mut patches = crate::game_logic::partition_manager::ContactPatches::new(self.frame);
         if batch {
             let objects = &self.objects;
             self.partition_manager.refresh_moving_cells(|id| {
