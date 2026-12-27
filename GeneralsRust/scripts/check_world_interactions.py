@@ -49,6 +49,9 @@ def main():
             for archive in archives:
                 if not os.getenv(variable) or not (Path(os.environ[variable]) / "Data" / archive).is_file():
                     parser.error(f"Set {variable} to the directory containing Data/{archive}")
+    subprocess.run(
+        [sys.executable, ROOT / "Code/Main/scripts/check_motion_writes.py"], check=True
+    )
     run("generals-sim", "", [
         "body::tests::", "pathfinding::", "environment::blast::", "environment::atmosphere::",
         "fire_spread::residual_heat_", "airflow::tests::", "surface_motion::tests::",
@@ -57,7 +60,13 @@ def main():
     run("generals_main", "gpui-menu,network", [
         "partition_manager::", "render_limit::tests::", "fire_and_flammability::", "world_combat::fire_spread::tests::",
         "projectile_callback_owner_tests::", "contact_geometry::", "motion_sweep::", "world_contacts::", "world_tick::movement::tests::",
-        "world_tick::crowd::", "world_tick::doorways::tests::", "world_objects::hotkey_squads::",
+        "velocity_limits_and_stop_use_the_rigid_solver_between_pose_updates",
+        "motion_overflow_rejects_before_replacing_the_receiving_world",
+        "save_uses_live_rigid_motion_and_rejects_conflicting_copies",
+        "world_motion_and_exact_march_tick_survive_repeated_saves",
+        "moving_above_the_authored_threshold_reveals",
+        "wall_rebound_uses_a_world_speed_floor_before_stiffness",
+        "vision_floor_tests::", "world_tick::crowd::", "world_tick::doorways::tests::", "world_objects::hotkey_squads::",
         "snapshot::pending_commands::", "paused_pending_commands_survive_quicksave_once_and_in_fifo_order",
         "modern_orders::continuation::", "opponent_behavior_tests::", "visible_inventory_keeps_every_seat",
         "blueprint_save_reunites_queued_factory_and_jobs_and_rejects_overwrites",
