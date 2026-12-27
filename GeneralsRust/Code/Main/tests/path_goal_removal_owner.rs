@@ -151,7 +151,12 @@ fn overlapping_aircraft_goals_belong_to_the_last_registered_actor() {
 fn ground_position_and_aircraft_claims_clip_and_clear_at_every_map_edge() {
     let mut grid = PathfindingGrid::new(200.0, 120.0, 10.0);
     let (w, h) = (grid.width(), grid.height());
-    let footprint = PathPositionFootprint { unit_id: 11, radius: 20., layer: 1, on_ground: true };
+    let footprint = PathPositionFootprint {
+        unit_id: 11,
+        radius: 20.,
+        layer: 1,
+        on_ground: true,
+    };
     for ((x, y), (ex, ey)) in [
         ((-1, 5), (0, 5)),
         ((5, -1), (5, 0)),
@@ -173,7 +178,11 @@ fn ground_position_and_aircraft_claims_clip_and_clear_at_every_map_edge() {
         grid.clear_path_goal_square(22, 20., aircraft, 1);
         assert_eq!(grid.ground_position_unit(edge), 0);
         assert_eq!(grid.goal_aircraft(edge), 0);
-        assert_eq!(grid.ground_goal_unit(edge), 33, "ground and aircraft owners differ");
+        assert_eq!(
+            grid.ground_goal_unit(edge),
+            33,
+            "ground and aircraft owners differ"
+        );
         grid.clear_ground_goal_square(33, 20., ground);
         assert_eq!(grid.ground_goal_unit(edge), 0);
     }
@@ -187,11 +196,25 @@ fn unset_corner_neither_claims_nor_clears_real_cells() {
     let previous = Vec3::new(80., 0., 80.);
     let old = grid.update_ground_goal_cell(11, 20., false, (-1, -1), previous);
     grid.update_aircraft_goal_cell(22, 20., (-1, -1), 1, previous, true);
-    let footprint = PathPositionFootprint { unit_id: 33, radius: 20., layer: 1, on_ground: true };
+    let footprint = PathPositionFootprint {
+        unit_id: 33,
+        radius: 20.,
+        layer: 1,
+        on_ground: true,
+    };
     grid.update_path_position_cell(&footprint, (-1, -1), previous);
-    assert_eq!(grid.update_ground_goal_cell(11, 20., false, old, unset), (-1, -1));
-    assert_eq!(grid.update_aircraft_goal_cell(22, 20., old, 1, unset, true), (-1, -1));
-    assert_eq!(grid.update_path_position_cell(&footprint, old, unset), (-1, -1));
+    assert_eq!(
+        grid.update_ground_goal_cell(11, 20., false, old, unset),
+        (-1, -1)
+    );
+    assert_eq!(
+        grid.update_aircraft_goal_cell(22, 20., old, 1, unset, true),
+        (-1, -1)
+    );
+    assert_eq!(
+        grid.update_path_position_cell(&footprint, old, unset),
+        (-1, -1)
+    );
     for cell in [corner, GridPos::new(8, 8)] {
         assert_eq!(grid.ground_goal_unit(cell), 0);
         assert_eq!(grid.goal_aircraft(cell), 0);

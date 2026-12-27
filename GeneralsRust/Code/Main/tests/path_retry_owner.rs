@@ -671,17 +671,29 @@ fn off_grid_ground_goal_releases_the_edge_before_and_after_save() {
     let builder = SnapshotBuilder::new();
     let active = builder.create_world_snapshot(&owner).unwrap();
     let mut restored = world(&map);
-    restored.templates.get_mut("RetryWalker").unwrap().geometry_info.major_radius = 20.0;
-    builder.restore_from_snapshot(&active, &mut restored).unwrap();
+    restored
+        .templates
+        .get_mut("RetryWalker")
+        .unwrap()
+        .geometry_info
+        .major_radius = 20.0;
+    builder
+        .restore_from_snapshot(&active, &mut restored)
+        .unwrap();
     for session in [&mut owner, &mut restored] {
         assert_eq!(session.host_object(id).unwrap().pathfind_goal_cell, (-1, 5));
         assert_eq!(session.pathfinding_ground_goal(edge), Some(id));
         assert!(session.unit_command_tighten_to(id, Vec3::new(190.0, 0.0, 190.0)));
-        assert_eq!(session.host_object(id).unwrap().pathfind_goal_cell, (-1, -1));
+        assert_eq!(
+            session.host_object(id).unwrap().pathfind_goal_cell,
+            (-1, -1)
+        );
         assert_eq!(session.pathfinding_ground_goal(edge), None);
     }
     let cleared = builder.create_world_snapshot(&owner).unwrap();
-    builder.restore_from_snapshot(&cleared, &mut restored).unwrap();
+    builder
+        .restore_from_snapshot(&cleared, &mut restored)
+        .unwrap();
     assert_eq!(restored.pathfinding_ground_goal(edge), None);
     assert_eq!(peer.pathfinding_ground_goal(edge), Some(id));
     peer.reset();
