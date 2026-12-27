@@ -50,6 +50,10 @@ struct PublishedRows {
     index: std::sync::OnceLock<std::sync::Arc<IdIndex>>,
     #[serde(skip)]
     representatives: std::sync::OnceLock<std::sync::Arc<[usize]>>,
+    /// Valid only for these exact rows. Ownership can change without
+    /// changing any of the IDs or templates checked by inherit_index.
+    #[serde(skip)]
+    ownerless: std::sync::OnceLock<bool>,
 }
 
 impl Clone for PublishedRows {
@@ -70,6 +74,12 @@ impl PartialEq for FrameObjects {
 }
 
 impl FrameObjects {
+    pub(super) fn all_ownerless(&self) -> bool {
+        *self.0.ownerless.get_or_init(|| {
+            self.iter().all(|object| object.owner_player_id.is_none())
+        })
+    }
+
     pub(super) fn into_unique_rows(self) -> Option<Vec<RenderableObject>> {
         std::sync::Arc::into_inner(self.0).map(|published| published.rows)
     }
@@ -143,6 +153,7 @@ impl std::ops::DerefMut for FrameObjects {
         let published = std::sync::Arc::make_mut(&mut self.0);
         published.index.take();
         published.representatives.take();
+        published.ownerless.take();
         &mut published.rows
     }
 }

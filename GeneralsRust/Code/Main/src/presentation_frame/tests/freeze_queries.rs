@@ -2296,6 +2296,35 @@ fn incremental_publish_matches_fresh_and_reuses_idle_rows() {
 }
 
 #[test]
+fn frame_ownership_fallback_tracks_row_edits_even_with_identical_ids() {
+    use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
+
+    let mut world = GameLogic::new();
+    world.add_player(Player::new(0, Team::USA, "Local", true));
+    let mut unit = ThingTemplate::new("Scout");
+    unit.set_health(100.).add_kind_of(KindOf::Selectable);
+    world.templates.insert(unit.name.clone(), unit);
+    let [first, last] = [0., 50.].map(|x| {
+        world.create_object("Scout", Team::USA, glam::Vec3::X * x).unwrap()
+    });
+    let mut legacy = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    for row in &mut legacy.objects {
+        row.owner_player_id = None;
+    }
+    assert!(legacy.is_owned_by_local(legacy.objects.by_id(first).unwrap()));
+
+    let mut mixed = legacy.clone();
+    mixed.objects.iter_mut().find(|o| o.id == last).unwrap().owner_player_id = Some(1);
+    mixed.objects.inherit_index(&legacy.objects);
+    assert!(!mixed.is_owned_by_local(mixed.objects.by_id(first).unwrap()));
+    assert!(legacy.is_owned_by_local(legacy.objects.by_id(first).unwrap()));
+
+    // Mutating an unshared frame must also invalidate its previous answer.
+    mixed.objects.iter_mut().find(|o| o.id == last).unwrap().owner_player_id = None;
+    assert!(mixed.is_owned_by_local(mixed.objects.by_id(first).unwrap()));
+}
+
+#[test]
 fn group_shortcuts_follow_player_ownership_even_in_a_mirror_match() {
     use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
     use glam::Vec3;

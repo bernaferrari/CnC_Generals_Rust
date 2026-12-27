@@ -406,34 +406,6 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Host destroy-object (debug Shift+Delete path).
-    #[inline]
-    pub(in crate::cnc_game_engine) fn host_destroy_object(&mut self, id: crate::game_logic::ObjectId) {
-        // Host destroy residual via object-lifecycle authority.
-        // Skip authority destroy when presentation residual already marks destroyed.
-        let already_destroyed = self.last_presentation_frame.as_ref().is_some_and(|pres| {
-            pres.objects
-                .iter()
-                .any(|o| o.id == id && (o.destroyed || o.health_current <= 0.0))
-        });
-        if !already_destroyed {
-            let _ = self.with_native_camera_input_effects(|world, effects, _| {
-                world.apply_object_lifecycle_op_with_effects(
-                    crate::game_logic::ObjectLifecycleOp::Destroy { id },
-                    effects,
-                )
-            });
-            if self.last_presentation_frame.is_none() {
-                self.host_refresh_local_train_producer();
-            }
-        }
-        // Drop destroyed id from selection residuals if present.
-        if let Some(sel) = self.host_match_selected_ids.as_mut() {
-            sel.retain(|x| *x != id);
-        }
-        self.selected_objects.retain(|x| *x != id);
-    }
-
     /// Host clear unit path (waypoint clear path).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_clear_unit_movement_path(

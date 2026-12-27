@@ -175,9 +175,7 @@ impl PresentationFrame {
     /// same-faction opponent become selectable.
     #[inline]
     pub fn uses_legacy_team_ownership_fallback(&self) -> bool {
-        self.objects
-            .iter()
-            .all(|object| object.owner_player_id.is_none())
+        self.objects.all_ownerless()
     }
 
     /// Whether this frozen object is controlled by the local player. Faction

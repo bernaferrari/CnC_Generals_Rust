@@ -96,6 +96,22 @@ pub(super) struct Fighter {
     pub(super) idle: bool, pub(super) fighting: bool, pub(super) free: bool, pub(super) flies: bool, armed: bool,
 }
 
+/// Muster orders the army by ID. Filtering out detachments preserves that order.
+pub(super) fn fighter(army: &[Fighter], id: ObjectId) -> Option<&Fighter> {
+    army.binary_search_by_key(&id, |f| f.id).ok().map(|i| &army[i])
+}
+
+impl Fighter {
+    /// Scouting and capturing a drop both need a unit that can leave on foot or by road.
+    pub(super) fn can_depart(&self, world: &GameLogic) -> bool {
+        self.free && !self.flies && world.host_object(self.id).is_some_and(|o| {
+            (o.is_kind_of(KindOf::Infantry) || o.is_kind_of(KindOf::Vehicle))
+                && !o.forbid_player_commands && o.can_move()
+                && !o.is_parachuting() && !o.is_rappelling() && !o.is_significantly_above_terrain()
+        })
+    }
+}
+
 /// What he is worth in a fight: his price, by how much of him is left.
 fn power(o: &Object) -> f32 {
     if !(o.can_attack() || o.weapon.is_some()) || !o.is_alive() { return 0.; }
@@ -174,9 +190,17 @@ impl General {
 
     /// Fresh enemies around a point, and where the strongest of them is.
     pub(super) fn in_sight(&self, at: Vec3, reach: f32, now: u32) -> (f32, Option<Vec3>) {
-        let mut near: Vec<_> = self.sightings.values().filter(|s| s.seen == now && s.power > 0. && flat(s.at, at) < reach).collect();
-        near.sort_by(|a, b| b.power.total_cmp(&a.power));
-        (near.iter().map(|s| s.power).sum(), near.first().map(|s| s.at))
+        let mut total = 0_f64;
+        let mut strongest: Option<&Sighting> = None;
+        for sighting in self.sightings.values() {
+            if sighting.seen != now || sighting.power <= 0. || flat(sighting.at, at) >= reach { continue; }
+            total += f64::from(sighting.power);
+            // Sightings are in ID order, so the first wins ties.
+            if strongest.is_none_or(|best| sighting.power > best.power) {
+                strongest = Some(sighting);
+            }
+        }
+        (total as f32, strongest.map(|s| s.at))
     }
 }
 
@@ -203,14 +227,14 @@ impl AIPlayer {
         self.general.feared = (self.general.feared * 0.996).max(seen);
         let ours: f32 = army.iter().map(|f| f.power).sum();
         self.general.outgunned = world.motion_rules.enhanced() && self.general.feared > 1.2 * ours + 1_000.;
-        self.general.force.retain(|id| army.iter().any(|f| f.id == *id));
-        self.general.halted.retain(|id| army.iter().any(|f| f.id == *id));
-        self.general.posted.retain(|id| army.iter().any(|f| f.id == *id && f.free));
+        self.general.force.retain(|id| fighter(&army, *id).is_some());
+        self.general.halted.retain(|id| fighter(&army, *id).is_some());
+        self.general.posted.retain(|id| fighter(&army, *id).is_some_and(|f| f.free));
         let enemy_lives = self.enemy_player_id
             .is_some_and(|enemy| world.get_player(enemy).is_some_and(|player| player.is_alive));
         if !enemy_lives { return; }
-        if skill.scouts { self.send_scout(world, &army); }
         self.contest_drop(world, &mut army, &skill);
+        if skill.scouts { self.send_scout(world, &army); }
         self.defend(world, &army, &homes);
         self.advance(world, &army, &skill);
         self.comb_the_map(world, &army);
@@ -461,7 +485,7 @@ impl AIPlayer {
     fn send_scout(&mut self, world: &mut GameLogic, army: &[Fighter]) {
         let now = world.frame;
         if let Some((id, to)) = self.general.scout {
-            match army.iter().find(|f| f.id == id) {
+            match fighter(army, id) {
                 None => {
                     self.general.scout = None;
                     self.general.next_scout = now + 75 * 30;
@@ -484,7 +508,7 @@ impl AIPlayer {
         }
         let known = self.general.sightings.values().any(|s| s.stands && now < s.seen + 120 * 30);
         if known || now < self.general.next_scout.max(40 * 30) { return; }
-        let pick = army.iter().filter(|f| f.free && f.idle && !f.flies && !self.general.force.contains(&f.id))
+        let pick = army.iter().filter(|f| f.idle && !self.general.force.contains(&f.id) && f.can_depart(world))
             .max_by(|a, b| (a.speed / a.cost.max(100) as f32).total_cmp(&(b.speed / b.cost.max(100) as f32)).then(b.id.cmp(&a.id)));
         let Some(scout) = pick else { return };
         let to = self.scouting_spot(world);
