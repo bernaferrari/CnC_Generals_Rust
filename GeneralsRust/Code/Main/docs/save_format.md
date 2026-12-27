@@ -1,18 +1,17 @@
 # GeneralsRust save format
 
-GeneralsRust writes one typed save layout for the initial release. The
-archive and world record both use version **0**. The loader rejects any
-other version before decoding that record's body. There is no converter
-for development saves or retail C++ saves.
+The named-field archive starts at **version 1**. The loader checks the
+file signature and version before decompressing the body. This signature
+is distinct from earlier development archives, including the positional
+version 1. There is no converter for development or retail C++ saves.
 
 ## File layout
 
-The generals-save crate owns the envelope. An eight-byte GZHRSAV magic
-value is followed by the little-endian uncompressed size, a bounded
-metadata frame for save listings, and the zstd-compressed archive. Main
-owns the archive body and reads it with bincode's fixed-integer,
-little-endian configuration. The compressed frame must decode to exactly
-the declared size, and the archive decoder must consume the entire body.
+The `generals_save` crate writes the eight bytes `GZHRMPK\0`, a little-endian
+32-bit version and a little-endian 64-bit uncompressed length. An optional
+bounded zstd skippable frame holds listing metadata. The following zstd
+frame contains named MessagePack records. The compressed frame must decode
+to exactly the declared size and the decoder must consume the entire body.
 
 The writer caps the uncompressed payload at 512 MiB. The reader checks
 this limit from the header before reading or decompressing the body.
@@ -32,6 +31,10 @@ The world stores objects by ObjectId, including disable masks and their
 deadlines, script flags, aircraft countermeasures, and active crate
 pickups. Each object record also stores its owner, target, and supply inventory.
 Health, experience, and the current route and cursor travel with the object.
+Active group orders keep their assigned destinations and whether the
+unit is moving in massed ranks. The path queue persists in order. Terrain
+clearance, search queues and steering snapshots are rebuilt from the world
+when the simulation resumes.
 Each object also carries its stealth capability, grant, cloak and detection
 deadlines, and opacity pulse. The Black Market check starts from its
 constructor value after load, as it does in C++.

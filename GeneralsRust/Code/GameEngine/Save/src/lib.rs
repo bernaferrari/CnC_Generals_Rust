@@ -3,10 +3,10 @@
 //! Every GeneralsRust save/progress archive is one framed zstd archive:
 //!
 //! ```text
-//! [8B magic "GZHRSAV\0"][u32 LE format_version][u64 LE plain_len][optional zstd skippable metadata frame][zstd frame]
+//! [8B magic "GZHRMPK\0"][u32 LE format_version][u64 LE plain_len][optional zstd skippable metadata frame][zstd frame]
 //! ```
 //!
-//! The zstd frame expands to a `bincode` 2 (`config::standard()`) serde payload.
+//! The zstd frame expands to a named MessagePack payload.
 //!
 //! # Versioning policy
 //!
@@ -17,7 +17,6 @@
 //! # Determinism
 //!
 //! [`encode`] is byte-for-byte deterministic **iff** the serialized value is:
-//! `bincode::config::standard()` has a fixed layout for a given value, and
 //! `zstd::bulk` at [`ZSTD_LEVEL`] is deterministic for identical input. Callers
 //! should serialize maps in deterministic order (`BTreeMap` / sorted `Vec`).
 
@@ -118,29 +117,14 @@ pub mod nested_option {
     }
 }
 
-/// Decode a payload written by any supported format version.
-fn decode_payload<T: DeserializeOwned>(version: u32, plain: &[u8]) -> SaveResult<T> {
-    if version < NAMED_FIELDS_VERSION {
-        codec::decode_exact(plain)
-    } else {
-        named::decode_exact(plain)
-    }
-}
-
 /// File-family magic. First 8 bytes of every archive; identifies the framing.
-pub const SAVE_MAGIC: &[u8; 8] = b"GZHRSAV\0";
+pub const SAVE_MAGIC: &[u8; 8] = b"GZHRMPK\0";
 
-/// Single archive format & schema version written in the outer frame header.
-pub const FORMAT_VERSION: u32 = 9;
+/// The named-field archive family starts at one. The distinct magic
+/// prevents a positional prototype with version 1 from being misread.
+pub const FORMAT_VERSION: u32 = 1;
+pub const MIN_SUPPORTED_FORMAT_VERSION: u32 = FORMAT_VERSION;
 
-/// First version whose payload stores fields by name. Older payloads are
-/// positional and load only while their struct layouts are unchanged.
-const NAMED_FIELDS_VERSION: u32 = 9;
-
-/// Oldest archive format version accepted by [`decode`] and [`decode_reader`].
-pub const MIN_SUPPORTED_FORMAT_VERSION: u32 = 8;
-
-/// Parsed outer header of a `GZHRSAV\0` archive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ArchiveHeader {
     pub format_version: u32,
@@ -173,7 +157,7 @@ pub enum SaveError {
     Corrupted(String),
     /// zstd failed to compress or decompress the payload.
     Compression(String),
-    /// bincode failed to serialize or deserialize the payload schema.
+    /// The payload codec failed to serialize or deserialize the payload schema.
     Serialization(String),
     /// Reading the archive failed for a reason other than truncation.
     Io(io::Error),
@@ -257,7 +241,7 @@ pub fn read_metadata<M: DeserializeOwned>(mut reader: impl Read) -> SaveResult<M
     reader
         .read_exact(&mut header)
         .map_err(|_| SaveError::InvalidFormat)?;
-    let version = inspect_header(&header)?.format_version;
+    inspect_header(&header)?;
     let mut field = [0; 4];
     read(&mut reader, &mut field)?;
     if field != METADATA_FRAME_MAGIC {
@@ -278,19 +262,15 @@ pub fn read_metadata<M: DeserializeOwned>(mut reader: impl Read) -> SaveResult<M
             "missing compressed save payload".into(),
         ));
     }
-    if version < NAMED_FIELDS_VERSION {
-        codec::decode_exact_with_limit::<MAX_METADATA_BYTES, M>(&bytes)
-    } else {
-        named::decode_exact(&bytes)
-    }
+    named::decode_exact(&bytes)
 }
 
 /// Decompress and deserialize one archive payload from bytes.
 pub fn decode<T: DeserializeOwned>(data: &[u8]) -> SaveResult<T> {
-    decode_payload(inspect_header(data)?.format_version, &decompress_payload(data)?)
+    named::decode_exact(&decompress_payload(data)?)
 }
 
-/// Validate and return the outer header of a `GZHRSAV\0` archive without
+/// Validate and return the outer header of a `GZHRMPK\0` archive without
 /// decompressing the payload.
 pub fn inspect_header(data: &[u8]) -> SaveResult<ArchiveHeader> {
     let rest = data.strip_prefix(SAVE_MAGIC).ok_or(SaveError::InvalidFormat)?;
@@ -319,8 +299,7 @@ pub fn inspect_header(data: &[u8]) -> SaveResult<ArchiveHeader> {
 
 /// Read, decompress, and deserialize one archive payload from a reader.
 pub fn decode_reader<T: DeserializeOwned>(reader: impl Read) -> SaveResult<T> {
-    let (version, plain) = read_payload(reader)?;
-    decode_payload(version, &plain)
+    named::decode_exact(&read_payload(reader)?)
 }
 
 /// Authenticate the frame and return the decompressed payload bytes.
@@ -331,7 +310,7 @@ pub fn decompress_payload(data: &[u8]) -> SaveResult<Vec<u8>> {
 
 /// Read and decompress an archive. Checks the header before buffering input
 /// and bounds the compressed bytes by what the encoder can write for that size.
-fn read_payload(mut reader: impl Read) -> SaveResult<(u32, Vec<u8>)> {
+fn read_payload(mut reader: impl Read) -> SaveResult<Vec<u8>> {
     let mut header = [0; HEADER_BYTES];
     reader.read_exact(&mut header).map_err(|error| {
         if error.kind() == io::ErrorKind::UnexpectedEof {
@@ -340,14 +319,14 @@ fn read_payload(mut reader: impl Read) -> SaveResult<(u32, Vec<u8>)> {
             SaveError::Io(error)
         }
     })?;
-    let ArchiveHeader { format_version, plain_len } = inspect_header(&header)?;
+    let plain_len = inspect_header(&header)?.plain_len;
     let limit = compressed_size_limit(plain_len);
     let mut compressed = Vec::new();
     reader
         .take(limit as u64 + 1)
         .read_to_end(&mut compressed)
         .map_err(SaveError::Io)?;
-    Ok((format_version, decompress_frame(&compressed, plain_len)?))
+    decompress_frame(&compressed, plain_len)
 }
 
 fn compressed_size_limit(plain_len: usize) -> usize {
@@ -436,7 +415,7 @@ mod tests {
 
     #[test]
     fn rejects_unsupported_format_version_before_decompressing() {
-        for bad_version in [0_u32, MIN_SUPPORTED_FORMAT_VERSION - 1, FORMAT_VERSION + 1, u32::MAX] {
+        for bad_version in [0_u32, 8, 9, FORMAT_VERSION + 1, u32::MAX] {
             let framed = frame_compressed_with_version(bad_version, 4, b"junk");
             assert!(matches!(
                 decode::<Fixture>(&framed),
@@ -487,9 +466,9 @@ mod tests {
     fn rejects_wrong_magic_and_truncation() {
         for data in [
             &b""[..],
-            &b"GZHRSAV"[..],
-            &b"GZHRSAV\0\0"[..],
-            &b"GZHRSAV\0\x01\x00\x00\x00\x00\x00"[..],
+            &b"GZHRMPK"[..],
+            &b"GZHRMPK\0\0"[..],
+            &b"GZHRMPK\0\x01\x00\x00\x00\x00\x00"[..],
             &b"NOTASAVE____________"[..],
         ] {
             assert!(matches!(
@@ -567,15 +546,12 @@ mod tests {
     }
 
     #[test]
-    fn positional_archives_from_version_8_still_load() {
-        let plain = codec::encode(&fixture()).unwrap();
-        let old = frame_compressed_with_version(
-            8,
-            plain.len(),
-            &zstd::bulk::compress(&plain, ZSTD_LEVEL).unwrap(),
-        );
-        assert_eq!(decode::<Fixture>(&old).unwrap(), fixture());
-        assert_eq!(decode_reader::<Fixture>(old.as_slice()).unwrap(), fixture());
+    fn prototype_archives_cannot_alias_the_new_version_one() {
+        let mut old = encode(&fixture()).unwrap();
+        assert_eq!(&old[8..12], &1_u32.to_le_bytes());
+        old[..8].copy_from_slice(b"GZHRSAV\0");
+        assert!(matches!(decode::<Fixture>(&old), Err(SaveError::InvalidFormat)));
+        assert!(matches!(decode_reader::<Fixture>(&old[..]), Err(SaveError::InvalidFormat)));
     }
 
     #[test]
