@@ -379,9 +379,9 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
             assert_eq!(
                 extracted_map.file_name().and_then(|name| name.to_str()),
                 Some(expected_leaf),
-                "C++ GameStateMap.cpp:248-251 extracts the embedded map under the leaf of the resolved map file, extension included; clearScratchPadMaps only reclaims *.map scratch leaves"
+                "restore keeps the original map filename, including its extension"
             );
-            assert_eq!(extracted_map.parent(), Some(temp.path()));
+            assert!(extracted_map.starts_with(temp.path().join(".maps")));
             let (_, bytes) = source
                 .with_own_services(|| crate::game_logic::script_loader::read_map_source(&map_name))
                 .expect("read original map")

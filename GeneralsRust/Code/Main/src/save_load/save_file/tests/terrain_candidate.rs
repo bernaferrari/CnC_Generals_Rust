@@ -269,8 +269,17 @@ fn archive_map_intent_is_owned_and_missing_authored_map_preserves_same_id_worlds
             info.map_name = map_path.to_string_lossy().into_owned();
             let mapless = world(17, false);
             manager.save_game("mapless", &mapless, &info).unwrap();
-            std::fs::remove_file(&map_path).unwrap();
             manager.save_game("missing", &authored, &info).unwrap();
+            let slot = manager.get_save_path("missing");
+            let playable = std::fs::read(&slot).unwrap();
+            std::fs::remove_file(&map_path).unwrap();
+            assert!(manager.save_game("missing", &authored, &info).is_err());
+            assert_eq!(std::fs::read(&slot).unwrap(), playable);
+            // An externally damaged archive can still lack an authored map.
+            // Its admission must fail without replacing the live receiver.
+            rewrite_versioned_save_archive(&slot, |archive| {
+                archive.map.as_mut().unwrap().map_bytes.clear();
+            });
             assert_eq!(manager.load_game_snapshot("mapless").unwrap().map_admission_intent, MapAdmissionIntent::Mapless);
             assert_eq!(manager.load_game_snapshot("missing").unwrap().map_admission_intent, MapAdmissionIntent::Authored);
             assert!(manager.load_game("missing", &mut receiver).is_err());
@@ -284,6 +293,57 @@ fn archive_map_intent_is_owned_and_missing_authored_map_preserves_same_id_worlds
             assert_eq!(mapless_receiver.world_services.terrain().read().unwrap().logic_height_map_bytes(), &[17; 4]);
             assert!(receiver.host_object(receiver_id).is_some());
             assert!(authored.host_object(authored_id).is_some());
+        },
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn rejected_and_parallel_same_name_maps_cannot_change_the_next_save() {
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "rejected_and_parallel_same_name_maps_cannot_change_the_next_save",
+        || {
+            let root = tempfile::tempdir().unwrap();
+            let mut manager = SaveFileManager::with_save_directory(root.path().join("saves"));
+            let info = fixture_save_info();
+            let save_map = |manager: &mut SaveFileManager, slot, height| {
+                let folder = root.path().join(slot);
+                std::fs::create_dir(&folder).unwrap();
+                let path = folder.join("Same.map");
+                let world = file_backed_world(&path, height);
+                manager.save_game(slot, &world, &info).unwrap();
+                std::fs::read(path).unwrap()
+            };
+            let first = save_map(&mut manager, "first", 40);
+            let second = save_map(&mut manager, "second", 90);
+            let mut running = GameLogic::new();
+            running
+                .admit_object_ini_sources(std::iter::empty())
+                .unwrap();
+            let restored = manager.load_game("first", &mut running).unwrap();
+            let live_path = Path::new(&restored.map_name);
+            assert_eq!(std::fs::read(live_path).unwrap(), first);
+
+            // Decoding and extracting the candidate map succeeds. The later
+            // audio validation rejects the candidate before it can be installed.
+            let broken = manager.get_save_path("broken");
+            std::fs::copy(manager.get_save_path("second"), &broken).unwrap();
+            rewrite_versioned_save_archive(&broken, |archive| {
+                archive.snapshot.audio_policy.policy.volumes.sound = f32::NAN;
+            });
+            assert!(manager.load_game("broken", &mut running).is_err());
+            assert_eq!(running.get_current_map_name(), restored.map_name);
+            assert_eq!(std::fs::read(live_path).unwrap(), first);
+
+            let peer = manager.load_game_snapshot("second").unwrap();
+            let peer_path = Path::new(&peer.save_info.map_name);
+            assert_ne!(live_path, peer_path);
+            assert_eq!(std::fs::read(peer_path).unwrap(), second);
+            manager.save_game("again", &running, &info).unwrap();
+            let resaved = SaveFileManager::read_archive(&manager.get_save_path("again")).unwrap();
+            assert_eq!(resaved.map.unwrap().map_bytes, first);
+            assert_eq!(std::fs::read(peer_path).unwrap(), second);
         },
     );
 }

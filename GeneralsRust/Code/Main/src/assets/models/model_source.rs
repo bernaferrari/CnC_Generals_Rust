@@ -31,13 +31,3 @@ impl ModelSource {
             .unwrap_or_else(|| PathBuf::from("UserData/Models"))
     }
 }
-
-pub(super) fn digest(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    use std::fmt::Write;
-    let mut key = String::with_capacity(64);
-    for b in Sha256::digest(bytes).iter() {
-        let _ = write!(key, "{b:02x}");
-    }
-    key
-}

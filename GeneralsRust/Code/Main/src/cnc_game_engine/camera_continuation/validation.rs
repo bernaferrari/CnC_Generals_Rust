@@ -6,6 +6,10 @@ impl NativeCameraContinuation {
         let Self(camera, extras) = self;
         camera.validate_with_completed_view(extras.completed_view)?;
         extras.planned_orders.validate()?;
+        #[cfg(feature = "game_client")]
+        if let ProductionContinuation::Repeat(loops) = &extras.production_loops {
+            loops.validate()?;
+        }
         #[cfg(gpui_menu_native)]
         if let BlueprintContinuation::Plans(plans) = &extras.blueprints {
             plans.validate()?;

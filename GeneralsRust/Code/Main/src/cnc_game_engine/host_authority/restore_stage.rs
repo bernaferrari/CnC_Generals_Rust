@@ -530,6 +530,10 @@ impl CnCGameEngine {
         });
         // Queued local gestures must not target recycled IDs in the loaded world.
         self.planned_orders = Default::default();
+        #[cfg(feature = "game_client")]
+        {
+            self.production_loops = Default::default();
+        }
         #[cfg(gpui_menu_native)]
         {
             self.build_plans = Default::default();

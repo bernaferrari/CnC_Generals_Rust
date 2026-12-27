@@ -44,7 +44,7 @@ impl Packages {
         let key = format!("{kind}/{name}");
         let path = root.join(kind).join(format!(
             "{}.glb",
-            super::model_source::digest(key.as_bytes())
+            crate::assets::cache_key(key.as_bytes())
         ));
         let stamp = if self.offline {
             None
@@ -58,7 +58,7 @@ impl Packages {
                 .ok()?;
             Some(format!(
                 "{}:{}:{}",
-                super::model_source::digest(file.as_os_str().as_encoded_bytes()),
+                crate::assets::cache_key(file.as_os_str().as_encoded_bytes()),
                 attrs.len(),
                 modified.as_nanos()
             ))
