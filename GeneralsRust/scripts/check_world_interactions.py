@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+MAIN_FEATURES = "gpui-menu"
 
 
 def run(package, features, filters, *, include_ignored=False):
@@ -52,12 +53,16 @@ def main():
     subprocess.run(
         [sys.executable, ROOT / "Code/Main/scripts/check_motion_writes.py"], check=True
     )
+    run("generals_save", "", [
+        "tests::", "rejects_unsupported_format_version_before_decompressing",
+        "nested_options_keep_all_three_states",
+    ])
     run("generals-sim", "", [
         "body::tests::", "pathfinding::", "environment::blast::", "environment::atmosphere::",
         "fire_spread::residual_heat_", "airflow::tests::", "surface_motion::tests::",
         "environment::tests::", "material::tests::", "world_rules::tests::",
     ])
-    run("generals_main", "gpui-menu,network", [
+    run("generals_main", MAIN_FEATURES, [
         "partition_manager::", "render_limit::tests::", "fire_and_flammability::", "world_combat::fire_spread::tests::",
         "projectile_callback_owner_tests::", "contact_geometry::", "motion_sweep::", "world_contacts::", "world_tick::movement::tests::",
         "velocity_limits_and_stop_use_the_rigid_solver_between_pose_updates",
@@ -66,6 +71,13 @@ def main():
         "world_motion_and_exact_march_tick_survive_repeated_saves",
         "shell_keeps_the_exact_flight_cursor_and_bonuses_after_reload",
         "midflight_shell_resumes_at_the_same_position_and_hits_on_the_same_tick",
+        "authored_neutron_shell_reaches_the_same_impact_after_load",
+        "uranium_shell_upgrade_is_owner_scoped_at_launch_in_flight_and_after_load",
+        "pending_shell_bonus_after_load_waits_for_receiving_materialization_phase",
+        "field_lifetime_owner_tests::", "field_expiry_observes_earliest_timer",
+        "saved_phase_lists_and_queued_effects_resume_without_redrawing",
+        "both_control_rod_credits_survive_save_capture_and_deferred_removal",
+        "control_rod_modules_credit_only_the_slots_that_ran",
         "moving_above_the_authored_threshold_reveals",
         "wall_rebound_uses_a_world_speed_floor_before_stiffness",
         "vision_floor_tests::", "world_tick::crowd::", "world_tick::doorways::tests::", "world_objects::hotkey_squads::",
@@ -111,7 +123,7 @@ def main():
         "street_tests::", "ground_rebound_tests::", "owned_shock_damage_tests::", "footing_tests::", "stride_fallback::tests::", "collapse_dust::tests::", "physical_consequences::tests::", "crash_skid::tests::", "flight_attitude_host::tests::", "world_scenarios::", "ground_contacts_", "render_interpolation::tests::", "receiving_terrain_motion",
     ])
     if args.retail_shell:
-        run("generals_main", "gpui-menu,network", [
+        run("generals_main", MAIN_FEATURES, [
             "retail_ground_surface_keeps_beach_and_paving_in_the_saved_world",
             "retail_shell_battleship_keeps_hull_orientation_while_bombarding",
             "retail_artillery_releases_authored_shells_and_damages_the_target",
@@ -123,7 +135,7 @@ def main():
             "retail_shell_rotors_lift_spray_from_water_above_the_bed",
         ], include_ignored=True)
     if args.gpu:
-        run("generals_main", "gpui-menu,network", [
+        run("generals_main", MAIN_FEATURES, [
             "retail_truck_dozer_binds_authored_track_and_loads_original_dds",
         ], include_ignored=True)
         run("ww3d-renderer-3d", "", [
