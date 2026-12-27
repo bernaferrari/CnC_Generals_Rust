@@ -11,8 +11,9 @@ use super::PowerPlantRods;
 use super::soa::{ObjectHotSnapshot, ObjectHotTable};
 use generals_game_domain::ObjectId;
 use rustc_hash::FxHashMap;
-use std::collections::HashSet;
-use std::sync::{Arc, Weak};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::{Arc, OnceLock, Weak};
 
 pub trait RosterEntry {
     /// Earliest target scan and common-attack team while quiescent.
@@ -246,7 +247,7 @@ pub struct ObjectRoster<T> {
     activity: Activity,
     // Simulation iterates in C++ registration order. Presentation has a
     // different stable order, updated only on membership changes.
-    by_id: Vec<(ObjectId, usize, u64)>,
+    by_id: BTreeMap<ObjectId, (usize, u64)>,
     registration_serial: u64,
     free_slots: Vec<usize>,
     /// `slot + 1` indexed by `id.0 as usize` for `id.0 < DENSE_ID_LIMIT`; `0` = absent.
@@ -265,9 +266,11 @@ pub struct ObjectRoster<T> {
     proximity_updates: FxHashMap<ObjectId, super::proximity_updates::ObjectProximityUpdates>,
     point_defense_states: FxHashMap<ObjectId, Vec<PointDefenseState>>,
     laser_beams: FxHashMap<ObjectId, LaserBeamLifetime>,
-    registration_order: Vec<ObjectId>,
-    /// Slot index in `slots` parallel to `registration_order` for hash-free traversal.
-    registration_slots: Vec<usize>,
+    // Newest first, even when a casualty's slot or ID is reused. A wave
+    // of births or deaths updates two logarithmic indexes without shifting
+    // the entire roster. Only slice consumers need the dense ID snapshot.
+    registrations: BTreeMap<Reverse<u64>, (ObjectId, usize)>,
+    registration_order: OnceLock<Vec<ObjectId>>,
     /// Reused across ordered mutable scans while list membership is stable.
     registration_positions: Option<FxHashMap<ObjectId, usize>>,
     // Test instrumentation for passes that must avoid mutable Object loans.
@@ -302,7 +305,7 @@ impl<T> Default for ObjectRoster<T> {
             slots: Vec::new(),
             hot: ObjectHotTable::default(),
             activity: Activity::default(),
-            by_id: Vec::new(),
+            by_id: BTreeMap::new(),
             registration_serial: 0,
             free_slots: Vec::new(),
             dense_id_to_slot: Vec::new(),
@@ -318,8 +321,8 @@ impl<T> Default for ObjectRoster<T> {
             proximity_updates: FxHashMap::default(),
             point_defense_states: FxHashMap::default(),
             laser_beams: FxHashMap::default(),
-            registration_order: Vec::new(),
-            registration_slots: Vec::new(),
+            registrations: BTreeMap::new(),
+            registration_order: OnceLock::new(),
             registration_positions: None,
             #[cfg(any(test, feature = "test-object-roster"))]
             mutation_count: 0,
@@ -444,7 +447,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
     #[inline]
     pub fn get_registered(&self, id: &ObjectId) -> Option<&T> {
         let object = self.get(id)?;
-        if self.has_unregistered_lookup() && !self.registration_order.contains(id) {
+        if self.has_unregistered_lookup() && !self.by_id.contains_key(id) {
             return None;
         }
         Some(object)
@@ -467,14 +470,14 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
     pub fn suspend_ordinary_lookup_for_reset(&mut self) {
         self.mark_objects_mutably_accessed();
-        self.ordinary_lookup_hidden_ids = Some(self.registration_order.iter().copied().collect());
+        self.ordinary_lookup_hidden_ids = Some(self.registered_keys().copied().collect());
     }
 
     #[inline]
     pub fn registered(
         &self,
     ) -> impl DoubleEndedIterator<Item = (&ObjectId, &T)> + ExactSizeIterator {
-        self.registration_slots.iter().map(|&slot| {
+        self.registrations.values().map(|&(_, slot)| {
             let Some((id, object)) = self.slots[slot].as_ref() else {
                 panic!("registered Object missing from lookup");
             };
@@ -490,14 +493,14 @@ impl<T: RosterEntry> ObjectRoster<T> {
     pub fn registered_keys(
         &self,
     ) -> impl DoubleEndedIterator<Item = &ObjectId> + ExactSizeIterator {
-        self.registration_order.iter()
+        self.registrations.values().map(|(id, _)| id)
     }
 
     pub fn registered_len(&self) -> usize {
-        self.registration_order.len()
+        self.registrations.len()
     }
     pub fn registered_is_empty(&self) -> bool {
-        self.registration_order.is_empty()
+        self.registrations.is_empty()
     }
 
     pub fn registered_values_mut(&mut self) -> impl Iterator<Item = &mut T> {
@@ -514,7 +517,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
     pub fn for_each_registered_entry_mut(&mut self, mut visit: impl FnMut(ObjectId, &mut T)) {
         self.mark_objects_mutably_accessed();
         self.activity.touch_all();
-        for &slot in &self.registration_slots {
+        for &(_, slot) in self.registrations.values() {
             let Some((id, object)) = self.slots[slot].as_mut() else {
                 panic!("registered Object exists");
             };
@@ -705,7 +708,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
     /// Unknown rows are always visited, including changes within this tick.
     pub fn candidates(&self, wanted: u64) -> impl Iterator<Item = (&ObjectId, &T)> {
-        self.registration_slots.iter().filter_map(move |&slot| {
+        self.registrations.values().filter_map(move |&(_, slot)| {
             if wanted != 0 && !self.activity.possible(slot, wanted) {
                 return None;
             }
@@ -717,14 +720,14 @@ impl<T: RosterEntry> ObjectRoster<T> {
     /// The serial lets small overlays recover newest-first registration
     /// order without sorting or indexing the entire draw roster every tick.
     pub fn in_id_order(&self) -> impl ExactSizeIterator<Item = (u64, &T)> {
-        self.by_id.iter().map(|&(_, slot, serial)| {
+        self.by_id.values().map(|&(slot, serial)| {
             (serial, self.slots[slot].as_ref().expect("registered presentation row").1.as_ref())
         })
     }
 
     /// IDs in C++ `getFirstObject` / `getNextObject` order.
     pub fn ordered_ids(&self) -> &[ObjectId] {
-        &self.registration_order
+        self.registration_order.get_or_init(|| self.registered_keys().copied().collect())
     }
 
     /// Internal storage operation; callers must validate the new lifetime first.
@@ -775,11 +778,10 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
     fn prepend_registered(&mut self, id: ObjectId, slot: usize) {
         self.activity.register(slot, self.registration_serial + 1);
-        let index = self.by_id.partition_point(|(key, _, _)| key.0 < id.0);
         self.registration_serial += 1;
-        self.by_id.insert(index, (id, slot, self.registration_serial));
-        self.registration_order.insert(0, id);
-        self.registration_slots.insert(0, slot);
+        self.by_id.insert(id, (slot, self.registration_serial));
+        self.registrations.insert(Reverse(self.registration_serial), (id, slot));
+        self.registration_order.take();
         self.registration_positions = None;
     }
 
@@ -806,12 +808,10 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.point_defense_states.remove(id);
         self.laser_beams.remove(id);
         self.mark_objects_mutably_accessed();
-        if let Some(pos) = self.registration_order.iter().position(|existing| existing == id) {
+        if let Some((_, serial)) = self.by_id.remove(id) {
             self.activity.retire(slot);
-            let row = self.by_id.partition_point(|(key, _, _)| key.0 < id.0);
-            self.by_id.remove(row);
-            self.registration_order.remove(pos);
-            self.registration_slots.remove(pos);
+            self.registrations.remove(&Reverse(serial));
+            self.registration_order.take();
             self.registration_positions = None;
         }
         Some(object)
@@ -839,8 +839,8 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.proximity_updates.clear();
         self.point_defense_states.clear();
         self.laser_beams.clear();
-        self.registration_order.clear();
-        self.registration_slots.clear();
+        self.registration_order.take();
+        self.registrations.clear();
         self.registration_positions = None;
         self.ordinary_lookup_hidden_ids = None;
     }
@@ -1010,12 +1010,8 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
     /// Visit live beams in original Object registration order.
     pub fn laser_beams(&self) -> impl Iterator<Item = (ObjectId, &T, LaserBeamLifetime)> + '_ {
-        let slots: &[usize] = if self.laser_beams.is_empty() {
-            &[]
-        } else {
-            &self.registration_slots
-        };
-        slots.iter().filter_map(|&slot| {
+        let count = if self.laser_beams.is_empty() { 0 } else { self.registrations.len() };
+        self.registrations.values().take(count).filter_map(|&(_, slot)| {
             let (id, object) = self.slots[slot].as_ref()?;
             let lifetime = self.laser_beam(*id)?;
             Some((*id, object.as_ref(), lifetime))
@@ -1315,7 +1311,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         {
             return Err(ConstructorLookupError::ChangedActor);
         }
-        if self.registration_order.contains(&receipt.id) {
+        if self.by_id.contains_key(&receipt.id) {
             return Err(ConstructorLookupError::AlreadyRegistered);
         }
         self.mark_objects_mutably_accessed();
@@ -1326,7 +1322,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
     /// Save/reset admission can reject a live unfinished constructor, rather
     /// than silently serializing only one of its lookup/list representations.
     pub fn has_unregistered_lookup(&self) -> bool {
-        self.id_to_slot.len() != self.registration_order.len()
+        self.id_to_slot.len() != self.registrations.len()
     }
 
     /// Bounded mutable registered traversal without unsafe or cloning Objects.
@@ -1334,15 +1330,14 @@ impl<T: RosterEntry> ObjectRoster<T> {
     pub fn registered_mut(&mut self) -> impl Iterator<Item = (&ObjectId, &mut T)> {
         self.mark_objects_mutably_accessed();
         let order = self.registration_positions.get_or_insert_with(|| {
-            self.registration_order
-                .iter()
+            self.registrations.values()
                 .enumerate()
-                .map(|(index, &id)| (id, index))
+                .map(|(index, &(id, _))| (id, index))
                 .collect()
         });
 
         let mut rows: Vec<_> = std::iter::repeat_with(|| None)
-            .take(self.registration_order.len())
+            .take(self.registrations.len())
             .collect();
         self.activity.touch_all();
         for entry in self.slots.iter_mut().flatten() {
@@ -1503,6 +1498,30 @@ mod tests {
         assert_eq!(order, [95, 9999]);
         store.clear();
         assert_eq!(store.awake().count(), 0);
+    }
+
+    #[test]
+    fn mass_retirement_and_reverse_reuse_keep_both_traversal_orders() {
+        let mut store = ObjectRoster::new();
+        for i in 1..=2000 {
+            store.admit(ObjectId(i), Entry::new(ObjectId(i)));
+        }
+        assert!(store.registration_order.get().is_none());
+        assert_eq!(store.ordered_ids()[0], ObjectId(2000));
+        for i in (2..=2000).step_by(2) {
+            store.remove_owned(&ObjectId(i)).unwrap();
+        }
+        for i in (1..=1000).rev() {
+            store.admit(ObjectId(i * 2), Entry::new(ObjectId(i * 2)));
+        }
+        assert!(store.registration_order.get().is_none());
+        let expected: Vec<_> = (1..=1000).map(|i| ObjectId(2*i))
+            .chain((1..=1000).rev().map(|i| ObjectId(2*i - 1))).collect();
+        assert_eq!(store.ordered_ids(), expected);
+        assert!(store.registered_mut().map(|(id, _)| *id).eq(expected.iter().copied()));
+        assert!(store.in_id_order().map(|(_, o)| o.roster_identity().id).eq((1..=2000).map(ObjectId)));
+        store.clear();
+        assert!(store.ordered_ids().is_empty());
     }
 
     #[test]
