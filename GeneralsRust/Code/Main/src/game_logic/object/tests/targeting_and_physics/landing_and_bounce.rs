@@ -157,7 +157,7 @@ fn shock_fall_damage_splats_on_hard_landing() {
     use crate::game_logic::host_usa_pilot::HostDeathType;
     // leftover height_to_speed(40) with retail |g|=64/900 → ~2.385, not sqrt(80).
     let leftover_min = Object::min_fall_speed_for_damage();
-    assert!((leftover_min - Object::height_to_fall_speed(40.0)).abs() < 1e-3);
+    assert!((leftover_min - Object::fall_speed_per_tick_from_height(40.0)).abs() < 1e-3);
     assert!(leftover_min > 2.0 && leftover_min < 3.0);
     assert!((leftover_min - (80.0f32).sqrt()).abs() > 1.0);
     let mut tmpl = ThingTemplate::new("SplatVic");

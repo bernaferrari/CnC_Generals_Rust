@@ -303,7 +303,7 @@ fn jet_takeoff_recaptures_damage_conditioned_flight_lift_each_episode() {
         assert_eq!(jet.max_lift, expected_lift * 0.25);
         jet.finish_jet_takeoff();
         assert_eq!(
-            jet.get_max_lift(),
+            jet.max_lift_per_tick_squared(),
             expected_lift,
             "source damage-conditioned template remains effective after cap release"
         );

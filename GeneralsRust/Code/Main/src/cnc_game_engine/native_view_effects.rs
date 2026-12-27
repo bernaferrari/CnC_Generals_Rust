@@ -393,7 +393,7 @@ impl<'a> NativeRendererViewEffects<'a> {
             generals_sim::pathfinding::PathfindLayerEnum::from_u32(u32::from(object.pathfind_layer)),
             force_cap || object.status.stealthed,
             self.poses.current_animation_sync_ms() as i32,
-            object.physics_gravity(),
+            object.gravity_per_tick_squared(),
             if self.enhanced_motion { tread_load(object) } else { 1.0 },
         );
     }

@@ -492,7 +492,7 @@ impl GameLogic {
             .and_then(parse_real_f_suffix)
             .unwrap_or(40.0);
         template.min_fall_height_for_damage = Some(height);
-        template.min_fall_speed_for_damage = Object::height_to_fall_speed(height);
+        template.min_fall_speed_for_damage = Object::fall_speed_per_tick_from_height(height);
         if let Some(f) = module
             .attribute("FallHeightDamageFactor")
             .and_then(parse_real_f_suffix)

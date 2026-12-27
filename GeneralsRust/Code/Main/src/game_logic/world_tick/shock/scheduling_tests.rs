@@ -30,7 +30,7 @@ fn toss(height: f32, speed: f32) -> GameLogic {
 #[test]
 fn stunned_motion_has_one_swept_step_and_status_never_moves_the_body() {
     let mut world = toss(30., 3.);
-    let g = world.objects[&BODY].physics_gravity();
+    let g = world.objects[&BODY].gravity_per_tick_squared();
     for tick in 1..=4 {
         world.frame = tick;
         assert!(integrate(&mut world));
@@ -51,7 +51,7 @@ fn stunned_rebound_is_independent_of_where_the_tick_crosses_the_floor() {
     for height in [0.25, 3.75] {
         let mut world = toss(height, -4.);
         let body = &world.objects[&BODY];
-        let g = body.physics_gravity();
+        let g = body.gravity_per_tick_squared();
         let kick = (4. - g) * body.physics_ground_rebound();
         world.tick_shock_stun_all();
         let body = &world.objects[&BODY];

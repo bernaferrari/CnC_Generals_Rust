@@ -80,7 +80,7 @@ impl GameLogic {
             return Ok(());
         };
         let position = object.get_position();
-        object.max_lift = -object.physics_gravity() * (1.0 - jet.fall_how_fast);
+        object.max_lift = -object.gravity_per_tick_squared() * (1.0 - jet.fall_how_fast);
         object.movement.turn_rate = 0.0;
         if let Some(name) = &jet.effects.death_loop_sound {
             self.queue_audio_event(

@@ -929,7 +929,7 @@ fn structure_collapse_uses_retail_gravity_timing() {
         &rng,
     ));
     assert!(
-        (object.physics_gravity() - (-64.0 / 900.0)).abs() < 1e-6,
+        (object.gravity_per_tick_squared() - (-64.0 / 900.0)).abs() < 1e-6,
         "the fixture must use retail GameData gravity in logic-frame units"
     );
 

@@ -187,21 +187,21 @@ impl Object {
     pub const FALL_TINY_DELTA: f32 = 0.01;
 
     /// Authored fall speed in units per tick for a drop under default gravity.
-    pub fn height_to_fall_speed(height: f32) -> f32 {
+    pub fn fall_speed_per_tick_from_height(height: f32) -> f32 {
         (2.0 * Self::SHOCK_GRAVITY.abs() * height.abs()).sqrt()
     }
 
     /// C++ PhysicsBehaviorModuleData::m_minFallSpeedForDamage default (height 40).
     pub fn min_fall_speed_for_damage() -> f32 {
-        Self::height_to_fall_speed(40.0)
+        Self::fall_speed_per_tick_from_height(40.0)
     }
 
     /// Already-resolved module data stays exact; no numeric default guessing.
-    pub(super) fn fall_damage_speed_threshold(&self, stored: f32) -> f32 {
+    pub(super) fn fall_damage_speed_per_tick(&self, stored: f32) -> f32 {
         if stored.is_finite() && stored >= 0.0 {
             stored
         } else {
-            (2.0 * self.physics_gravity().abs() * 40.0).sqrt()
+            (2.0 * self.gravity_per_tick_squared().abs() * 40.0).sqrt()
         }
     }
 
@@ -490,13 +490,8 @@ impl Object {
         self.get_position().y > self.ground_height
     }
 
-    /// Available lift on the vertical axis after damage and the runtime cap.
-    pub fn get_max_lift(&self) -> f32 {
-        self.effective_max_lift()
-    }
-
-    /// C++ Locomotor::getMaxLift(BodyDamageType).
-    pub fn effective_max_lift(&self) -> f32 {
+    /// Authored vertical acceleration after damage and the runtime lift cap.
+    pub fn max_lift_per_tick_squared(&self) -> f32 {
         use generals_sim::object::BodyDamageType;
         let definition = self
             .selected_locomotor_definition
@@ -513,9 +508,9 @@ impl Object {
 
     /// Requested lift in world units per tick squared, before gravity.
     /// The locomotor's lift and vertical speed limits are authored per frame.
-    pub fn calc_lift_to_use_at_pt(&self, cur_y: f32, preferred_height: f32) -> f32 {
-        let gravity = self.physics_gravity();
-        let max_gross = self.get_max_lift();
+    pub fn lift_per_tick_squared(&self, cur_y: f32, preferred_height: f32) -> f32 {
+        let gravity = self.gravity_per_tick_squared();
+        let max_gross = self.max_lift_per_tick_squared();
         let mut max_net = max_gross + gravity;
         if max_net < 0.0 {
             max_net = 0.0;
@@ -1044,9 +1039,9 @@ impl Object {
         // A blast disables control, not gravity. The same acceleration
         // feeds the swept step for free flight and for stunned actors.
         let gravity = if self.rolling_chassis() && self.is_above_terrain() {
-            self.jump_gravity()
+            self.jump_gravity_per_tick_squared()
         } else {
-            self.physics_gravity()
+            self.gravity_per_tick_squared()
         };
         self.pending_velocity_change.y += gravity * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
         self.apply_contact_friction(frame, grip, drag);
@@ -1068,8 +1063,8 @@ impl Object {
     /// Compress the airborne portion of ground travel to half the hang time
     /// for a given drop (distance = 1/2 g t²). Respect the map gravity sign
     /// and scale. Forced falls, cargo drops and wrecks keep normal gravity.
-    pub(in crate::game_logic) fn jump_gravity(&self) -> f32 {
-        self.physics_gravity() * 4.0
+    pub(in crate::game_logic) fn jump_gravity_per_tick_squared(&self) -> f32 {
+        self.gravity_per_tick_squared() * 4.0
     }
 
     // Sample after locomotion, once per logic tick. An order can remain live
@@ -1278,7 +1273,7 @@ impl Object {
 
     /// C++ Locomotor.cpp:1005-1008 treatAsAirborne — 3 frames of gravity.
     pub fn height_treats_as_airborne(&self, height_above_surface: f32) -> bool {
-        height_above_surface > -(3.0 * 3.0) * self.physics_gravity()
+        height_above_surface > -(3.0 * 3.0) * self.gravity_per_tick_squared()
     }
 
     /// C++ DISABLED_HELD: garrisoned / parachute-cargo / prison / Battle Bus hulk.
@@ -1401,7 +1396,7 @@ mod source_lift_cap_tests {
         let mut body = admitted(4., 4.);
         body.set_position(glam::Vec3::Y * 300.);
         body.movement.velocity.y = f32::NAN;
-        assert_eq!(body.calc_lift_to_use_at_pt(300., 30.), 0.);
+        assert_eq!(body.lift_per_tick_squared(300., 30.), 0.);
         body.tick_physics_motion_step(1, 0., &mut Default::default());
         assert!(body.status.destroyed);
         assert!(body.get_position().is_finite());
@@ -1459,24 +1454,24 @@ mod source_lift_cap_tests {
             object.max_lift,
             crate::game_logic::locomotor_bootstrap::DEFAULT_HOST_LIFT_CAP
         );
-        assert_eq!(object.get_max_lift(), 0.2);
+        assert_eq!(object.max_lift_per_tick_squared(), 0.2);
         object.body_damage_state = generals_sim::object::BodyDamageType::ReallyDamaged;
         assert_eq!(
-            object.get_max_lift(),
+            object.max_lift_per_tick_squared(),
             0.,
             "explicit damaged zero is not invented half healthy lift"
         );
         object.body_damage_state = generals_sim::object::BodyDamageType::Pristine;
         object.max_lift = 0.05;
-        assert_eq!(object.get_max_lift(), 0.05);
+        assert_eq!(object.max_lift_per_tick_squared(), 0.05);
         assert_eq!(object.selected_locomotor_definition.unwrap().max_lift, 0.2);
     }
     #[test]
     fn actual_admitted_damaged_lift_can_exceed_healthy_until_source_cap() {
         let mut object = admitted(0.1, 0.3);
         object.body_damage_state = generals_sim::object::BodyDamageType::ReallyDamaged;
-        assert_eq!(object.get_max_lift(), 0.3);
+        assert_eq!(object.max_lift_per_tick_squared(), 0.3);
         object.max_lift = 0.25;
-        assert_eq!(object.get_max_lift(), 0.25);
+        assert_eq!(object.max_lift_per_tick_squared(), 0.25);
     }
 }

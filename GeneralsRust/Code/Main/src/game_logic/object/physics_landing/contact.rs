@@ -138,7 +138,7 @@ impl Object {
         if !impact.is_finite() {
             return None;
         }
-        let min_fall = self.fall_damage_speed_threshold(self.min_fall_speed_for_damage);
+        let min_fall = self.fall_damage_speed_per_tick(self.min_fall_speed_for_damage);
         let net_speed = -impact.y - min_fall;
         if net_speed <= 0.0 {
             return None;

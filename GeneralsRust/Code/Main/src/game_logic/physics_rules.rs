@@ -75,14 +75,14 @@ impl super::Object {
             self.min_fall_speed_for_damage = (2.0 * definition_gravity * height).abs().sqrt();
         }
     }
-    pub(crate) fn physics_gravity(&self) -> f32 {
+    pub(crate) fn gravity_per_tick_squared(&self) -> f32 {
         self.physics_rules.gravity
     }
     /// Authored acceleration is stored per tick². Continuous body motion
     /// uses signed acceleration per second², with positive Y pointing up.
     pub(crate) fn gravity_per_second_squared(&self) -> f32 {
         use generals_sim::time::LOGIC_FRAMES_PER_SECOND as HZ;
-        self.physics_gravity() * HZ * HZ
+        self.gravity_per_tick_squared() * HZ * HZ
     }
     /// CPP PhysicsUpdate485–489: clamp only the bounce consumption.
     /// The immutable authored definition remains unchanged.

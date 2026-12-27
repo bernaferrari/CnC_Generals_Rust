@@ -230,7 +230,7 @@ impl Object {
         {
             template.min_fall_speed_for_damage
         } else {
-            Self::height_to_fall_speed(40.0)
+            Self::fall_speed_per_tick_from_height(40.0)
         };
         let fall_height_damage_factor = if template.fall_height_damage_factor.is_finite() {
             template.fall_height_damage_factor

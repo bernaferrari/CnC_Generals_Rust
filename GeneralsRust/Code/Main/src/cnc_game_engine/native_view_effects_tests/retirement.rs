@@ -98,7 +98,7 @@ fn actual_tank_track_retires_with_its_own_drawable_and_keeps_the_peer() {
             generals_sim::pathfinding::PathfindLayerEnum::Ground,
             false,
             1234,
-            world.host_object(actor).unwrap().physics_gravity(),
+            world.host_object(actor).unwrap().gravity_per_tick_squared(),
             1.0,
         );
         assert_eq!(logic_queries, expected_queries);

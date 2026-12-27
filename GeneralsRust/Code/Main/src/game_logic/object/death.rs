@@ -157,7 +157,7 @@ impl Object {
         fx: &mut dyn FnMut(&str, &Object, bool),
         rng: &game_engine::common::random_value::SessionRandom,
     ) -> bool {
-        let gravity = self.physics_gravity();
+        let gravity = self.gravity_per_tick_squared();
         let Some(sc) = self.structure_collapse_data.as_mut() else {
             return false;
         };

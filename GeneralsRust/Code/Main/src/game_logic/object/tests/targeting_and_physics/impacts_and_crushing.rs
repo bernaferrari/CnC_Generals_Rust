@@ -60,7 +60,7 @@ fn shock_force_mass_resistance_and_euler_witness() {
     // Gravity acts on the same tick as the resisted impulse.
     assert!(o
         .velocity_per_tick()
-        .abs_diff_eq(Vec3::new(16.0, 7.5 + o.physics_gravity(), 0.0), 1.0e-5));
+        .abs_diff_eq(Vec3::new(16.0, 7.5 + o.gravity_per_tick_squared(), 0.0), 1.0e-5));
 }
 
 #[test]

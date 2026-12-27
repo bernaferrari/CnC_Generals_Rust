@@ -382,7 +382,7 @@ impl Object {
         let mut delta = preferred_raw - p.y;
         delta *= self.loco_preferred_height_damping;
         let preferred = p.y + delta;
-        let lift = self.calc_lift_to_use_at_pt(p.y, preferred);
+        let lift = self.lift_per_tick_squared(p.y, preferred);
         if lift != 0.0 {
             let force = glam::Vec3::Y * (lift * self.physics_get_mass());
             self.apply_tick_motive_force(force, frame);
@@ -858,7 +858,7 @@ impl Object {
             local_goal,
             max_accel_frame,
             forward,
-            self.physics_gravity(),
+            self.gravity_per_tick_squared(),
         );
         let max_thrust_angle = if max_turn_frame > 0.0 {
             self.max_thrust_angle

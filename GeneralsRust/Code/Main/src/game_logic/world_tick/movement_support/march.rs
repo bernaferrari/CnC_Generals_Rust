@@ -437,7 +437,7 @@ impl GameLogic {
                             ground_y,
                             front,
                             travel.length(),
-                            obj.jump_gravity(),
+                            obj.jump_gravity_per_tick_squared(),
                         );
                         if lift > 0.0 {
                             obj.movement.velocity.y = lift * generals_sim::time::LOGIC_FRAMES_PER_SECOND;

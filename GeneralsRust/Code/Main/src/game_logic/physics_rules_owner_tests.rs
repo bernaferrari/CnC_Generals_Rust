@@ -42,7 +42,7 @@ fn same_id_physics_rules_keep_authored_values_and_independent_motion() {
     let (mut second, other) = rules_world(-0.25, 0.25, 0.9);
     assert_eq!(id, other);
     assert_eq!(
-        first.objects[&id].physics_gravity(),
+        first.objects[&id].gravity_per_tick_squared(),
         -1.0,
         "valid authored -1 is not an unparsed/default guess"
     );
@@ -295,12 +295,12 @@ fn cloned_and_replaced_actor_admission_rebinds_rules_without_rewriting_resolved_
         &receiver.objects[&id].physics_rules,
         &receiver.physics_definitions.effective
     );
-    assert_eq!(receiver.objects[&id].physics_gravity(), -0.25);
+    assert_eq!(receiver.objects[&id].gravity_per_tick_squared(), -0.25);
     assert_eq!(
         receiver.objects[&id].min_fall_speed_for_damage, 17.0,
         "admission cannot silently rewrite transferred module data"
     );
-    assert_eq!(source.objects[&id].physics_gravity(), -1.0);
+    assert_eq!(source.objects[&id].gravity_per_tick_squared(), -1.0);
     assert_eq!(
         &source.objects[&id].physics_rules,
         &source.physics_definitions.effective
@@ -325,5 +325,5 @@ fn cloned_and_replaced_actor_admission_rebinds_rules_without_rewriting_resolved_
         20.0f32.sqrt(),
         "CPP module-data thresholds reconstruct from receiving definitions; they are not runtime Xfer fields"
     );
-    assert_eq!(restored.objects[&id].physics_gravity(), -0.25);
+    assert_eq!(restored.objects[&id].gravity_per_tick_squared(), -0.25);
 }

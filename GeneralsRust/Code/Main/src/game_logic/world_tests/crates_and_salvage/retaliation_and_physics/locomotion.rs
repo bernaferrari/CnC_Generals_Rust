@@ -91,7 +91,7 @@ fn calc_lift_positive_when_below_preferred() {
             .unwrap();
     crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(&mut o, &binding);
     o.movement.velocity.y = 0.0;
-    let lift = o.calc_lift_to_use_at_pt(10.0, 20.0);
+    let lift = o.lift_per_tick_squared(10.0, 20.0);
     assert!(lift > 0.0, "lift={lift}");
 }
 

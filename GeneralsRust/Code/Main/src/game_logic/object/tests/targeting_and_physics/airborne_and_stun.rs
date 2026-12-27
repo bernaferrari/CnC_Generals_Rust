@@ -47,6 +47,23 @@ fn scrub_velocity_and_structure_stiffness_bounce() {
 }
 
 #[test]
+fn wall_rebound_uses_a_world_speed_floor_before_stiffness() {
+    use glam::Vec3;
+
+    for (speed, expected) in [(0., 0.1), (0.05, 0.1), (0.2, 0.1), (0.6, 0.3)] {
+        let mut body = Object::new(ThingTemplate::new("WallProbe"), ObjectId(72), Team::USA);
+        body.physics_mass = 4.;
+        body.physics_rules.structure_stiffness = 0.5;
+        body.set_position(Vec3::ZERO);
+        body.set_physical_velocity(Vec3::X * speed);
+        body.apply_structure_stiffness_bounce(Vec3::X * 5., 1);
+        assert_eq!(body.physical_velocity(), Vec3::ZERO);
+        body.apply_pending_velocity_change();
+        assert!(body.physical_velocity().abs_diff_eq(Vec3::NEG_X * expected, 1e-6));
+    }
+}
+
+#[test]
 fn vehicle_crash_into_structure() {
     use crate::game_logic::host_partition_collision_physics_residual::{
         vehicle_crash_destroys_vehicle, vehicle_crash_weapon_name, VehicleCrashImmobileOutcome,

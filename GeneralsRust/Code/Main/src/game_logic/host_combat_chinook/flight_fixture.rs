@@ -154,7 +154,7 @@ pub(super) fn authored_match() -> (GameLogic, ObjectId, ObjectId) {
         transport_object.loco_behavior_z,
         crate::game_logic::LocomotorBehaviorZ::SurfaceRelativeHeight
     );
-    assert!((transport_object.get_max_lift() - 300.0 / 900.0).abs() < 0.0001);
+    assert!((transport_object.max_lift_per_tick_squared() - 300.0 / 900.0).abs() < 0.0001);
     assert_eq!(
         transport_object.max_lift,
         crate::game_logic::locomotor_bootstrap::DEFAULT_HOST_LIFT_CAP

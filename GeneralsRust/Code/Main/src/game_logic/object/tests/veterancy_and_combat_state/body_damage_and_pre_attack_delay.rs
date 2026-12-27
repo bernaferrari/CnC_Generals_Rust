@@ -35,11 +35,11 @@ fn effective_max_lift_uses_damaged_locomotor() {
         o.health.maximum = 100.0;
         o.refresh_model_condition_bits();
         assert_eq!(o.body_damage_state, BodyDamageType::Pristine);
-        assert!((o.effective_max_lift() - 8.0).abs() < 0.01);
+        assert!((o.max_lift_per_tick_squared() - 8.0).abs() < 0.01);
         o.internal_change_health(10.0 - o.health.current);
         assert_eq!(o.body_damage_state, BodyDamageType::ReallyDamaged);
         assert!(
-            (o.effective_max_lift() - 3.0).abs() < 0.01,
+            (o.max_lift_per_tick_squared() - 3.0).abs() < 0.01,
             "really damaged uses max_lift_damaged"
         );
     }

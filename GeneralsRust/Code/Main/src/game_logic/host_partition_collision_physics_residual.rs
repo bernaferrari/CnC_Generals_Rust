@@ -467,9 +467,8 @@ pub fn clamp_structure_stiffness(stiffness: f32) -> f32 {
     )
 }
 
-/// C++ immobile collide bounce factor: `-mag * mass * stiffness`.
-///
-/// `mag` is velocity magnitude (at least MINBOUNCESPEED).
+/// Signed rebound impulse for a collision with a fixed obstacle.
+/// Both the incoming speed and the separation floor use world units per second.
 pub fn structure_immobile_bounce_factor(vel_mag: f32, mass: f32, stiffness: f32) -> f32 {
     let mut mag = vel_mag.abs();
     if mag < PHYSICS_MIN_BOUNCE_SPEED {
@@ -484,8 +483,9 @@ pub fn parachute_bounce_out_distance(us_radius: f32) -> f32 {
     us_radius * PHYSICS_PARACHUTE_BOUNCE_OUT_FRAC
 }
 
-/// C++ MINBOUNCESPEED (1/(LOGICFRAMES_PER_SECOND*5)).
-pub const PHYSICS_MIN_BOUNCE_SPEED: f32 = 1.0 / (30.0 * 5.0);
+/// Minimum separation speed before stiffness. The authored floor of
+/// 1 / (5 * ticks per second) per tick is one fifth of a unit per second.
+pub const PHYSICS_MIN_BOUNCE_SPEED: f32 = 0.2;
 
 /// C++ PhysicsBehavior onCollide vehicle-into-immobile crash residual outcome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
