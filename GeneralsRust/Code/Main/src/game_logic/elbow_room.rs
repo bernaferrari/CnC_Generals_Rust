@@ -40,7 +40,7 @@ pub(super) struct Errand { post: Vec2, pub(super) since: u32, back: bool, tries:
 
 /// His place in a group that was sent somewhere together.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-struct Berth { order: u32, at: Vec2, slow: u8 }
+struct Berth { order: u32, at: Vec2, slow: u8, mass: bool }
 
 /// A one-lane gap in use: its middle, the way through, half its length, its
 /// width, and whose turn it is, going along the axis or against it.
@@ -67,20 +67,43 @@ pub(crate) struct ElbowRoom {
 
 impl ElbowRoom {
     /// A group sets out, everyone for his own place.
-    pub(super) fn assign(&mut self, places: impl Iterator<Item = (ObjectId, Vec2)>) {
+    pub(super) fn assign(&mut self, places: impl ExactSizeIterator<Item = (ObjectId, Vec2)>) {
         self.orders = self.orders.wrapping_add(1);
         let order = self.orders;
+        let threshold = generals_sim::object::group_movement::MASS_ORDER;
+        let mass = places.len() >= threshold || (places.len() >= threshold / 2 && self.berths.len() >= threshold);
         for (id, at) in places {
             // A fresh order supersedes any pending walk back to the old post.
             self.errands.remove(&id);
             self.shuffles.remove(&id);
-            self.berths.insert(id, Berth { order, at, slow: 0 });
+            self.berths.insert(id, Berth { order, at, slow: 0, mass });
         }
     }
 
     /// On his way to the place he was given in his group, and to nothing else.
     pub(super) fn bound_for(&self, id: ObjectId, to: Vec2) -> bool {
         self.berths.get(&id).is_some_and(|b| b.at.distance(to) < 2.)
+    }
+
+    /// Only a live, unmodified ground order may use coordinated movement.
+    pub(super) fn marching(&self, o: &Object) -> bool {
+        o.ai_state() == AIState::Moving && !o.movement_yield.is_moving_away()
+            && !o.moving_backwards && !o.is_kind_of(KindOf::Aircraft)
+            && matches!(o.loco_appearance, super::LocomotorAppearance::LegsTwo
+                | super::LocomotorAppearance::Treads | super::LocomotorAppearance::WheelsFour
+                | super::LocomotorAppearance::Motorcycle)
+            && !o.is_attack_path && !o.is_approach_path && !o.is_safe_path
+            && o.requested_destination.is_some_and(|goal| self.berths.get(&o.id)
+                .is_some_and(|b| b.mass && b.at.distance_squared(goal.xz()) < 4.))
+    }
+
+    // A halted rank is still part of its formation. Other members must
+    // be able to filter past its parked hull on the way to the far side.
+    pub(super) fn in_rank(&self, o: &Object) -> bool {
+        if o.ai_state() == AIState::Idle {
+            return self.berths.get(&o.id).is_some_and(|b| b.mass && b.at.distance_squared(o.get_position().xz()) < 40. * 40.);
+        }
+        self.marching(o)
     }
 
     /// Under way, and no closer to the goal for a second and a half.
@@ -233,6 +256,9 @@ impl GameLogic {
                 AIState::Idle if at.distance(berth.at) < 2.5 * size => true,
                 _ => return false,
             };
+            // Mass ranks are assigned once. Per-pair retries for hundreds
+            // of neighbours would keep replacing routes that are in use.
+            if berth.mass { return true; }
             let slow = o.movement.velocity.xz().length() < 0.35 * o.effective_max_speed();
             berth.slow = if !parked && slow && !o.waiting_for_path { (berth.slow + 1).min(40) } else { 0 };
             mates.push(Mate { id, at, berth: *berth, size, man, parked });
@@ -361,13 +387,19 @@ impl GameLogic {
             // well lead away from the goal first.
             if stall.route != o.path_timestamp { (stall.left, stall.route) = (left, o.path_timestamp); }
             else if left + 5. < stall.left { (stall.left, stall.since) = (left, now); }
-            if now >= stall.since + 75 { stuck.push((o.id, stall, o.get_position())); }
+            let patience = if self.fieldcraft.room.marching(o) { 30 } else { 75 };
+            if now >= stall.since + patience { stuck.push((o.id, stall, o.get_position())); }
             stalls.insert(o.id, stall);
         }
         stuck.sort_unstable_by_key(|(id, ..)| id.0);
-        for (id, stall, at) in stuck.into_iter().take(12) {
+        let limit = if self.fieldcraft.room.berths.len() >= generals_sim::object::group_movement::MASS_ORDER { 48 } else { 12 };
+        for (id, stall, at) in stuck.into_iter().take(limit) {
             let hauls = self.objects.get(&id).is_some_and(hauling);
-            if !hauls && at.xz().distance(stall.bound) < 14. + 14. * stall.tries.min(3) as f32 {
+            let tolerance = match self.objects.get(&id) {
+                Some(o) if self.fieldcraft.room.marching(o) => if o.is_kind_of(KindOf::Infantry) { 5. } else { 11. },
+                _ => 14. + 14. * stall.tries.min(3) as f32,
+            };
+            if !hauls && at.xz().distance(stall.bound) < tolerance {
                 stalls.remove(&id);
                 self.fieldcraft.halt.push(id);
                 continue;
@@ -385,6 +417,19 @@ mod tests {
     use super::*;
     use crate::game_logic::{Team, ThingTemplate};
     use generals_sim::world_rules::MotionRules;
+
+    #[test]
+    fn mass_order_survives_a_save_and_reassigning_one_member_clears_only_its_rank() {
+        let mut room = ElbowRoom::default();
+        room.assign((1..2001).map(|i| (ObjectId(i), Vec2::new(i as f32, 0.))));
+        let bytes = generals_save::encode(&room).unwrap();
+        let mut restored: ElbowRoom = generals_save::decode(&bytes).unwrap();
+        assert_eq!(restored, room);
+        restored.assign([(ObjectId(55), Vec2::Y)].into_iter());
+        assert!(!restored.berths[&ObjectId(55)].mass);
+        assert!(restored.berths[&ObjectId(56)].mass);
+        assert!(restored.bound_for(ObjectId(55), Vec2::Y));
+    }
 
     #[test]
     fn parked_tanks_that_overlap_move_apart_and_then_rest() {

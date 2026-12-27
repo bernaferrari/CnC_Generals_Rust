@@ -1,0 +1,225 @@
+//! Shared scratch for a batch of ground orders. Discover terrain clearance
+//! once per visited cell, independent of transient occupancy. The local
+//! steering pass owns traffic. Special surfaces and difficult searches fall
+//! back to the ordinary layered solver.
+use super::{GridPos, PathfindingGrid, SURFACE_GROUND};
+use glam::Vec3;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+#[derive(Default)]
+pub(in crate::game_logic) struct RankRoutes {
+    clearance: Vec<u8>,
+    seen: Vec<u32>,
+    cost: Vec<u32>,
+    parent: Vec<usize>,
+    heap: BinaryHeap<Reverse<(u32, u32, usize)>>,
+    generation: u32,
+    pub(in crate::game_logic) searches: usize,
+    pub(in crate::game_logic) expanded: usize,
+}
+
+impl RankRoutes {
+    fn clearance(&mut self, grid: &PathfindingGrid, p: GridPos) -> u8 {
+        if !grid.is_valid_pos(p) {
+            return 0;
+        }
+        let i = (p.y * grid.width + p.x) as usize;
+        if self.clearance[i] == u8::MAX {
+            let open = |at| {
+                grid.in_logical_extent(at)
+                    && !grid.is_static_blocked(at)
+                    && grid.cell_passable_for(at, SURFACE_GROUND, false)
+            };
+            self.clearance[i] = if !open(p) {
+                0
+            } else if (-1..=1).all(|x| (-1..=1).all(|y| open(GridPos::new(p.x + x, p.y + y)))) {
+                2
+            } else {
+                1
+            };
+        }
+        self.clearance[i]
+    }
+
+    // Supercover in cell space, testing both corner neighbours on ties.
+    fn clear(&mut self, grid: &PathfindingGrid, mut p: GridPos, q: GridPos, width: u8) -> bool {
+        let (dx, dy) = (q.x - p.x, q.y - p.y);
+        let (sx, sy) = (dx.signum(), dy.signum());
+        let (mut x, mut y) = (dy.abs(), dx.abs());
+        while p != q {
+            let (step_x, step_y) = (x <= y, y <= x);
+            if step_x
+                && step_y
+                && (self.clearance(grid, GridPos::new(p.x + sx, p.y)) < width
+                    || self.clearance(grid, GridPos::new(p.x, p.y + sy)) < width)
+            {
+                return false;
+            }
+            if step_x {
+                p.x += sx;
+                x += 2 * dy.abs();
+            }
+            if step_y {
+                p.y += sy;
+                y += 2 * dx.abs();
+            }
+            if self.clearance(grid, p) < width {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub(in crate::game_logic) fn route(
+        &mut self,
+        grid: &PathfindingGrid,
+        from: Vec3,
+        to: Vec3,
+        vehicle: bool,
+    ) -> Option<Vec<Vec3>> {
+        if self.clearance.is_empty() {
+            let n = (grid.width as usize).checked_mul(grid.height as usize)?;
+            if n == 0 || n > 1_048_576 {
+                return None;
+            }
+            self.clearance.resize(n, u8::MAX);
+            self.seen.resize(n, 0);
+            self.cost.resize(n, 0);
+            self.parent.resize(n, 0);
+        }
+        self.searches += 1;
+        let (a, b) = (grid.world_to_grid(from), grid.world_to_grid(to));
+        if self.clearance(grid, a) == 0 || self.clearance(grid, b) == 0 {
+            return None;
+        }
+        let width = if vehicle { 2 } else { 1 };
+        if self.clear(grid, a, b, width) {
+            return Some(vec![from, to]);
+        }
+
+        let index = |p: GridPos| (p.y * grid.width + p.x) as usize;
+        let pos = |i: usize| GridPos::new(i as i32 % grid.width, i as i32 / grid.width);
+        let h = |p: GridPos| {
+            let (x, y) = (p.x.abs_diff(b.x), p.y.abs_diff(b.y));
+            11 * x.max(y) + 5 * x.min(y)
+        };
+        self.generation += 1;
+        self.heap.clear();
+        self.heap.push(Reverse((h(a), 0, index(a))));
+        self.seen[index(a)] = self.generation;
+        self.cost[index(a)] = 0;
+        let limit = self.expanded + 4096;
+        while let Some(Reverse((_, cost, i))) = self.heap.pop() {
+            if self.cost[i] != cost {
+                continue;
+            }
+            let p = pos(i);
+            if p == b {
+                break;
+            }
+            self.expanded += 1;
+            if self.expanded >= limit {
+                return None;
+            }
+            for (x, y) in [
+                (1, 0),
+                (-1, 0),
+                (0, 1),
+                (0, -1),
+                (1, 1),
+                (-1, -1),
+                (1, -1),
+                (-1, 1),
+            ] {
+                let q = GridPos::new(p.x + x, p.y + y);
+                let room = self.clearance(grid, q);
+                if room == 0 {
+                    continue;
+                }
+                let diagonal = x != 0 && y != 0;
+                if diagonal
+                    && (self.clearance(grid, GridPos::new(p.x + x, p.y)) == 0
+                        || self.clearance(grid, GridPos::new(p.x, p.y + y)) == 0)
+                {
+                    continue;
+                }
+                let g = cost + if diagonal { 14 } else { 10 } + if room < width { 36 } else { 0 };
+                let j = index(q);
+                if self.seen[j] == self.generation && self.cost[j] <= g {
+                    continue;
+                }
+                self.seen[j] = self.generation;
+                self.cost[j] = g;
+                self.parent[j] = i;
+                self.heap.push(Reverse((g + h(q), g, j)));
+            }
+        }
+        if self.seen[index(b)] != self.generation {
+            return None;
+        }
+        let mut path = vec![to];
+        let (mut end, mut here) = (b, b);
+        while here != a {
+            let prev = pos(self.parent[index(here)]);
+            if end != here && !self.clear(grid, end, prev, width) {
+                let (x, z) = grid.cell_center_xz(here);
+                path.push(Vec3::new(x, from.y, z));
+                end = here;
+            }
+            here = prev;
+        }
+        path.push(from);
+        path.reverse();
+        Some(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use generals_sim::pathfinding::PathfindCellType;
+
+    #[test]
+    fn a_batch_reuses_clearance_without_reusing_a_previous_path() {
+        let mut grid = PathfindingGrid::new(320., 320., 10.);
+        for i in 0..23 {
+            grid.set_cell_type(GridPos::new(12, i), PathfindCellType::Impassable);
+        }
+        let mut routes = RankRoutes::default();
+        let (a, b) = (Vec3::new(35., 0., 35.), Vec3::new(255., 0., 35.));
+        for (from, to) in [(a, b), (b, a)] {
+            let path = routes.route(&grid, from, to, true).unwrap();
+            assert_eq!((path.first(), path.last()), (Some(&from), Some(&to)));
+            assert!(path.len() >= 3);
+            assert!(
+                path.windows(2)
+                    .all(|w| grid.solid_contact(w[0], w[1], false).is_none())
+            );
+        }
+        let above = Vec3::new(35., 0., 255.);
+        assert_eq!(routes.route(&grid, a, above, false), Some(vec![a, above]));
+        assert_eq!(
+            routes.route(&grid, above, above, true),
+            Some(vec![above, above])
+        );
+        assert_eq!(
+            routes.route(&grid, a, Vec3::new(125., 0., 35.), false),
+            None
+        );
+        assert_eq!(routes.searches, 5);
+    }
+
+    #[test]
+    fn rank_shortcuts_cannot_cut_corners_or_cross_water() {
+        let mut grid = PathfindingGrid::new(100., 100., 10.);
+        grid.set_cell_type(GridPos::new(1, 0), PathfindCellType::Water);
+        grid.set_cell_type(GridPos::new(0, 1), PathfindCellType::Impassable);
+        let mut routes = RankRoutes::default();
+        assert!(
+            routes
+                .route(&grid, Vec3::new(5., 0., 5.), Vec3::new(45., 0., 45.), false)
+                .is_none()
+        );
+    }
+}

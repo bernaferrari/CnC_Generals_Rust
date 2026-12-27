@@ -134,6 +134,57 @@ impl Crowd {
             .map(|&i| &self.bodies[i as usize])
     }
 
+    /// The steering radius stays local even at high speed. Neighbours
+    /// pushing in the same direction only need elbow room. Crossing streams
+    /// choose a consistent passing side before their noses meet.
+    pub(super) fn rank_course(&self, o: &Object, direction: Vec3) -> Option<Vec3> {
+        let me = self.bodies.get(*self.places.get(&o.id)? as usize)?;
+        if self.queue.contains_key(&o.id) || self.bays.contains_key(&o.id) || self.leads.contains_key(&o.id) {
+            return None;
+        }
+        let forward = direction.xz();
+        let side = forward.perp();
+        let mut push = Vec2::ZERO;
+        let mut bend = 0_f32;
+        let mut throttle = 1_f32;
+        let reach = me.radius + me.half + self.widest + if me.man { 12. } else { 28. };
+        for b in self.near(me.at, reach) {
+            if b.id == me.id || b.layer != me.layer || (!me.man && b.man) { continue; }
+            let offset = b.at - me.at;
+            let dist2 = offset.length_squared();
+            if dist2 >= reach * reach || dist2 < 1.0e-6 { continue; }
+            let gap = dist2.sqrt();
+            let normal = offset / gap;
+            let ahead = offset.dot(forward);
+            let room = me.radius + b.radius + me.half * normal.dot(me.axis).abs()
+                + b.half * normal.dot(b.axis).abs() + if me.man { 1. } else { 4. };
+            if gap < room {
+                push -= normal * ((room - gap) / room);
+            }
+            if ahead < 0. || ahead > room + 24. { continue; }
+            let lateral = offset.dot(side);
+            let across = me.radius + b.radius + b.half * b.axis.dot(side).abs() + 2.;
+            if lateral.abs() > across { continue; }
+            let opposing = b.going.dot(forward) < -2.;
+            if !me.man && b.moving && lateral.abs() < across * 0.82 && ahead < room + 12. {
+                let closing = ((room + 12. - ahead) / 14.).clamp(0., 1.);
+                let leader = (b.going.dot(forward) / o.effective_max_speed().max(1.)).clamp(0.35, 1.);
+                throttle = throttle.min(1. - closing * (1. - leader));
+            }
+            if !opposing && b.moving && b.going.dot(forward) > 0.6 * me.going.length() { continue; }
+            let weight = (1. - lateral.abs() / across) * (1. - ahead / (room + 24.));
+            let turn = if (opposing && lateral < across * 0.4) || lateral <= 0. { weight } else { -weight };
+            if turn.abs() > bend.abs() { bend = turn; }
+        }
+        // A pressure gradient should separate lanes, never reverse the
+        // whole rank just because another column is thicker.
+        let offset = (push * 2.4).clamp_length_max(0.85);
+        let advance = (throttle + offset.dot(forward)).max(0.32);
+        let drift = (1.45 * bend + offset.dot(side)).clamp(-0.88, 0.88);
+        let velocity = (forward * advance + side * drift).clamp_length_max(1.);
+        Some(Vec3::new(velocity.x, 0., velocity.y))
+    }
+
     /// Standing vehicles and men here, but for one.
     fn standing(&self, at: Vec2, radius: f32, but: ObjectId) -> bool {
         self.near(at, radius + self.widest).any(|b| b.id != but && !b.moving && !b.man
@@ -188,6 +239,19 @@ impl GameLogic {
         if !self.motion_rules.enhanced() || o.moving_backwards || GroundRole::active(o).is_none() { return None; }
         let me = *crowd.bodies.get(*crowd.places.get(&o.id)? as usize)?;
         let mut want = want.xz().try_normalize()?;
+        // Packed infantry attack-moves have no individual reserved posts.
+        // Reuse the short-range field while ranks are dense. Keep the long
+        // look-ahead for mixed traffic and for the final approach.
+        if me.man && left > 28. && o.ai_state() == AIState::AttackMoving
+            && crowd.cells.get(&cell(me.at)).is_some_and(|ids| ids.len() >= 8)
+            && crowd.near(me.at, 24.).all(|b| b.man || b.at.distance_squared(me.at) > 24. * 24.)
+            && let Some(v) = crowd.rank_course(o, Vec3::new(want.x, 0., want.y))
+        {
+            return Some(Course {
+                heading: v.normalize_or_zero(),
+                speed_limit: o.effective_max_speed() * v.length(),
+            });
+        }
         let mut left = left;
         let waits = crowd.bays.contains_key(&me.id);
         if let Some(bay) = crowd.bays.get(&me.id) {
@@ -213,11 +277,12 @@ impl GameLogic {
         let (dx, dy) = (directions.map(|dir| dir.x), directions.map(|dir| dir.y));
         // A man who has been stuck for a while squeezes past his own, or two
         // streams meeting in a narrow place would wait for each other for good.
-        let wedged = me.man && self.fieldcraft.room.stalled(me.id, self.frame);
+        let stalled = self.fieldcraft.room.stalled(me.id, self.frame);
+        let wedged = me.man && stalled;
         // Nose to nose with nobody giving way, both back out to the same hand
         // and pass as closely as it takes.
         let fed_up = !me.man && !waits && !crowd.queue.contains_key(&me.id) && me.going.length_squared() < 4.
-            && self.fieldcraft.room.stalled(me.id, self.frame);
+            && stalled;
         // Friends in the way who would move if asked.
         let mut asked: Vec<(f32, ObjectId, bool)> = Vec::new();
         for peer in crowd.near(at, look + me.half + me.radius + crowd.widest + 20.) {
@@ -231,7 +296,7 @@ impl GameLogic {
             if wedged && peer.man && peer.moving && peer.owner == me.owner { continue; }
             // Colleagues at a dock squeeze by when they cannot get around.
             if peer.owner == me.owner
-                && (self.fieldcraft.room.stalled(me.id, self.frame) || to.length() < me.radius + peer.radius)
+                && (stalled || to.length_squared() < (me.radius + peer.radius).powi(2))
                 && self.objects.get(&peer.id).is_some_and(|other| o.works_beside(other)) { continue; }
             let mut patience = look;
             let soft = !me.man && peer.man && peer.owner == me.owner;

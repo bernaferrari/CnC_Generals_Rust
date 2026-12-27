@@ -149,9 +149,29 @@ pub(super) struct TravelPass {
 #[derive(Default)]
 struct WalkerCells {
     clear: game_engine::common::fast_hash::FxHashMap<usize, u32>,
+    ranks: game_engine::common::fast_hash::FxHashMap<usize, (u32, u32, u8)>,
 }
 
 impl WalkerCells {
+    // Cache an all-friendly cell only for this pass. Registration of
+    // another actor invalidates the stamp. Previously processed ranks
+    // can move from marching to parked without ceasing to share space.
+    fn ranks_only(
+        &mut self, world: &GameLogic, mover: &Object, key: (i32, i32),
+        rows: &[crate::game_logic::partition_manager::CellOccupant],
+    ) -> bool {
+        let Some(owner) = mover.owner_player_id else { return false };
+        let Some((slot, generation)) = world.partition_manager.admission_stamp(key.0, key.1) else {
+            return false;
+        };
+        let stamp = (generation, owner, mover.pathfind_layer);
+        if self.ranks.get(&slot) == Some(&stamp) { return true; }
+        if rows.len() < 2 || !rows.iter().all(|r| world.objects.get(&ObjectId(r.id))
+            .is_some_and(|b| world.yielding_rank_peer(mover, b))) { return false; }
+        self.ranks.insert(slot, stamp);
+        true
+    }
+
     fn walkers_only(
         &mut self,
         world: &GameLogic,
@@ -382,6 +402,7 @@ impl TravelPass {
         let range = extent.x + self.widest;
         let mut first = 1.;
         let mut normal = Vec3::ZERO;
+        let ranks = world.fieldcraft.room.marching(o);
         for (_, segments) in self.bands.range(band(mid.x - range)..=band(mid.x + range)) {
             for index in segments.iter().flat_map(|group| group.overlaps(mid, extent)) {
                 let prev = &self.segments[index];
@@ -392,6 +413,7 @@ impl TravelPass {
                     prev.birth.as_ptr(),
                     std::sync::Arc::as_ptr(&other.visual_draw_identity_token),
                 ) || other.get_position() != prev.end
+                    || (ranks && world.yielding_rank_peer(o, other))
                     || !solid_pair(o, other, world.frame)
                     || !separate_traffic(world, o, other)
                     || super::contact_policy::shoulders_aside(o, other)
@@ -715,6 +737,15 @@ impl GameLogic {
         self.sweep_geometry_in_pass(o, to, velocity, owner, None, false)
     }
 
+    // Friendly ranks resolve their spacing together, once, in the
+    // partition. Individual hard stops here would lock two streams together.
+    pub(super) fn yielding_rank_peer(&self, o: &Object, other: &Object) -> bool {
+        o.owner_player_id.is_some() && o.owner_player_id == other.owner_player_id
+            && other.pathfind_layer == o.pathfind_layer
+            && GroundRole::active(other).is_some() && !other.is_kind_of(KindOf::Structure)
+            && !other.is_kind_of(KindOf::Hulk) && self.fieldcraft.room.in_rank(other)
+    }
+
     fn sweep_geometry_in_pass(
         &self,
         o: &Object,
@@ -760,6 +791,7 @@ impl GameLogic {
         // Allow both guns to reach outside their partition boxes.
         let chassis = ground == Some(GroundRole::Vehicle);
         let armed = chassis && TrafficShape::has_gun(o);
+        let ranks = ground.is_some() && self.fieldcraft.room.marching(o);
         let mut traffic = armed.then(|| TrafficShape::new(hull, o));
         let size = if chassis {
             let own = traffic.map_or(size, |shape| shape.extent().with_y(0.).length());
@@ -791,9 +823,12 @@ impl GameLogic {
         // visit O(length) cells instead of O(length^2).
         let capsule_radius = size + margin;
         let partition = &self.partition_manager;
-        let mut cells = cells.filter(|_| !fast && ground == Some(GroundRole::Walker));
+        let mut cells = cells.filter(|_| ranks || (!fast && ground == Some(GroundRole::Walker)));
         partition.visit_swept_contacts(from, to, capsule_radius, bounds.position, bounds.radius,
-            |x, z, rows| cells.as_mut().is_some_and(|cells| cells.walkers_only(self, (x, z), rows)),
+            |x, z, rows| cells.as_mut().is_some_and(|cells| {
+                if ranks { cells.ranks_only(self, o, (x, z), rows) }
+                else { cells.walkers_only(self, (x, z), rows) }
+            }),
             |occupant| {
             let id = occupant.id;
             if seen[id as usize & 63].replace(id) == Some(id) {
@@ -806,7 +841,7 @@ impl GameLogic {
             let Some(other) = self.objects.get(&id) else {
                 return;
             };
-            if !bounds.may_touch(other) {
+            if !bounds.may_touch(other) || (ranks && self.yielding_rank_peer(o, other)) {
                 return;
             }
             if shoved && other.is_alive() && other.owner_player_id == o.owner_player_id

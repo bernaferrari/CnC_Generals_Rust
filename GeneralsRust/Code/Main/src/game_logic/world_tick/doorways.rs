@@ -139,7 +139,10 @@ impl GameLogic {
             if b.man || !b.moving || b.layer != ground || b.owner.is_none() { return None; }
             let o = self.objects.get(&b.id)?;
             // Collectors pass each other anyhow, see `Object::works_beside`.
-            if o.on_supply_run { return None; }
+            // Mass ranks follow their own clearance-tested waypoints.
+            // A single-file ticket queue across an entire field would
+            // funnel every column through the same entrance.
+            if o.on_supply_run || self.fieldcraft.room.marching(o) { return None; }
             let m = &o.movement;
             (m.current_path_position().or(m.target_position)?.xz() - b.at).try_normalize()
         };
@@ -257,7 +260,7 @@ impl GameLogic {
             for b in &crowd.bodies {
                 if !b.man || !b.moving || b.layer != ground { continue; }
                 let Some(unit) = self.objects.get(&b.id) else { continue };
-                if unit.movement_yield.is_moving_away() { continue; }
+                if unit.movement_yield.is_moving_away() || self.fieldcraft.room.marching(unit) { continue; }
                 for (gap, _) in &doors {
                     if gap.at.distance_squared(b.at) > 125. * 125. { continue; }
                     let Some(side) = Self::crosses(unit, b, gap) else { continue };
