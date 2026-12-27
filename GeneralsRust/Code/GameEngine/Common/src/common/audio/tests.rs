@@ -395,10 +395,10 @@ fn audio_handle_wrap_and_oldest_limit_victim_follow_unsigned_fifo_order() {
 #[test]
 fn wav_channel_count_reads_fmt_channels() {
     // C++ AudioFileCache::openFile stereo check (MilesAudioManager.cpp:3147-3152).
-    let mut wav = vec![0u8; 24];
-    wav[0..4].copy_from_slice(b"RIFF");
-    wav[22..24].copy_from_slice(&2u16.to_le_bytes());
+    let mut wav = b"RIFF\x28\0\0\0WAVEJUNK\x03\0\0\0abc\0fmt \x10\0\0\0".to_vec();
+    wav.extend_from_slice(&[1, 0, 2, 0, 0x40, 0x1f, 0, 0, 0, 0x7d, 0, 0, 4, 0, 16, 0]);
     assert_eq!(wav_channel_count(&wav), Some(2));
+    assert_eq!(wav_channel_count(&wav[..24]), None);
     assert_eq!(wav_channel_count(b"xxxx"), None);
 }
 
@@ -439,6 +439,12 @@ fn initialize_global_audio_manager_applies_retail_slider_volumes() {
     ) {
         return;
     }
+
+    // Read the shipped defaults even if the player's profile mutes a channel.
+    let profile = tempfile::tempdir().expect("isolated audio profile");
+    crate::common::ini::ini_game_data::ensure_global_data()
+        .write()
+        .set_path_user_data(profile.path().to_string_lossy().into_owned());
 
     // C++ AudioManager::init (GameAudio.cpp) copies preferred slider volumes.
     // Pre-fix `new()` left music/sound/speech at 0 so playback was muted.

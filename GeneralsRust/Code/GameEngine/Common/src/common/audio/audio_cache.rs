@@ -1,13 +1,12 @@
 //! Audio File Cache System
 //!
-//! This module provides an efficient audio file caching system that matches the
-//! functionality of the C++ AudioFileCache. It manages memory usage and implements
-//! LRU (Least Recently Used) eviction to keep memory usage under control.
+//! As in MilesAudioManager.cpp, only unused samples can be reclaimed without
+//! stopping a voice. Live voices release their own cache references on drop.
 
 // Intentional Mutex poisoning on `self.operation_lock`: see `loader_unwind_leaves_diagnostics_readable_and_poisoned_transaction_excluded`.
 
 use parking_lot::RwLock;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -16,6 +15,25 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crate::common::audio::audio_event_rts::{AudioEventInfo, AudioEventRts};
 use crate::common::audio::{AsciiString, Bool, Real, UnsignedInt};
+
+/// Locate a WAV chunk, skipping unrelated chunks and RIFF word padding.
+pub(super) fn wave_chunk<'a>(bytes: &'a [u8], name: &[u8; 4]) -> Option<&'a [u8]> {
+    if bytes.get(..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WAVE") {
+        return None;
+    }
+    let mut pos = 12usize;
+    while let Some(header) = bytes.get(pos..pos.checked_add(8)?) {
+        let len = u32::from_le_bytes(header[4..8].try_into().ok()?) as usize;
+        let start = pos.checked_add(8)?;
+        let end = start.checked_add(len)?;
+        let chunk = bytes.get(start..end)?;
+        if &header[..4] == name {
+            return Some(chunk);
+        }
+        pos = end.checked_add(len & 1)?;
+    }
+    None
+}
 
 /// Compressed audio file information (mimics C++ AILSOUNDINFO)
 #[derive(Debug, Clone)]
@@ -56,7 +74,7 @@ pub struct OpenAudioFile {
     pub compressed: Bool,
     /// Associated audio event info (not owned by this struct)
     pub event_info: Option<Arc<AudioEventInfo>>,
-    /// Last access time for LRU
+    /// Last access time for idle maintenance
     pub last_accessed: SystemTime,
     /// Full file path
     pub file_path: PathBuf,
@@ -137,12 +155,11 @@ impl CacheStats {
 /// C++ AudioFileCache protects open/close/setMaxSize with one mutex. Rust keeps
 /// that transaction mutex and groups its related state behind one RwLock so
 /// diagnostics can read during filesystem/loader work while internal helpers
-/// update cache/accounting/LRU/tombstones together without nested locks.
+/// update cache/accounting/tombstones together without nested locks.
 struct AudioCacheState {
     cache: HashMap<PathBuf, OpenAudioFile>,
     current_size: usize,
     max_size: usize,
-    access_order: VecDeque<PathBuf>,
     stats: CacheStats,
     search_paths: Vec<PathBuf>,
     /// Session-lifetime tombstones for keys whose loader returned `None`.
@@ -175,7 +192,6 @@ impl AudioFileCache {
                 cache: HashMap::new(),
                 current_size: 0,
                 max_size,
-                access_order: VecDeque::new(),
                 stats: CacheStats {
                     current_size: 0,
                     max_size,
@@ -281,22 +297,18 @@ impl AudioFileCache {
             state.stats.miss_count += 1;
             return None;
         };
-        let file_size = data.len();
+        self.cache_loaded_file(&mut self.state.write(), path, data)
+    }
+
+    /// An old voice may outlive cache clearing and a new load under the same key.
+    /// Only release the exact allocation returned by its open transaction.
+    pub(super) fn release_playback(&self, key: &str, bytes: &Arc<Vec<u8>>) {
         let mut state = self.state.write();
-        if !Self::ensure_space_available(&mut state, file_size) {
-            state.stats.miss_count += 1;
-            return None;
+        if let Some(file) = state.cache.get_mut(Path::new(key))
+            && Arc::ptr_eq(&file.file_data, bytes)
+        {
+            file.release_ref();
         }
-        let sound_info = self.analyze_audio_file(&data);
-        let open_file = OpenAudioFile::new(path.clone(), data, sound_info);
-        let result_data = open_file.file_data.clone();
-        state.cache.insert(path.clone(), open_file);
-        state.current_size += file_size;
-        Self::update_access_order(&mut state, &path);
-        state.stats.miss_count += 1;
-        state.stats.entry_count = state.cache.len();
-        state.stats.current_size = state.current_size;
-        Some(result_data)
     }
 
     /// C++ `AudioFileCache::closeFile` by filename key.
@@ -309,9 +321,7 @@ impl AudioFileCache {
         let _lock = self.operation_lock.lock().expect("audio cache operation_lock poisoned");
         let mut state = self.state.write();
         if let Some(open_file) = state.cache.get_mut(file_path) {
-            if !open_file.release_ref() {
-                // Keep the zero-reference entry for reuse until pressure/maintenance.
-            }
+            open_file.release_ref();
         }
     }
 
@@ -326,7 +336,6 @@ impl AudioFileCache {
         let mut state = self.state.write();
         state.cache.clear();
         state.current_size = 0;
-        state.access_order.clear();
         // Miss tombstones are session state keyed to cache contents.
         state.negative_cache.clear();
         state.playback_paths.clear();
@@ -358,9 +367,6 @@ impl AudioFileCache {
         for file_path in files_to_remove {
             if let Some(open_file) = state.cache.remove(&file_path) {
                 state.current_size -= open_file.file_size as usize;
-                if let Some(pos) = state.access_order.iter().position(|p| p == &file_path) {
-                    state.access_order.remove(pos);
-                }
             }
         }
         state.stats.entry_count = state.cache.len();
@@ -373,9 +379,6 @@ impl AudioFileCache {
         let mut state = self.state.write();
         if let Some(open_file) = state.cache.remove(file_path) {
             state.current_size -= open_file.file_size as usize;
-            if let Some(pos) = state.access_order.iter().position(|p| p == file_path) {
-                state.access_order.remove(pos);
-            }
             state.stats.entry_count = state.cache.len();
             state.stats.current_size = state.current_size;
             state.stats.eviction_count += 1;
@@ -389,14 +392,9 @@ impl AudioFileCache {
 // Private helper methods over the locked state. They never acquire another lock.
 impl AudioFileCache {
     fn get_cached_file(state: &mut AudioCacheState, file_path: &Path) -> Option<Arc<Vec<u8>>> {
-        let data = if let Some(open_file) = state.cache.get_mut(file_path) {
-            open_file.add_ref();
-            Some(open_file.file_data.clone())
-        } else {
-            None
-        }?;
-        Self::update_access_order(state, file_path);
-        Some(data)
+        let open_file = state.cache.get_mut(file_path)?;
+        open_file.add_ref();
+        Some(Arc::clone(&open_file.file_data))
     }
 
     fn cache_loaded_file(
@@ -407,19 +405,14 @@ impl AudioFileCache {
     ) -> Option<Arc<Vec<u8>>> {
         let file_size = file_data.len();
         if !Self::ensure_space_available(state, file_size) {
-            eprintln!(
-                "Not enough cache space for file {:?} (size: {})",
-                file_path, file_size
-            );
             state.stats.miss_count += 1;
             return None;
         }
         let sound_info = self.analyze_audio_file(&file_data);
         let open_file = OpenAudioFile::new(file_path.clone(), file_data, sound_info);
         let result_data = open_file.file_data.clone();
-        state.cache.insert(file_path.clone(), open_file);
+        state.cache.insert(file_path, open_file);
         state.current_size += file_size;
-        Self::update_access_order(state, &file_path);
         state.stats.miss_count += 1;
         state.stats.entry_count = state.cache.len();
         state.stats.current_size = state.current_size;
@@ -481,7 +474,7 @@ impl AudioFileCache {
         if needed_size > state.max_size {
             return false;
         }
-        if state.current_size + needed_size <= state.max_size {
+        if needed_size <= state.max_size - state.current_size {
             return true;
         }
 
@@ -496,33 +489,25 @@ impl AudioFileCache {
             }
         }
         files_to_remove.sort_by_key(|&(_, _, priority)| priority);
+        // MilesAudioManager.cpp:3283 leaves the cache intact on admission failure.
+        let reclaimable: usize = files_to_remove.iter().map(|(_, size, _)| *size).sum();
+        if needed_size > state.max_size - state.current_size + reclaimable {
+            return false;
+        }
         for (path, file_size, _) in files_to_remove {
-            if state.current_size + needed_size <= state.max_size {
+            if needed_size <= state.max_size - state.current_size {
                 break;
             }
             state.cache.remove(&path);
             state.current_size -= file_size;
             state.stats.eviction_count += 1;
-            if let Some(pos) = state.access_order.iter().position(|p| p == &path) {
-                state.access_order.remove(pos);
-            }
         }
-        let result = state.current_size + needed_size <= state.max_size;
+        let result = needed_size <= state.max_size - state.current_size;
         state.stats.entry_count = state.cache.len();
         state.stats.current_size = state.current_size;
         result
     }
 
-    fn update_access_order(state: &mut AudioCacheState, file_path: &Path) {
-        if let Some(pos) = state.access_order.iter().position(|p| p == file_path) {
-            state.access_order.remove(pos);
-        }
-        state.access_order.push_back(file_path.to_path_buf());
-        const MAX_ACCESS_HISTORY: usize = 1000;
-        while state.access_order.len() > MAX_ACCESS_HISTORY {
-            state.access_order.pop_front();
-        }
-    }
 }
 
 #[cfg(test)]

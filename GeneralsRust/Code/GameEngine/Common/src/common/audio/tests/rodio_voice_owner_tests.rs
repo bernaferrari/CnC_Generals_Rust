@@ -1,9 +1,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use super::*;
-use parking_lot::Mutex;
 use rodio::Source;
-use std::collections::HashMap;
 use std::io::Read;
 use std::num::{NonZeroU16, NonZeroU32};
 use std::process::Stdio;
@@ -66,16 +64,7 @@ fn run_exact_child(test_name: &str) {
 }
 
 fn empty_hook() -> RodioPlaybackHook {
-    RodioPlaybackHook {
-        sinks: Mutex::new(HashMap::new()),
-        listener_position: Mutex::new(Coord3D::ZERO),
-        listener_orientation: Mutex::new(Coord3D {
-            x: 0.0,
-            y: 1.0,
-            z: 0.0,
-        }),
-        offline_mixer: None,
-    }
+    RodioPlaybackHook::new(Arc::new(AudioFileCache::new(16 * 1024 * 1024)))
 }
 
 fn offline_mixer() -> (rodio::mixer::Mixer, rodio::mixer::MixerSource) {
@@ -91,6 +80,75 @@ fn finite_pcm(sample: f32, frames: usize) -> rodio::buffer::SamplesBuffer {
         NonZeroU32::new(44_100).expect("sample_rate"),
         vec![sample; frames],
     )
+}
+
+#[cfg(feature = "audio")]
+#[test]
+fn presentation_regression_audio_cache_releases_failed_stopped_and_finished_voices() {
+    let _services = crate::common::common_services::CommonServicesScope::new();
+    let fixtures = tempfile::tempdir().unwrap();
+    let mono = include_bytes!("../fixtures/ima_mono.wav");
+    let cache = Arc::new(AudioFileCache::new(mono.len()));
+    let (mixer, mut output) = offline_mixer();
+    let mut hook = RodioPlaybackHook::new(Arc::clone(&cache));
+    hook.offline_mixer = Some(mixer);
+
+    let cue = |name: &str, bytes: &[u8], handle| {
+        let path = fixtures.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        let mut event = AudioEventRts::with_event_name("PlayingCue");
+        event.set_playing_handle(handle);
+        event.set_audio_event_info(AudioEventInfo {
+            audio_name: "PlayingCue".into(),
+            sound_type: AudioType::SoundEffect,
+            volume: 1.0,
+            ..Default::default()
+        }.into());
+        event.filename_to_load = path.to_string_lossy().into_owned();
+        event
+    };
+    let bad = cue("broken.wav", b"not an audio stream", 1001);
+    let first = cue("one.wav", mono, 1002);
+    let second = cue("two.wav", mono, 1003);
+    assert!(hook.play(&bad).is_err());
+    hook.play(&first).unwrap();
+    assert_eq!(cache.get_statistics().eviction_count, 1);
+    assert!(hook.play(&second).is_err(), "active voice must pin its sample");
+
+    // Reopening a filename after clear gives the new voice a different pin.
+    cache.clear_cache();
+    let mut same = first.clone();
+    same.set_playing_handle(1004);
+    hook.play(&same).unwrap();
+    hook.stop(1002);
+    assert!(hook.play(&second).is_err(), "retired voice released new sample");
+    hook.stop(1004);
+    hook.play(&second).unwrap();
+    for _ in output.by_ref().take(44_100) {}
+    assert!(!hook.is_playing(1003));
+    hook.play(&first).unwrap();
+    assert_eq!(cache.get_statistics().eviction_count, 3);
+}
+
+#[cfg(feature = "audio")]
+#[test]
+fn presentation_regression_ima_script_duration_matches_mono_and_stereo_playback() {
+    let _services = crate::common::common_services::CommonServicesScope::new();
+    let fixtures = tempfile::tempdir().unwrap();
+    let manager = AudioManager::new();
+    for (filename, bytes) in [
+        ("mono.wav", &include_bytes!("../fixtures/ima_mono.wav")[..]),
+        ("stereo.wav", &include_bytes!("../fixtures/ima_stereo.wav")[..]),
+    ] {
+        let path = fixtures.path().join(filename);
+        std::fs::write(&path, bytes).unwrap();
+        let path = path.to_str().unwrap();
+        let samples = RodioPlaybackHook::decode_source(path, Arc::new(bytes.to_vec())).unwrap();
+        // Both fixtures carry 160 usable frames at 8 kHz, excluding the
+        // block padding specified by the fact chunk.
+        assert_eq!(samples.total_duration().unwrap(), Duration::from_millis(20));
+        assert_eq!(manager.get_file_length_ms(path), 20.0);
+    }
 }
 
 #[test]

@@ -15,23 +15,7 @@ impl AsRef<[u8]> for AudioBytes {
     }
 }
 
-fn wave_chunk<'a>(bytes: &'a [u8], name: &[u8; 4]) -> Option<&'a [u8]> {
-    if bytes.get(..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WAVE") {
-        return None;
-    }
-    let mut pos = 12usize;
-    while let Some(header) = bytes.get(pos..pos.checked_add(8)?) {
-        let len = u32::from_le_bytes(header[4..8].try_into().ok()?) as usize;
-        let start = pos.checked_add(8)?;
-        let end = start.checked_add(len)?;
-        let chunk = bytes.get(start..end)?;
-        if &header[..4] == name {
-            return Some(chunk);
-        }
-        pos = end.checked_add(len & 1)?;
-    }
-    None
-}
+use super::audio_cache::wave_chunk;
 
 /// Whether a WAV contains IMA ADPCM samples.
 pub fn is_ima_wave(bytes: &[u8]) -> bool {

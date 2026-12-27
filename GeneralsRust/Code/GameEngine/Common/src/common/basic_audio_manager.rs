@@ -5,7 +5,6 @@ use std::collections::HashMap;
 /// This provides a foundation for audio functionality that can be used
 /// by the game engine through the active backend implementation.
 use std::io::Cursor;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::common::resource_manager::{ResourceManager, ResourceType};
@@ -50,13 +49,6 @@ pub struct AudioSource {
     pub looping: bool,
     pub playback_elapsed: Duration,
     pub estimated_duration: Option<Duration>,
-}
-
-#[inline]
-fn lock_or_recover<T: ?Sized>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 // Re-export the audio manager interface trait from game_engine.rs
