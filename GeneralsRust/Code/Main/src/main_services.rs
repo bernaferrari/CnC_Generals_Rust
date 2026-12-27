@@ -10,7 +10,6 @@ use crate::debug_system::DebugSystem;
 use crate::localization::LocalizationManager;
 use crate::network::NetworkInterface;
 use crate::resource::AssetManager as ResourceAssetManager;
-use crate::save_load::SaveLoadManager;
 use parking_lot::RwLock as ParkingRwLock;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -30,7 +29,6 @@ pub struct MainServices {
     pub asset_manager: Mutex<Option<Arc<Mutex<AssetManager>>>>,
     pub localization: parking_lot::Mutex<Option<Arc<ParkingRwLock<LocalizationManager>>>>,
     pub network: parking_lot::Mutex<Option<Arc<RwLock<NetworkInterface>>>>,
-    pub save_load_manager: parking_lot::Mutex<Option<Arc<Mutex<SaveLoadManager>>>>,
     pub probe_frame_counter: AtomicUsize,
     pub material_probe_frame_counter: AtomicUsize,
     pub logged_fallback_lighting: AtomicBool,
@@ -73,7 +71,6 @@ impl MainServices {
             asset_manager: Mutex::new(None),
             localization: parking_lot::Mutex::new(None),
             network: parking_lot::Mutex::new(None),
-            save_load_manager: parking_lot::Mutex::new(None),
             probe_frame_counter: AtomicUsize::new(0),
             material_probe_frame_counter: AtomicUsize::new(0),
             logged_fallback_lighting: AtomicBool::new(false),

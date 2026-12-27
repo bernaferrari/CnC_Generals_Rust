@@ -52,14 +52,9 @@ impl GameMessageTranslator for MetaEventTranslator {
         world: Option<&dyn std::any::Any>,
         command_map: Option<&dyn std::any::Any>,
     ) -> GameMessageDisposition {
-        let ui = &mut crate::message_stream::ReceivingUi::new_with_owner(
-            client_ui,
-            drawable_owner,
-            pick_view,
-            client.logic_frame,
-            client.frame,
-        )
-        .with_emitter(_emitted);
+        let ui = &mut crate::message_stream::ReceivingUi::for_translation(
+            client, client_ui, drawable_owner, pick_view, _emitted,
+        );
 
         self.translate_receiving(msg, client, _dispatch, ui, world.and_then(|world| world.downcast_ref::<gamelogic::system::engine_stores::WorldServices>()), command_map.and_then(|map| map.downcast_ref::<MetaMap>()))
     }

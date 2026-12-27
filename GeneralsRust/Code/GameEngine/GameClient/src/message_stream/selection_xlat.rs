@@ -336,31 +336,13 @@ impl GameMessageTranslator for SelectionTranslator {
         client_ui: &mut dyn std::any::Any,
         drawable_owner: Option<&mut dyn std::any::Any>,
     ) -> GameMessageDisposition {
-        let ui = &mut crate::message_stream::ReceivingUi::new_with_owner(
-            client_ui,
-            drawable_owner,
-            pick_view,
-            client.logic_frame,
-            client.frame,
-        )
-        .with_emitter(emitted);
+        let ui = &mut crate::message_stream::ReceivingUi::for_translation(
+            client, client_ui, drawable_owner, pick_view, emitted,
+        );
 
         self.translate_with_window_query(
             msg,
-            &mut |x, y, ui| match ui.dispatch(
-                dispatch,
-                game_engine::common::message_stream::WindowInputDispatch::OpaqueWindowAtScreen {
-                    x,
-                    y,
-                },
-            ) {
-                Some(
-                    game_engine::common::message_stream::WindowInputDispatchResult::OpaqueWindow(
-                        blocked,
-                    ),
-                ) => blocked,
-                _ => panic!("receiving input driver did not supply its opaque-window query"),
-            },
+            &mut |x, y, ui| ui.opaque_window_at(dispatch, x, y),
             ui,
         )
     }

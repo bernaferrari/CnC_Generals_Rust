@@ -16,7 +16,7 @@ fn recording(directory: &std::path::Path, map: &str) -> (ReplayPendingState, Rec
     };
     let mut state = ReplayPendingState::default();
     state.reset_recorder_owned(inputs.clone());
-    state.record_new_game_owned(GameMode::Skirmish, inputs.seed, 1, 0, 30);
+    state.record_new_game_owned(GameMode::Skirmish, Default::default(), inputs.seed, 1, 0, 30);
     assert!(state.logic_crc_due_owned(0));
     state.flush_owned(0, &mut VecDeque::new(), 0, 2, None);
     assert!(state.recorder_owned().is_recording());
@@ -656,6 +656,40 @@ fn recorder_updates_once_even_when_commands_are_processed_twice_in_a_frame() {
 }
 
 #[test]
+fn replay_preserves_movement_orders() {
+    let directory = tempfile::tempdir().unwrap();
+    let (mut state, inputs) = recording(directory.path(), "Maps/Waypoints.map");
+    let forced = Vec3::new(12.0, 1.0, 33.0);
+    let waypoint = Vec3::new(25.0, 2.0, 47.0);
+    state.record_command_owned(&host_command(CommandType::ForceMoveTo {
+        destination: forced,
+    }));
+    state.record_command_owned(&host_command(CommandType::AddWaypoint {
+        destination: waypoint,
+    }));
+    state.flush_owned(1, &mut VecDeque::new(), 0, 2, None);
+
+    let mut played = read_recording(&mut state, inputs, 1);
+    // The engine consumes the replay terminator before gameplay dispatch.
+    assert!(matches!(played.pop().unwrap().get_type(), GameMessageType::ClearGameData));
+    let mut world = GameLogic::new();
+    let commands: Vec<_> = played
+        .iter()
+        .flat_map(|message| world.dispatch_admitted_message_owned(message))
+        .collect();
+    assert_eq!(commands.len(), 2);
+    assert!(commands.iter().all(|command| command.player_id == 2));
+    assert!(matches!(
+        commands[0].command_type,
+        CommandType::ForceMoveTo { destination } if destination == forced
+    ));
+    assert!(matches!(
+        commands[1].command_type,
+        CommandType::AddWaypoint { destination } if destination == waypoint
+    ));
+}
+
+#[test]
 fn recorder_preserves_a_direct_order_arriving_after_the_first_flush() {
     let directory = tempfile::tempdir().unwrap();
     let (mut state, inputs) = recording(directory.path(), "Maps/DirectOrder.map");
@@ -710,6 +744,34 @@ fn recorder_sees_routed_stream_orders_before_same_frame_crc() {
 }
 
 #[test]
+fn recorded_line_order_survives_the_match_file_and_header_reader() {
+    use game_engine::common::recorder::inspect_replay_header;
+
+    let temp = tempfile::tempdir().unwrap();
+    let (mut state, inputs) = recording(temp.path(), "Maps/Tournament Desert/Tournament Desert.map");
+    let start = Coord3D::new(12.0, 1.0, 17.0);
+    let end = Coord3D::new(42.0, 2.0, 24.0);
+    state.recorded_messages.push(GameMessage::with_player(
+        GameMessageType::DozerConstructLine(123, start, end, -0.75),
+        7,
+    ));
+    state.flush_owned(12, &mut VecDeque::new(), 0, 2, None);
+    let recorder = state.recorder_owned();
+    let path = inputs.replay_directory.join(format!(
+        "{}{}",
+        recorder.last_replay_filename(),
+        recorder.replay_extension()
+    ));
+    let mut played = read_recording(&mut state, inputs, 12);
+    assert!(matches!(played.pop().unwrap().get_type(), GameMessageType::ClearGameData));
+    let header = inspect_replay_header(&path).unwrap();
+    assert!(header.game_options.split(';').any(|field| field == "SD=17"));
+    assert!(matches!(played.as_slice(), [message] if message.get_player_index() == 7
+        && matches!(message.get_type(), GameMessageType::DozerConstructLine(123, a, b, facing)
+            if *a == start && *b == end && *facing == -0.75)));
+}
+
+#[test]
 fn router_batch_arrives_in_the_same_logic_frame() {
     let mut state = ReplayPendingState::default();
     let message =
@@ -736,7 +798,7 @@ fn new_game_starts_one_recording_and_leaves_no_lifecycle_message() {
         stats_directory: temp.path().join("Stats"),
     };
     state.reset_recorder_owned(inputs.clone());
-    state.record_new_game_owned(GameMode::Skirmish, inputs.seed, 1, 0, 30);
+    state.record_new_game_owned(GameMode::Skirmish, Default::default(), inputs.seed, 1, 0, 30);
 
     let mut queue = VecDeque::new();
     state.flush_owned(0, &mut queue, 0xCAFE_0001, 0, None);
@@ -1001,7 +1063,7 @@ fn native_client_culls_by_actual_receiving_replay_reader_while_global_recorder_i
             };
             let mut writer = ReplayPendingState::default();
             writer.reset_recorder_owned(inputs.clone());
-            writer.record_new_game_owned(GameMode::Skirmish, 7, 1, 0, 30);
+            writer.record_new_game_owned(GameMode::Skirmish, Default::default(), 7, 1, 0, 30);
             writer.flush_owned(0, &mut VecDeque::new(), 0, 7, None);
             writer.record_camera_owned(ReplayCameraPose {
                 pos: Vec3::new(10.0, 2.0, 3.0),
@@ -1087,7 +1149,7 @@ fn modern_production_round_trips_file_with_explicit_factory_and_no_network_id() 
     assert!(matches!(played.pop().unwrap().get_type(), GameMessageType::ClearGameData));
     assert_eq!(played.len(), commands.len());
     for (mut message, expected) in played.into_iter().zip(commands) {
-        assert!(!is_network_command_message(message.get_type()));
+        assert!(!game_engine::common::message_stream::is_network_command_message(message.get_type()));
         assert!(!keep_command_during_playback(&message));
         let decoded = game_message_to_host_command(&message).unwrap();
         assert_eq!(decoded.command_type, expected);
@@ -1095,5 +1157,27 @@ fn modern_production_round_trips_file_with_explicit_factory_and_no_network_id() 
         assert_eq!(decoded.selected_units, vec![ObjectId(9)]);
         message.append_integer_argument(0);
         assert!(game_message_to_host_command(&message).is_none());
+    }
+}
+
+#[test]
+fn playback_admits_recorded_rules_before_first_simulation_frame() {
+    use generals_sim::world_rules::MotionRules;
+    for rules in [MotionRules::Classic, MotionRules::Enhanced] {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut state, inputs) = recording(directory.path(), "Maps/Rules/Rules.map");
+        state.stop_recording_owned();
+        state.reset_recorder_owned(inputs.clone());
+        state.record_new_game_owned(GameMode::Skirmish, rules, inputs.seed, 1, 0, 30);
+        state.flush_owned(0, &mut VecDeque::new(), 0, 2, None);
+        let recorder = state.recorder_owned();
+        let filename = format!("{}{}", recorder.last_replay_filename(), recorder.replay_extension());
+        state.stop_recording_owned();
+        let mut receiver = GameLogic::new();
+        receiver.replay_pending.reset_recorder_owned(inputs.clone());
+        receiver.motion_rules = if rules.enhanced() { MotionRules::Classic } else { MotionRules::Enhanced };
+        assert_eq!(receiver.playback_replay_owned(filename).unwrap(), (true, Some(inputs.seed)));
+        assert_eq!(receiver.motion_rules, rules);
+        assert_eq!(receiver.pathfinding_system.grid.courtesy, rules.enhanced());
     }
 }

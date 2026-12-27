@@ -175,14 +175,9 @@ impl GameMessageTranslator for WindowTranslator {
         client_ui: &mut dyn std::any::Any,
         drawable_owner: Option<&mut dyn std::any::Any>,
     ) -> GameMessageDisposition {
-        let ui = &mut crate::message_stream::ReceivingUi::new_with_owner(
-            client_ui,
-            drawable_owner,
-            pick_view,
-            client.logic_frame,
-            client.frame,
-        )
-        .with_emitter(emitted_messages);
+        let ui = &mut crate::message_stream::ReceivingUi::for_translation(
+            client, client_ui, drawable_owner, pick_view, emitted_messages,
+        );
 
         self.translate_with_dispatch(msg, client, dispatch_window_input, ui)
     }

@@ -1275,62 +1275,13 @@ pub fn take_dispatch_commands_from_common_stream(
     stream: &mut game_engine::common::message_stream::MessageStream,
     selected: &[ObjectId],
 ) -> Vec<crate::command_system::GameCommand> {
-    let messages: Vec<_> = stream.get_messages().iter().cloned().collect();
-    let mut kept = Vec::new();
     let mut commands = Vec::new();
-    for message in messages {
-        if let Some(command) = command_from_common_message(&message, selected) {
-            commands.push(command);
-        } else {
-            kept.push(message);
-        }
-    }
-    stream.clear_messages();
-    for message in &kept {
-        let forwarded = stream.append_message(message.get_type().clone());
-        for arg in message.get_arguments() {
-            match &arg.data {
-                game_engine::common::message_stream::GameMessageArgumentType::Integer(v) => {
-                    forwarded.append_integer_argument(*v)
-                }
-                game_engine::common::message_stream::GameMessageArgumentType::Real(v) => {
-                    forwarded.append_real_argument(*v)
-                }
-                game_engine::common::message_stream::GameMessageArgumentType::Boolean(v) => {
-                    forwarded.append_boolean_argument(*v)
-                }
-                game_engine::common::message_stream::GameMessageArgumentType::ObjectID(v) => {
-                    forwarded.append_object_id_argument(*v)
-                }
-                game_engine::common::message_stream::GameMessageArgumentType::DrawableID(v) => {
-                    forwarded.append_drawable_id_argument(*v)
-                }
-                game_engine::common::message_stream::GameMessageArgumentType::TeamID(v) => {
-                    forwarded.append_team_id_argument(*v)
-                }
-                game_engine::common::message_stream::GameMessageArgumentType::SquadID(v) => {
-                    forwarded.append_team_id_argument(*v)
-                }
-                game_engine::common::message_stream::GameMessageArgumentType::Location(v) => {
-                    forwarded.append_location_argument(v.clone())
-                }
-                game_engine::common::message_stream::GameMessageArgumentType::Pixel(v) => {
-                    forwarded.append_pixel_argument(v.clone())
-                }
-                game_engine::common::message_stream::GameMessageArgumentType::PixelRegion(v) => {
-                    forwarded.append_pixel_region_argument(v.clone())
-                }
-                game_engine::common::message_stream::GameMessageArgumentType::Timestamp(v) => {
-                    forwarded.append_timestamp_argument(*v)
-                }
-                game_engine::common::message_stream::GameMessageArgumentType::WideChar(v) => {
-                    forwarded.append_wide_char_argument(*v)
-                }
-                game_engine::common::message_stream::GameMessageArgumentType::String(v) => {
-                    forwarded.append_string_argument(v.clone())
-                }
-            }
-        }
-    }
+    stream.consume_messages(|message| {
+        let Some(command) = command_from_common_message(message, selected) else {
+            return false;
+        };
+        commands.push(command);
+        true
+    });
     commands
 }

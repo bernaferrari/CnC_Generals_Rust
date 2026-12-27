@@ -50,7 +50,7 @@ impl Recorder {
             pending_commands: Vec::new(),
             pending_lobby: None,
             pending_local_index: None,
-            pending_recording_seed: None,
+            pending_recording_match: None,
             lobby_info_provider: None,
             replay_control_hook: None,
             replay_controls_hidden: true,
@@ -74,7 +74,7 @@ impl Recorder {
         self.game_info.clear_slot_list();
         self.game_info.reset();
         self.pending_commands.clear();
-        self.pending_recording_seed = None;
+        self.pending_recording_match = None;
 
         if let Some(owner) = &self.owner_inputs {
             self.game_info.set_map(owner.map.clone());
@@ -133,10 +133,9 @@ impl Recorder {
         self.pending_local_index = Some(local_index);
     }
 
-    /// Admit the owning match seed for the next recording without reseeding
-    /// any stream or depending on a process-global boot seed.
-    pub fn set_recording_seed(&mut self, seed: u32) {
-        self.pending_recording_seed = Some(seed);
+    /// Seed and rules both determine RNG consumption from the first frame.
+    pub fn set_recording_match(&mut self, seed: u32, enhanced_rules: bool) {
+        self.pending_recording_match = Some((seed, enhanced_rules));
     }
 
     /// Live `MSG_LOGIC_CRC` from GameLogic (GameLogic.cpp:3642-3651 / GameLogicDispatch.cpp:1946).

@@ -133,7 +133,7 @@ impl Recorder {
             None
         };
 
-        let selected_seed = self.pending_recording_seed.take();
+        let selected_match = self.pending_recording_match.take();
         self.reset();
         self.mode = RecorderMode::Record;
         if let Some((mut lobby, local_idx)) = captured_lobby {
@@ -153,8 +153,9 @@ impl Recorder {
             self.pending_local_index = None;
         }
 
-        if let Some(seed) = selected_seed {
+        if let Some((seed, enhanced)) = selected_match {
             self.game_info.set_seed(seed);
+            self.game_info.set_enhanced_rules(enhanced);
         }
 
         // Get replay directory

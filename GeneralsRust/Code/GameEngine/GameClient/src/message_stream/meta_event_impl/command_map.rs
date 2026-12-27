@@ -316,7 +316,7 @@ fn parse_meta_map_record(ini: &mut INI) -> INIResult<MetaMapRec> {
     };
 
     loop {
-        let Some((key, values)) = parse_block_field(ini)? else {
+        let Some((key, values)) = ini.read_block_field()? else {
             continue;
         };
         if key.eq_ignore_ascii_case("End") {

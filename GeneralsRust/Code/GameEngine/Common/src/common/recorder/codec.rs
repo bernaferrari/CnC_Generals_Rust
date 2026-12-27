@@ -261,7 +261,8 @@ pub(super) fn set_replay_camera_file_args(
     ]
 }
 
-pub(super) fn keep_command_during_playback(msg: &GameMessage) -> bool {
+/// Only local non-orders and logic checksums may accompany recorded playback commands.
+pub fn keep_command_during_playback(msg: &GameMessage) -> bool {
     let ty = msg.get_type();
     !matches!(ty, GameMessageType::ReplayProductionV1)
         && !(is_network_command_message(ty) && !matches!(ty, GameMessageType::LogicCRC(_)))

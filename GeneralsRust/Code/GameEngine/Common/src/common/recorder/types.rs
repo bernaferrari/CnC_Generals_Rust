@@ -46,6 +46,22 @@ impl Default for ReplayGameInfo {
 }
 
 impl ReplayGameInfo {
+    // MatchExtras uses the low three bits of the GENREP SR field. Keep the
+    // rules bit separate so it also works outside a skirmish lobby.
+    const ENHANCED_RULES: u32 = 1 << 3;
+
+    pub fn enhanced_rules(&self) -> bool {
+        self.superweapon_restriction & Self::ENHANCED_RULES != 0
+    }
+
+    pub(super) fn set_enhanced_rules(&mut self, enabled: bool) {
+        self.superweapon_restriction &= !Self::ENHANCED_RULES;
+        if enabled {
+            self.superweapon_restriction |= Self::ENHANCED_RULES;
+        }
+    }
+
+
     pub fn new() -> Self {
         const MAX_SLOTS: usize = 8;
         Self {

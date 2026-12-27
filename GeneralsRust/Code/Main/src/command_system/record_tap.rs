@@ -5,8 +5,8 @@ use crate::game_logic::GameMode;
 use game_engine::common::thing::receiving_module_content::ReceivingModuleContent;
 use game_engine::common::message_stream::{
     Coord3D, GameMessage, GameMessageArgumentType, GameMessageType, ICoord2D, ObjectID,
-    is_network_command_message,
 };
+use game_engine::common::recorder::keep_command_during_playback;
 
 mod admitted_batch;
 mod production;
@@ -255,12 +255,6 @@ fn vec3_from_coord(coord: &Coord3D) -> Vec3 {
     Vec3::new(coord.x, coord.y, coord.z)
 }
 
-fn keep_command_during_playback(msg: &GameMessage) -> bool {
-    let ty = msg.get_type();
-    !matches!(ty, GameMessageType::ReplayProductionV1)
-        && !(is_network_command_message(ty) && !matches!(ty, GameMessageType::LogicCRC(_)))
-}
-
 fn replay_camera_to_message(pose: ReplayCameraPose) -> GameMessage {
     let coord = coord_from_vec3(pose.pos);
     let mut message = GameMessage::with_player(
@@ -395,9 +389,10 @@ fn game_command_to_message_in(
         return Some(message);
     }
     let message_type = match &command.command_type {
-        Move { destination } | MoveTo { destination, .. } | ForceMoveTo { destination } => {
+        Move { destination } | MoveTo { destination, .. } => {
             GameMessageType::DoMoveTo(coord_from_vec3(*destination))
         }
+        ForceMoveTo { destination } => GameMessageType::DoForceMoveTO(coord_from_vec3(*destination)),
         AttackMoveTo { destination, .. } => {
             GameMessageType::DoAttackMoveTo(coord_from_vec3(*destination))
         }
@@ -677,6 +672,9 @@ fn game_message_to_host_command_in(
             max_shots: -1,
         },
         DoForceMoveTO(coord) => CommandType::ForceMoveTo {
+            destination: vec3_from_coord(coord),
+        },
+        AddWaypoint(coord) => CommandType::AddWaypoint {
             destination: vec3_from_coord(coord),
         },
         DoAttackObject(id) => CommandType::AttackObject {

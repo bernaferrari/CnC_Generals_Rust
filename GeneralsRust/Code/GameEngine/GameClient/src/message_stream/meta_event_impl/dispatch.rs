@@ -152,63 +152,8 @@ fn dispatch_map_entry(
         return None;
     }
 
-    if record.name.eq_ignore_ascii_case("DEMO_DUMP_ASSETS") {
-        let _ = dump_used_map_assets();
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_VTUNE_ON") {
-        set_vtune_enabled(&mut ui.state.meta_demo, true);
-        ui.message("VTune Gathering is ON");
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_VTUNE_OFF") {
-        set_vtune_enabled(&mut ui.state.meta_demo, false);
-        ui.message("VTune Gathering is OFF");
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_BEGIN_ADJUST_PITCH") {
-        set_demo_pitch_adjusting(&mut ui.state.meta_demo, true);
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_END_ADJUST_PITCH") {
-        set_demo_pitch_adjusting(&mut ui.state.meta_demo, false);
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_BEGIN_ADJUST_FOV") {
-        set_demo_fov_adjusting(&mut ui.state.meta_demo, true);
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_END_ADJUST_FOV") {
-        set_demo_fov_adjusting(&mut ui.state.meta_demo, false);
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if let Some(extent_adjust) = parse_extent_adjust_alias(&record.name) {
-        apply_extent_adjust_to_local_selection(meta_port.as_ref(), extent_adjust, ui);
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record
-        .name
-        .eq_ignore_ascii_case("DEMO_INCR_ANIM_SKATE_SPEED")
-    {
-        let value = adjust_skate_distance_override(&mut ui.state.meta_demo, 0.25);
-        ui.message(&format!("Skate Distance Override is now {value:.6}"));
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record
-        .name
-        .eq_ignore_ascii_case("DEMO_DECR_ANIM_SKATE_SPEED")
-    {
-        let value = adjust_skate_distance_override(&mut ui.state.meta_demo, -0.25);
-        ui.message(&format!("Skate Distance Override is now {value:.6}"));
+    let name = record.name.as_str();
+    if dispatch_demo_adjustments(name, meta_port.as_ref(), ui) {
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
@@ -275,42 +220,21 @@ fn dispatch_map_entry(
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
-    if record.name.eq_ignore_ascii_case("CHEAT_ADD_CASH") {
-        // C++ CommandXlat.cpp MSG_CHEAT_ADD_CASH: deposit in SP, never DESTROY_MESSAGE.
-        if receiving_multiplayer {
-            return None;
-        }
-        let _ = with_local_player_mut(world, |player| {
-            player.get_money_mut().deposit_money(10_000);
-        });
-        return None;
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_ADDCASH") {
-        // Parity with MSG_META_DEMO_ADD_CASH / CHEAT_ADD_CASH keep semantics.
-        if receiving_multiplayer {
-            return None;
-        }
-        let _ = with_local_player_mut(world, |player| {
-            player.get_money_mut().deposit_money(10_000);
-        });
-        return None;
-    }
-
-    if record.name.eq_ignore_ascii_case("CHEAT_INSTANT_BUILD") {
-        if receiving_multiplayer {
-            return None;
-        }
-        #[cfg(any(debug_assertions, feature = "internal"))]
-        {
+    if name.eq_ignore_ascii_case("CHEAT_ADD_CASH") || name.eq_ignore_ascii_case("DEMO_ADDCASH") {
+        // CommandXlat.cpp:3346,4465. Both aliases keep the original message.
+        if !receiving_multiplayer {
             let _ = with_local_player_mut(world, |player| {
-                player.toggle_instant_build();
+                player.get_money_mut().deposit_money(10_000);
             });
         }
-        return Some(GameMessageDisposition::DestroyMessage);
+        return None;
     }
 
-    if record.name.eq_ignore_ascii_case("DEMO_INSTANT_BUILD") {
+    let cheat_build = name.eq_ignore_ascii_case("CHEAT_INSTANT_BUILD");
+    if cheat_build && receiving_multiplayer {
+        return None;
+    }
+    if cheat_build || name.eq_ignore_ascii_case("DEMO_INSTANT_BUILD") {
         #[cfg(any(debug_assertions, feature = "internal"))]
         {
             let _ = with_local_player_mut(world, |player| {
@@ -340,95 +264,19 @@ fn dispatch_map_entry(
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
-    if record
-        .name
-        .eq_ignore_ascii_case("CHEAT_GIVE_SCIENCEPURCHASEPOINTS")
+    // Only the local fallback runs here. The native receiver and typed
+    // map entries take precedence and return before the alias handling.
+    if receiving_multiplayer
+        && (name.eq_ignore_ascii_case("CHEAT_GIVE_SCIENCEPURCHASEPOINTS")
+            || name.eq_ignore_ascii_case("CHEAT_GIVE_ALL_SCIENCES")
+            || name.eq_ignore_ascii_case("CHEAT_SWITCH_TEAMS"))
     {
-        if receiving_multiplayer {
-            return None;
-        }
-        let _ = with_local_player_rank_capped_mut(world, |player, _| {
-            player.add_science_purchase_points_impl_for_world(1, world);
-        });
-        ui.message("Adding a SciencePurchasePoint");
+        return None;
+    }
+    if dispatch_local_rank_science(name, world, logic_frame, ui) {
         return Some(GameMessageDisposition::DestroyMessage);
     }
-
-    if record
-        .name
-        .eq_ignore_ascii_case("DEMO_GIVE_SCIENCEPURCHASEPOINTS")
-    {
-        let _ = with_local_player_rank_capped_mut(world, |player, _| {
-            player.add_science_purchase_points_impl_for_world(1, world);
-        });
-        ui.message("Adding a SciencePurchasePoint");
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("CHEAT_GIVE_ALL_SCIENCES") {
-        if receiving_multiplayer {
-            return None;
-        }
-        {
-            let _ = with_local_player_rank_capped_mut(world, |player, _| {
-                grant_all_sciences(player, world, logic_frame);
-            });
-            ui.message("Granting all sciences!");
-            return Some(GameMessageDisposition::DestroyMessage);
-        }
-    }
-
-    if record.name.eq_ignore_ascii_case("CHEAT_SWITCH_TEAMS") {
-        // C++: only destroy/apply outside multiplayer; MP leaves KEEP_MESSAGE.
-        if receiving_multiplayer {
-            return None;
-        }
-        if receiving_in_game {
-            let _ = switch_to_next_non_neutral_player(meta_port.as_ref(), ui.state, shroud_control.as_ref(), logic_frame);
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_GIVE_ALL_SCIENCES") {
-        let _ = with_local_player_rank_capped_mut(world, |player, _| {
-            grant_all_sciences(player, world, logic_frame);
-        });
-        ui.message("Granting all sciences!");
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_GIVE_RANKLEVEL") {
-        let general_name = ui.game_text("SCIENCE:GeneralName").0;
-        let _ = with_local_player_rank_capped_mut(world, |player, rank_level_limit| {
-            let _ = player.set_rank_level_impl_for_world(
-                player.get_rank_level() + 1,
-                rank_level_limit,
-                world,
-                logic_frame,
-                Some(&general_name),
-            );
-        });
-        ui.message("Adding a RankLevel");
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_TAKE_RANKLEVEL") {
-        // Player::resetRank's SCIENCE:GeneralName comes from this client's catalog.
-        let general_name = ui.game_text("SCIENCE:GeneralName").0;
-        let _ = with_local_player_rank_capped_mut(world, |player, rank_level_limit| {
-            let _ = player.set_rank_level_impl_for_world(
-                player.get_rank_level() - 1,
-                rank_level_limit,
-                world,
-                logic_frame,
-                Some(&general_name),
-            );
-        });
-        ui.message("Subtracting a RankLevel");
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_SWITCH_TEAMS") {
+    if name.eq_ignore_ascii_case("CHEAT_SWITCH_TEAMS") || name.eq_ignore_ascii_case("DEMO_SWITCH_TEAMS") {
         if receiving_in_game {
             let _ = switch_to_next_non_neutral_player(meta_port.as_ref(), ui.state, shroud_control.as_ref(), logic_frame);
         }
@@ -453,15 +301,11 @@ fn dispatch_map_entry(
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
-    if record.name.eq_ignore_ascii_case("CHEAT_KILL_SELECTION") {
-        if receiving_multiplayer {
-            return None;
-        }
-        kill_local_player_selection(meta_port.as_ref(), ui.local_player_id());
-        return Some(GameMessageDisposition::DestroyMessage);
+    let cheat_kill = name.eq_ignore_ascii_case("CHEAT_KILL_SELECTION");
+    if cheat_kill && receiving_multiplayer {
+        return None;
     }
-
-    if record.name.eq_ignore_ascii_case("DEMO_KILL_SELECTION") {
+    if cheat_kill || name.eq_ignore_ascii_case("DEMO_KILL_SELECTION") {
         kill_local_player_selection(meta_port.as_ref(), ui.local_player_id());
         return Some(GameMessageDisposition::DestroyMessage);
     }
@@ -494,32 +338,7 @@ fn dispatch_map_entry(
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
-    if record
-        .name
-        .eq_ignore_ascii_case("DEMO_LOCK_CAMERA_TO_PLANES")
-    {
-        let local_player_id = ui.local_player_id();
-        if let Some(object_id) = next_plane_camera_lock_object_id(meta_port.as_ref(), &mut ui.state.meta_demo, local_player_id) {
-            with_tactical_view(|view| {
-                view.set_camera_lock(Some(object_id));
-            });
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record
-        .name
-        .eq_ignore_ascii_case("DEMO_LOCK_CAMERA_TO_SELECTION")
-    {
-        let selected_id = first_selected_object_id_for_local_player(meta_port.as_ref(), ui.local_player_id());
-        with_tactical_view(|view| {
-            let mut next_camera_lock = selected_id;
-            if next_camera_lock.is_some() && view.camera_lock_id() == next_camera_lock {
-                next_camera_lock = None;
-                view.force_redraw();
-            }
-            view.set_camera_lock(next_camera_lock);
-        });
+    if dispatch_selection_camera(name, meta_port.as_ref(), ui) {
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
@@ -531,141 +350,11 @@ fn dispatch_map_entry(
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
-    if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_SOUND") {
-        if let Some(manager) = get_global_audio_manager() {
-            if let Ok(mut audio) = manager.lock() {
-                if audio.is_on(AudioAffect::Sound) {
-                    stop_movies_for_sound_toggle(display_dispatch, ui);
-                    audio.set_on(false, AudioAffect::All);
-                } else {
-                    audio.set_on(true, AudioAffect::All);
-                }
-            }
-        }
+    if dispatch_demo_media(name, display_dispatch, receiving_in_game, ui) {
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
-    if record
-        .name
-        .eq_ignore_ascii_case("DEMO_TOGGLE_MILITARY_SUBTITLES")
-    {
-        // Fixtures without a receiving UI driver still consume the alias.
-        let _ = try_dispatch_ui_input(
-            game_engine::common::message_stream::UiInputAction::DemoMilitarySubtitle,
-            display_dispatch,
-            ui,
-        );
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record
-        .name
-        .eq_ignore_ascii_case("DEMO_NEXT_OBJECTIVE_MOVIE")
-    {
-        if receiving_in_game {
-            let _ = dispatch_display_input(
-                game_engine::common::message_stream::DisplayInputAction::NextObjectiveMovie,
-                display_dispatch,
-                ui,
-            );
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if let Some(movie_index) = parse_objective_movie_alias(&record.name) {
-        if receiving_in_game {
-            let _ = dispatch_display_input(
-                game_engine::common::message_stream::DisplayInputAction::PlayObjectiveMovie(
-                    movie_index as u8,
-                ),
-                display_dispatch,
-                ui,
-            );
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_PLAY_CAMEO_MOVIE") {
-        if receiving_in_game {
-            let _ = dispatch_display_input(
-                game_engine::common::message_stream::DisplayInputAction::ToggleCameoMovie,
-                display_dispatch,
-                ui,
-            );
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_TIME_OF_DAY") {
-        if let Some((time_of_day, is_snow, force_time, force_weather)) =
-            ui.state.session_model_environment
-        {
-            let next_time_of_day = match time_of_day {
-                1 => TimeOfDay::Afternoon,
-                2 => TimeOfDay::Evening,
-                3 => TimeOfDay::Night,
-                _ => TimeOfDay::Morning,
-            };
-            ui.state.session_model_environment =
-                Some((next_time_of_day as i32, is_snow, force_time, force_weather));
-            ui.state.pending_drawable_time_of_day = Some(next_time_of_day);
-            ui.state.requested_session_time_of_day = Some(next_time_of_day);
-            if force_time {
-                refresh_drawable_model_conditions(
-                    ui,
-                    force_time.then_some(next_time_of_day == TimeOfDay::Night),
-                    None,
-                );
-            }
-        } else if let Some(global_data) = get_global_data() {
-            // C++ CommandXlat cycles TheWritableGlobalData->m_timeOfDay when the
-            // session model environment has not been published yet.
-            use game_engine::common::ini::TimeOfDay as GlobalTimeOfDay;
-            let mut global = global_data.write();
-            global.time_of_day = match global.time_of_day {
-                GlobalTimeOfDay::Morning => GlobalTimeOfDay::Afternoon,
-                GlobalTimeOfDay::Afternoon => GlobalTimeOfDay::Evening,
-                GlobalTimeOfDay::Evening => GlobalTimeOfDay::Night,
-                GlobalTimeOfDay::Night => GlobalTimeOfDay::Morning,
-                GlobalTimeOfDay::Invalid => GlobalTimeOfDay::Morning,
-            };
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record
-        .name
-        .eq_ignore_ascii_case("DEMO_TOGGLE_SHADOW_VOLUMES")
-    {
-        if let Some(global_data) = get_global_data() {
-            let mut global = global_data.write();
-            global.use_shadow_volumes = !global.use_shadow_volumes;
-            global.use_shadow_decals = !global.use_shadow_decals;
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_FOGOFWAR") {
-        if let Some(global_data) = get_global_data() {
-            let mut global = global_data.write();
-            global.fog_of_war_on = !global.fog_of_war_on;
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_TRACKMARKS") {
-        if let Some(global_data) = get_global_data() {
-            let mut global = global_data.write();
-            global.make_track_marks = !global.make_track_marks;
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_WATERPLANE") {
-        if let Some(global_data) = get_global_data() {
-            let mut global = global_data.write();
-            global.use_water_plane = !global.use_water_plane;
-        }
+    if dispatch_scene_environment(name, ui) {
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
@@ -703,215 +392,16 @@ fn dispatch_map_entry(
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
-    if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_LETTERBOX") {
-        let handled = dispatch_ui_input(
-            game_engine::common::message_stream::UiInputAction::ToggleShellTopVisibility,
-            display_dispatch,
-            ui,
-        );
-        if !handled {
-            let _ = dispatch_display_input(
-                game_engine::common::message_stream::DisplayInputAction::ToggleLetterbox,
-                display_dispatch,
-                ui,
-            );
-        }
+    if dispatch_demo_view(name, meta_port.as_ref(), display_dispatch, ui) {
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
-    if record
-        .name
-        .eq_ignore_ascii_case("DEMO_TOGGLE_MOTION_BLUR_ZOOM")
-    {
-        toggle_motion_blur_zoom_filter(&mut ui.state.meta_demo);
+    if dispatch_debug_overlays(name, ui) {
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
-    if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_BW_VIEW") {
-        toggle_bw_view_mode(meta_port.as_ref(), &mut ui.state.meta_demo);
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_RED_VIEW") {
-        toggle_bw_color_view(FilterMode::BWRedAndWhite);
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_GREEN_VIEW") {
-        toggle_bw_color_view(FilterMode::BWGreenAndWhite);
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record
-        .name
-        .eq_ignore_ascii_case("DEMO_TOGGLE_SUPPLY_CENTER_PLACEMENT")
-    {
-        if let Some(global_data) = get_global_data() {
-            let mut global = global_data.write();
-            global.debug_supply_center_placement = !global.debug_supply_center_placement;
-            ui.message(if global.debug_supply_center_placement {
-                "Log SupplyCenter Placement is ON"
-            } else {
-                "Log SupplyCenter Placement is OFF"
-            });
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_AI_DEBUG") {
-        if let Some(global_data) = get_global_data() {
-            let debug_level = {
-                let mut global = global_data.write();
-                global.debug_ai.value = global.debug_ai.value.saturating_add(1);
-                if global.debug_ai.value >= 6 {
-                    global.debug_ai.value = 0;
-                }
-                global.debug_ai.value
-            };
-
-            if debug_level == 0 {
-                ui.message("Debug AI Mode is OFF");
-            } else {
-                ui.message(&format!("Debug AI Mode is Level {}", debug_level));
-            }
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_CAMERA_DEBUG") {
-        if let Some(global_data) = get_global_data() {
-            let mut global = global_data.write();
-            global.debug_camera = !global.debug_camera;
-            ui.message(if global.debug_camera {
-                "Debug Camera Mode is On"
-            } else {
-                "Debug Camera Mode is OFF"
-            });
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_VISIONDEBUG") {
-        if let Some(global_data) = get_global_data() {
-            let mut global = global_data.write();
-            global.debug_visibility = !global.debug_visibility;
-            ui.message(if global.debug_visibility {
-                "Debug Vision Mode is On"
-            } else {
-                "Debug Vision Mode is OFF"
-            });
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record
-        .name
-        .eq_ignore_ascii_case("DEMO_TOGGLE_PROJECTILEDEBUG")
-    {
-        if let Some(global_data) = get_global_data() {
-            let mut global = global_data.write();
-            global.debug_projectile_path = !global.debug_projectile_path;
-            ui.message(if global.debug_projectile_path {
-                "Debug Projectile Path Mode is On"
-            } else {
-                "Debug Projectile Path Mode is OFF"
-            });
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_THREATDEBUG") {
-        if let Some(global_data) = get_global_data() {
-            let mut global = global_data.write();
-            global.debug_threat_map = !global.debug_threat_map;
-            if global.debug_threat_map {
-                global.debug_cash_value_map = false;
-            }
-            ui.message(if global.debug_threat_map {
-                "Debug Threat Map is On"
-            } else {
-                "Debug Threat Map is OFF"
-            });
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_CASHMAPDEBUG") {
-        if let Some(global_data) = get_global_data() {
-            let mut global = global_data.write();
-            global.debug_cash_value_map = !global.debug_cash_value_map;
-            if global.debug_cash_value_map {
-                global.debug_threat_map = false;
-            }
-            ui.message(if global.debug_cash_value_map {
-                "Debug Cash Value Map is On"
-            } else {
-                "Debug Cash Value Map is OFF"
-            });
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record
-        .name
-        .eq_ignore_ascii_case("DEMO_TOGGLE_GRAPHICALFRAMERATEBAR")
-    {
-        if let Some(global_data) = get_global_data() {
-            let mut global = global_data.write();
-            global.debug_show_graphical_framerate = !global.debug_show_graphical_framerate;
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_SHOW_EXTENTS") {
-        if let Some(global_data) = get_global_data() {
-            let mut global = global_data.write();
-            global.show_collision_extents = !global.show_collision_extents;
-            ui.message(if global.show_collision_extents {
-                "Show Object Extents ON"
-            } else {
-                "Show Object Extents OFF"
-            });
-        }
-        return None; // C++ KEEP_MESSAGE
-    }
-
-    if record
-        .name
-        .eq_ignore_ascii_case("DEMO_SHOW_AUDIO_LOCATIONS")
-    {
-        if let Some(global_data) = get_global_data() {
-            let mut global = global_data.write();
-            global.show_audio_locations = !global.show_audio_locations;
-            ui.message(if global.show_audio_locations {
-                "Show AudioLocations ON"
-            } else {
-                "Show AudioLocations OFF"
-            });
-        }
-        return None; // C++ KEEP_MESSAGE
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_SHOW_HEALTH") {
-        // C++ KEEP_MESSAGE after toggle.
-        if let Some(global_data) = get_global_data() {
-            let mut global = global_data.write();
-            global.show_object_health = !global.show_object_health;
-            ui.message(if global.show_object_health {
-                "Object Health ON"
-            } else {
-                "Object Health OFF"
-            });
-        }
+    if dispatch_visibility_overlays(name, ui) {
         return None;
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_METRICS") {
-        if let Some(global_data) = get_global_data() {
-            let mut global = global_data.write();
-            global.show_metrics = !global.show_metrics;
-        }
-        return None; // C++ KEEP_MESSAGE
     }
 
     if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_DEBUG_STATS") {
@@ -941,28 +431,7 @@ fn dispatch_map_entry(
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
-    if record
-        .name
-        .eq_ignore_ascii_case("DEBUG_OBJECT_ID_PERFORMANCE")
-    {
-        report_object_id_lookup_performance(meta_port.as_ref(), ui);
-        return None;
-    }
-
-    if record
-        .name
-        .eq_ignore_ascii_case("DEBUG_DRAWABLE_ID_PERFORMANCE")
-    {
-        report_drawable_id_lookup_performance(ui);
-        return None;
-    }
-
-    if record
-        .name
-        .eq_ignore_ascii_case("DEBUG_SLEEPY_UPDATE_PERFORMANCE")
-    {
-        let count = meta_port.as_ref().map(|port| port.number_sleepy_updates()).unwrap_or(0);
-        ui.message(&format!("Number of Sleepy Modules: {count}."));
+    if dispatch_lookup_diagnostics(name, meta_port.as_ref(), ui) {
         return None;
     }
 
@@ -1010,35 +479,7 @@ fn dispatch_map_entry(
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
-    if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_MUSIC") {
-        let manager = get_global_audio_manager().unwrap_or_else(initialize_global_audio_manager);
-        if let Ok(mut audio) = manager.lock() {
-            // C++ toggles the Music affect flag; is_music_playing alone misses
-            // "on but not currently streaming" fixture state.
-            if audio.is_on(AudioAffect::Music) {
-                audio.stop_audio(AudioAffect::Music);
-                audio.set_on(false, AudioAffect::Music);
-                ui.message("Stopping Music");
-            } else {
-                audio.set_on(true, AudioAffect::Music);
-                audio.resume_audio(AudioAffect::Music);
-                ui.message("Resuming Music");
-            }
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_MUSIC_NEXT_TRACK") {
-        if let Some(track_name) = cycle_music_track(meta_port.as_ref(), true) {
-            ui.message(&format!("Playing Track: {track_name}"));
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
-    }
-
-    if record.name.eq_ignore_ascii_case("DEMO_MUSIC_PREV_TRACK") {
-        if let Some(track_name) = cycle_music_track(meta_port.as_ref(), false) {
-            ui.message(&format!("Playing Track: {track_name}"));
-        }
+    if dispatch_demo_music(name, meta_port.as_ref(), ui) {
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
@@ -1126,21 +567,11 @@ fn dispatch_map_entry(
         return None;
     }
 
-    if record
-        .name
-        .eq_ignore_ascii_case("CHEAT_TOGGLE_MESSAGE_TEXT")
-    {
-        if receiving_multiplayer {
-            return None;
-        }
-        ui.toggle_messages();
-        if ui.is_messages_on() {
-            ui.message("GUI:MessagesOn");
-        }
-        return Some(GameMessageDisposition::DestroyMessage);
+    let cheat_text = name.eq_ignore_ascii_case("CHEAT_TOGGLE_MESSAGE_TEXT");
+    if cheat_text && receiving_multiplayer {
+        return None;
     }
-
-    if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_MESSAGE_TEXT") {
+    if cheat_text || name.eq_ignore_ascii_case("DEMO_TOGGLE_MESSAGE_TEXT") {
         ui.toggle_messages();
         if ui.is_messages_on() {
             ui.message("GUI:MessagesOn");
@@ -1175,6 +606,536 @@ fn dispatch_map_entry(
     }
 
     None
+}
+
+// A matched alias may consume the key or leave it in the stream. Keep those
+// decisions in dispatch_map_entry so a matched KEEP never falls through.
+fn dispatch_demo_adjustments(
+    name: &str,
+    meta_port: Option<&ClientMetaEventPort<'_>>,
+    ui: &mut crate::message_stream::ReceivingUi<'_>,
+) -> bool {
+    if name.eq_ignore_ascii_case("DEMO_DUMP_ASSETS") {
+        let _ = dump_used_map_assets();
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_VTUNE_ON") {
+        set_vtune_enabled(&mut ui.state.meta_demo, true);
+        ui.message("VTune Gathering is ON");
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_VTUNE_OFF") {
+        set_vtune_enabled(&mut ui.state.meta_demo, false);
+        ui.message("VTune Gathering is OFF");
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_BEGIN_ADJUST_PITCH") {
+        set_demo_pitch_adjusting(&mut ui.state.meta_demo, true);
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_END_ADJUST_PITCH") {
+        set_demo_pitch_adjusting(&mut ui.state.meta_demo, false);
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_BEGIN_ADJUST_FOV") {
+        set_demo_fov_adjusting(&mut ui.state.meta_demo, true);
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_END_ADJUST_FOV") {
+        set_demo_fov_adjusting(&mut ui.state.meta_demo, false);
+        return true;
+    }
+
+    if let Some(extent_adjust) = parse_extent_adjust_alias(name) {
+        apply_extent_adjust_to_local_selection(meta_port, extent_adjust, ui);
+        return true;
+    }
+
+    let increase = name.eq_ignore_ascii_case("DEMO_INCR_ANIM_SKATE_SPEED");
+    if increase || name.eq_ignore_ascii_case("DEMO_DECR_ANIM_SKATE_SPEED") {
+        let delta = if increase { 0.25 } else { -0.25 };
+        let value = adjust_skate_distance_override(&mut ui.state.meta_demo, delta);
+        ui.message(&format!("Skate Distance Override is now {value:.6}"));
+        return true;
+    }
+    false
+}
+
+fn dispatch_local_rank_science(
+    name: &str,
+    world: Option<&gamelogic::system::engine_stores::WorldServices>,
+    logic_frame: u32,
+    ui: &mut crate::message_stream::ReceivingUi<'_>,
+) -> bool {
+    if name.eq_ignore_ascii_case("DEMO_GIVE_SCIENCEPURCHASEPOINTS")
+        || name.eq_ignore_ascii_case("CHEAT_GIVE_SCIENCEPURCHASEPOINTS")
+    {
+        let _ = with_local_player_rank_capped_mut(world, |player, _| {
+            player.add_science_purchase_points_impl_for_world(1, world);
+        });
+        ui.message("Adding a SciencePurchasePoint");
+    } else if name.eq_ignore_ascii_case("DEMO_GIVE_ALL_SCIENCES")
+        || name.eq_ignore_ascii_case("CHEAT_GIVE_ALL_SCIENCES")
+    {
+        let _ = with_local_player_rank_capped_mut(world, |player, _| {
+            grant_all_sciences(player, world, logic_frame);
+        });
+        ui.message("Granting all sciences!");
+    } else {
+        let give = name.eq_ignore_ascii_case("DEMO_GIVE_RANKLEVEL");
+        if !give && !name.eq_ignore_ascii_case("DEMO_TAKE_RANKLEVEL") {
+            return false;
+        }
+        let general_name = ui.game_text("SCIENCE:GeneralName").0;
+        let _ = with_local_player_rank_capped_mut(world, |player, rank_level_limit| {
+            let rank = player.get_rank_level();
+            let _ = player.set_rank_level_impl_for_world(
+                if give { rank + 1 } else { rank - 1 },
+                rank_level_limit,
+                world,
+                logic_frame,
+                Some(&general_name),
+            );
+        });
+        ui.message(if give {
+            "Adding a RankLevel"
+        } else {
+            "Subtracting a RankLevel"
+        });
+    }
+    true
+}
+
+fn dispatch_selection_camera(
+    name: &str,
+    meta_port: Option<&ClientMetaEventPort<'_>>,
+    ui: &mut crate::message_stream::ReceivingUi<'_>,
+) -> bool {
+    if name.eq_ignore_ascii_case("DEMO_LOCK_CAMERA_TO_PLANES") {
+        let local_player_id = ui.local_player_id();
+        if let Some(object_id) =
+            next_plane_camera_lock_object_id(meta_port, &mut ui.state.meta_demo, local_player_id)
+        {
+            with_tactical_view(|view| {
+                view.set_camera_lock(Some(object_id));
+            });
+        }
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_LOCK_CAMERA_TO_SELECTION") {
+        let selected_id =
+            first_selected_object_id_for_local_player(meta_port, ui.local_player_id());
+        with_tactical_view(|view| {
+            let mut next_camera_lock = selected_id;
+            if next_camera_lock.is_some() && view.camera_lock_id() == next_camera_lock {
+                next_camera_lock = None;
+                view.force_redraw();
+            }
+            view.set_camera_lock(next_camera_lock);
+        });
+        return true;
+    }
+    false
+}
+
+fn dispatch_demo_media(
+    name: &str,
+    display_dispatch: &mut game_engine::common::message_stream::WindowInputDispatchFn<'_>,
+    receiving_in_game: bool,
+    ui: &mut crate::message_stream::ReceivingUi<'_>,
+) -> bool {
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_SOUND") {
+        if let Some(manager) = get_global_audio_manager() {
+            if let Ok(mut audio) = manager.lock() {
+                if audio.is_on(AudioAffect::Sound) {
+                    stop_movies_for_sound_toggle(display_dispatch, ui);
+                    audio.set_on(false, AudioAffect::All);
+                } else {
+                    audio.set_on(true, AudioAffect::All);
+                }
+            }
+        }
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_MILITARY_SUBTITLES") {
+        // Fixtures without a receiving UI driver still consume the alias.
+        let _ = try_dispatch_ui_input(
+            game_engine::common::message_stream::UiInputAction::DemoMilitarySubtitle,
+            display_dispatch,
+            ui,
+        );
+        return true;
+    }
+
+    use game_engine::common::message_stream::DisplayInputAction;
+    let movie = if name.eq_ignore_ascii_case("DEMO_NEXT_OBJECTIVE_MOVIE") {
+        Some(DisplayInputAction::NextObjectiveMovie)
+    } else if let Some(index) = parse_objective_movie_alias(name) {
+        Some(DisplayInputAction::PlayObjectiveMovie(index as u8))
+    } else if name.eq_ignore_ascii_case("DEMO_PLAY_CAMEO_MOVIE") {
+        Some(DisplayInputAction::ToggleCameoMovie)
+    } else {
+        None
+    };
+    if let Some(movie) = movie {
+        if receiving_in_game {
+            let _ = dispatch_display_input(movie, display_dispatch, ui);
+        }
+        return true;
+    }
+    false
+}
+
+fn dispatch_scene_environment(name: &str, ui: &mut crate::message_stream::ReceivingUi<'_>) -> bool {
+    if name.eq_ignore_ascii_case("DEMO_TIME_OF_DAY") {
+        if let Some((time_of_day, is_snow, force_time, force_weather)) =
+            ui.state.session_model_environment
+        {
+            let next_time_of_day = match time_of_day {
+                1 => TimeOfDay::Afternoon,
+                2 => TimeOfDay::Evening,
+                3 => TimeOfDay::Night,
+                _ => TimeOfDay::Morning,
+            };
+            ui.state.session_model_environment =
+                Some((next_time_of_day as i32, is_snow, force_time, force_weather));
+            ui.state.pending_drawable_time_of_day = Some(next_time_of_day);
+            ui.state.requested_session_time_of_day = Some(next_time_of_day);
+            if force_time {
+                refresh_drawable_model_conditions(
+                    ui,
+                    force_time.then_some(next_time_of_day == TimeOfDay::Night),
+                    None,
+                );
+            }
+        } else if let Some(global_data) = get_global_data() {
+            // C++ CommandXlat cycles TheWritableGlobalData->m_timeOfDay when the
+            // session model environment has not been published yet.
+            use game_engine::common::ini::TimeOfDay as GlobalTimeOfDay;
+            let mut global = global_data.write();
+            global.time_of_day = match global.time_of_day {
+                GlobalTimeOfDay::Morning => GlobalTimeOfDay::Afternoon,
+                GlobalTimeOfDay::Afternoon => GlobalTimeOfDay::Evening,
+                GlobalTimeOfDay::Evening => GlobalTimeOfDay::Night,
+                GlobalTimeOfDay::Night => GlobalTimeOfDay::Morning,
+                GlobalTimeOfDay::Invalid => GlobalTimeOfDay::Morning,
+            };
+        }
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_SHADOW_VOLUMES") {
+        if let Some(global_data) = get_global_data() {
+            let mut global = global_data.write();
+            global.use_shadow_volumes = !global.use_shadow_volumes;
+            global.use_shadow_decals = !global.use_shadow_decals;
+        }
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_FOGOFWAR") {
+        if let Some(global_data) = get_global_data() {
+            let mut global = global_data.write();
+            global.fog_of_war_on = !global.fog_of_war_on;
+        }
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_TRACKMARKS") {
+        if let Some(global_data) = get_global_data() {
+            let mut global = global_data.write();
+            global.make_track_marks = !global.make_track_marks;
+        }
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_WATERPLANE") {
+        if let Some(global_data) = get_global_data() {
+            let mut global = global_data.write();
+            global.use_water_plane = !global.use_water_plane;
+        }
+        return true;
+    }
+    false
+}
+
+fn dispatch_demo_view(
+    name: &str,
+    meta_port: Option<&ClientMetaEventPort<'_>>,
+    display_dispatch: &mut game_engine::common::message_stream::WindowInputDispatchFn<'_>,
+    ui: &mut crate::message_stream::ReceivingUi<'_>,
+) -> bool {
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_LETTERBOX") {
+        let handled = dispatch_ui_input(
+            game_engine::common::message_stream::UiInputAction::ToggleShellTopVisibility,
+            display_dispatch,
+            ui,
+        );
+        if !handled {
+            let _ = dispatch_display_input(
+                game_engine::common::message_stream::DisplayInputAction::ToggleLetterbox,
+                display_dispatch,
+                ui,
+            );
+        }
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_MOTION_BLUR_ZOOM") {
+        toggle_motion_blur_zoom_filter(&mut ui.state.meta_demo);
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_BW_VIEW") {
+        toggle_bw_view_mode(meta_port, &mut ui.state.meta_demo);
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_RED_VIEW") {
+        toggle_bw_color_view(FilterMode::BWRedAndWhite);
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_GREEN_VIEW") {
+        toggle_bw_color_view(FilterMode::BWGreenAndWhite);
+        return true;
+    }
+    false
+}
+
+fn dispatch_debug_overlays(name: &str, ui: &mut crate::message_stream::ReceivingUi<'_>) -> bool {
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_SUPPLY_CENTER_PLACEMENT") {
+        if let Some(global_data) = get_global_data() {
+            let mut global = global_data.write();
+            global.debug_supply_center_placement = !global.debug_supply_center_placement;
+            ui.message(if global.debug_supply_center_placement {
+                "Log SupplyCenter Placement is ON"
+            } else {
+                "Log SupplyCenter Placement is OFF"
+            });
+        }
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_AI_DEBUG") {
+        if let Some(global_data) = get_global_data() {
+            let debug_level = {
+                let mut global = global_data.write();
+                global.debug_ai.value = global.debug_ai.value.saturating_add(1);
+                if global.debug_ai.value >= 6 {
+                    global.debug_ai.value = 0;
+                }
+                global.debug_ai.value
+            };
+
+            if debug_level == 0 {
+                ui.message("Debug AI Mode is OFF");
+            } else {
+                ui.message(&format!("Debug AI Mode is Level {}", debug_level));
+            }
+        }
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_CAMERA_DEBUG") {
+        if let Some(global_data) = get_global_data() {
+            let mut global = global_data.write();
+            global.debug_camera = !global.debug_camera;
+            ui.message(if global.debug_camera {
+                "Debug Camera Mode is On"
+            } else {
+                "Debug Camera Mode is OFF"
+            });
+        }
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_VISIONDEBUG") {
+        if let Some(global_data) = get_global_data() {
+            let mut global = global_data.write();
+            global.debug_visibility = !global.debug_visibility;
+            ui.message(if global.debug_visibility {
+                "Debug Vision Mode is On"
+            } else {
+                "Debug Vision Mode is OFF"
+            });
+        }
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_PROJECTILEDEBUG") {
+        if let Some(global_data) = get_global_data() {
+            let mut global = global_data.write();
+            global.debug_projectile_path = !global.debug_projectile_path;
+            ui.message(if global.debug_projectile_path {
+                "Debug Projectile Path Mode is On"
+            } else {
+                "Debug Projectile Path Mode is OFF"
+            });
+        }
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_THREATDEBUG") {
+        if let Some(global_data) = get_global_data() {
+            let mut global = global_data.write();
+            global.debug_threat_map = !global.debug_threat_map;
+            if global.debug_threat_map {
+                global.debug_cash_value_map = false;
+            }
+            ui.message(if global.debug_threat_map {
+                "Debug Threat Map is On"
+            } else {
+                "Debug Threat Map is OFF"
+            });
+        }
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_CASHMAPDEBUG") {
+        if let Some(global_data) = get_global_data() {
+            let mut global = global_data.write();
+            global.debug_cash_value_map = !global.debug_cash_value_map;
+            if global.debug_cash_value_map {
+                global.debug_threat_map = false;
+            }
+            ui.message(if global.debug_cash_value_map {
+                "Debug Cash Value Map is On"
+            } else {
+                "Debug Cash Value Map is OFF"
+            });
+        }
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_GRAPHICALFRAMERATEBAR") {
+        if let Some(global_data) = get_global_data() {
+            let mut global = global_data.write();
+            global.debug_show_graphical_framerate = !global.debug_show_graphical_framerate;
+        }
+        return true;
+    }
+    false
+}
+
+fn dispatch_visibility_overlays(
+    name: &str,
+    ui: &mut crate::message_stream::ReceivingUi<'_>,
+) -> bool {
+    if name.eq_ignore_ascii_case("DEMO_SHOW_EXTENTS") {
+        if let Some(global_data) = get_global_data() {
+            let mut global = global_data.write();
+            global.show_collision_extents = !global.show_collision_extents;
+            ui.message(if global.show_collision_extents {
+                "Show Object Extents ON"
+            } else {
+                "Show Object Extents OFF"
+            });
+        }
+        return true; // C++ KEEP_MESSAGE
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_SHOW_AUDIO_LOCATIONS") {
+        if let Some(global_data) = get_global_data() {
+            let mut global = global_data.write();
+            global.show_audio_locations = !global.show_audio_locations;
+            ui.message(if global.show_audio_locations {
+                "Show AudioLocations ON"
+            } else {
+                "Show AudioLocations OFF"
+            });
+        }
+        return true; // C++ KEEP_MESSAGE
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_SHOW_HEALTH") {
+        // C++ KEEP_MESSAGE after toggle.
+        if let Some(global_data) = get_global_data() {
+            let mut global = global_data.write();
+            global.show_object_health = !global.show_object_health;
+            ui.message(if global.show_object_health {
+                "Object Health ON"
+            } else {
+                "Object Health OFF"
+            });
+        }
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_METRICS") {
+        if let Some(global_data) = get_global_data() {
+            let mut global = global_data.write();
+            global.show_metrics = !global.show_metrics;
+        }
+        return true; // C++ KEEP_MESSAGE
+    }
+    false
+}
+
+fn dispatch_lookup_diagnostics(
+    name: &str,
+    meta_port: Option<&ClientMetaEventPort<'_>>,
+    ui: &mut crate::message_stream::ReceivingUi<'_>,
+) -> bool {
+    if name.eq_ignore_ascii_case("DEBUG_OBJECT_ID_PERFORMANCE") {
+        report_object_id_lookup_performance(meta_port, ui);
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEBUG_DRAWABLE_ID_PERFORMANCE") {
+        report_drawable_id_lookup_performance(ui);
+        return true;
+    }
+
+    if name.eq_ignore_ascii_case("DEBUG_SLEEPY_UPDATE_PERFORMANCE") {
+        let count = meta_port
+            .map(|port| port.number_sleepy_updates())
+            .unwrap_or(0);
+        ui.message(&format!("Number of Sleepy Modules: {count}."));
+        return true;
+    }
+    false
+}
+
+fn dispatch_demo_music(
+    name: &str,
+    meta_port: Option<&ClientMetaEventPort<'_>>,
+    ui: &mut crate::message_stream::ReceivingUi<'_>,
+) -> bool {
+    if name.eq_ignore_ascii_case("DEMO_TOGGLE_MUSIC") {
+        let manager = get_global_audio_manager().unwrap_or_else(initialize_global_audio_manager);
+        if let Ok(mut audio) = manager.lock() {
+            // C++ toggles the Music affect flag; is_music_playing alone misses
+            // "on but not currently streaming" fixture state.
+            if audio.is_on(AudioAffect::Music) {
+                audio.stop_audio(AudioAffect::Music);
+                audio.set_on(false, AudioAffect::Music);
+                ui.message("Stopping Music");
+            } else {
+                audio.set_on(true, AudioAffect::Music);
+                audio.resume_audio(AudioAffect::Music);
+                ui.message("Resuming Music");
+            }
+        }
+        return true;
+    }
+
+    let next = name.eq_ignore_ascii_case("DEMO_MUSIC_NEXT_TRACK");
+    if next || name.eq_ignore_ascii_case("DEMO_MUSIC_PREV_TRACK") {
+        if let Some(track_name) = cycle_music_track(meta_port, next) {
+            ui.message(&format!("Playing Track: {track_name}"));
+        }
+        return true;
+    }
+    false
 }
 
 fn can_enter_place_beacon_mode(

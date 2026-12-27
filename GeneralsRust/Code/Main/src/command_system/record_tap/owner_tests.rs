@@ -24,7 +24,7 @@ fn pose(player: i32, x: f32) -> ReplayCameraPose {
 }
 fn write_file(state: &mut ReplayPendingState, player: i32, x: f32) -> String {
     let seed = state.recorder_owned().owner_inputs().unwrap().seed;
-    state.record_new_game_owned(GameMode::Skirmish, seed, 1, 0, 30);
+    state.record_new_game_owned(GameMode::Skirmish, Default::default(), seed, 1, 0, 30);
     state.flush_owned(0, &mut VecDeque::new(), 0, player, None);
     assert!(state.recorder_owned().is_recording());
     state.record_camera_owned(pose(player, x));
