@@ -79,20 +79,20 @@ fn same_player_id_replay_squads_add_empty_selection_and_restore_are_session_owne
     assert!(peer.player_hotkey_squad_ids(0, 4).is_empty());
     assert_eq!(owner.player_hotkey_squad_ids(0, 3), owner_ids);
 
-    // C++ Squad::addObject does not deduplicate. The Player's canonical current
-    // selection preserves duplicate IDs even though native UI mirrors are unique.
+    // Shift-add is idempotent in both the player state and its UI projection.
     assert!(peer.process_player_select_team(0, 3));
     assert!(peer.process_player_add_team(0, 3));
-    assert_eq!(
-        peer.player_selected_objects(0),
-        [peer_ids[0], peer_ids[0]],
-        "AddTeam appends squad IDs in order, including duplicates"
-    );
+    assert_eq!(peer.player_selected_objects(0), [peer_ids[0]]);
 
-    // The simulation's Player selection includes selectable squad members
-    // even after their controlling player differs; only the UI projection
-    // filters a normal SelectTeam to locally controlled drawables.
+    // Inspecting someone else's unit grants no authority to number it.
+    // After capture only the new controller can recall that unit.
     peer.add_player(Player::new(1, Team::China, "Other", false));
+    peer.process_player_create_team(1, 2, &[peer_ids[0]]);
+    assert!(peer.process_player_select_team(1, 2));
+    assert!(peer.player_selected_objects(1).is_empty());
+    peer.host_object_mut(peer_ids[0]).unwrap().owner_player_id = Some(1);
+    assert!(peer.process_player_select_team(0, 3));
+    assert!(peer.player_selected_objects(0).is_empty());
     peer.process_player_create_team(1, 2, &[peer_ids[0]]);
     assert!(peer.process_player_select_team(1, 2));
     assert_eq!(peer.player_selected_objects(1), [peer_ids[0]]);

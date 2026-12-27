@@ -665,7 +665,8 @@ fn sell_refunds_queued_production() {
             player_id: 0,
             command_id: 50,
             timestamp: SystemTime::now(),
-            selected_units: vec![barracks_id],
+            // A repeated control-group addition still requests one unit.
+            selected_units: vec![barracks_id, barracks_id],
             modifier_keys: ModifierKeys::default(),
         };
         assert!(

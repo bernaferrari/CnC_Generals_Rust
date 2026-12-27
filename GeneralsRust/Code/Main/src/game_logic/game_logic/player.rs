@@ -1,4 +1,4 @@
-//! Mechanical split from `game_logic/game_logic.rs`. No behavior change.
+//! Player identity, progression, and ordered control groups.
 #![allow(non_snake_case, unused_imports)]
 #[path = "player_energy.rs"]
 mod energy_runtime;
@@ -817,30 +817,31 @@ impl Player {
         self.hotkey_squads.get(slot as usize).map(Vec::as_slice)
     }
 
-    /// C++ Player::processCreateTeamGameMessage: clear the target first,
-    /// then process message IDs in order, skipping IDs absent from this world
-    /// and evicting each admitted ID from every squad before appending it.
-    pub(crate) fn create_hotkey_squad(
-        &mut self,
-        slot: u8,
-        ids: &[ObjectId],
-        mut exists: impl FnMut(ObjectId) -> bool,
-    ) -> bool {
-        let Some(target) = self.hotkey_squads.get_mut(slot as usize) else {
+    /// Team-only spawns can be attributed only if the entire roster has
+    /// one matching player. A defeat must not transfer another player's army.
+    pub(crate) fn sole_faction_owner(
+        team: Team,
+        roster: impl Iterator<Item = (u32, Team)>,
+    ) -> Option<u32> {
+        let mut owners = roster.filter(|&(_, faction)| team == faction);
+        let (first, _) = owners.next()?;
+        owners.next().is_none().then_some(first)
+    }
+
+    /// A member belongs to one numbered squad. Keep the order of the first
+    /// occurrence, including when restoring a command with repeated IDs.
+    pub(crate) fn create_hotkey_squad(&mut self, slot: u8, mut ids: Vec<ObjectId>) -> bool {
+        if slot as usize >= Self::HOTKEY_SQUAD_COUNT {
             return false;
-        };
-        target.clear();
-        for &id in ids {
-            if !exists(id) {
-                continue;
-            }
-            for squad in &mut self.hotkey_squads {
-                if let Some(position) = squad.iter().position(|member| *member == id) {
-                    squad.remove(position);
-                }
-            }
-            self.hotkey_squads[slot as usize].push(id);
         }
+        let mut moved = game_engine::common::fast_hash::FxHashSet::default();
+        ids.retain(|id| moved.insert(*id));
+        for (index, squad) in self.hotkey_squads.iter_mut().enumerate() {
+            if index != slot as usize {
+                squad.retain(|id| !moved.contains(id));
+            }
+        }
+        self.hotkey_squads[slot as usize] = ids;
         true
     }
 
@@ -870,8 +871,11 @@ impl Player {
         let Some(squad) = self.hotkey_squads.get(slot as usize) else {
             return false;
         };
-        self.selected_objects
-            .extend(squad.iter().copied().filter(|id| is_live(*id)));
+        let mut selected: game_engine::common::fast_hash::FxHashSet<_> =
+            self.selected_objects.iter().copied().collect();
+        self.selected_objects.extend(
+            squad.iter().copied().filter(|&id| is_live(id) && selected.insert(id)),
+        );
         true
     }
 

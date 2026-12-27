@@ -473,16 +473,10 @@ impl GameLogic {
     pub(crate) fn object_owned_by_player(&self, object: &Object, player_id: u32) -> bool {
         match object.owner_player_id {
             Some(owner) => owner == player_id,
-            None => {
-                let mut same_faction = self
-                    .players
-                    .values()
-                    .filter(|player| player.team == object.team);
-                match (same_faction.next(), same_faction.next()) {
-                    (Some(player), None) => player.id == player_id,
-                    _ => false,
-                }
-            }
+            None => Player::sole_faction_owner(
+                object.team,
+                self.players.values().map(|p| (p.id, p.team)),
+            ) == Some(player_id),
         }
     }
 

@@ -24,10 +24,9 @@ impl PendingCommands {
                 return false;
             };
             let owned = |id: ObjectId| {
-                world.host_object(id).is_some_and(|o| {
-                    o.owner_player_id
-                        .map_or(o.team == player.team, |owner| owner == player.id)
-                })
+                world
+                    .host_object(id)
+                    .is_some_and(|o| world.object_owned_by_player(o, player.id))
             };
             if referenced_object(command).is_some_and(|id| !exists(id))
                 || source_object(command).is_some_and(|id| !owned(id))
@@ -75,8 +74,12 @@ impl PendingCommands {
             };
             let owned = |id: ObjectId| {
                 snapshot.objects.get(&id).is_some_and(|o| {
-                    o.owner_player_id
-                        .map_or(o.team == player.team, |owner| owner == player.id)
+                    o.owner_player_id.or_else(|| {
+                        crate::game_logic::Player::sole_faction_owner(
+                            o.team,
+                            snapshot.players.iter().map(|p| (p.id, p.team)),
+                        )
+                    }) == Some(player.id)
                 })
             };
             if !budget.admit(command) {
@@ -287,6 +290,42 @@ mod tests {
         let restored = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
         restored.world_runtime.pending_commands.restore(&mut world);
         assert_eq!(world.command_queue, *queue);
+    }
+
+    #[test]
+    fn team_only_orders_need_one_unambiguous_owner_live_and_in_the_archive() {
+        let mut world = GameLogic::new();
+        world.add_player(Player::new(0, Team::USA, "Local", true));
+        let mut template = ThingTemplate::new("Unassigned");
+        template.set_health(100.);
+        world.templates.insert(template.name.clone(), template);
+        let id = world
+            .create_object_for_player("Unassigned", 0, Vec3::ZERO)
+            .unwrap();
+        world.host_object_mut(id).unwrap().owner_player_id = None;
+        let command = GameCommand {
+            command_type: Stop,
+            player_id: 0,
+            command_id: 0,
+            timestamp: std::time::UNIX_EPOCH,
+            selected_units: vec![id],
+            modifier_keys: Default::default(),
+        };
+        world.queue_command(command.clone());
+        let builder = SnapshotBuilder::new();
+        let single = builder.create_world_snapshot(&world).unwrap();
+        let pending = &single.world_runtime.pending_commands;
+        assert_eq!(pending.0.len(), 1);
+        assert!(pending.validate(&single).is_ok());
+        world.add_player(Player::new(1, Team::USA, "Opponent", false));
+        let shared = builder.create_world_snapshot(&world).unwrap();
+        assert!(shared.world_runtime.pending_commands.0.is_empty());
+        assert!(pending.validate(&shared).is_err());
+        let mut executor = crate::command_executor::CommandExecutor::new(&mut world, 0);
+        assert_eq!(
+            executor.execute_command(command).unwrap(),
+            crate::command_system::CommandResult::InvalidCommand
+        );
     }
 
     #[test]

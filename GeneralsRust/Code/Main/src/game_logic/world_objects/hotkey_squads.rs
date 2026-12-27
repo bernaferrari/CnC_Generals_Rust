@@ -1,5 +1,6 @@
-//! C++ Player-owned hotkey squads on the receiving GameLogic roster.
+//! Ordered, exclusive hotkey squads on the receiving world’s player roster.
 use super::super::*;
+use game_engine::common::fast_hash::FxHashSet;
 
 impl GameLogic {
     pub fn player_hotkey_squad_ids(&self, player_id: u32, slot: u8) -> Vec<ObjectId> {
@@ -9,25 +10,45 @@ impl GameLogic {
             .to_vec()
     }
 
+    fn owns_squad_member(&self, player: u32, id: ObjectId) -> bool {
+        self.host_object(id).is_some_and(|unit| self.object_owned_by_player(unit, player))
+    }
+
+    /// A group can lose a member after the key press. An explicit empty
+    /// assignment clears the group. Losing the entire assignment must not.
+    fn squad_assignment(&self, player: u32, ids: &[ObjectId]) -> Option<Vec<ObjectId>> {
+        let members: Vec<_> = ids.iter().copied()
+            .filter(|&id| self.owns_squad_member(player, id))
+            .collect();
+        (ids.is_empty() || !members.is_empty()).then_some(members)
+    }
+
     /// Include assignments already admitted this frame, so a quick recall,
     /// Shift-add or reinforcement sees the same squad as the command queue.
     pub(crate) fn pending_hotkey_squad(&self, player_id: u32, slot: u8) -> Option<Vec<ObjectId>> {
         use crate::command_system::CommandType;
         let mut members = self.get_player(player_id)?.hotkey_squad(slot)?.to_vec();
-        // Multiple shortcuts can arrive before the next logic frame. An
-        // earlier assignment to another slot also takes its members away.
         for command in &self.command_queue {
-            if command.player_id != player_id {
+            let CommandType::CreateTeamSlot { slot: assigned, units } = &command.command_type else {
+                continue;
+            };
+            if command.player_id != player_id || *assigned as usize >= Player::HOTKEY_SQUAD_COUNT
+                || crate::command_executor::pending_command_player(self, command).is_none()
+            {
                 continue;
             }
-            if let CommandType::CreateTeamSlot { slot: assigned, units } = &command.command_type {
-                if *assigned == slot {
-                    members.clone_from(units);
-                } else if *assigned < 10 {
-                    members.retain(|id| !units.contains(id));
+            if *assigned == slot {
+                if let Some(new) = self.squad_assignment(player_id, units) {
+                    members = new;
                 }
+            } else if !members.is_empty() {
+                // An assignment to another slot takes these members away.
+                let moved: FxHashSet<_> = units.iter().copied().collect();
+                members.retain(|id| !moved.contains(id));
             }
         }
+        let mut seen = FxHashSet::default();
+        members.retain(|&id| self.owns_squad_member(player_id, id) && seen.insert(id));
         Some(members)
     }
 
@@ -44,9 +65,10 @@ impl GameLogic {
             return None;
         }
         let mut members = self.pending_hotkey_squad(player_id, slot)?;
-        let mut seen: std::collections::HashSet<_> = members.iter().copied().collect();
+        let mut seen: FxHashSet<_> = members.iter().copied().collect();
         let before = members.len();
-        members.extend(additions.iter().copied().filter(|id| seen.insert(*id)));
+        members.extend(additions.iter().copied()
+            .filter(|&id| self.owns_squad_member(player_id, id) && seen.insert(id)));
         (members.len() != before).then_some(members)
     }
 
@@ -63,42 +85,34 @@ impl GameLogic {
     /// Apply C++ `Player::processCreateTeamGameMessage` to this world's
     /// receiving player and object roster.
     pub fn process_player_create_team(&mut self, player_id: u32, slot: u8, ids: &[ObjectId]) {
-        let live_ids: Vec<_> = ids
-            .iter()
-            .copied()
-            .filter(|id| self.objects.contains_key(id))
-            .collect();
-        if let Some(player) = self.get_player_mut(player_id) {
-            player.create_hotkey_squad(slot, &live_ids, |_| true);
+        if let Some(members) = self.squad_assignment(player_id, ids)
+            && let Some(player) = self.get_player_mut(player_id)
+        {
+            player.create_hotkey_squad(slot, members);
         }
     }
 
-    /// C++ Squad::getLiveObjects prunes missing IDs even for camera-only
-    /// double taps and VIEW_TEAM, then filters its returned live objects.
+    /// Remove lost or captured members. A temporarily masked member stays
+    /// in the group, but cannot be selected until it becomes visible.
     pub(crate) fn live_player_hotkey_squad_ids(
         &mut self,
         player_id: u32,
         slot: u8,
     ) -> Option<Vec<ObjectId>> {
-        let stored = self.get_player(player_id)?.hotkey_squad(slot)?.to_vec();
-        let extant: Vec<_> = stored
-            .iter()
-            .copied()
-            .filter(|id| self.objects.contains_key(id))
-            .collect();
-        let live: Vec<_> = extant
-            .iter()
-            .copied()
-            .filter(|id| {
-                self.objects
-                    .get(id)
-                    .is_some_and(|object| object.is_selectable())
-            })
-            .collect();
-        *self
-            .get_player_mut(player_id)?
-            .hotkey_squads
-            .get_mut(slot as usize)? = extant;
+        let mut members = self.get_player(player_id)?.hotkey_squad(slot)?.to_vec();
+        let mut live = Vec::with_capacity(members.len());
+        let mut seen = FxHashSet::default();
+        members.retain(|&id| {
+            let Some(unit) = self.host_object(id) else { return false };
+            if !self.object_owned_by_player(unit, player_id) || !seen.insert(id) {
+                return false;
+            }
+            if unit.is_selectable() {
+                live.push(id);
+            }
+            true
+        });
+        self.get_player_mut(player_id)?.hotkey_squads[slot as usize] = members;
         Some(live)
     }
 
@@ -262,11 +276,53 @@ mod reinforcement_tests {
     }
 
     #[test]
+    fn queued_squads_and_recall_ignore_capture_and_repeated_members_without_losing_the_lead() {
+        let mut world = GameLogic::new();
+        world.add_player(Player::new(0, Team::USA, "Local", true));
+        world.add_player(Player::new(1, Team::USA, "Other", false));
+        let mut template = ThingTemplate::new("TeamMember");
+        template.set_health(100.).add_kind_of(KindOf::Selectable);
+        world.templates.insert(template.name.clone(), template);
+        let [a, b, c, taken] = [0; 4].map(|owner| {
+            world.create_object_for_player("TeamMember", owner, glam::Vec3::ZERO).unwrap()
+        });
+        world.process_player_create_team(0, 2, &[taken, a, b]);
+        let assign = |slot, units| GameCommand {
+            command_type: CommandType::CreateTeamSlot { slot, units },
+            player_id: 0,
+            command_id: 0,
+            timestamp: std::time::UNIX_EPOCH,
+            selected_units: Vec::new(),
+            modifier_keys: ModifierKeys::default(),
+        };
+        world.queue_command(assign(1, vec![b, c, b, taken]));
+        world.queue_command(assign(2, vec![taken]));
+        world.host_object_mut(taken).unwrap().owner_player_id = Some(1);
+        assert_eq!(world.pending_hotkey_squad(0, 1), Some(vec![b, c]));
+        assert_eq!(world.pending_hotkey_squad(0, 2), Some(vec![a]));
+        world.process_commands();
+        assert_eq!(world.player_hotkey_squad_ids(0, 1), vec![b, c]);
+        assert!(world.process_player_select_team(0, 2));
+        for _ in 0..2 {
+            assert!(world.process_player_add_team(0, 1));
+        }
+        assert_eq!(world.player_selected_objects(0), vec![a, b, c]);
+        assert_eq!(world.player_hotkey_squad_ids(0, 2), vec![a]);
+        world.process_player_create_team(0, 2, &[]);
+        assert!(world.player_hotkey_squad_ids(0, 2).is_empty());
+    }
+
+    #[test]
     fn modern_reinforcement_preserves_order_and_pending_exclusive_assignments() {
         let mut world = GameLogic::new();
         world.add_player(Player::new(0, Team::USA, "Local", true));
-        let [a, b, c, d] = [1, 2, 3, 4].map(ObjectId);
-        world.get_player_mut(0).unwrap().create_hotkey_squad(0, &[a, b], |_| true);
+        let mut template = ThingTemplate::new("Reinforcement");
+        template.set_health(100.);
+        world.templates.insert(template.name.clone(), template);
+        let [a, b, c, d] = [0; 4].map(|owner| {
+            world.create_object_for_player("Reinforcement", owner, glam::Vec3::ZERO).unwrap()
+        });
+        world.process_player_create_team(0, 0, &[a, b]);
         assert_eq!(world.reinforced_hotkey_squad(0, 0, &[]), None);
         assert_eq!(world.reinforced_hotkey_squad(0, 0, &[b]), None);
         assert_eq!(

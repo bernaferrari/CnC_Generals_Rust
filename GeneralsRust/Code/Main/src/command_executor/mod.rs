@@ -80,17 +80,17 @@ pub(crate) use leftover::{
 fn check_command_selection(
     world: &GameLogic,
     command: &GameCommand,
-    player_team: Team,
 ) -> Result<usize, ObjectId> {
     // The camera shortcut is independent of the inspected selection.
     let inspection = matches!(command.command_type, CommandType::ViewCommandCenter);
     let mut existing = 0;
     for &id in &command.selected_units {
         let Some(unit) = world.host_object(id) else { continue };
-        // Old faction-only spawns have no explicit controller.
-        let owned = unit.owner_player_id
-            .map_or(unit.team == player_team, |owner| owner == command.player_id);
-        if !inspection && !owned {
+        // Standalone script worlds can run without a player roster.
+        // Once admitted, even two players of the same faction are distinct.
+        let standalone = unit.owner_player_id.is_none() && world.get_players().is_empty()
+            && unit.team == Team::from_player_id(command.player_id);
+        if !inspection && !standalone && !world.object_owned_by_player(unit, command.player_id) {
             return Err(id);
         }
         existing += 1;
@@ -106,7 +106,7 @@ pub(crate) fn pending_command_player<'a>(
     command: &GameCommand,
 ) -> Option<&'a crate::game_logic::Player> {
     let player = world.get_player(command.player_id)?;
-    let existing = check_command_selection(world, command, player.team).ok()?;
+    let existing = check_command_selection(world, command).ok()?;
     (existing > 0 || command.selected_units.is_empty()).then_some(player)
 }
 
@@ -150,15 +150,8 @@ impl<'a> CommandExecutor<'a> {
         std::mem::take(&mut self.accepted_gather_carrier_ids)
     }
 
-    fn player_team(&self, player_id: u32) -> Team {
-        self.game_logic
-            .get_player(player_id)
-            .map(|player| player.team)
-            .unwrap_or_else(|| Team::from_player_id(player_id))
-    }
-
     /// Execute a game command and return result
-    pub fn execute_command(&mut self, command: GameCommand) -> Result<CommandResult, String> {
+    pub fn execute_command(&mut self, mut command: GameCommand) -> Result<CommandResult, String> {
         self.accepted_gather_carrier_ids.clear();
         debug!(
             "Executing command {:?} for player {}",
@@ -177,7 +170,12 @@ impl<'a> CommandExecutor<'a> {
             self.sync_logical_retaliation_from_client();
         }
 
-        // Validate player ownership
+        // A selection is ordered, but a repeated ID must never buy a second
+        // unit or toggle an ability twice. Saved queues follow the same rule.
+        if command.selected_units.len() > 1 {
+            let mut seen = game_engine::common::fast_hash::FxHashSet::default();
+            command.selected_units.retain(|id| seen.insert(*id));
+        }
         if !self.validate_player_ownership(&command) {
             self.commands_failed += 1;
             return Ok(CommandResult::InvalidCommand);
@@ -636,8 +634,7 @@ impl<'a> CommandExecutor<'a> {
     // === Validation Helpers ===
 
     fn validate_player_ownership(&self, command: &GameCommand) -> bool {
-        let team = self.player_team(command.player_id);
-        if let Err(id) = check_command_selection(self.game_logic, command, team) {
+        if let Err(id) = check_command_selection(self.game_logic, command) {
             warn!("Player {} doesn't own unit {}", command.player_id, id.0);
             return false;
         }

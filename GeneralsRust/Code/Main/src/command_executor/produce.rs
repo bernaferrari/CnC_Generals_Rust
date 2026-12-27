@@ -30,13 +30,17 @@ impl<'a> CommandExecutor<'a> {
         let mut queued = false;
         for &unit_id in units {
             for _ in 0..quantity {
-                if self.game_logic.enqueue_production_with_effects(
+                if !self.game_logic.enqueue_production_with_effects(
                     unit_id,
                     template_name.to_string(),
                     &mut self.ui,
                 ) {
-                    queued = true;
+                    // No tick can release a bay, grant funds, or finish a
+                    // prerequisite between attempts on the same producer.
+                    // Emit one rejection and try the next factory.
+                    break;
                 }
+                queued = true;
             }
         }
         if queued {
