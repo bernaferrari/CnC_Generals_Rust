@@ -264,10 +264,7 @@ fn retail_gamelod_ini_parses() {
         crate::test_process::TestProcess::ParentVerified => return,
         crate::test_process::TestProcess::Child => {}
     }
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../windows_game/extracted_big_files_v2/INIZH/Data/INI/GameLOD.ini");
-    let src = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("read retail {}: {error}", path.display()));
+    let src = crate::common::ini::retail_ini_source("Data/INI/GameLOD.ini");
     init_game_lod_manager();
     let mut ini = INI::new();
     ini.with_inline_source(&src, |ini| ini.parse_current_file())

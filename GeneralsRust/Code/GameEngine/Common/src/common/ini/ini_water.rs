@@ -716,10 +716,7 @@ mod tests {
     #[test]
     #[ignore = "requires locally supplied retail INIZH/Data/INI/Water.ini"]
     fn retail_water_ini_parses_final_end_without_newline() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../windows_game/extracted_big_files_v2/INIZH/Data/INI/Water.ini");
-        let src = std::fs::read_to_string(&path)
-            .unwrap_or_else(|error| panic!("read retail {}: {error}", path.display()));
+        let src = crate::common::ini::retail_ini_source("Data/INI/Water.ini");
         let mut ini = crate::common::ini::ini::INI::new();
         ini.with_inline_source(&src, |ini| ini.parse_current_file())
             .expect("retail Water.ini");

@@ -1,7 +1,7 @@
 use super::*;
 
 use std::fs;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Write};
 use std::sync::Arc;
 
 use crate::common::ascii_string::AsciiString;
@@ -11,7 +11,7 @@ use crate::common::system::archive_file::ArchiveFileTrait;
 fn archive_member_belongs_to_the_named_receiving_mount() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("retail.big");
-    create_test_big_file(path.to_str().unwrap()).unwrap();
+    create_test_big_file(&path).unwrap();
     let bytes: Arc<[u8]> = std::fs::read(&path).unwrap().into();
     let mut receiving = BigArchiveBackend::new();
     let peer = BigArchiveBackend::new();
@@ -47,7 +47,7 @@ fn big_backend_search_paths_dedup_canonical_aliases_first_spelling() {
 fn memory_big_mount_supports_streams_and_rejects_invalid_replacement() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("retail.big");
-    create_test_big_file(path.to_str().unwrap()).unwrap();
+    create_test_big_file(&path).unwrap();
     let bytes: Arc<[u8]> = std::fs::read(&path).unwrap().into();
 
     let mut disk = BigFileSystem::new();
@@ -75,35 +75,39 @@ fn memory_big_mount_supports_streams_and_rejects_invalid_replacement() {
     assert_eq!(actual, expected);
 }
 
-fn create_test_big_file(path: &str) -> Result<(), io::Error> {
-    let mut file = fs::File::create(path)?;
+/// BIGF stores archive length little endian and directory fields big endian.
+/// Each directory record describes its own payload, including duplicate names.
+pub(crate) fn write_test_big(path: impl AsRef<Path>, entries: &[(&str, &[u8])]) -> io::Result<()> {
+    let data_start = 16 + entries.iter().map(|(name, _)| 9 + name.len()).sum::<usize>();
+    let length = data_start + entries.iter().map(|(_, bytes)| bytes.len()).sum::<usize>();
+    let mut out = io::BufWriter::new(fs::File::create(path)?);
+    out.write_all(BIG_FILE_IDENTIFIER)?;
+    out.write_all(&(length as u32).to_le_bytes())?;
+    out.write_all(&(entries.len() as u32).to_be_bytes())?;
+    out.write_all(&(data_start as u32).to_be_bytes())?;
+    let mut offset = data_start;
+    for (name, bytes) in entries {
+        out.write_all(&(offset as u32).to_be_bytes())?;
+        out.write_all(&(bytes.len() as u32).to_be_bytes())?;
+        out.write_all(name.as_bytes())?;
+        out.write_all(&[0])?;
+        offset += bytes.len();
+    }
+    for (_, bytes) in entries {
+        out.write_all(bytes)?;
+    }
+    out.flush()
+}
 
-    // Write BIG file header
-    file.write_all(BIG_FILE_IDENTIFIER)?; // Magic
-    file.write_all(&100u32.to_le_bytes())?; // Archive size
-    file.write_all(&1u32.to_be_bytes())?; // File count
-    file.write_all(&50u32.to_be_bytes())?; // First file offset
-
-    // Write file entry
-    file.write_all(&50u32.to_be_bytes())?; // File offset
-    file.write_all(&11u32.to_be_bytes())?; // File size
-    file.write_all(b"test.txt\0")?; // Filename
-
-    // Pad to offset 50
-    let current_pos = file.seek(SeekFrom::Current(0))? as usize;
-    let padding = 50 - current_pos;
-    file.write_all(&vec![0u8; padding])?;
-
-    // Write file content
-    file.write_all(b"Hello World")?;
-
-    Ok(())
+fn create_test_big_file(path: impl AsRef<Path>) -> io::Result<()> {
+    write_test_big(path, &[("test.txt", b"Hello World")])
 }
 
 #[test]
 fn test_big_file_header_parsing() {
-    let test_file = "test_header.big";
-    create_test_big_file(test_file).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let test_file = dir.path().join("header.big");
+    create_test_big_file(&test_file).unwrap();
 
     let mut big_file = BigFile::new();
     assert!(big_file.open(test_file).is_ok());
@@ -112,15 +116,13 @@ fn test_big_file_header_parsing() {
     let header = big_file.header.as_ref().unwrap();
     assert_eq!(header.magic, *BIG_FILE_IDENTIFIER);
     assert_eq!(header.file_count, 1);
-
-    // Cleanup
-    let _ = fs::remove_file(test_file);
 }
 
 #[test]
 fn test_big_file_extraction() {
-    let test_file = "test_extract.big";
-    create_test_big_file(test_file).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let test_file = dir.path().join("extract.big");
+    create_test_big_file(&test_file).unwrap();
 
     let mut big_file = BigFile::new();
     big_file.open(test_file).unwrap();
@@ -130,15 +132,13 @@ fn test_big_file_extraction() {
     reader.read_to_string(&mut content).unwrap();
 
     assert_eq!(content, "Hello World");
-
-    // Cleanup
-    let _ = fs::remove_file(test_file);
 }
 
 #[test]
 fn test_big_file_system() {
-    let test_file = "test_system.big";
-    create_test_big_file(test_file).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let test_file = dir.path().join("system.big");
+    create_test_big_file(&test_file).unwrap();
 
     let mut big_system = BigFileSystem::new();
     big_system.open_archive_file(test_file).unwrap();
@@ -148,9 +148,6 @@ fn test_big_file_system() {
 
     let loaded_files = big_system.get_loaded_big_files();
     assert_eq!(loaded_files.len(), 1);
-
-    // Cleanup
-    let _ = fs::remove_file(test_file);
 }
 
 #[test]
@@ -170,8 +167,8 @@ fn directory_masks_respect_exact_matches() {
     let dir = tempdir().unwrap();
     let music_path = dir.path().join("Music.big");
     let support_path = dir.path().join("Support.big");
-    create_test_big_file(music_path.to_str().unwrap()).unwrap();
-    create_test_big_file(support_path.to_str().unwrap()).unwrap();
+    create_test_big_file(&music_path).unwrap();
+    create_test_big_file(&support_path).unwrap();
 
     let mut system = BigFileSystem::new();
     system
@@ -196,7 +193,7 @@ fn directory_mount_keeps_linked_files_and_nested_install_dirs() {
     let install = tempfile::tempdir().unwrap();
     let archive_dir = tempfile::tempdir().unwrap();
     let linked_archive = archive_dir.path().join("Content.big");
-    create_test_big_file(linked_archive.to_str().unwrap()).unwrap();
+    create_test_big_file(&linked_archive).unwrap();
     symlink(&linked_archive, install.path().join("Linked.big")).unwrap();
     symlink(archive_dir.path(), install.path().join("Data")).unwrap();
     symlink(archive_dir.path().join("missing"), install.path().join("Broken.big")).unwrap();
@@ -219,7 +216,7 @@ fn startup_scan_roots_dedup_canonical_aliases_preserving_first_spelling() {
     let fixture = tempfile::tempdir().unwrap();
     let real = fixture.path().join("RealInstall");
     fs::create_dir(&real).unwrap();
-    create_test_big_file(real.join("Root.big").to_str().unwrap()).unwrap();
+    create_test_big_file(&real.join("Root.big")).unwrap();
     let alias = fixture.path().join("AliasInstall");
     symlink(&real, &alias).unwrap();
 
@@ -242,16 +239,9 @@ fn startup_directory_reuse_preserves_mount_order_aliases_and_later_mods() {
     let nested = data.join("Nested");
     fs::create_dir_all(&nested).unwrap();
     let nested_big = nested.join("Content.BIG");
-    create_test_big_file(nested_big.to_str().unwrap()).unwrap();
-    let mut nested_file = fs::OpenOptions::new()
-        .write(true)
-        .open(&nested_big)
-        .unwrap();
-    nested_file.seek(SeekFrom::Start(50)).unwrap();
-    nested_file.write_all(b"Nested Data").unwrap();
-    drop(nested_file);
-    create_test_big_file(root.join("a-root.big").to_str().unwrap()).unwrap();
-    create_test_big_file(root.join("ignored.mix").to_str().unwrap()).unwrap();
+    write_test_big(&nested_big, &[("test.txt", b"Nested Data")]).unwrap();
+    create_test_big_file(&root.join("a-root.big")).unwrap();
+    create_test_big_file(&root.join("ignored.mix")).unwrap();
     fs::write(nested.join("invalid.big"), b"invalid archive").unwrap();
     symlink(&nested_big, root.join("Linked.big")).unwrap();
     symlink(&data, root.join("LinkedData")).unwrap();
@@ -263,7 +253,7 @@ fn startup_directory_reuse_preserves_mount_order_aliases_and_later_mods() {
     let collision = root.join("Collision");
     fs::create_dir(&collision).unwrap();
     fs::write(root.join(r"Collision\Retry.big"), b"invalid archive").unwrap();
-    create_test_big_file(collision.join("Retry.big").to_str().unwrap()).unwrap();
+    create_test_big_file(&collision.join("Retry.big")).unwrap();
 
     let roots = [
         data,
@@ -319,11 +309,7 @@ fn startup_directory_reuse_preserves_mount_order_aliases_and_later_mods() {
     // A root-relative mod mask still discovers a file created after startup
     // and intentionally overrides the original declared winner.
     let mod_path = nested.join("mod.big");
-    create_test_big_file(mod_path.to_str().unwrap()).unwrap();
-    let mut mod_file = fs::OpenOptions::new().write(true).open(&mod_path).unwrap();
-    mod_file.seek(SeekFrom::Start(50)).unwrap();
-    mod_file.write_all(b"Modded Data").unwrap();
-    drop(mod_file);
+    write_test_big(&mod_path, &[("test.txt", b"Modded Data")]).unwrap();
     assert!(
         startup
             .load_big_files_from_directory(
@@ -348,13 +334,9 @@ fn directory_mount_indexes_successes_in_order_despite_invalid_archive() {
     let dir = tempfile::tempdir().unwrap();
     let first = dir.path().join("first.big");
     let last = dir.path().join("third.big");
-    create_test_big_file(first.to_str().unwrap()).unwrap();
-    create_test_big_file(last.to_str().unwrap()).unwrap();
+    create_test_big_file(&first).unwrap();
+    write_test_big(&last, &[("test.txt", b"Last Loaded")]).unwrap();
     fs::write(dir.path().join("second.big"), b"invalid archive").unwrap();
-    let mut file = fs::OpenOptions::new().write(true).open(&last).unwrap();
-    file.seek(SeekFrom::Start(50)).unwrap();
-    file.write_all(b"Last Loaded").unwrap();
-    drop(file);
 
     for (overwrite, expected) in [(false, "Hello World"), (true, "Last Loaded")] {
         let mut system = BigFileSystem::new();
@@ -378,39 +360,6 @@ fn directory_mount_indexes_successes_in_order_despite_invalid_archive() {
     }
 }
 
-fn create_multi_entry_big_file(path: &str, entries: &[(&str, Vec<u8>)]) -> Result<(), io::Error> {
-    // Same mixed-endian layout create_test_big_file produces: LE magic
-    // header fields for size, BE table fields the parser expects.
-    let mut table_len = 0usize;
-    for (name, _) in entries {
-        table_len += 8 + name.len() + 1;
-    }
-    let data_start = 16 + table_len;
-    let mut offsets = Vec::new();
-    let mut cursor = data_start;
-    for (_, bytes) in entries {
-        offsets.push(cursor);
-        cursor += bytes.len();
-    }
-
-    let mut file = fs::File::create(path)?;
-    file.write_all(BIG_FILE_IDENTIFIER)?;
-    file.write_all(&(cursor as u32).to_le_bytes())?;
-    file.write_all(&(entries.len() as u32).to_be_bytes())?;
-    file.write_all(&(data_start as u32).to_be_bytes())?;
-    for ((name, bytes), offset) in entries.iter().zip(offsets.iter()) {
-        let _ = bytes;
-        file.write_all(&(*offset as u32).to_be_bytes())?;
-        file.write_all(&(entries.iter().find(|(n, _)| n == name).unwrap().1.len() as u32).to_be_bytes())?;
-        file.write_all(name.as_bytes())?;
-        file.write_all(&[0u8])?;
-    }
-    for (_, bytes) in entries {
-        file.write_all(bytes)?;
-    }
-    Ok(())
-}
-
 fn read_serial(system: &mut BigFileSystem, virtual_path: &str) -> Vec<u8> {
     let mut bytes = Vec::new();
     system
@@ -426,11 +375,12 @@ fn archive_metadata_matches_the_selected_entry_for_duplicate_member_names() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("maps.big");
     let name = "Maps/Probe/Probe.map";
-    create_multi_entry_big_file(
-        path.to_str().unwrap(),
+    write_test_big(
+        &path,
         &[
-            (name, b"first".to_vec()),
-            (r"MAPS\PROBE\PROBE.MAP", b"replacement".to_vec()),
+            (name, b"first"),
+            (r"MAPS\PROBE\PROBE.MAP", b"middle"),
+            (name, b"replacement"),
         ],
     )
     .unwrap();
@@ -456,7 +406,7 @@ fn localized_mission_speech_resolves_with_the_original_event_spelling() {
     let path = folder.path().join("SpeechEnglishZH.big");
     let member = r"Data\Audio\Speech\English\xg1hu106.wav";
     let event = r"Data\Audio\Speech\English\\xg1hu106.wav";
-    create_multi_entry_big_file(path.to_str().unwrap(), &[(member, b"speech".to_vec())]).unwrap();
+    write_test_big(&path, &[(member, b"speech")]).unwrap();
     let mut archive = BigFileSystem::new();
     archive.open_archive_file(&path).unwrap();
     assert!(archive.does_file_exist(event));
@@ -473,7 +423,7 @@ fn startup_scan_skips_unselected_mods_but_explicit_pack_still_mounts() {
     let root = tempfile::tempdir().unwrap();
     let pack = root.path().join("Profile/Mods/Pack");
     std::fs::create_dir_all(&pack).unwrap();
-    create_test_big_file(pack.join("Custom.big").to_str().unwrap()).unwrap();
+    create_test_big_file(&pack.join("Custom.big")).unwrap();
     let mut system = BigFileSystem::new();
     system.load_startup_big_files(&[root.path().to_owned()]);
     assert_eq!(system.loaded_archive_count(), 0);
@@ -494,11 +444,11 @@ fn read_snapshot_concurrent_reads_match_serial_bytes() {
             (format!("entry{index}.bin"), bytes)
         })
         .collect();
-    let borrowed: Vec<(&str, Vec<u8>)> = entries
+    let borrowed: Vec<_> = entries
         .iter()
-        .map(|(name, bytes)| (name.as_str(), bytes.clone()))
+        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
         .collect();
-    create_multi_entry_big_file(path.to_str().unwrap(), &borrowed).unwrap();
+    write_test_big(&path, &borrowed).unwrap();
 
     let mut system = BigFileSystem::new();
     system.open_archive_file(&path).unwrap();

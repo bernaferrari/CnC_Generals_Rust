@@ -631,8 +631,8 @@ impl SubsystemInterface for LocalFileSystem {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::system::big_file_system::write_test_big;
     use std::fs;
-    use std::io::Write;
 
     #[test]
     fn test_local_file_system_creation() {
@@ -657,14 +657,14 @@ mod tests {
 
     #[test]
     fn win32_separators_find_loose_files_in_subdirectories() {
-        let root = std::env::temp_dir().join(format!("lfs_win32_sep_{}", std::process::id()));
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
         let scripts = root.join("Data").join("Scripts");
         fs::create_dir_all(&scripts).unwrap();
         fs::write(scripts.join("SkirmishScripts.scb"), b"CkMp").unwrap();
         let mut fs_backend = LocalFileSystem::new();
-        fs_backend.add_search_path(&root);
+        fs_backend.add_search_path(root);
         let found = fs_backend.find_file_path("Data\\Scripts\\SkirmishScripts.scb", true);
-        let _ = fs::remove_dir_all(&root);
         assert_eq!(
             found.map(|p| p.file_name().map(|n| n.to_os_string())),
             Some(Some("SkirmishScripts.scb".into()))
@@ -688,82 +688,40 @@ mod tests {
 
     #[test]
     fn test_file_operations() -> Result<(), Box<dyn std::error::Error>> {
-        // Create a temporary test file
-        let test_file = "test_local_fs.txt";
-        let test_content = "Hello, LocalFileSystem!";
+        let dir = tempfile::tempdir()?;
+        let name = "test_local_fs.txt";
+        let content = b"Hello, LocalFileSystem!";
+        fs::write(dir.path().join(name), content)?;
 
-        {
-            let mut file = fs::File::create(test_file)?;
-            file.write_all(test_content.as_bytes())?;
-        }
-
-        let mut fs = LocalFileSystem::new();
-        FileSystemBackend::init(&mut fs);
-
-        // Test file existence
-        assert!(fs.does_file_exist(test_file));
-        assert!(!fs.does_file_exist("nonexistent.txt"));
-
-        // Test file info
-        let file_info = fs.get_file_info(&AsciiString::from(test_file));
-        assert!(file_info.is_some());
-
-        let info = file_info.unwrap();
-        assert!(info.size_low > 0);
-
-        // Test opening file
-        let file_handle = fs.open_file(test_file, FileAccess::READ);
-        assert!(file_handle.is_some());
-
-        // Clean up
-        fs::remove_file(test_file)?;
-
+        let mut local = LocalFileSystem::new();
+        local.add_search_path(dir.path());
+        assert!(local.does_file_exist(name));
+        assert!(!local.does_file_exist("nonexistent.txt"));
+        let info = local.get_file_info(&AsciiString::from(name)).unwrap();
+        assert_eq!(info.size_low, content.len() as i32);
+        assert!(local.open_file(name, FileAccess::READ).is_some());
         Ok(())
     }
 
     #[test]
-    fn test_directory_operations() -> Result<(), Box<dyn std::error::Error>> {
-        // Create a temporary test directory structure
-        let test_dir = "test_dir";
-        let test_subdir = "test_dir/subdir";
-
-        fs::create_dir_all(test_subdir)?;
-
-        // Create test files
-        fs::File::create("test_dir/file1.txt")?;
-        fs::File::create("test_dir/file2.ini")?;
-        fs::File::create("test_dir/subdir/file3.txt")?;
-
-        let fs = LocalFileSystem::new();
-        let mut filename_list = FilenameList::new();
-
-        // Test file listing without subdirectories
-        fs.get_file_list_in_directory(
-            &AsciiString::from(""),
-            &AsciiString::from(test_dir),
-            &AsciiString::from("*.txt"),
-            &mut filename_list,
-            false,
-        );
-
-        assert_eq!(filename_list.len(), 1);
-
-        filename_list.clear();
-
-        // Test file listing with subdirectories
-        fs.get_file_list_in_directory(
-            &AsciiString::from(""),
-            &AsciiString::from(test_dir),
-            &AsciiString::from("*.txt"),
-            &mut filename_list,
-            true,
-        );
-
-        assert_eq!(filename_list.len(), 2);
-
-        // Clean up
-        fs::remove_dir_all(test_dir)?;
-
+    fn test_directory_operations() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::create_dir(dir.path().join("subdir"))?;
+        for name in ["file1.txt", "file2.ini", "subdir/file3.txt"] {
+            fs::File::create(dir.path().join(name))?;
+        }
+        let local = LocalFileSystem::new();
+        for (recursive, count) in [(false, 1), (true, 2)] {
+            let mut files = FilenameList::new();
+            local.get_file_list_in_directory(
+                &AsciiString::from(dir.path().to_str().unwrap()),
+                &AsciiString::from(""),
+                &AsciiString::from("*.txt"),
+                &mut files,
+                recursive,
+            );
+            assert_eq!(files.len(), count);
+        }
         Ok(())
     }
 
@@ -783,17 +741,11 @@ mod tests {
 
     #[test]
     fn test_directory_creation() {
-        let mut fs = LocalFileSystem::new();
-        FileSystemBackend::init(&mut fs);
-
-        let test_dir = "test_create_dir";
-
-        // Test creating a directory
-        assert!(fs.create_directory(AsciiString::from(test_dir)));
-        assert!(Path::new(test_dir).exists());
-
-        // Clean up
-        let _ = fs::remove_dir(test_dir);
+        let dir = tempfile::tempdir().unwrap();
+        let mut local = LocalFileSystem::new();
+        local.add_search_path(dir.path());
+        assert!(local.create_directory(AsciiString::from("new")));
+        assert!(dir.path().join("new").is_dir());
     }
 
     #[test]
@@ -893,13 +845,14 @@ mod tests {
     #[test]
     fn test_directory_listing_matches_case_insensitive_directories()
     -> Result<(), Box<dyn std::error::Error>> {
-        let test_root = PathBuf::from("test_case_insensitive_listing");
+        let dir = tempfile::tempdir()?;
+        let test_root = dir.path();
         let actual_dir = test_root.join("Art").join("Textures");
         fs::create_dir_all(&actual_dir)?;
         fs::write(actual_dir.join("mainmenuruleruserinterface.tga"), b"test")?;
 
         let mut fs_backend = LocalFileSystem::new();
-        fs_backend.add_search_path(&test_root);
+        fs_backend.add_search_path(test_root);
 
         let mut filenames = FilenameList::new();
         fs_backend.get_file_list_in_directory(
@@ -912,14 +865,14 @@ mod tests {
 
         assert_eq!(filenames.len(), 1);
 
-        fs::remove_dir_all(test_root)?;
         Ok(())
     }
 
     #[test]
     fn test_directory_listing_matches_case_insensitive_masks()
     -> Result<(), Box<dyn std::error::Error>> {
-        let test_root = PathBuf::from("test_case_insensitive_mask_listing");
+        let dir = tempfile::tempdir()?;
+        let test_root = dir.path();
         let actual_dir = test_root.join("Data").join("INI").join("Object");
         fs::create_dir_all(&actual_dir)?;
         fs::write(actual_dir.join("AmericaVehicle.ini"), b"test")?;
@@ -927,7 +880,7 @@ mod tests {
         fs::write(actual_dir.join("Readme.txt"), b"test")?;
 
         let mut fs_backend = LocalFileSystem::new();
-        fs_backend.add_search_path(&test_root);
+        fs_backend.add_search_path(test_root);
 
         let mut filenames = FilenameList::new();
         fs_backend.get_file_list_in_directory(
@@ -951,30 +904,17 @@ mod tests {
             ]
         );
 
-        fs::remove_dir_all(test_root)?;
         Ok(())
     }
 
     #[test]
     fn bound_archive_reads_ignore_the_published_application() -> Result<(), Box<dyn std::error::Error>> {
         use crate::common::common_services::CommonServicesScope;
-        use std::io::Write;
 
         fn mount(value: &[u8]) -> Result<(tempfile::TempDir, LocalFileSystem), Box<dyn std::error::Error>> {
             let root = tempfile::tempdir()?;
             let name = "trace-owner.bin";
-            let offset = (24 + name.len() + 1) as u32;
-            let mut big = fs::File::create(root.path().join("owner.big"))?;
-            big.write_all(b"BIGF")?;
-            big.write_all(&(offset + value.len() as u32).to_le_bytes())?;
-            big.write_all(&1u32.to_be_bytes())?;
-            big.write_all(&offset.to_be_bytes())?;
-            big.write_all(&offset.to_be_bytes())?;
-            big.write_all(&(value.len() as u32).to_be_bytes())?;
-            big.write_all(name.as_bytes())?;
-            big.write_all(&[0])?;
-            big.write_all(value)?;
-            drop(big);
+            write_test_big(root.path().join("owner.big"), &[(name, value)])?;
             let mut local = LocalFileSystem::new();
             local.bind_archives(&ApplicationChannels::new());
             local.add_search_path(root.path());
@@ -1007,27 +947,12 @@ mod tests {
         use crate::common::system::archive_file_system::{
             get_archive_file_system, init_archive_file_system,
         };
-        use std::io::{Seek, Write};
 
         let _application = crate::common::common_services::CommonServicesScope::new();
-        let dir = std::env::temp_dir().join(format!("generals-local-archive-miss-{}", std::process::id()));
-        fs::create_dir(&dir)?;
-        let big_path = dir.join("probe.big");
+        let dir = tempfile::tempdir()?;
+        let big_path = dir.path().join("probe.big");
         let name = "zh-local-miss-probe.txt";
-        {
-            let mut file = fs::File::create(&big_path)?;
-            file.write_all(b"BIGF")?;
-            file.write_all(&100u32.to_le_bytes())?;
-            file.write_all(&1u32.to_be_bytes())?;
-            file.write_all(&50u32.to_be_bytes())?;
-            file.write_all(&50u32.to_be_bytes())?;
-            file.write_all(&11u32.to_be_bytes())?;
-            file.write_all(name.as_bytes())?;
-            file.write_all(&[0])?;
-            let pos = file.stream_position()? as usize;
-            file.write_all(&vec![0u8; 50 - pos])?;
-            file.write_all(b"Hello World")?;
-        }
+        write_test_big(&big_path, &[(name, b"Hello World")])?;
 
         if get_archive_file_system().is_none() {
             init_archive_file_system();
@@ -1055,7 +980,6 @@ mod tests {
         assert_eq!(opened.read(&mut buf)?, 11);
         assert_eq!(&buf, b"Hello World");
 
-        fs::remove_dir_all(dir)?;
         Ok(())
     }
 }
