@@ -99,7 +99,7 @@ impl GameLogic {
             if let Some(o) = self.objects.get_mut(id) {
                 o.set_physical_velocity(Vec3::ZERO);
             }
-            self.crews.spare(*id, now + 40);
+            self.crews.spare(*id, now.wrapping_add(40));
             self.stroll(*id, walls.id, at + away * (16. + 14. * noise(id.0, 121)));
         }
     }

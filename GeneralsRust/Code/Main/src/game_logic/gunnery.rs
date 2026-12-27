@@ -32,11 +32,17 @@ pub(crate) struct Round {
     pub struck: Option<Material>,
 }
 
+/// Signed distance between nearby combat frames, including across frame zero.
+/// All effect lifetimes and scheduled bursts are shorter than half a counter.
+pub(super) fn tick_age(now: u32, tick: u32) -> i32 {
+    now.wrapping_sub(tick) as i32
+}
+
 impl Round {
     /// Rotary bursts include a few shots scheduled just beyond this tick.
     /// A signed relative age keeps those shots pending across frame wrap.
     pub(crate) fn age_ticks(&self, now: u32) -> i32 {
-        now.wrapping_sub(self.tick) as i32
+        tick_age(now, self.tick)
     }
 
     pub(crate) fn pending_or_visible(&self, now: u32) -> bool {

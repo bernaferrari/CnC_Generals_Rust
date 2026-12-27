@@ -5,7 +5,7 @@
 //! there. When it has been quiet for a while he calms down and walks back.
 //!
 //! The hearing cursor and escape orders continue across saves.
-use super::gunnery::{ChargeKind, noise};
+use super::gunnery::{ChargeKind, noise, tick_age};
 use super::{AIState, GameLogic, KindOf, Object, ObjectId, ScriptPresentationEffects};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use std::collections::BTreeMap;
@@ -49,16 +49,16 @@ impl Bystanders {
     }
 
     pub(super) fn valid(&self, now: u32, valid_id: impl Fn(ObjectId) -> bool) -> bool {
-        self.read <= now.saturating_add(1)
+        (self.read == 0 || tick_age(now, self.read) >= -1)
             && self.dangers.len() <= 160
-            && self.dangers.iter().all(|d| d.at.is_finite() && d.tick <= now)
+            && self.dangers.iter().all(|d| d.at.is_finite() && tick_age(now, d.tick) >= 0)
             && self.scares.iter().all(|(&id, s)| {
                 valid_id(id)
                     && s.home.is_finite()
                     && s.to.is_finite()
-                    && s.heard <= now
-                    && s.chose <= now
-                    && !matches!(s.mood, Mood::Frozen(until) if until.saturating_sub(now) > 63)
+                    && tick_age(now, s.heard) >= 0
+                    && (matches!(s.mood, Mood::Frozen(_)) || tick_age(now, s.chose) >= 0)
+                    && !matches!(s.mood, Mood::Frozen(until) if tick_age(now, until) < -63)
             })
     }
 
@@ -88,7 +88,8 @@ impl Bystanders {
     fn note(&mut self, at: Vec2, tick: u32) {
         let full = self.dangers.len() >= 160;
         match self.dangers.iter_mut().find(|d| d.at.distance_squared(at) < LUMP * LUMP) {
-            Some(d) => d.tick = d.tick.max(tick),
+            Some(d) if tick_age(tick, d.tick) > 0 => d.tick = tick,
+            Some(_) => {}
             None if !full => self.dangers.push(Danger { at, tick }),
             None => {}
         }
@@ -178,20 +179,23 @@ impl GameLogic {
     pub(super) fn mind_bystanders(&mut self, effects: &mut ScriptPresentationEffects<'_>) {
         let now = self.frame;
         if now.is_multiple_of(4) {
-            let read = self.crews.bystanders.read;
-            let mut heard: Vec<(Vec2, u32)> = Vec::new();
-            for r in self.rounds.iter().filter(|r| r.tick >= read && r.tick <= now) {
-                heard.push((r.from.xz(), r.tick));
-                heard.push((r.to.xz(), r.tick));
-            }
-            heard.extend(self.charges.iter().filter(|c| c.tick >= read && c.kind == ChargeKind::Blast).map(|c| (c.at.xz(), c.tick)));
             let by = &mut self.crews.bystanders;
-            by.read = now + 1;
-            by.dangers.retain(|d| now < d.tick + MEMORY);
-            for (at, tick) in heard { by.note(at, tick); }
+            let read = by.read;
+            by.read = now.wrapping_add(1);
+            by.dangers.retain(|d| now.wrapping_sub(d.tick) < MEMORY);
+            // Process directly in firing order. Later shots in the burst are
+            // still pending, even if their timestamps have wrapped to zero.
+            let audible = |tick| tick_age(now, tick) >= 0 && tick_age(tick, read) >= 0;
+            for r in self.rounds.iter().filter(|r| audible(r.tick)) {
+                by.note(r.from.xz(), r.tick);
+                by.note(r.to.xz(), r.tick);
+            }
+            for c in self.charges.iter().filter(|c| c.kind == ChargeKind::Blast && audible(c.tick)) {
+                by.note(c.at.xz(), c.tick);
+            }
         }
         // Everybody looks up twice a second, not all on the same tick.
-        if self.crews.bystanders.dangers.is_empty() && self.crews.bystanders.scares.is_empty() { return; }
+        if self.crews.bystanders.idle() { return; }
         let turn: Vec<ObjectId> = self.objects.registered()
             .filter(|(id, o)| (id.0 ^ now) & 15 == 0 && self.minds_his_own(o)).map(|(id, _)| *id).collect();
         let mut looks_back = Vec::new();
@@ -204,28 +208,28 @@ impl GameLogic {
             // Whoever is under way on somebody else's business carries on with it.
             if known.is_none() && state != AIState::Idle { continue; }
             let dangers = self.dangers_near(me);
-            let loud = dangers.first().filter(|d| d.at.distance(me) < EARSHOT).map(|_| dangers.iter().map(|d| d.tick).max().unwrap_or(0));
+            let loud = dangers.first().filter(|d| d.at.distance(me) < EARSHOT).map(|_| dangers.iter().map(|d| d.tick).min_by_key(|&tick| now.wrapping_sub(tick)).unwrap_or(0));
             let Some(mut scare) = known else {
                 if loud.is_some() {
                     // The nearer it is, the sooner he understands.
                     let near = (nearest(&dangers, me) / EARSHOT).clamp(0., 1.);
                     let wait = (6. + 34. * near * (0.4 + noise(id.0, 115)) + 10. * noise(id.0, 116)) as u32;
-                    self.crews.bystanders.scares.insert(id, Scare { mood: Mood::Frozen(now + wait), home: at, to: me, heard: now, chose: 0 });
+                    self.crews.bystanders.scares.insert(id, Scare { mood: Mood::Frozen(now.wrapping_add(wait)), home: at, to: me, heard: now, chose: 0 });
                 }
                 continue;
             };
-            if let Some(tick) = loud { scare.heard = scare.heard.max(tick); }
+            if let Some(tick) = loud.filter(|&tick| tick_age(tick, scare.heard) > 0) { scare.heard = tick; }
             let choose = match scare.mood {
-                Mood::Frozen(until) => now >= until,
+                Mood::Frozen(until) => tick_age(now, until) >= 0,
                 // Something new between him and where he is going.
-                Mood::Running if now > scare.chose + 40 && loud.is_some() && state == AIState::Moving => !leads_away(&dangers, me, scare.to),
+                Mood::Running if now.wrapping_sub(scare.chose) > 40 && loud.is_some() && state == AIState::Moving => !leads_away(&dangers, me, scare.to),
                 Mood::Running if state != AIState::Moving => {
                     scare.mood = Mood::Hiding;
                     if let Some(o) = self.objects.get_mut(&id) { o.is_panicking = false; }
                     false
                 }
                 // It has come after him.
-                Mood::Hiding => now > scare.chose + 90 && dangers.iter().any(|d| d.tick > scare.chose + 20 && d.at.distance(me) < 0.7 * EARSHOT),
+                Mood::Hiding => now.wrapping_sub(scare.chose) > 90 && dangers.iter().any(|d| tick_age(d.tick, scare.chose) > 20 && d.at.distance(me) < 0.7 * EARSHOT),
                 Mood::Running => false,
             };
             if choose {
@@ -236,7 +240,7 @@ impl GameLogic {
                     _ => scare.mood = Mood::Hiding,
                 }
             } else if scare.mood == Mood::Hiding {
-                if now > scare.heard + CALM + id.0 % 90 {
+                if now.wrapping_sub(scare.heard) > CALM + id.0 % 90 {
                     self.crews.bystanders.scares.remove(&id);
                     if scare.home.xz().distance(me) > 20. && self.peril(scare.home.xz()) < 0.04 { self.run_to(id, scare.home.xz(), false); }
                     continue;

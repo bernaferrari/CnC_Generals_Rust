@@ -3,7 +3,7 @@
 //! order of queued exits still determine spawn positions and newly issued IDs.
 
 use super::{Crews, Fate, GameLogic, MOST, ObjectId};
-use crate::game_logic::gunnery::{Charge, ChargeKind, Fall, Knock, Round};
+use crate::game_logic::gunnery::{Charge, ChargeKind, Fall, Knock, Round, tick_age};
 use game_engine::common::crc::WordCrc;
 use serde::{Deserialize, Serialize};
 
@@ -46,7 +46,7 @@ impl CrewContinuation {
         // IDs are historically meaningful even after removal. In particular,
         // neither an absent building nor a wrapped next-ID counter is corruption.
         let valid_id = |id: ObjectId| id.0 != 0;
-        let due_within = |tick: u32, delay: u32| tick.saturating_sub(now) <= delay;
+        let due_within = |tick, delay: i32| tick_age(now, tick) >= -delay;
         let crews = &self.crews;
         if !crews.bystanders.valid(now, valid_id)
             || crews.homes.iter().any(|(&id, home)| {
@@ -128,18 +128,21 @@ impl CrewContinuation {
                     || r.age_ticks(now) < -10
             })
             || self.charges.iter().any(|c| {
-                c.tick > now || !c.at.is_finite() || !c.damage.is_finite() || !c.reach.is_finite()
+                tick_age(now, c.tick) < 0
+                    || !c.at.is_finite()
+                    || !c.damage.is_finite()
+                    || !c.reach.is_finite()
             })
             || self.knocks.iter().any(|k| {
                 !valid_id(k.id)
-                    || k.tick > now
+                    || tick_age(now, k.tick) < 0
                     || !k.at.is_finite()
                     || !k.left.is_finite()
                     || !k.lost.is_finite()
             })
             || self.falls.iter().any(|f| {
                 !valid_id(f.id)
-                    || f.tick > now
+                    || tick_age(now, f.tick) < 0
                     || !f.at.is_finite()
                     || !f.from.is_finite()
                     || !f.radius.is_finite()
@@ -420,6 +423,38 @@ End
     }
 
     #[test]
+    fn wrapped_observations_and_delayed_damage_survive_frame_zero() {
+        let mut live = world();
+        live.frame = u32::MAX - 3;
+        live.mind_bystanders(&mut Default::default());
+        live.frame += 1;
+        live.note_charge(ChargeKind::Blast, Vec3::X * 10., 90., 10.);
+        let house = live
+            .create_object_for_player("Barracks", 0, Vec3::X * 100.)
+            .unwrap();
+        live.note_fall(house);
+        assert_eq!(live.crews.masonry[0].tick, 10);
+        live.tick_crews(&mut Default::default()).unwrap();
+        assert_eq!(live.crews.masonry.len(), 1);
+        live.frame = 0;
+        live.expire_combat_effects(0);
+        live.tick_crews(&mut Default::default()).unwrap();
+        assert!(!live.dangers_near(glam::Vec2::ZERO).is_empty());
+        assert_eq!(live.falls.len(), 1);
+        let saved = CrewContinuation::capture(&live);
+        saved.validate(0, |_| true).unwrap();
+        let mut resumed = world();
+        saved.restore(&mut resumed);
+        assert_eq!(CrewContinuation::capture(&resumed), saved);
+        resumed.frame = 9;
+        resumed.tick_crews(&mut Default::default()).unwrap();
+        assert_eq!(resumed.crews.masonry.len(), 1);
+        resumed.frame = 10;
+        resumed.tick_crews(&mut Default::default()).unwrap();
+        assert!(resumed.crews.masonry.is_empty());
+    }
+
+    #[test]
     fn unheard_bursts_and_pending_secondary_explosions_continue_after_a_named_save() {
         let mut live = world();
         live.frame = 5;
@@ -451,7 +486,7 @@ End
         assert!(resumed.crews.stores.is_empty());
         assert!(!resumed.dangers_near(glam::Vec2::ZERO).is_empty());
         let mut bad = CrewContinuation::capture(&resumed);
-        bad.charges[0].tick = u32::MAX;
+        bad.charges[0].tick = resumed.frame + 1;
         assert!(bad.validate(resumed.frame, |_| true).is_err());
     }
 }
