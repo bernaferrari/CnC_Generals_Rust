@@ -606,10 +606,7 @@ pub(super) fn validate_motion_range(saved: &ObjectSnapshot) -> SaveLoadResult<()
         && saved.lifecycle.runtime.loose.as_ref().is_none_or(|body| {
             body.velocity == saved.movement.velocity
         })
-        && saved.lifecycle.behaviors.crash_skid.as_ref().is_none_or(|skid| {
-            glam::Vec2::from_array(skid.velocity).length_squared().is_finite()
-                && (skid.impact_speed * skid.impact_speed).is_finite()
-        });
+        && saved.lifecycle.behaviors.crash_skid.as_ref().is_none_or(|skid| skid.valid());
     if !valid {
         return Err(SaveLoadError::Corrupted(format!(
             "invalid world motion for object {}", saved.id.0

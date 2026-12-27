@@ -103,8 +103,8 @@ impl From<generals_save::SaveError> for SaveLoadError {
     }
 }
 
-/// Save file version for compatibility checking
-pub const SAVE_FILE_VERSION: u32 = 1;
+/// Shared archive version for progress and replay headers.
+pub use generals_save::FORMAT_VERSION as SAVE_FILE_VERSION;
 
 /// Extension for the versioned GeneralsRust save archive.
 pub const SAVE_EXTENSION: &str = "sav";
@@ -192,7 +192,7 @@ pub fn normalize_default_save_description_from_map_name(mut default_desc: String
     default_desc
 }
 
-// Campaign.ini gives us a text key. Older saves and mods may supply a literal
+// Campaign.ini gives us a text key. Mods may supply a literal
 // display name instead. Resolve in the receiving client's language at display time.
 fn campaign_save_label(
     state: &game_engine::System::CampaignManagerXferState,
@@ -487,7 +487,7 @@ mod tests {
     fn save_load_menu_lists_current_archive_metadata() {
         use crate::save_load::save_file::SaveFileManager;
         let dir = std::env::temp_dir().join(format!(
-            "menu_v2_{}_{}",
+            "menu_slot_{}_{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -498,9 +498,9 @@ mod tests {
         let mut files = SaveFileManager::with_save_directory(&dir);
         let save_info = SaveGameInfo {
             pristine_map_name: None,
-            filename: "menu_v2".into(),
-            display_name: "Host V2".into(),
-            description: "Host V2".into(),
+            filename: "menu_slot".into(),
+            display_name: "Alpine mission".into(),
+            description: "Alpine mission".into(),
             map_name: "Maps\\Alpine Assault.map".into(),
             campaign_side: Some("America".into()),
             mission_number: Some(2),
@@ -511,14 +511,14 @@ mod tests {
             save_type: SaveFileType::Normal,
         };
         files
-            .save_game("menu_v2", &crate::game_logic::GameLogic::new(), &save_info)
-            .expect("write host v2 sav");
-        let path = dir.join("menu_v2.sav");
+            .save_game("menu_slot", &crate::game_logic::GameLogic::new(), &save_info)
+            .expect("write game save");
+        let path = dir.join("menu_slot.sav");
         let manager = SaveLoadManager::new();
         let info = manager
             .get_save_info_from_file(&path)
             .expect("SaveLoadMenu must list the current archive");
-        assert_eq!(info.description, "Host V2");
+        assert_eq!(info.description, "Alpine mission");
         assert_eq!(info.save_type, SaveFileType::Normal);
         assert_eq!(info.campaign_side.as_deref(), Some("America"));
         let _ = std::fs::remove_dir_all(dir);

@@ -31,17 +31,25 @@ pub struct CrashSkid {
     /// +1 or -1: which way the wreck slews (from slip against the nose).
     pub spin: f32,
     /// Raw ids already crushed by this skid.
-    #[serde(default)]
     pub struck: Vec<u32>,
-    /// Host position of ground contact (older saves: zero, unknown).
-    #[serde(default)]
+    /// Host position of ground contact.
     pub impact_at: [f32; 3],
-    /// Ground direction of travel at contact, unit (x, z). Older saves: zero.
-    #[serde(default)]
+    /// Ground direction of travel at contact, unit (x, z).
     pub impact_heading: [f32; 2],
 }
 
 impl CrashSkid {
+    /// The impact direction and spin drive both the skid and the rendered
+    /// tumble, even after friction has brought the wreck to rest.
+    pub(crate) fn valid(&self) -> bool {
+        Vec2::from(self.velocity).length_squared().is_finite()
+            && self.impact_speed >= 0.
+            && (self.impact_speed * self.impact_speed).is_finite()
+            && self.spin.abs() == 1.
+            && Vec3::from(self.impact_at).length_squared().is_finite()
+            && Vec2::from(self.impact_heading).is_normalized()
+    }
+
     pub fn is_sliding(&self) -> bool {
         Vec2::from(self.velocity).length_squared() > 0.
     }
@@ -374,7 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn a_skid_is_saved_with_the_object_and_older_saves_have_none() {
+    fn restoring_an_aircraft_replaces_or_clears_its_skid() {
         use crate::game_logic::object::ObjectBehaviorRecords;
         let mut world = world(MotionRules::Enhanced);
         let wreck = spawn(&mut world, "Copter", Vec3::ZERO);
@@ -383,16 +391,14 @@ mod tests {
             impact_at: [1., 2., 3.], impact_heading: [1., 0.],
         };
         let mut object = world.objects[&wreck].clone();
-        object.crash_skid = Some(Box::new(skid.clone()));
-        let json = serde_json::to_value(ObjectBehaviorRecords::capture(&object).unwrap()).unwrap();
+        object.crash_skid = Some(Box::new(skid));
+        let encode = |o: &crate::game_logic::Object| generals_save::encode(&ObjectBehaviorRecords::capture(o).unwrap()).unwrap();
         let mut fresh = world.objects[&wreck].clone();
-        serde_json::from_value::<ObjectBehaviorRecords>(json.clone()).unwrap().apply(&mut fresh).unwrap();
-        assert_eq!(fresh.crash_skid, Some(skid).map(Box::new));
-        let mut old = json;
-        old.as_object_mut().unwrap().remove("crash_skid");
-        let mut fresh = world.objects[&wreck].clone();
-        serde_json::from_value::<ObjectBehaviorRecords>(old).unwrap().apply(&mut fresh).unwrap();
-        assert_eq!(fresh.crash_skid, None);
+        for source in [&object, &world.objects[&wreck]] {
+            let restored: ObjectBehaviorRecords = generals_save::decode(&encode(source)).unwrap();
+            restored.apply(&mut fresh).unwrap();
+            assert_eq!(fresh.crash_skid, source.crash_skid);
+        }
     }
 
     #[test]

@@ -4,7 +4,7 @@
 //! writes UpdateModule base plus `m_bestTargetID`, `m_inRange`,
 //! `m_nextScanFrames`, `m_nextShotAvailableInFrames`, `m_pos`, `m_moveRange`.
 //! Live stores the order on `GameLogic.cleanup_areas` as `HostCleanupAreaOrder`.
-//! Schema 72 records these orders as typed rows.
+//! The snapshot records these orders as typed rows.
 
 use crate::game_logic::host_cleanup_area::HostCleanupAreaOrder;
 use crate::game_logic::GameLogic;

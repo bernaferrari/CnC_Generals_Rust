@@ -1,9 +1,7 @@
 //! Typed live garrison FIREPOINT / STATION slot assignments.
 //!
-//! Schema 91 promotes the former opaque GFPT payload. Typed state preserves
-//! initialized flags, occupants, cached bone positions, and gun effect clocks;
-//! positional bincode framing, byte order, and f32 representations are
-//! representation details. Every cached position retains exact IEEE bits.
+//! Each slot records its initialization flag, occupant, cached bone position
+//! and gun effect clock. Positions retain their exact IEEE bits.
 
 use crate::game_logic::buildings::{BuildingData, BuildingType};
 use crate::game_logic::{GameLogic, ObjectId};

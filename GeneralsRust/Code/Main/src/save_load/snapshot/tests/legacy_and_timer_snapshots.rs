@@ -838,10 +838,10 @@ fn snapshot_round_trips_scoring_restriction_cave_tunnel_airfield() {
 }
 
 #[test]
-fn snapshot_round_trips_v18_ui_script_radar_water_drawable() {
+fn snapshot_round_trips_ui_script_radar_water_drawable() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),
-        "snapshot_round_trips_v18_ui_script_radar_water_drawable",
+        "snapshot_round_trips_ui_script_radar_water_drawable",
         || {
             let mut source = GameLogic::new();
             source.native_hulk_max_lifetime_override = 42;

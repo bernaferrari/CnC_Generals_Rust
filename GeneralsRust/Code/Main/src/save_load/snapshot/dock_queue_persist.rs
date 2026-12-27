@@ -1,9 +1,7 @@
 //! Typed C++ `DockUpdate::xfer` approach-owner lifecycle state.
 //!
-//! Schema 90 promotes the former opaque DCKQ payload. Typed state preserves
-//! per-dock reservation vectors and active docker identities; positional
-//! bincode framing, zero-id sentinels, byte order, and f32 representations are
-//! representation details. Waiting bone positions retain exact IEEE bits.
+//! Each dock records its reservations and active docker identities.
+//! Waiting bone positions retain their exact IEEE bits.
 
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};

@@ -1,10 +1,8 @@
 //! Persist live RadarScan / SpySatellite / SpyDrone DynamicShroud curves.
 //!
-//! C++ `DynamicShroudClearingRangeUpdate::xfer`
-//! (`DynamicShroudClearingRangeUpdate.cpp:328-361`) writes grow/shrink
-//! continuation. Schema 88 stores the three host registries as typed state;
-//! positional bincode framing is not state and finite f32 values retain exact
-//! IEEE bits.
+//! The three host registries retain the grow and shrink state from
+//! `DynamicShroudClearingRangeUpdate.cpp:328-361`. Finite floating-point
+//! values retain their exact IEEE bits.
 
 use crate::game_logic::host_radar_scan::HostRadarScanRegistry;
 use crate::game_logic::host_spy_drone::HostSpyDroneRegistry;

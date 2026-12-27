@@ -1141,7 +1141,7 @@ impl SnapshotBuilder {
                 let detached = template.receiving_client_template.is_none();
                 let has_power_bonus = template.energy_bonus.unwrap_or(0) != 0;
                 // Original consumption comes from the receiving template.
-                // Older Rust saves may mirror a guessed building requirement.
+                // Detached objects lack that binding and keep the recorded value.
                 if detached {
                     object.power_consumed = building_snapshot.power_required;
                 }

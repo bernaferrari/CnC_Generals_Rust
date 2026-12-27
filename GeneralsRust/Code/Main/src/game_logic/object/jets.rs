@@ -128,8 +128,7 @@ pub(crate) struct NativeJetLockon {
     pub(crate) source: crate::game_logic::NativeAuxiliarySource,
 }
 
-/// Most recent command to reissue after rearming or takeoff. Append new
-/// variants so old saves retain the same discriminants.
+/// Most recent command to reissue after rearming or takeoff.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum HostJetPendingResume {
     #[default]

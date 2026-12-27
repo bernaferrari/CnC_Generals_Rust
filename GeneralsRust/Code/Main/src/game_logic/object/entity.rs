@@ -1439,13 +1439,6 @@ pub struct Object {
     #[serde(default)]
     pub camo_stealth_look: u8,
     /// Pending direct opacity write, admitted once by the receiving Drawable.
-    /// The historical JSON member remains a scalar for old saves.
-    #[serde(
-        default,
-        rename = "camo_heat_vision_opacity",
-        serialize_with = "material_commands::serialize_pending",
-        deserialize_with = "material_commands::deserialize_pending"
-    )]
     pub(crate) pending_second_material_pass: Option<f32>,
 
     /// C++ `Drawable::fadeIn` / `fadeOut` (0 none, 1 in, 2 out).

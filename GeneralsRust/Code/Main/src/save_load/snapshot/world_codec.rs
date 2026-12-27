@@ -946,7 +946,7 @@ mod tests {
     }
 
     #[test]
-    fn version_zero_delivery_payloads_round_trip() {
+    fn delivery_payloads_round_trip() {
         use crate::game_logic::host_paradrop::{HostParadropKind, HostParadropMission, HostParadropPhase};
         use crate::game_logic::{ObjectId, Team};
         use crate::save_load::snapshot::deliver_payload_persist::DeliverPayloadRecordSnapshot;

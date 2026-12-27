@@ -3,7 +3,7 @@
 //! C++ `OCLUpdate::xfer` v1 (`OCLUpdate.cpp:261-285`) writes
 //! `m_nextCreationFrame`, `m_timerStartedFrame`, `m_isFactionNeutral`, and
 //! `m_currentPlayerColor`. Live host stores the per-zone next-drop frame on
-//! `HostSupplyDropZoneRegistry`. Schema 84 stores that registry as typed state.
+//! `HostSupplyDropZoneRegistry`. The snapshot stores that registry as typed state.
 
 use crate::game_logic::GameLogic;
 use crate::game_logic::host_supply_drop_zone::HostSupplyDropZoneRegistry;

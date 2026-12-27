@@ -128,10 +128,8 @@ pub mod loose {
         /// Half length, half height and half width.
         pub half: Vec3,
         /// Share of its fuel still burning inside.
-        #[serde(default)]
         pub fuel: f32,
         /// Exchanges left until that fuel goes up at once. Zero is unlit.
-        #[serde(default)]
         pub fuse: u8,
         quiet: u8,
     }
@@ -171,8 +169,11 @@ pub mod loose {
         }
 
         pub fn valid(&self) -> bool {
-            self.velocity.is_finite() && self.spin.is_finite() && self.half.is_finite()
-                && self.half.min_element() > 0. && (0. ..=4.).contains(&self.fuel)
+            self.velocity.length_squared().is_finite()
+                && self.spin.length_squared().is_finite()
+                && self.half.length_squared().is_finite()
+                && self.half.min_element() > 0.
+                && (0. ..=4.).contains(&self.fuel)
         }
 
         /// It lies where it is until something pushes it.

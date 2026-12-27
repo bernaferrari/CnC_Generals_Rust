@@ -329,16 +329,16 @@ mod tests {
     }
 
     #[test]
-    fn old_world_runtime_without_pending_commands_restores_an_empty_queue() {
+    fn incomplete_world_runtime_cannot_silently_erase_orders_or_match_state() {
         use super::super::WorldRuntimeSnapshot;
-        let mut runtime = serde_json::to_value(WorldRuntimeSnapshot::default()).unwrap();
-        runtime
-            .as_object_mut()
-            .unwrap()
-            .remove("pending_commands")
-            .unwrap();
-        let bytes = generals_save::named::encode(&runtime).unwrap();
-        let decoded: WorldRuntimeSnapshot = generals_save::named::decode_exact(&bytes).unwrap();
-        assert!(decoded.pending_commands.0.is_empty());
+        let runtime = serde_json::to_value(WorldRuntimeSnapshot::default()).unwrap();
+        for field in ["pending_commands", "air_drops", "fieldcraft", "extras", "last_bases"] {
+            let mut damaged = runtime.clone();
+            damaged.as_object_mut().unwrap().remove(field).unwrap();
+            let bytes = generals_save::named::encode(&damaged).unwrap();
+            let error = generals_save::named::decode_exact::<WorldRuntimeSnapshot>(&bytes)
+                .unwrap_err();
+            assert!(error.to_string().contains(field), "{field}: {error}");
+        }
     }
 }

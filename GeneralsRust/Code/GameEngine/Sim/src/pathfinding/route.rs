@@ -90,8 +90,8 @@ impl<'de> Deserialize<'de> for PathRoute {
             blocked_by_ally: bool,
         }
         let stored = StoredPath::deserialize(deserializer)?;
-        Self::from_nodes(stored.nodes, stored.blocked_by_ally)
-            .ok_or_else(|| serde::de::Error::custom("invalid optimized path links"))
+        Self::checked_route(stored.nodes, stored.blocked_by_ally)
+            .map_err(serde::de::Error::custom)
     }
 }
 
@@ -310,29 +310,49 @@ impl PathRoute {
 
     /// Rebuild and validate the derived optimized-node count from the links.
     pub fn from_nodes(nodes: Vec<PathRouteNode>, blocked_by_ally: bool) -> Option<Self> {
-        if nodes.iter().enumerate().any(|(i, node)| {
-            node.next_optimized
-                .is_some_and(|next| next <= i || next >= nodes.len())
-        }) {
-            return None;
+        Self::checked_route(nodes, blocked_by_ally).ok()
+    }
+
+    fn checked_route(nodes: Vec<PathRouteNode>, blocked_by_ally: bool) -> Result<Self, String> {
+        let optimized_count = Self::validated_len(&nodes)?;
+        Ok(Self { nodes, blocked_by_ally, optimized_count })
+    }
+
+    /// In-memory snapshots bypass deserialization. Apply the same checks to
+    /// them and verify the cached count used by movement and path repair.
+    pub fn validate(&self) -> Result<(), String> {
+        if Self::validated_len(&self.nodes)? != self.optimized_count {
+            return Err("inconsistent optimized path length".into());
         }
+        Ok(())
+    }
+
+    fn validated_len(nodes: &[PathRouteNode]) -> Result<usize, String> {
+        // Repair may visit nodes skipped by the current shortcut. Check all
+        // raw positions and layers, including values used in squared distances.
         let mut count = 0;
-        if !nodes.is_empty() {
-            let mut index = 0;
-            loop {
+        let mut on_route = Some(0);
+        for (index, node) in nodes.iter().enumerate() {
+            if !node.position.length_squared().is_finite() {
+                return Err(format!("invalid position at path node {index}"));
+            }
+            if node.layer.is_some_and(|layer| layer > PathfindLayerEnum::LAST as u8) {
+                return Err(format!("invalid layer at path node {index}"));
+            }
+            if let Some(next) = node.next_optimized
+                && (next <= index || next >= nodes.len())
+            {
+                return Err(format!("invalid optimized path link {index} -> {next}"));
+            }
+            if on_route == Some(index) {
                 count += 1;
-                match nodes[index].next_optimized {
-                    Some(next) => index = next,
-                    None if index == nodes.len() - 1 => break,
-                    None => return None,
+                on_route = node.next_optimized;
+                if on_route.is_none() && index + 1 != nodes.len() {
+                    return Err(format!("optimized path ends at node {index} before tail"));
                 }
             }
         }
-        Some(Self {
-            nodes,
-            blocked_by_ally,
-            optimized_count: count,
-        })
+        Ok(count)
     }
 
     /// Commit steering samples before assigning a cursor. Both the driver and
@@ -621,6 +641,26 @@ mod turn_tests {
         route.set_node_can_optimize(1, true);
         route.set_node_can_optimize(2, true);
         route
+    }
+
+    #[test]
+    fn shortcut_rejects_corrupt_raw_nodes_even_when_they_are_skipped() {
+        let mut route = road();
+        route.straighten_departure(10., |_, _| true);
+        assert_eq!(route.len(), 2);
+        assert_eq!(route.nodes().len(), 4);
+        route.set_node_layer(1, Some(PathfindLayerEnum::Wall as u8));
+        assert!(route.validate().is_ok());
+        for (position, layer) in [
+            (Vec3::new(0., f32::NAN, 0.), None),
+            (Vec3::splat(f32::MAX), Some(1)),
+            (Vec3::X, Some(PathfindLayerEnum::LAST as u8 + 1)),
+        ] {
+            route.set_node_position(1, position);
+            route.set_node_layer(1, layer);
+            assert!(route.validate().is_err());
+            assert!(PathRoute::from_nodes(route.nodes.clone(), false).is_none());
+        }
     }
 
     #[test]

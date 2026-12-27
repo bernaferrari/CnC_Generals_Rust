@@ -11,7 +11,7 @@ fn restore_test_record(record: &WorldSnapshot, world: &mut GameLogic) -> SaveLoa
 }
 
 #[test]
-fn cluster_mines_delivery_resumes_after_version_zero_roundtrip() {
+fn cluster_mines_delivery_resumes_after_roundtrip() {
     use crate::game_logic::host_mines::CLUSTER_MINES_OCL_TRANSPORT;
     use crate::game_logic::host_anthrax_bomb_flight::AnthraxBombPayloadTier;
     use crate::game_logic::host_daisy_cutter_flight::DaisyFlightPayloadTier;
@@ -752,7 +752,18 @@ fn motion_overflow_rejects_before_replacing_the_receiving_world() {
         .unwrap()
         .set_physical_velocity(survivor);
 
-    let corruptions: [fn(&mut ObjectSnapshot); 5] = [
+    fn skid() -> CrashSkid {
+        CrashSkid {
+            velocity: [60., 0.],
+            impact_speed: 60.,
+            spin: 1.,
+            impact_heading: [1., 0.],
+            ..Default::default()
+        }
+    }
+    assert!(skid().valid());
+
+    let corruptions: &[fn(&mut ObjectSnapshot)] = &[
         |saved| saved.movement.velocity.y = -f32::MAX,
         |saved| {
             saved
@@ -774,17 +785,35 @@ fn motion_overflow_rejects_before_replacing_the_receiving_world() {
                 .last_velocity_change
                 .y = 1e20
         },
+        |saved| saved.lifecycle.behaviors.crash_skid = Some(CrashSkid {
+            velocity: [0., f32::MAX],
+            ..skid()
+        }),
+        |saved| saved.lifecycle.behaviors.crash_skid = Some(CrashSkid {
+            impact_speed: f32::MAX,
+            ..skid()
+        }),
+        |saved| saved.lifecycle.behaviors.crash_skid = Some(CrashSkid {
+            spin: f32::NAN,
+            ..skid()
+        }),
+        |saved| saved.lifecycle.behaviors.crash_skid = Some(CrashSkid {
+            impact_at: [0., f32::MAX, 0.],
+            ..skid()
+        }),
+        |saved| saved.lifecycle.behaviors.crash_skid = Some(CrashSkid {
+            impact_heading: [0., 0.],
+            ..skid()
+        }),
         |saved| {
-            saved.lifecycle.behaviors.crash_skid = Some(CrashSkid {
-                velocity: [0., f32::MAX],
-                ..Default::default()
-            })
+            let mut body = generals_sim::body::loose::Loose::new(Vec3::ONE);
+            body.spin.x = f32::MAX;
+            saved.lifecycle.runtime.loose = Some(body);
         },
         |saved| {
-            saved.lifecycle.behaviors.crash_skid = Some(CrashSkid {
-                impact_speed: f32::MAX,
-                ..Default::default()
-            })
+            let mut body = generals_sim::body::loose::Loose::new(Vec3::ONE);
+            body.half.z = f32::MAX;
+            saved.lifecycle.runtime.loose = Some(body);
         },
     ];
     for corrupt in corruptions {
@@ -796,7 +825,9 @@ fn motion_overflow_rejects_before_replacing_the_receiving_world() {
             .unwrap_err();
         let message = error.to_string();
         assert!(
-            message.contains("world motion") || message.contains("physics lifecycle"),
+            message.contains("world motion")
+                || message.contains("physics lifecycle")
+                || message.contains("invalid saved rigid body"),
             "{error}"
         );
         assert_eq!(world.host_object(id).unwrap().physical_velocity(), survivor);

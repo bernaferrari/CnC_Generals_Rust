@@ -435,7 +435,7 @@ fn omitted_object_status_bits_default_inactive() {
 }
 
 #[test]
-fn snapshot_v5_restores_exact_human_and_ai_skirmish_template_bindings() {
+fn snapshot_restores_exact_human_and_ai_skirmish_template_bindings() {
     // Use the checked-in unchanged retail blocks. Loading from installed game
     // assets here made this save-format regression depend on the host machine.
     const AUTHORED_PLAYER_TEMPLATES: &str = include_str!(concat!(
@@ -479,7 +479,7 @@ fn snapshot_v5_restores_exact_human_and_ai_skirmish_template_bindings() {
     source.get_player_mut(1).expect("AI").resources.supplies = 1_234;
 
     let builder = SnapshotBuilder::new();
-    let snapshot = builder.create_world_snapshot(&source).expect("v5 snapshot");
+    let snapshot = builder.create_world_snapshot(&source).expect("create snapshot");
     assert_eq!(snapshot.player_template_bindings.len(), 2);
     assert_eq!(snapshot.player_template_bindings[0].player_id, 0);
     assert_eq!(
@@ -498,7 +498,7 @@ fn snapshot_v5_restores_exact_human_and_ai_skirmish_template_bindings() {
     restored.add_player(Player::new(1, Team::China, "Computer", false));
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
-        .expect("v5 restore");
+        .expect("restore snapshot");
     assert_eq!(
         restored
             .player_template_identity(0)
