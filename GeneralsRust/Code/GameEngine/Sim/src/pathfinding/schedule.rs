@@ -6,8 +6,6 @@ use std::collections::{HashMap, VecDeque};
 
 /// Original Pathfinder ring size (AIPathfind.h).
 pub const PATHFIND_QUEUE_LEN: usize = 512;
-/// C++ reserves one ring slot to distinguish an empty queue from a full one.
-pub const MAX_PENDING_PATH_REQUESTS: usize = PATHFIND_QUEUE_LEN - 1;
 /// Original per-frame search budget (AIPathfind.cpp).
 pub const PATHFIND_CELLS_PER_FRAME: usize = 5000;
 const ZONE_UPDATE_FREQUENCY: u64 = 300;
@@ -159,9 +157,9 @@ impl PathSchedule {
             }
             return true;
         }
-        if self.requests.len() >= MAX_PENDING_PATH_REQUESTS {
-            return false;
-        }
+        // A deque needs no reserved ring slot. Each actor owns at most one
+        // request, and the search budget limits the work dispatched per tick.
+        // Rejecting the tail here would leave actors waiting without a route.
         if self.positions.is_empty() && self.requests.len() == LINEAR_QUEUE_LIMIT {
             self.positions.extend(
                 self.requests
@@ -247,10 +245,10 @@ mod tests {
             head: usize::MAX - 3,
             ..Default::default()
         };
-        for id in 1..=MAX_PENDING_PATH_REQUESTS as u32 {
+        for id in 1..=1200 {
             assert!(q.queue(request(id)));
         }
-        assert!(!q.queue(request(999)));
+        assert_eq!(q.request_count(), 1200);
         assert!(q.queue(request(21)));
         for id in 1..20 {
             assert_eq!(q.pop().unwrap().unit_id, ObjectId(id));

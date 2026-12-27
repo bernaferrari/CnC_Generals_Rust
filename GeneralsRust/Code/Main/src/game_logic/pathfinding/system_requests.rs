@@ -1424,7 +1424,7 @@ impl PathfindingSystem {
     }
 
     /// Queue an actor ID and its transitional route for later resolution.
-    /// A replacement order keeps the queue position; a full queue refuses it.
+    /// A replacement order keeps its position even during a burst of group moves.
     pub fn queue_path(&mut self, req: PendingHostPath) -> bool {
         self.path_schedule.queue(req)
     }

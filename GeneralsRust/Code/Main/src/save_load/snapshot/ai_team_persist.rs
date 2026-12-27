@@ -232,10 +232,8 @@ pub(crate) fn validate_typed_payload(record: &AiTeamRecordSnapshot) -> SaveLoadR
         .map(|row| row.object_id)
         .collect();
     let actual: std::collections::HashSet<_> = order.iter().copied().collect();
-    if order.len() > crate::game_logic::pathfinding::MAX_PENDING_PATH_REQUESTS
-        || actual.len() != order.len()
-        || actual != expected
-    {
+    // The queue is bounded by the saved actors, one entry per pending route.
+    if actual.len() != order.len() || actual != expected {
         return Err(SaveLoadError::Corrupted(
             "invalid pending path queue order".into(),
         ));
