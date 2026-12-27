@@ -493,6 +493,7 @@ impl GameLogic {
 
         let defer = self.map_loaded && !compute_now;
         if defer {
+            self.pathfinding_system.lead_armies(self.motion_rules.enhanced());
             let queued = self
                 .pathfinding_system
                 .queue_path(super::super::pathfinding::PendingHostPath {

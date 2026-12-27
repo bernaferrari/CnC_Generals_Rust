@@ -16,7 +16,9 @@ const REACH: i32 = 18;
 const TOGETHER: u64 = 45;
 /// Frames before danger and wreckage are looked at afresh.
 const FRESH: u64 = 150;
-const KEPT: usize = 6;
+/// An army of all arms spreads over a dozen neighbourhoods. Too few kept, and
+/// their searches push each other out and start over for every unit.
+const KEPT: usize = 32;
 const FAR: u32 = u32::MAX;
 const STEPS: [(i32, i32); 8] = [
     (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1),
@@ -65,6 +67,18 @@ impl Traveller {
             open
         });
         open
+    }
+
+    /// Straight there, if nothing on the way is worth going around.
+    fn straight(self, grid: &PathfindingGrid, start: GridPos, goal: GridPos) -> Option<Vec<GridPos>> {
+        if !self.open(grid, start, goal, false) { return None; }
+        let mut cells = vec![start];
+        generals_sim::pathfinding::visit_cell_line((start.x, start.y), (goal.x, goal.y), |_, c| {
+            let next = GridPos::new(c.0, c.1);
+            if next != start { cells.push(next); }
+            next != goal
+        });
+        (cells.last() == Some(&goal)).then_some(cells)
     }
 }
 
@@ -238,6 +252,8 @@ impl CrowdRoutes {
                 if crowd < CROWD {
                     return (None, 0);
                 }
+                // Whoever sees his place needs no search at all.
+                if let Some(cells) = by.straight(grid, start, goal) { return (Some(cells), 0); }
                 if self.shared.len() == KEPT {
                     self.shared.remove(0);
                 }
@@ -245,6 +261,7 @@ impl CrowdRoutes {
                 self.shared.len() - 1
             }
         };
+        if let Some(cells) = by.straight(grid, start, goal) { return (Some(cells), 0); }
         let shared = &mut self.shared[which];
         let looked = shared.grow(grid, Shared::index(grid, start));
         let i = Shared::index(grid, start);

@@ -228,7 +228,7 @@ pub(crate) fn validate_typed_payload(record: &AiTeamRecordSnapshot) -> SaveLoadR
         .map(|row| row.object_id)
         .collect();
     let actual: std::collections::HashSet<_> = order.iter().copied().collect();
-    if order.len() > crate::game_logic::pathfinding::MAX_PENDING_PATH_REQUESTS
+    if order.len() > crate::game_logic::pathfinding::MODERN_PENDING_PATH_REQUESTS
         || actual.len() != order.len()
         || actual != expected
     {

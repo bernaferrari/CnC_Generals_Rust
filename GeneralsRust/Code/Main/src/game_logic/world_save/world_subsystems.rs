@@ -1062,6 +1062,7 @@ if let Ok(mut list) = __arc_bind.write() {
         paths: impl IntoIterator<Item = super::pathfinding::PendingHostPath>,
     ) {
         for req in paths {
+            self.pathfinding_system.lead_armies(self.motion_rules.enhanced());
             let _ = self.pathfinding_system.queue_path(req);
         }
     }

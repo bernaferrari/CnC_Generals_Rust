@@ -10,7 +10,9 @@ use generals_sim::pathfinding::{
     SURFACE_GROUND, SURFACE_RUBBLE, SURFACE_WATER,
 };
 
+#[cfg(test)]
 pub(crate) use generals_sim::pathfinding::MAX_PENDING_PATH_REQUESTS;
+pub(crate) use generals_sim::pathfinding::MODERN_PENDING_PATH_REQUESTS;
 
 pub use generals_sim::pathfinding::{PathCursor, PathRoute, PathRouteNode};
 

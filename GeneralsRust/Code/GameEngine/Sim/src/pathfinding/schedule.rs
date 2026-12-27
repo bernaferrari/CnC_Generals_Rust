@@ -8,6 +8,8 @@ use std::collections::{HashMap, VecDeque};
 pub const PATHFIND_QUEUE_LEN: usize = 512;
 /// C++ reserves one ring slot to distinguish an empty queue from a full one.
 pub const MAX_PENDING_PATH_REQUESTS: usize = PATHFIND_QUEUE_LEN - 1;
+/// Modern rules lead armies: nobody's order is dropped for want of a slot.
+pub const MODERN_PENDING_PATH_REQUESTS: usize = 1 << 16;
 /// Original per-frame search budget (AIPathfind.cpp).
 pub const PATHFIND_CELLS_PER_FRAME: usize = 5000;
 const ZONE_UPDATE_FREQUENCY: u64 = 300;
@@ -66,6 +68,7 @@ pub struct PathSchedule {
     next_zone_rebuild: u64,
     cells_allocated: i32,
     cell_budget: i32,
+    most_pending: usize,
 }
 
 impl Default for PathSchedule {
@@ -78,6 +81,7 @@ impl Default for PathSchedule {
             next_zone_rebuild: u64::MAX,
             cells_allocated: 0,
             cell_budget: PATHFIND_CELLS_PER_FRAME as i32,
+            most_pending: MAX_PENDING_PATH_REQUESTS,
         }
     }
 }
@@ -135,6 +139,11 @@ impl PathSchedule {
         self.cell_budget = cells.max(1);
     }
 
+    /// The original drops every order beyond its 511 slots.
+    pub fn lead_armies(&mut self, modern: bool) {
+        self.most_pending = if modern { MODERN_PENDING_PATH_REQUESTS } else { MAX_PENDING_PATH_REQUESTS };
+    }
+
     pub fn cells_allocated(&self) -> i32 {
         self.cells_allocated
     }
@@ -159,7 +168,7 @@ impl PathSchedule {
             }
             return true;
         }
-        if self.requests.len() >= MAX_PENDING_PATH_REQUESTS {
+        if self.requests.len() >= self.most_pending {
             return false;
         }
         if self.positions.is_empty() && self.requests.len() == LINEAR_QUEUE_LIMIT {

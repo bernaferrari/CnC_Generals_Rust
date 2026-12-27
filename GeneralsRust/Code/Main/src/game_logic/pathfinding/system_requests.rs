@@ -359,6 +359,10 @@ impl PathfindingSystem {
         self.path_schedule.begin_frame();
     }
 
+    pub(crate) fn lead_armies(&mut self, modern: bool) {
+        self.path_schedule.lead_armies(modern);
+    }
+
     pub fn pathfind_budget_remaining(&self) -> bool {
         self.path_schedule.budget_remaining()
     }

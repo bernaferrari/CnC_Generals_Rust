@@ -65,6 +65,8 @@ pub(super) struct Crowd {
     pub(super) bays: FxHashMap<ObjectId, Vec2>,
     /// Where to line up before driving into one.
     pub(super) leads: FxHashMap<ObjectId, Vec2>,
+    /// By body: what everybody made of it before the first one moved.
+    plans: Vec<Option<Early>>,
 }
 
 #[derive(Debug)]
@@ -141,67 +143,58 @@ impl Crowd {
     }
 }
 
-impl GameLogic {
-    pub(super) fn fellow_travellers(&self, a: ObjectId, b: ObjectId) -> bool {
-        let (Some(a), Some(b)) = (self.objects.get(&a), self.objects.get(&b)) else { return false };
-        a.owner_player_id == b.owner_player_id
-            && GroundRole::active(a).is_some() && GroundRole::active(b).is_some()
+/// What one mover makes of the crowd around him.
+#[derive(Default)]
+struct Plan { course: Option<Course>, content: bool, asked: Vec<(ObjectId, Vec2)> }
+
+/// A plan made before the first of them moved, and what it was made for.
+struct Early { want: Vec3, left: f32, plan: Plan }
+
+impl Early {
+    /// The goal shifts a hair every tick. A new order or a bend turns further.
+    fn fits(&self, want: Vec3, left: f32) -> bool {
+        self.want.dot(want) > 0.9995 && (self.left == left || (self.left - left).abs() < 2.)
+    }
+}
+
+/// The part of the world that steering reads. Nothing in here can change
+/// while it is borrowed, so any number of movers may look at once.
+struct Sight<'a> {
+    objects: &'a HostObjectStore,
+    room: &'a crate::game_logic::elbow_room::ElbowRoom,
+    grid: &'a crate::game_logic::PathfindingGrid,
+    frame: u32,
+    /// Who may be run over takes the whole world to answer. Without it such a
+    /// mover plans when it is his turn.
+    rams: Option<&'a dyn Fn(&Object, &Object) -> bool>,
+}
+
+impl Sight<'_> {
+    fn may_ram(&self, o: &Object, man: &Object, unsure: &mut bool) -> bool {
+        match self.rams { Some(rams) => rams(o, man), None => { *unsure = true; false } }
     }
 
-    /// A bend in the road is no place to be reached: once the way beyond it
-    /// is clear, it is left aside. Otherwise all would queue for one spot.
-    pub(super) fn cut_corners(&mut self, ids: &[ObjectId]) {
-        for id in ids {
-            let Some(o) = self.objects.get(id).filter(|o| o.movement.has_next_path_node() && GroundRole::active(o).is_some()
-                && o.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8) else { continue };
-            let man = o.is_kind_of(KindOf::Infantry);
-            let at = o.get_position();
-            let m = &o.movement;
-            let (Some(node), Some(next)) = (m.current_path_position(), {
-                let mut ahead = m.path_cursor;
-                ahead.advance(&m.path);
-                ahead.current().and_then(|i| m.path.node(i))
-            }) else { continue };
-            // Bends on and before a bridge lead onto it.
-            if m.path.nodes().iter().any(|n| n.layer.is_some_and(|l| l != o.pathfind_layer)) { continue; }
-            let near = node.xz().distance(at.xz());
-            if near > if man { 40. } else { 60. } { continue; }
-            let next = next.position;
-            let grid = &self.pathfinding_system.grid;
-            // Whoever is still in the yard of his factory leaves by the door.
-            if grid.is_static_blocked(grid.world_to_grid(at)) { continue; }
-            let clear = if man { grid.solid_contact(at, next, false).is_none() } else {
-                let shape = o.geometry_info();
-                let Some(way) = (next - at).xz().try_normalize() else { continue };
-                grid.steering_contact(at, next, way, Vec2::new(shape.major_radius, shape.minor_radius), o.crusher_level > 0).is_none()
-            };
-            if !clear { continue; }
-            let Some(o) = self.objects.get_mut(id) else { continue };
-            o.movement.path_cursor.advance(&o.movement.path);
-            o.refresh_follow_path_extra_distance();
-            o.movement.target_position = Some(next.with_y(at.y));
-        }
-    }
-
-    /// Where to steer and how fast, on the way `want` towards a point `left` away.
-    pub(super) fn find_way(&self, crowd: &mut Crowd, o: &Object, want: Vec3, left: f32) -> Option<Course> {
-        if !self.motion_rules.enhanced() || o.moving_backwards || GroundRole::active(o).is_none() { return None; }
+    /// None if he has to look again when it is his turn.
+    fn course(&self, crowd: &Crowd, o: &Object, want: Vec3, left: f32) -> Option<Plan> {
         let me = *crowd.bodies.get(*crowd.places.get(&o.id)? as usize)?;
         let mut want = want.xz().try_normalize()?;
         let mut left = left;
+        let mut plan = Plan::default();
+        let mut unsure = false;
         let waits = crowd.bays.contains_key(&me.id);
         if let Some(bay) = crowd.bays.get(&me.id) {
             let to = *bay - me.at;
             left = to.length();
-            if left < 8. { return Some(Course { heading: Vec3::new(me.axis.x, 0., me.axis.y), speed_limit: 0. }); }
+            if left < 8. { plan.course = Some(Course { heading: Vec3::new(me.axis.x, 0., me.axis.y), speed_limit: 0. });
+            return Some(plan); }
             want = to / left;
         }
         let led = crowd.leads.get(&me.id).and_then(|p| (*p - me.at).try_normalize());
         if let Some(way) = led { want = way; }
         let at = o.get_position().xz();
         if !me.man && left < 0.35 * (me.half + me.radius) && want.dot(me.axis) < 0.7 && !o.movement.has_next_path_node()
-            && o.requested_destination.is_some_and(|to| self.fieldcraft.room.bound_for(me.id, to.xz())) {
-            crowd.content.push(me.id);
+            && o.requested_destination.is_some_and(|to| self.room.bound_for(me.id, to.xz())) {
+            plan.content = true;
         }
         let pace = o.effective_max_speed().min(o.desired_speed.max(1.)).max(4.);
         let look = if me.man { (pace * 1.6).clamp(14., 45.) } else { (pace * 2.2).clamp(45., 120.) };
@@ -213,11 +206,11 @@ impl GameLogic {
         let (dx, dy) = (directions.map(|dir| dir.x), directions.map(|dir| dir.y));
         // A man who has been stuck for a while squeezes past his own, or two
         // streams meeting in a narrow place would wait for each other for good.
-        let wedged = me.man && self.fieldcraft.room.stalled(me.id, self.frame);
+        let wedged = me.man && self.room.stalled(me.id, self.frame);
         // Nose to nose with nobody giving way, both back out to the same hand
         // and pass as closely as it takes.
         let fed_up = !me.man && !waits && !crowd.queue.contains_key(&me.id) && me.going.length_squared() < 4.
-            && self.fieldcraft.room.stalled(me.id, self.frame);
+            && self.room.stalled(me.id, self.frame);
         // Friends in the way who would move if asked.
         let mut asked: Vec<(f32, ObjectId, bool)> = Vec::new();
         for peer in crowd.near(at, look + me.half + me.radius + crowd.widest + 20.) {
@@ -231,11 +224,11 @@ impl GameLogic {
             if wedged && peer.man && peer.moving && peer.owner == me.owner { continue; }
             // Colleagues at a dock squeeze by when they cannot get around.
             if peer.owner == me.owner
-                && (self.fieldcraft.room.stalled(me.id, self.frame) || to.length() < me.radius + peer.radius)
+                && (self.room.stalled(me.id, self.frame) || to.length() < me.radius + peer.radius)
                 && self.objects.get(&peer.id).is_some_and(|other| o.works_beside(other)) { continue; }
             // Nobody drives around men he can run over, or waits for them.
             if !me.man && peer.man && peer.owner != me.owner && o.rams()
-                && self.objects.get(&peer.id).is_some_and(|man| self.may_ram(o, man)) { continue; }
+                && self.objects.get(&peer.id).is_some_and(|man| self.may_ram(o, man, &mut unsure)) { continue; }
             let mut patience = look;
             let soft = !me.man && peer.man && peer.owner == me.owner;
             if soft && peer.obliging {
@@ -294,6 +287,7 @@ impl GameLogic {
                 }
             }
         }
+        if unsure { return None; }
         let velocity = o.movement.velocity.xz();
         let forward = if velocity.length_squared() > 9. { velocity.normalize_or_zero() } else { me.axis };
         let far = |i: usize| {
@@ -310,7 +304,7 @@ impl GameLogic {
         for (i, slot) in ranked.iter_mut().enumerate() { *slot = i; }
         let costs: [f32; LANES] = std::array::from_fn(far);
         ranked.sort_unstable_by(|&a, &b| costs[a].total_cmp(&costs[b]).then(a.cmp(&b)));
-        let grid = &self.pathfinding_system.grid;
+        let grid = self.grid;
         let from = o.get_position();
         // Whoever is wedged is glad of a hull's length to turn in.
         let (tries, most) = if fed_up { (LANES, 2. * (me.half + me.radius)) } else { (6, look * 0.6) };
@@ -333,22 +327,109 @@ impl GameLogic {
         for (way, id, man) in asked {
             if errand { break; }
             if (man && !me.man && way < pace * 1.5) || (boxed && (me.man == man || wedged) && way < look) {
-                crowd.asked.entry(id).or_insert((me.id, want));
+                plan.asked.push((id, want));
             }
         }
         if let Some(room) = crowd.queue.get(&me.id) { free[best] = free[best].min(*room); }
         // Hemmed in: stand and wait, without looking about for a way.
         if free[best] < if me.man { 0.8 } else { 2. } {
-            return Some(Course { heading: Vec3::new(me.axis.x, 0., me.axis.y), speed_limit: 0. });
+            plan.course = Some(Course { heading: Vec3::new(me.axis.x, 0., me.axis.y), speed_limit: 0. });
+            return Some(plan);
         }
         let headway = if me.man { 0.3 } else { 0.5 };
         let limit = if free[best] >= look * 0.98 { f32::INFINITY } else { free[best] / headway };
         // Brake for pedestrians in a one-lane approach. In open terrain
         // soldiers already steer around the predicted path of the hull.
         // Braking there lets them catch the vehicle they just avoided.
-        let in_traffic = crossing[best] && self.fieldcraft.room.gaps.iter().any(|gap| gap.within_approach(at));
+        let in_traffic = crossing[best] && self.room.gaps.iter().any(|gap| gap.within_approach(at));
         let limit = if in_traffic { limit.min(0.4 * pace) } else { limit };
-        (best != 0 || limit.is_finite() || waits || led.is_some()).then(|| Course { heading: Vec3::new(dir.x, 0., dir.y), speed_limit: limit })
+        plan.course = (best != 0 || limit.is_finite() || waits || led.is_some()).then(|| Course { heading: Vec3::new(dir.x, 0., dir.y), speed_limit: limit });
+        Some(plan)
+    }
+}
+
+impl GameLogic {
+    pub(super) fn fellow_travellers(&self, a: ObjectId, b: ObjectId) -> bool {
+        let (Some(a), Some(b)) = (self.objects.get(&a), self.objects.get(&b)) else { return false };
+        a.owner_player_id == b.owner_player_id
+            && GroundRole::active(a).is_some() && GroundRole::active(b).is_some()
+    }
+
+    /// A bend in the road is no place to be reached: once the way beyond it
+    /// is clear, it is left aside. Otherwise all would queue for one spot.
+    pub(super) fn cut_corners(&mut self, ids: &[ObjectId]) {
+        for id in ids {
+            let Some(o) = self.objects.get(id).filter(|o| o.movement.has_next_path_node() && GroundRole::active(o).is_some()
+                && o.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8) else { continue };
+            let man = o.is_kind_of(KindOf::Infantry);
+            let at = o.get_position();
+            let m = &o.movement;
+            let (Some(node), Some(next)) = (m.current_path_position(), {
+                let mut ahead = m.path_cursor;
+                ahead.advance(&m.path);
+                ahead.current().and_then(|i| m.path.node(i))
+            }) else { continue };
+            // Bends on and before a bridge lead onto it.
+            if m.path.nodes().iter().any(|n| n.layer.is_some_and(|l| l != o.pathfind_layer)) { continue; }
+            let near = node.xz().distance(at.xz());
+            if near > if man { 40. } else { 60. } { continue; }
+            let next = next.position;
+            let grid = &self.pathfinding_system.grid;
+            // Whoever is still in the yard of his factory leaves by the door.
+            if grid.is_static_blocked(grid.world_to_grid(at)) { continue; }
+            let clear = if man { grid.solid_contact(at, next, false).is_none() } else {
+                let shape = o.geometry_info();
+                let Some(way) = (next - at).xz().try_normalize() else { continue };
+                grid.steering_contact(at, next, way, Vec2::new(shape.major_radius, shape.minor_radius), o.crusher_level > 0).is_none()
+            };
+            if !clear { continue; }
+            let Some(o) = self.objects.get_mut(id) else { continue };
+            o.movement.path_cursor.advance(&o.movement.path);
+            o.refresh_follow_path_extra_distance();
+            o.movement.target_position = Some(next.with_y(at.y));
+        }
+    }
+
+    /// Everybody looks where to go at once, before the first of them moves.
+    /// Looking only reads the notes and the ground, so all cores share it.
+    pub(super) fn look_ahead(&self, crowd: &mut Crowd) {
+        /// Fewer than this are quicker done one after the other.
+        const WORTH_IT: usize = 96;
+        if crowd.bodies.iter().filter(|b| b.moving).count() < WORTH_IT { return; }
+        use rayon::prelude::*;
+        let (objects, room, grid, frame) = (&self.objects, &self.fieldcraft.room, &self.pathfinding_system.grid, self.frame);
+        let notes = &*crowd;
+        let plans = crowd.bodies.par_iter().with_min_len(24).map(|b| {
+            if !b.moving { return None; }
+            let sight = Sight { objects, room, grid, frame, rams: None };
+            let o = objects.get(&b.id)?;
+            if o.moving_backwards || GroundRole::active(o).is_none() { return None; }
+            let to = (o.movement.target_position? - o.get_position()).with_y(0.);
+            let want = to.try_normalize()?;
+            let left = if o.movement.has_next_path_node() { f32::INFINITY } else { to.length() };
+            sight.course(notes, o, want, left).map(|plan| Early { want, left, plan })
+        }).collect();
+        crowd.plans = plans;
+    }
+
+    /// Where to steer and how fast, on the way `want` towards a point `left` away.
+    pub(super) fn find_way(&self, crowd: &mut Crowd, o: &Object, want: Vec3, left: f32) -> Option<Course> {
+        if !self.motion_rules.enhanced() || o.moving_backwards || GroundRole::active(o).is_none() { return None; }
+        let index = *crowd.places.get(&o.id)? as usize;
+        // What he saw before anybody moved still holds, unless he has a
+        // different way to go by now.
+        let early = crowd.plans.get_mut(index).and_then(Option::take).filter(|early| early.fits(want, left));
+        let plan = match early {
+            Some(early) => early.plan,
+            None => {
+                let rams = |o: &Object, man: &Object| self.may_ram(o, man);
+                Sight { objects: &self.objects, room: &self.fieldcraft.room, grid: &self.pathfinding_system.grid, frame: self.frame, rams: Some(&rams) }
+                    .course(crowd, o, want, left)?
+            }
+        };
+        if plan.content { crowd.content.push(o.id); }
+        for (id, want) in plan.asked { crowd.asked.entry(id).or_insert((o.id, want)); }
+        plan.course
     }
 
     /// Those asked step aside, by as much as it takes and no further.

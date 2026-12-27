@@ -112,6 +112,7 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
     let tail = std::env::var("LAB_TAIL").is_ok();
     let watch: Option<u32> = std::env::var("LAB_WATCH").ok().and_then(|v| v.parse().ok());
     let (mut cost, mut worst) = (0f64, 0f64);
+    let (mut waiting, mut last_wait, mut busy) = (0usize, 0u32, Vec::new());
     for tick in 0..scene.ticks {
         for Order(_, squads, to) in scene.orders.iter().filter(|o| o.0 == tick) {
             let group: Vec<_> = actors.iter().filter(|a| squads.contains(&a.squad)).map(|a| a.id).collect();
@@ -143,6 +144,10 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
         let spent = before.elapsed().as_secs_f64() * 1e3;
         cost += spent;
         worst = worst.max(spent);
+        busy.push(spent);
+        let idle = actors.iter().filter(|a| world.host_object(a.id).is_some_and(|o| o.waiting_for_path)).count();
+        waiting += idle;
+        if idle > 0 { last_wait = tick; }
         for a in &mut actors {
             let Some(o) = world.host_object(a.id) else { continue };
             if watch == Some(a.id.0) && tick % 4 == 0 {
@@ -156,7 +161,11 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
             a.track.push((o.get_position().xz(), o.get_orientation(), o.ai_state() == AIState::Moving));
         }
     }
-    let report = score(scene, &actors, cost / f64::from(scene.ticks), worst);
+    // The quiet quarter says what the work costs, whatever else the machine does.
+    busy.sort_by(f64::total_cmp);
+    let report = format!("{} | quarter {:.2} median {:.2} p99 {:.2} | waited for a route {:.2}s each, last at {:.1}s",
+        score(scene, &actors, cost / f64::from(scene.ticks), worst), busy[busy.len() / 4], busy[busy.len() / 2], busy[busy.len() * 99 / 100],
+        waiting as f64 / 30. / actors.len() as f64, f64::from(last_wait) / 30.);
     if tail {
         for (squad, s) in scene.squads.iter().enumerate() {
             let of: Vec<_> = actors.iter().filter(|a| a.squad == squad).collect();
