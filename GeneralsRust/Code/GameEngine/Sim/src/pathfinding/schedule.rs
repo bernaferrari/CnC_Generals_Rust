@@ -6,10 +6,6 @@ use std::collections::{HashMap, VecDeque};
 
 /// Original Pathfinder ring size (AIPathfind.h).
 pub const PATHFIND_QUEUE_LEN: usize = 512;
-/// C++ reserves one ring slot to distinguish an empty queue from a full one.
-pub const MAX_PENDING_PATH_REQUESTS: usize = PATHFIND_QUEUE_LEN - 1;
-/// Modern rules lead armies: nobody's order is dropped for want of a slot.
-pub const MODERN_PENDING_PATH_REQUESTS: usize = 1 << 16;
 /// Original per-frame search budget (AIPathfind.cpp).
 pub const PATHFIND_CELLS_PER_FRAME: usize = 5000;
 const ZONE_UPDATE_FREQUENCY: u64 = 300;
@@ -68,7 +64,6 @@ pub struct PathSchedule {
     next_zone_rebuild: u64,
     cells_allocated: i32,
     cell_budget: i32,
-    most_pending: usize,
 }
 
 impl Default for PathSchedule {
@@ -81,7 +76,6 @@ impl Default for PathSchedule {
             next_zone_rebuild: u64::MAX,
             cells_allocated: 0,
             cell_budget: PATHFIND_CELLS_PER_FRAME as i32,
-            most_pending: MAX_PENDING_PATH_REQUESTS,
         }
     }
 }
@@ -139,11 +133,6 @@ impl PathSchedule {
         self.cell_budget = cells.max(1);
     }
 
-    /// The original drops every order beyond its 511 slots.
-    pub fn lead_armies(&mut self, modern: bool) {
-        self.most_pending = if modern { MODERN_PENDING_PATH_REQUESTS } else { MAX_PENDING_PATH_REQUESTS };
-    }
-
     pub fn cells_allocated(&self) -> i32 {
         self.cells_allocated
     }
@@ -168,9 +157,9 @@ impl PathSchedule {
             }
             return true;
         }
-        if self.requests.len() >= self.most_pending {
-            return false;
-        }
+        // A deque needs no reserved ring slot. Each actor owns at most one
+        // request, and the search budget limits the work dispatched per tick.
+        // Rejecting the tail here would leave actors waiting without a route.
         if self.positions.is_empty() && self.requests.len() == LINEAR_QUEUE_LIMIT {
             self.positions.extend(
                 self.requests
@@ -256,10 +245,10 @@ mod tests {
             head: usize::MAX - 3,
             ..Default::default()
         };
-        for id in 1..=MAX_PENDING_PATH_REQUESTS as u32 {
+        for id in 1..=1200 {
             assert!(q.queue(request(id)));
         }
-        assert!(!q.queue(request(999)));
+        assert_eq!(q.request_count(), 1200);
         assert!(q.queue(request(21)));
         for id in 1..20 {
             assert_eq!(q.pop().unwrap().unit_id, ObjectId(id));

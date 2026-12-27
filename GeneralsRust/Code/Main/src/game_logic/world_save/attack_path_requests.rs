@@ -322,7 +322,6 @@ impl GameLogic {
         let Some(req) = self.initialized_path_request(id) else {
             return false;
         };
-        self.pathfinding_system.lead_armies(self.motion_rules.enhanced());
         self.pathfinding_system.queue_path(req)
     }
 

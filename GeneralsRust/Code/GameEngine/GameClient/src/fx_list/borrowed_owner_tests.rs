@@ -90,8 +90,8 @@ fn actual_bridge_uses_borrowed_owner_and_never_relocks_admitted_owner() {
         ObjectStatusMaskType::none(),
         None,
     )));
-    let mut owner = gamelogic::system::game_logic::GameLogic::new();
-    owner.register_object(Arc::clone(&foreign)).unwrap();
+    OBJECT_REGISTRY.register_object(OBJECT_ID, &foreign);
+    assert!(Arc::ptr_eq(&OBJECT_REGISTRY.get_object(OBJECT_ID).unwrap(), &foreign));
     let borrowed = Arc::new(RwLock::new(Object::new_raw(
         Arc::new(DefaultThingTemplate::new("FX_BorrowedOwner".into())),
         OBJECT_ID,
@@ -111,11 +111,11 @@ fn actual_bridge_uses_borrowed_owner_and_never_relocks_admitted_owner() {
     }
     observed.extend(calls.try_iter());
     assert_eq!(observed, vec!["FX_BorrowedOwner", "FX_ForeignOwner"]);
-    owner.destroy_object(OBJECT_ID);
-    owner.process_destroy_list().unwrap();
-    assert!(owner.find_object_by_id(OBJECT_ID).is_none());
+    let retired = Arc::downgrade(&foreign);
+    OBJECT_REGISTRY.unregister_object(OBJECT_ID);
+    drop(foreign);
     assert!(OBJECT_REGISTRY.get_object(OBJECT_ID).is_none());
-    assert_eq!(foreign.read().unwrap().get_id(), 0);
+    assert!(retired.upgrade().is_none(), "the bridge must not retain a retired owner");
     {
         // Explicit ownership also works after the foreign admission retires;
         // an empty global registry is not permission to discard the owner.

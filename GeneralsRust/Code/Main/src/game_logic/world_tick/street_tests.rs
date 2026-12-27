@@ -260,6 +260,10 @@ fn drive<const N: usize>(
             saves
                 .restore_game_snapshot(&save.snapshot, &mut loaded)
                 .unwrap();
+            // A terrain edge must not become a building collider on reload.
+            let grid = &loaded.pathfinding_system.grid;
+            let wall = grid.world_to_grid(Vec3::new(125., 0., 225.));
+            assert_eq!(grid.cell_type(wall), PathfindCellType::Impassable);
             replay = Some(loaded);
         }
         if confined && tick == 240 {

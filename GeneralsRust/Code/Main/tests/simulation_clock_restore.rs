@@ -86,7 +86,7 @@ fn malformed_terrain_is_rejected_before_replacing_a_live_session() {
     for _ in 0..3 {
         source.update_with_dt(1.0 / 30.0);
     }
-    for malformed in 0..3 {
+    for malformed in 0..4 {
         let mut receiving = GameLogic::new();
         receiving.add_player(Player::new(7, Team::USA, "Receiving player", true));
         receiving
@@ -117,7 +117,11 @@ fn malformed_terrain_is_rejected_before_replacing_a_live_session() {
             _ => {
                 snapshot.terrain.width = 2;
                 snapshot.terrain.height = 2;
-                snapshot.terrain.passability_map = vec![true; 3];
+                snapshot.terrain.passability_map = if malformed == 2 {
+                    vec![0; 3] // Short grid.
+                } else {
+                    vec![0, 0, 0, u8::MAX] // Unknown cell type, correct length.
+                };
             }
         }
         let error = builder

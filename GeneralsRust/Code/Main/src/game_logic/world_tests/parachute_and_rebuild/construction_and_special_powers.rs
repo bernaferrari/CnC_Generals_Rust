@@ -67,6 +67,38 @@ fn dozer_repair_sets_actively_constructing_and_completes() {
     ));
 }
 #[test]
+fn resume_construction_dispatches_only_to_the_local_dozer_in_this_match() {
+    use crate::command_system::{CommandType, GameCommand, ModifierKeys};
+
+    let setup = || {
+        let mut game = admitted_dozer_world();
+        let site = game.create_object("TestBuilding", Team::USA, glam::Vec3::ZERO).unwrap();
+        game.host_object_mut(site).unwrap().set_status_under_construction(true);
+        let builder = game.create_object("TestDozer", Team::USA, glam::Vec3::X * 12.).unwrap();
+        (game, site, builder)
+    };
+    let (mut game, site, builder) = setup();
+    let (peer, other_site, other_builder) = setup();
+    assert_eq!((site, builder), (other_site, other_builder));
+    let order = |game: &mut GameLogic, player_id| {
+        game.queue_command(GameCommand {
+            command_type: CommandType::ResumeConstruction { target_id: site },
+            player_id,
+            command_id: 10 + player_id,
+            timestamp: std::time::SystemTime::now(),
+            selected_units: vec![builder],
+            modifier_keys: ModifierKeys::default(),
+        });
+        game.process_commands();
+    };
+    order(&mut game, 1);
+    assert_eq!(game.host_object(site).unwrap().builder_id, None);
+    order(&mut game, 0);
+    assert_eq!(game.host_object(site).unwrap().builder_id, Some(builder));
+    assert_eq!(peer.host_object(site).unwrap().builder_id, None);
+}
+
+#[test]
 fn resume_construction_assigns_dozer_and_model_bits() {
     use generals_sim::dozer::DozerTask;
     use crate::game_logic::host_enum_table_residual::{

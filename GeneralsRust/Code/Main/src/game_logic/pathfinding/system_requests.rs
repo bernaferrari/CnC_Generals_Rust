@@ -359,10 +359,6 @@ impl PathfindingSystem {
         self.path_schedule.begin_frame();
     }
 
-    pub(crate) fn lead_armies(&mut self, modern: bool) {
-        self.path_schedule.lead_armies(modern);
-    }
-
     pub fn pathfind_budget_remaining(&self) -> bool {
         self.path_schedule.budget_remaining()
     }
@@ -1428,7 +1424,7 @@ impl PathfindingSystem {
     }
 
     /// Queue an actor ID and its transitional route for later resolution.
-    /// A replacement order keeps the queue position; a full queue refuses it.
+    /// A replacement order keeps its position even during a burst of group moves.
     pub fn queue_path(&mut self, req: PendingHostPath) -> bool {
         self.path_schedule.queue(req)
     }

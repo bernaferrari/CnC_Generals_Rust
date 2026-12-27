@@ -114,12 +114,18 @@ mod tests {
         let mut template = gamelogic::common::DefaultThingTemplate::new(template_name.into());
         template.add_kind_of(generals_sim::kind_of::classic::KindOf::AlwaysVisible);
         template.add_kind_of(generals_sim::kind_of::classic::KindOf::Selectable);
-        Arc::new(RwLock::new(gamelogic::object::Object::new_raw(
+        let mut team = gamelogic::team::Team::new(
+            game_engine::common::ascii_string::AsciiString::from("Local"), 1,
+        );
+        team.set_controlling_player_id(Some(0));
+        let mut unit = gamelogic::object::Object::new_raw(
             Arc::new(template),
             id,
             generals_sim::object::ObjectStatusMaskType::none(),
-            None,
-        )))
+            Some(Arc::new(RwLock::new(team))),
+        );
+        unit.set_selectable(true);
+        Arc::new(RwLock::new(unit))
     }
 
     fn admit_meta_test_object(
@@ -132,50 +138,31 @@ mod tests {
     }
 
     #[test]
-    fn kill_selection_uses_receiving_world_with_same_id_foreign_active() {
+    fn clearing_selection_only_affects_the_receiving_match_with_identical_ids() {
         crate::test_support::ensure_ambient_host();
-        let _guard = test_state_lock().lock().unwrap_or_else(|e| e.into_inner());
-        const OBJECT_ID: u32 = 0x00D3_A710;
         let owner = gamelogic::system::engine_stores::new_world_services();
         let foreign = gamelogic::system::engine_stores::new_world_services();
-        let owner_object = meta_test_object(OBJECT_ID, "MetaKillOwner");
-        let foreign_object = meta_test_object(OBJECT_ID, "MetaKillForeign");
-        admit_meta_test_object(&owner, &owner_object);
-        admit_meta_test_object(&foreign, &foreign_object);
-
+        let group = vec![71, 72, 73];
         for world in [&owner, &foreign] {
+            for &id in &group {
+                admit_meta_test_object(world, &meta_test_object(id, "SelectedUnit"));
+            }
             let selection = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(world)).selection_port();
             selection.initialize_player(0).unwrap();
             assert_eq!(
-                selection.select_objects(
-                    0,
-                    vec![OBJECT_ID],
-                    generals_game_domain::primitives::SelectionType::Replace,
-                ),
+                selection.select_objects(0, group.clone(), generals_game_domain::primitives::SelectionType::Replace),
                 Some(true),
             );
         }
-
-        let mut client = crate::core::subsystems::InGameUISubsystem::default();
-        client.set_local_player_id(0);
+        let port = ClientMetaEventPort::new(&owner);
         gamelogic::system::engine_stores::with_world_services(&foreign, || {
-            let mut ui = crate::message_stream::ReceivingUi::new(&mut client, 0, 0);
-            assert_eq!(
-                dispatch_map_entry(
-                    &alias_record("DEMO_KILL_SELECTION"),
-                    &mut noop_display_dispatch,
-                    Some(&owner),
-                    false,
-                    false,
-                    0,
-                    &mut ui,
-                ),
-                Some(GameMessageDisposition::DestroyMessage),
-            );
+            assert_eq!(port.selected_objects(0).len(), group.len());
+            clear_local_player_selection(Some(&port), 0);
+            assert!(port.selected_objects(0).is_empty());
+            let mut preserved = ClientMetaEventPort::new(&foreign).selected_objects(0);
+            preserved.sort_unstable();
+            assert_eq!(preserved, group);
         });
-
-        assert!(owner_object.read().unwrap().is_effectively_dead());
-        assert!(!foreign_object.read().unwrap().is_effectively_dead());
     }
 
     #[test]

@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 pub struct TerrainSnapshot {
     pub width: u32,
     pub height: u32,
-    pub passability_map: Vec<bool>,
+    /// One PathfindCellType discriminant per base cell.
+    pub passability_map: Vec<u8>,
     pub heights: TerrainHeightSnapshot,
 }
 
@@ -34,7 +35,12 @@ impl TerrainSnapshot {
             }
             _ => None,
         };
-        if !self.passability_map.is_empty() && grid_len != Some(self.passability_map.len()) {
+        if !self.passability_map.is_empty()
+            && (grid_len != Some(self.passability_map.len())
+                || self.passability_map.iter().any(|&tag| {
+                    tag > generals_sim::pathfinding::PathfindCellType::Impassable as u8
+                }))
+        {
             return Err(SaveLoadError::Corrupted(
                 "invalid terrain passability grid".into(),
             ));

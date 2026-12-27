@@ -1062,7 +1062,6 @@ if let Ok(mut list) = __arc_bind.write() {
         paths: impl IntoIterator<Item = super::pathfinding::PendingHostPath>,
     ) {
         for req in paths {
-            self.pathfinding_system.lead_armies(self.motion_rules.enhanced());
             let _ = self.pathfinding_system.queue_path(req);
         }
     }
@@ -1334,7 +1333,7 @@ if let Ok(mut list) = __arc_bind.write() {
         geometry: &TerrainGeometry<AsciiString>,
         regions: &TerrainRegions,
     ) {
-        let saved_blocks = self.pathfinding_system.grid.export_static_block_mask();
+        let saved_blocks = self.pathfinding_system.grid.saved_cells().to_vec();
         self.classify_pathfinding_from_terrain(geometry, regions, &saved_blocks);
     }
 
@@ -1342,7 +1341,7 @@ if let Ok(mut list) = __arc_bind.write() {
         &mut self,
         geometry: &TerrainGeometry<AsciiString>,
         regions: &TerrainRegions,
-        saved_blocks: &[bool],
+        saved_blocks: &[u8],
     ) {
         let Some(terrain) = self.terrain.as_ref() else {
             return;
@@ -1371,8 +1370,14 @@ if let Ok(mut list) = __arc_bind.write() {
                 let tl = Vec3::new(origin.x + x as f32 * size, 0.0, origin.z + y as f32 * size);
                 let center = tl + Vec3::new(size * 0.5, 0.0, size * 0.5);
                 let pos = super::pathfinding::GridPos::new(x, y);
+                use generals_sim::pathfinding::PathfindCellType;
+                let saved = saved_blocks.get((y * grid.width() + x) as usize).copied();
                 let ty =
-                    if center.x < min.x || center.x > max.x || center.z < min.z || center.z > max.z
+                    if saved == Some(PathfindCellType::Impassable as u8) {
+                        PathfindCellType::Impassable
+                    } else if saved == Some(PathfindCellType::BridgeImpassable as u8) {
+                        PathfindCellType::BridgeImpassable
+                    } else if center.x < min.x || center.x > max.x || center.z < min.z || center.z > max.z
                     {
                         generals_sim::pathfinding::PathfindCellType::Impassable
                     } else {
@@ -1393,10 +1398,7 @@ if let Ok(mut list) = __arc_bind.write() {
                                 &geometry.height_map,
                             ),
                             water,
-                            saved_blocks
-                                .get((y * grid.width() + x) as usize)
-                                .copied()
-                                .unwrap_or(false)
+                            saved == Some(PathfindCellType::Obstacle as u8)
                                 || grid.cell_type(pos)
                                     == generals_sim::pathfinding::PathfindCellType::Obstacle,
                         )

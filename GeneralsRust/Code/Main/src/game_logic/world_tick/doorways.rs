@@ -259,11 +259,26 @@ impl GameLogic {
                 let Some(unit) = self.objects.get(&b.id) else { continue };
                 if unit.movement_yield.is_moving_away() { continue; }
                 for (gap, _) in &doors {
-                    if gap.at.distance_squared(b.at) > 65. * 65. { continue; }
+                    if gap.at.distance_squared(b.at) > 125. * 125. { continue; }
                     let Some(side) = Self::crosses(unit, b, gap) else { continue };
+                    // Hold foot traffic clear of the exit of an oncoming
+                    // column. Anyone already in the opening should clear it.
+                    let outside = -side * gap.along(b.at);
+                    if gap.flow * side < 0. && outside > gap.half + 8. {
+                        let over = gap.aside(b.at);
+                        let hand = if over.abs() > 1. { over.signum() }
+                            else if b.id.0 % 2 == 0 { 1. } else { -1. };
+                        // Keep the nearest shoulder, with space for a hull to
+                        // emerge and turn. Never steer into a blocked shoulder.
+                        let wait = gap.before(side, gap.half + 42., hand * over.abs().max(40.));
+                        if self.open_to_hulls(wait) && self.clear_run(b, wait) {
+                            crowd.bays.insert(b.id, wait);
+                            break;
+                        }
+                    }
+                    if gap.at.distance_squared(b.at) > 65. * 65. { continue; }
                     let half_lane = (gap.width * 0.5 - b.radius - 2.).max(0.);
                     let offset = gap.aside(b.at).clamp(-half_lane, half_lane);
-                    let outside = -side * gap.along(b.at);
                     let to = if outside > gap.half && gap.aside(b.at).abs() > half_lane {
                         gap.before(side, gap.half + b.radius, offset)
                     } else {

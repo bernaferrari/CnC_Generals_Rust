@@ -960,7 +960,9 @@ impl SnapshotBuilder {
     }
 
     fn snapshot_terrain(&self, game_logic: &GameLogic) -> SaveLoadResult<TerrainSnapshot> {
-        let (width, height, passability_map) = game_logic.snapshot_pathfinding_passability();
+        let grid = &game_logic.pathfinding_system.grid;
+        let (width, height) = (grid.width() as u32, grid.height() as u32);
+        let passability_map = grid.saved_cells().to_vec();
         let raw = crate::read_or_recover(game_logic.world_services.terrain())
             .height_map()
             .capture_snapshot()

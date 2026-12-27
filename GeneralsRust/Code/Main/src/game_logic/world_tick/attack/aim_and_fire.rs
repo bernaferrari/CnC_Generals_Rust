@@ -212,6 +212,7 @@ impl GameLogic {
     }
 
     pub fn attack_fire_weapon_enter(&mut self, unit_id: ObjectId) -> bool {
+        let enhanced = self.motion_rules.enhanced();
         let Some(unit) = self.objects.get(&unit_id).filter(|unit| unit.is_alive()) else {
             return false;
         };
@@ -227,7 +228,11 @@ impl GameLogic {
             unit.blow_defector_cover();
         }
         unit.set_status_attacking(true);
-        if !matches!(
+        // A turret firing at what it passes is no change of orders. Were the
+        // hull to count as attacking, it would stop for the first target.
+        let drives_on = enhanced && unit.ai_state() == AIState::Moving
+            && unit.weapon_slot_has_turning_turret(unit.active_weapon_slot);
+        if !drives_on && !matches!(
             unit.ai_state(),
             AIState::Patrolling | AIState::AttackMoving | AIState::Attacking
         ) {

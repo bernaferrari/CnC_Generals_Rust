@@ -910,9 +910,8 @@ fn adjust_to_possible_destination_out_of_bounds_fails() {
     ));
 }
 
-/// hq-su78f: full queue refuses the newest, keeps the oldest.
 #[test]
-fn queue_overflow_refuses_newest() {
+fn simultaneous_orders_reach_both_columns_and_preserve_dispatch_order() {
     let mut sys = PathfindingSystem::new(100.0, 100.0);
     let mk = |id: u32| PendingHostPath {
         unit_id: ObjectId(id),
@@ -926,26 +925,19 @@ fn queue_overflow_refuses_newest() {
         adjust_destinations: true,
         follow_path_appends: Vec::new(),
     };
-    for i in 1..=MAX_PENDING_PATH_REQUESTS as u32 {
-        assert!(sys.queue_path(mk(i)), "slot {i} must enqueue");
+    for group in [1..=1050, 1051..=1200] {
+        for id in group {
+            assert!(sys.queue_path(mk(id)));
+        }
     }
-    assert_eq!(sys.pending_path_count(), MAX_PENDING_PATH_REQUESTS);
-    assert!(
-        !sys.queue_path(mk(9000)),
-        "C++ queueForPath refuses when nextSlot==head"
-    );
-    assert_eq!(sys.pending_path_count(), MAX_PENDING_PATH_REQUESTS);
-    assert!(
-        sys.queue_path(mk(1)),
-        "duplicate ObjectID is a no-op success"
-    );
+    // Retargeting someone in either column keeps their place in the queue.
+    for id in [42, 512, 1122] {
+        assert!(sys.queue_path(mk(id)));
+    }
+    assert_eq!(sys.pending_path_count(), 1200);
     let drained = sys.take_pending_paths();
-    assert_eq!(drained.len(), MAX_PENDING_PATH_REQUESTS);
-    assert_eq!(drained[0].unit_id, ObjectId(1), "oldest waiter stays");
-    assert!(
-        drained.iter().all(|p| p.unit_id != ObjectId(9000)),
-        "newest must not evict oldest"
-    );
+    assert!(drained.iter().map(|p| p.unit_id).eq((1..=1200).map(ObjectId)));
+    assert_eq!(sys.pending_path_count(), 0);
 }
 
 /// hq-p1pwi: moveAllies leaves packing/unpacking units planted.
@@ -2408,32 +2400,6 @@ fn pathfind_cluster_diameter_aircraft_human_extent() {
     }
 }
 
-/// Cluster proof for hq-8vmd8e (+ su78f overflow): pending max is PATHFIND_QUEUE_LEN-1.
-#[test]
-fn pathfind_cluster_reserved_slot_capacity_matches_cpp() {
-    assert_eq!(
-        MAX_PENDING_PATH_REQUESTS, 511,
-        "C++ admits while nextSlot != head over a 512-slot ring"
-    );
-    let mut sys = PathfindingSystem::new(100.0, 100.0);
-    let mk = |id: u32| PendingHostPath {
-        unit_id: ObjectId(id),
-        start: Vec3::ZERO,
-        destination: Vec3::new(id as f32, 0.0, 0.0),
-        waypoints: Vec::new(),
-        aircraft: false,
-        surfaces: SURFACE_GROUND,
-        is_crusher: false,
-        ignore_obstacle: None,
-        adjust_destinations: true,
-        follow_path_appends: Vec::new(),
-    };
-    for i in 1..=MAX_PENDING_PATH_REQUESTS as u32 {
-        assert!(sys.queue_path(mk(i)));
-    }
-    assert!(!sys.queue_path(mk(9000)));
-    assert_eq!(sys.pending_path_count(), 511);
-}
 /// Cluster proof for hq-ofskc + hq-edfif1: exact bridge-layer cell identity and
 /// line passability that reads the resolved deck cell, not pinched ground.
 #[test]

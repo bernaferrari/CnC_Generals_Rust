@@ -369,46 +369,6 @@ fn command_context_repair_rejects_unrepairable_targets_like_cpp() {
 }
 
 #[test]
-fn command_context_resume_construction_accepts_local_dozer_like_cpp() {
-    crate::test_support::ensure_ambient_host();
-    let _guard = test_state_lock();
-    let team = setup_local_player_team();
-    {
-        let player = player_list()
-            .read()
-            .unwrap()
-            .get_player(0)
-            .cloned()
-            .unwrap();
-        player
-            .write()
-            .unwrap()
-            .set_player_type(PlayerType::Computer, false);
-    }
-
-    let dozer = register_test_object(
-        78_050,
-        vec![KindOf::Selectable, KindOf::Dozer],
-        team.clone(),
-    );
-    let target = register_test_object(78_051, vec![KindOf::Selectable, KindOf::Structure], team);
-    target.write().unwrap().set_status(
-        LogicObjectStatusMaskType::from_status(ObjectStatusTypes::UnderConstruction),
-        true,
-    );
-
-    let selection = HashSet::from([78_050]);
-
-    assert!(exact_actions_for_test(Some(0), &selection).can_resume_construction_target(78_051));
-    assert!(!exact_actions_for_test(Some(1), &selection).can_resume_construction_target(78_051));
-
-    drop(target);
-    drop(dozer);
-    OBJECT_REGISTRY.unregister_object(78_050);
-    OBJECT_REGISTRY.unregister_object(78_051);
-}
-
-#[test]
 fn command_context_pickup_crate_returns_target_position_for_local_mobile_selection() {
     crate::test_support::ensure_ambient_host();
     let _guard = test_state_lock();

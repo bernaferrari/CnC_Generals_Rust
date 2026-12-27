@@ -533,7 +533,11 @@ impl PathfindingGrid {
 
     #[inline]
     fn base_cell_type(&self, idx: usize) -> PathfindCellType {
-        match self.cell_types.get(idx).copied().unwrap_or(0) {
+        Self::decode_cell(self.cell_types.get(idx).copied().unwrap_or(0))
+    }
+
+    fn decode_cell(tag: u8) -> PathfindCellType {
+        match tag {
             0x01 => PathfindCellType::Water,
             0x02 => PathfindCellType::Cliff,
             0x03 => PathfindCellType::Rubble,
@@ -1394,6 +1398,34 @@ impl PathfindingGrid {
         self.classify_wall_layer();
     }
 
+    // Only base terrain is saved here. Dynamic occupants and rubble have
+    // their own owners. A blocked bit alone loses the distinction between
+    // terrain limits, bridge pieces and obstacles with chassis collision.
+    pub(crate) fn saved_cells(&self) -> &[u8] {
+        &self.cell_types
+    }
+
+    pub(crate) fn restore_cells(&mut self, width: u32, height: u32, cells: &[u8]) -> bool {
+        if (self.width as u32, self.height as u32) != (width, height)
+            || cells.len() != self.cell_types.len()
+            || cells.iter().any(|&tag| tag > PathfindCellType::Impassable as u8)
+        {
+            return false;
+        }
+        self.reclassify_ground();
+        for (idx, &tag) in cells.iter().enumerate() {
+            let ty = Self::decode_cell(tag);
+            // Collapse footprints are reapplied after rebuilding the roster.
+            // Restoring their rubble before the pinch pass makes the gaps
+            // between fragments look like isolated, impassable terrain.
+            if !matches!(ty, PathfindCellType::Clear | PathfindCellType::Rubble) {
+                let pos = GridPos::new(idx as i32 % self.width, idx as i32 / self.width);
+                self.set_cell_type(pos, ty);
+            }
+        }
+        true
+    }
+
     pub fn export_static_block_mask(&self) -> Vec<bool> {
         let mut mask = vec![false; (self.width.max(0) * self.height.max(0)) as usize];
         for y in 0..self.height {
@@ -1617,8 +1649,7 @@ impl PathfindingGrid {
         })
     }
 
-    /// Passing needs clearance from terrain as well as objects. The save
-    /// mask restores impassable terrain as obstacles, so use the same bits.
+    /// Passing needs clearance from terrain as well as objects.
     pub(crate) fn passing_lane_end(
         &self, from: Vec3, to: Vec3, forward: glam::Vec2, radii: glam::Vec2, crush: bool,
     ) -> Option<Vec3> {

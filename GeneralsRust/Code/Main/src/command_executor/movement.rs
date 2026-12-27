@@ -166,6 +166,7 @@ impl<'a> CommandExecutor<'a> {
         let mut nearby = self.game_logic.object_ids_near(destination, reach);
         self.game_logic.include_incoming_group(&mut nearby, self.current_player_id, destination, reach);
         let mut accounted: HashSet<_> = ground.iter().map(|m| m.id).collect();
+        let mut friendly_crowd = 0;
         let bystanders: Vec<_> = nearby.into_iter()
             .filter(|&id| accounted.insert(id))
             .filter_map(|id| self.game_logic.host_object(id))
@@ -177,6 +178,14 @@ impl<'a> CommandExecutor<'a> {
                 let at = o.requested_destination.filter(|_| {
                     o.owner_player_id == Some(self.current_player_id) && o.ai_state() == AIState::Moving
                 }).unwrap_or(o.get_position());
+                // A reserved destination or a stationary infantry screen can
+                // accept reinforcements. A passing enemy cannot redirect orders.
+                if body && fact.alive && o.owner_player_id == Some(self.current_player_id)
+                    && (fact.infantry || self.game_logic.is_formation_post(o.id, at))
+                    && glam::Vec2::new(at.x - destination.x, at.z - destination.z).length_squared() < 85. * 85.
+                {
+                    friendly_crowd += 1;
+                }
                 body.then(|| group_movement::Bystander {
                     at: glam::Vec2::new(at.x, at.z),
                     radius: if fact.infantry { 4. } else { fact.bounding_radius * 0.9 },
@@ -192,7 +201,22 @@ impl<'a> CommandExecutor<'a> {
         let common = if common == 0 { ground.iter().fold(0, |any, m| any | ways(m.id)) } else { common };
         let middle = ground.iter().fold(glam::Vec2::ZERO, |sum, m| sum + glam::Vec2::new(m.position.x, m.position.z)) / ground.len() as f32;
         let camp = grid.camp(glam::Vec2::new(destination.x, destination.z), middle, reach * 1.3, common);
-        let mut goals = group_movement::plan_own_ground(&ground, destination, &bystanders,
+        // Reinforcements take the near edge of an occupied rally point. Driving
+        // through the first line and pushing it out of the way creates a cycle
+        // of yielding and returning, especially when armor joins infantry.
+        let click = glam::Vec2::new(destination.x, destination.z);
+        let mut rally = destination;
+        let occupied = bystanders.iter().filter(|b| b.at.distance_squared(click) < 85. * 85.);
+        if friendly_crowd >= 4 && let Some(side) = (middle - click).try_normalize() {
+            let frontage = occupied.map(|b| b.radius * b.radius).sum::<f32>().sqrt();
+            let shift = (frontage + (reach - 60.) * 0.5).min(110.).min(middle.distance(click) * 0.5);
+            let at = click + side * shift;
+            if camp.as_ref().is_some_and(|c| c.holds(at, ground.iter().any(|m| !m.infantry))) {
+                rally.x = at.x;
+                rally.z = at.y;
+            }
+        }
+        let mut goals = group_movement::plan_own_ground(&ground, rally, &bystanders,
             |at, hull| camp.as_ref().map_or(at, |camp| camp.settle(at, hull)),
             |id, at, hull| camp.as_ref().is_none_or(|camp| camp.holds(at, hull) && grid.cell_passable_for(grid.world_to_grid(Vec3::new(at.x, 0., at.y)), ways(id), false)));
         goals.extend(group_movement::plan_free_move_destinations(&air, destination));

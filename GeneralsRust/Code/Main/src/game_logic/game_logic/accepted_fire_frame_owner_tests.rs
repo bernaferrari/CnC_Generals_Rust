@@ -108,3 +108,31 @@ fn accepted_fire_frame_own_drain_control_keeps_timestamps_ammo_and_damage_order(
     assert_eq!(first.objects[&source].last_fire_sim_time, 10.0);
     assert_eq!(second.objects[&other_source].last_fire_sim_time, 10.0);
 }
+
+#[test]
+fn a_second_shot_waits_for_the_owning_units_reload_frame() {
+    let (mut game, source, target) = world(FIRST_WEAPON);
+    let (mut peer, other, _) = world(FIRST_WEAPON);
+    assert_eq!(source, other);
+    accept(&mut game, source, target, 100. / 30.);
+    let weapon = game.objects[&source].weapon.as_ref().unwrap();
+    assert_eq!(weapon.last_fire_frame, 100);
+    let deadline = weapon.next_fire_frame;
+    // Infantry vary a 30-tick interval by up to 34% (rounded to whole ticks).
+    assert!((120..=140).contains(&deadline), "unexpected deadline {deadline}");
+    let ready = |game: &GameLogic| {
+        game.objects[&source].can_fire_slot_at_frame_with_owned_rof(0, game.frame, 1.)
+    };
+    // Advancing another world cannot consume this clip or end this wait.
+    game.set_current_frame(u64::from(deadline - 1));
+    peer.set_current_frame(600);
+    assert!(ready(&peer));
+    assert!(!ready(&game));
+    assert_eq!(game.objects[&source].weapon.as_ref().unwrap().ammo, Some(7));
+    game.set_current_frame(u64::from(deadline));
+    assert!(ready(&game));
+    accept(&mut game, source, target, deadline as f32 / 30.);
+    assert_eq!(game.objects[&source].weapon.as_ref().unwrap().ammo, Some(6));
+    assert_eq!(game.objects[&target].health.current, 66.);
+    assert_eq!(peer.objects[&other].weapon.as_ref().unwrap().ammo, Some(8));
+}

@@ -49,16 +49,8 @@ impl GeneralsGpuiHostView {
             .opacity(opacity)
             .hover(|s| s.border_color(rgba(0xffb08aff)));
         alert = if let Some(map) = preview {
-            let victim = engine.presentation_ro(target);
-            let name = victim
-                .map(|o| engine.hud_template_label(&o.template_name))
-                .unwrap_or_else(|| "Last position".to_string());
-            let hp = victim.map_or(0., |o| {
-                (o.health_current / o.health_max.max(1.)).clamp(0., 1.)
-            });
-            let tone = health_tone(hp);
-            const SEGMENTS: usize = 16;
-            alert
+            let victim = target.and_then(|id| engine.presentation_ro(id));
+            let card = alert
                 .left(px(left + (x - 80.).clamp(8., usable - 168.)))
                 .top(px((y - 60.).clamp(8., height - 128.)))
                 .w(px(160.))
@@ -91,8 +83,13 @@ impl GeneralsGpuiHostView {
                             .border_color(rgba(0x000000ff))
                             .child(map),
                     ),
-                )
-                .child(
+                );
+            if let Some(unit) = victim {
+                let name = engine.hud_template_label(&unit.template_name);
+                let hp = (unit.health_current / unit.health_max.max(1.)).clamp(0., 1.);
+                let tone = health_tone(hp);
+                const SEGMENTS: usize = 16;
+                card.child(
                     div()
                         .flex()
                         .items_center()
@@ -136,6 +133,26 @@ impl GeneralsGpuiHostView {
                                 .bg(rgba(if lit { tone } else { 0x10231aff }))
                         })),
                 )
+            } else {
+                // Keep the same hit area when the first victim dies or the
+                // warning grows into a battle involving several units.
+                card.child(
+                    div()
+                        .h(px(38.))
+                        .px(px(7.))
+                        .flex()
+                        .flex_col()
+                        .justify_center()
+                        .text_size(px(11.))
+                        .text_color(rgba(0xe8f4faff))
+                        .child(if target.is_none() {
+                            "Multiple targets"
+                        } else {
+                            "Last position"
+                        })
+                        .child(div().text_color(rgba(0xa4bbc6ff)).child("Click to focus")),
+                )
+            }
         } else {
             alert
                 .left(px(left + x - 15.))
