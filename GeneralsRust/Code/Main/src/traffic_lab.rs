@@ -15,6 +15,7 @@ const TANK: &str = "AmericaTankCrusader";
 const CAR: &str = "AmericaVehicleHumvee";
 const MAN: &str = "AmericaInfantryRanger";
 
+/// Name (`-` first: somebody else's), how many, where.
 struct Squad(&'static str, usize, [f32; 2]);
 /// Tick, squads by index, destination.
 struct Order(u32, &'static [usize], [f32; 2]);
@@ -50,6 +51,9 @@ const SCENES: &[Scene] = &[
     // Two groups through one gap, one tank wide, from either side.
     Scene { name: "gate", squads: &[Squad(TANK, 6, [980., 1080.]), Squad(TANK, 6, [1300., 1080.]), Squad(MAN, 12, [930., 1080.])],
         orders: &[Order(30, &[0, 2], [1330., 1090.]), Order(30, &[1], [950., 1080.])], ticks: 1800, gate: Some(Gate(1150., 1080., 30.)) },
+    // Tanks sent straight through a crowd of enemy soldiers.
+    Scene { name: "mow", squads: &[Squad(TANK, 4, [1000., 1080.]), Squad("-GLAInfantryRebel", 20, [1160., 1080.])],
+        orders: &[Order(30, &[0], [1350., 1080.])], ticks: 900, gate: None },
     Scene { name: "duel", squads: &[Squad(TANK, 1, [1040., 1080.]), Squad(TANK, 1, [1260., 1080.])],
         orders: &[Order(30, &[0], [1260., 1080.]), Order(30, &[1], [1040., 1080.])], ticks: 900, gate: Some(Gate(1150., 1080., 30.)) },
 ];
@@ -78,6 +82,7 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
         Ok(())
     })?;
     let player = world.local_player_id().ok_or("nobody plays")?;
+    let foe = world.get_players().keys().copied().filter(|&id| id != player && world.player_relationship(player, id) == game_engine::common::game_common::Relationship::Enemies).min().ok_or("no enemy")?;
     if let Some(Gate(x, z, wide)) = scene.gate {
         let grid = &mut world.pathfinding_system.grid;
         for i in 0..60 {
@@ -93,6 +98,10 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
     world.with_own_services_mut(|world| -> Result<(), String> {
         for (squad, &Squad(name, count, at)) in scene.squads.iter().enumerate() {
             let mut gap = 9f32;
+            let (name, player) = match name.strip_prefix('-') {
+                Some(name) => (name, foe),
+                None => (name, player),
+            };
             for i in 0..count {
                 let at = Vec2::from(at) + Vec2::from_angle(i as f32 * 2.4) * gap * (i as f32).sqrt();
                 let mut at = Vec3::new(at.x, 0., at.y);
@@ -150,9 +159,9 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
         if idle > 0 { last_wait = tick; }
         for a in &mut actors {
             let Some(o) = world.host_object(a.id) else { continue };
-            if watch == Some(a.id.0) && tick % 4 == 0 {
-                eprintln!("watch {tick} at {:.0?} turn {:.0} speed {:.1} goal {:?} next {:?} of {} away {} {:?}", o.get_position().xz(), o.get_orientation().to_degrees(),
-                    o.movement.velocity.xz().length(), o.requested_destination.map(|p| p.xz().round()), o.movement.target_position.map(|p| p.xz().round()), o.movement.path.len(), o.movement_yield.is_moving_away(), o.ai_state());
+            if watch == Some(a.id.0) {
+                eprintln!("watch {tick} at {:.0?} turn {:.0} speed {:.1} goal {:?} next {:?} of {} away {} {:?} stuck {} blocked {} waiting {} attack-path {}", o.get_position().xz(), o.get_orientation().to_degrees(),
+                    o.movement.velocity.xz().length(), o.requested_destination.map(|p| p.xz().round()), o.movement.target_position.map(|p| p.xz().round()), o.movement.path.len(), o.movement_yield.is_moving_away(), o.ai_state(), o.is_blocked_and_stuck, o.num_frames_blocked, o.waiting_for_path, o.is_attack_path);
             }
             if tail && a.track.last().is_some_and(|t| t.2 != (o.ai_state() == AIState::Moving)) {
                 eprintln!("{tick} {:?} {:?} at {} goal {:?} path {} away {} waiting {} queue {} source {:?}", a.id, o.ai_state(), o.get_position().xz(),
