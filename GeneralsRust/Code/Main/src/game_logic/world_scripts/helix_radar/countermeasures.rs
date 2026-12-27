@@ -59,7 +59,7 @@ impl GameLogic {
             o.add_velocity(vel);
             let (mx, my, mz) = flare_volley_motive_force(facing, volley_index, VOLLEY_SIZE, speed);
             o.apply_motive_force(glam::Vec3::new(mx, my, mz), self.frame);
-            o.integrate_physics_accel();
+            o.apply_pending_velocity_change();
             o.payload.countermeasure_flare = true;
             o.payload.countermeasure_flare_expires_frame = Some(expires);
             o.producer_id = Some(aircraft_id);
@@ -146,7 +146,7 @@ impl GameLogic {
         }
         for id in live {
             if let Some(o) = self.objects.get_mut(&id) {
-                o.integrate_physics_accel();
+                o.apply_pending_velocity_change();
                 let p = o.get_position() + o.velocity_per_tick();
                 self.set_owned_object_position_with_effects(id, p, tree_move_frame, effects);
             }

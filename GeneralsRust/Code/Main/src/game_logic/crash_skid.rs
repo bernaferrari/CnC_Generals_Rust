@@ -102,7 +102,7 @@ impl GameLogic {
         // steering still pending from the last airborne tick.
         object.is_braking = false;
         object.horizontal_stepped_frame = None;
-        object.physics_accel = Vec3::ZERO;
+        object.pending_velocity_change = Vec3::ZERO;
         object.set_physical_velocity(Vec3::new(ground.x, 0., ground.y));
         object.crash_skid = Some(Box::new(CrashSkid {
             velocity: ground.into(),
@@ -150,7 +150,7 @@ impl GameLogic {
             // Only top up what the authored disposition has not already
             // carried forward (INHERIT_VELOCITY pieces keep their own share).
             let mass = object.physics_get_mass();
-            let pending = object.physics_accel;
+            let pending = object.pending_velocity_change;
             let forward = (launch.x - Vec2::new(pending.x, pending.z).dot(along)).max(0.);
             let kick = along * forward + side * launch.y;
             let lift = (launch.z - pending.y).max(0.);
@@ -346,7 +346,7 @@ mod tests {
     #[test]
     fn enhanced_breakup_flings_authored_pieces_along_the_slide_with_a_spread() {
         let (world, pieces) = breakup(MotionRules::Enhanced);
-        let accel: Vec<Vec3> = pieces.iter().map(|p| world.objects[p].physics_accel).collect();
+        let accel: Vec<Vec3> = pieces.iter().map(|p| world.objects[p].pending_velocity_change).collect();
         for a in &accel {
             assert!(a.z > 2.5 * HZ && a.y > 0., "forward along the slide and a hop: {a}");
         }
@@ -354,7 +354,7 @@ mod tests {
         assert!(lo < -0.5 * HZ && hi > 0.5 * HZ, "the pieces fan out to both sides: {lo}..{hi}");
         // Deterministic: the same crash throws the same pieces the same way.
         let (again, more) = breakup(MotionRules::Enhanced);
-        let repeat: Vec<Vec3> = more.iter().map(|p| again.objects[p].physics_accel).collect();
+        let repeat: Vec<Vec3> = more.iter().map(|p| again.objects[p].pending_velocity_change).collect();
         assert_eq!(accel, repeat);
         // A piece the authored disposition already carried forward is only topped up.
         assert!(breakup_launch(0, 1., 120.).x > breakup_launch(0, 12., 120.).x, "light pieces fly further");
@@ -364,7 +364,7 @@ mod tests {
     fn classic_breakup_leaves_the_authored_pieces_alone() {
         let (world, pieces) = breakup(MotionRules::Classic);
         for p in &pieces {
-            assert_eq!(world.objects[p].physics_accel, Vec3::ZERO);
+            assert_eq!(world.objects[p].pending_velocity_change, Vec3::ZERO);
         }
     }
 

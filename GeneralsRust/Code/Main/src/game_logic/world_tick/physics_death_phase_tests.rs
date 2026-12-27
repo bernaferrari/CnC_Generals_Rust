@@ -268,8 +268,8 @@ fn saved_physics_continues_through_world_collision_callbacks_in_order() {
                 let crusher = owner.objects.get_mut(&CRUSHER).unwrap();
                 crusher.movement.velocity = Vec3::new(0.25, 0., 0.);
                 crusher.physics_mass = 2.;
-                crusher.physics_accel = Vec3::new(0.1, 0., 0.);
-                crusher.physics_previous_accel = Vec3::new(0.2, 0., 0.);
+                crusher.pending_velocity_change = Vec3::new(0.1, 0., 0.);
+                crusher.last_velocity_change = Vec3::new(0.2, 0., 0.);
                 crusher.motive_force_expires = 2;
                 crusher.physics_motion.extra_friction = 0.01;
             }
@@ -306,8 +306,8 @@ fn saved_physics_continues_through_world_collision_callbacks_in_order() {
                 let b = &restored.objects[&id];
                 assert_eq!(a.get_position(), b.get_position());
                 assert_eq!(a.movement.velocity, b.movement.velocity);
-                assert_eq!(a.physics_accel, b.physics_accel);
-                assert_eq!(a.previous_acceleration(), b.previous_acceleration());
+                assert_eq!(a.pending_velocity_change, b.pending_velocity_change);
+                assert_eq!(a.previous_velocity_change(), b.previous_velocity_change());
                 assert_eq!(a.collision_interaction.last_collidee, b.collision_interaction.last_collidee);
                 assert_eq!(a.collision_interaction.current_overlap, b.collision_interaction.current_overlap);
                 assert_eq!(a.collision_interaction.previous_overlap, b.collision_interaction.previous_overlap);

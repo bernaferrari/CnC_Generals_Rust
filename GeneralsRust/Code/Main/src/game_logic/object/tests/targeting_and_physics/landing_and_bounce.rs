@@ -24,7 +24,7 @@ fn coast_and_shock_use_the_same_clock_after_a_march() {
     body.shock.resistance = 0.;
     body.physics_mass = 2.;
     assert!(body.apply_shock_wave_impulse(Vec3::new(0., 2., 4.)));
-    body.integrate_physics_accel();
+    body.apply_pending_velocity_change();
     assert_eq!(body.motion_destination(8), start + Vec3::Y * 2.);
     assert_eq!(body.motion_destination(9), start + Vec3::new(2., 2., 1.));
     assert_eq!(body.physical_velocity(), Vec3::new(60., 60., 30.));
@@ -102,7 +102,7 @@ fn thrust_hands_all_axes_to_a_falling_wreck_once() {
     body.loco_appearance = LocomotorAppearance::Thrust;
     body.health.current = 0.;
     body.movement.velocity = Vec3::new(60., -30., 15.);
-    body.physics_accel = Vec3::new(0., 0., 30.);
+    body.pending_velocity_change = Vec3::new(0., 0., 30.);
     let before = body.motion_destination(2);
     assert!(body.begin_slow_death_from_ini(
         2,
@@ -112,7 +112,7 @@ fn thrust_hands_all_axes_to_a_falling_wreck_once() {
     assert_eq!(body.motion_destination(3), before);
     assert_eq!(body.movement.velocity, Vec3::new(60., -30., 15.));
     assert_eq!(body.physical_velocity(), Vec3::new(60., -30., 15.));
-    body.integrate_physics_accel();
+    body.apply_pending_velocity_change();
     assert_eq!(body.motion_destination(4), before + Vec3::Z);
 }
 
@@ -318,7 +318,7 @@ fn shock_applies_random_rotation_and_optional_freefall_bit() {
             !s.apply_shock_wave_impulse(glam::Vec3::new(4.0, 8.0, 0.0)),
             "anchored structures cannot consume a toss"
         );
-        assert_eq!(s.physics_accel, glam::Vec3::ZERO);
+        assert_eq!(s.pending_velocity_change, glam::Vec3::ZERO);
         assert!(!s.is_shock_stunned());
         s.physics_motion.allow_to_fall = true;
         assert!(s.apply_shock_wave_impulse(glam::Vec3::new(4.0, 8.0, 0.0)));

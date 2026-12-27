@@ -162,10 +162,10 @@ End
     assert!(outer_victim.is_shock_stunned());
     // 100 * (1 - (45 / 100) * (1 - 0.5)), mass 1.
     let expected = Vec3::new(77.5, 77.5, 0.0) * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
-    assert!((outer_victim.physics_accel - expected).length() < 0.001);
+    assert!((outer_victim.pending_velocity_change - expected).length() < 0.001);
     for id in [outside, ally] {
         assert_eq!(world.objects[&id].health.current, 200.0);
-        assert_eq!(world.objects[&id].physics_accel, Vec3::ZERO);
+        assert_eq!(world.objects[&id].pending_velocity_change, Vec3::ZERO);
         assert!(!world.objects[&id].is_shock_stunned());
     }
 }

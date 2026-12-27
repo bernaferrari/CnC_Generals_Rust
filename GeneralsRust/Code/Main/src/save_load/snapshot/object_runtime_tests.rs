@@ -763,13 +763,13 @@ fn legacy_motion_decodes_old_motor_and_scripted_payload_units() {
         }
         body.payload.carpet_bomb_payload = bomb;
         body.movement.velocity = old;
-        body.physics_accel = old;
-        body.physics_previous_accel = -old;
+        body.pending_velocity_change = old;
+        body.last_velocity_change = -old;
         let _ = body.velocity_magnitude();
         upgrade_legacy_motion(&mut body, &entry);
         assert_eq!(body.physical_velocity(), world);
         assert_eq!(body.velocity_magnitude(), world.length());
-        assert_eq!(body.physics_accel, world);
+        assert_eq!(body.pending_velocity_change, world);
         assert_eq!(body.previous_velocity_change(), -world);
         assert_ne!(pack_loco_flags(&body, 7) & WORLD_VELOCITY, 0);
     }
@@ -790,8 +790,8 @@ fn legacy_motion_upgrades_once_before_continuing_a_saved_world() {
     let actor = source.host_object_mut(id).unwrap();
     actor.horizontal_stepped_frame = Some(0);
     actor.movement.velocity = Vec3::new(30., -2., 15.);
-    actor.physics_accel = Vec3::new(3., 1., 0.);
-    actor.physics_previous_accel = Vec3::new(0., 2., 5.);
+    actor.pending_velocity_change = Vec3::new(3., 1., 0.);
+    actor.last_velocity_change = Vec3::new(0., 2., 5.);
     let _ = actor.velocity_magnitude();
 
     let builder = SnapshotBuilder::new();
@@ -806,7 +806,7 @@ fn legacy_motion_upgrades_once_before_continuing_a_saved_world() {
         let expected = Vec3::new(30., -60., 15.);
         assert_eq!(actor.movement.velocity, expected);
         assert_eq!(actor.velocity_magnitude(), expected.length());
-        assert_eq!(actor.physics_accel, Vec3::new(3., 30., 0.));
+        assert_eq!(actor.pending_velocity_change, Vec3::new(3., 30., 0.));
         assert_eq!(actor.previous_velocity_change(), Vec3::new(0., 60., 5.));
         record = builder.create_world_snapshot(&restored).unwrap();
         assert_ne!(record.objects[&id].lifecycle.runtime.loco_flags & WORLD_VELOCITY, 0);

@@ -961,7 +961,7 @@ impl Object {
             glam::Vec3::new(accel_force * dir.x, 0.0, accel_force * dir.y),
             frame,
         );
-        self.integrate_locomotor_horizontal_accel();
+        self.apply_horizontal_velocity_change();
     }
 
     /// Apply forward motive force to close speedDelta (C++ legs/other residual).
@@ -1005,7 +1005,7 @@ impl Object {
         );
         // C++ Locomotor.cpp:1660-1673 & :2380-2393 + PhysicsUpdate.cpp:634-636:
         // integrate m_accel into m_vel once per frame without a second velocity blend.
-        self.integrate_locomotor_horizontal_accel();
+        self.apply_horizontal_velocity_change();
         self.invalidate_velocity_magnitude();
     }
 }

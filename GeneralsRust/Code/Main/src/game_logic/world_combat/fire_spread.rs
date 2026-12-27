@@ -684,14 +684,14 @@ End
                 "{name} {expected:?}"
             );
             assert_eq!(w.aircraft_air_acceleration(&w.objects[&id], 31.), Vec3::ZERO);
-            let before = w.objects[&id].physics_accel;
+            let before = w.objects[&id].pending_velocity_change;
             w.integrate_owned_physics_motion_with_stun_hint(&mut Default::default())
                 .unwrap();
             let o = &w.objects[&id];
             assert!(
-                (o.physics_previous_accel - before - expected).length() < 0.0001,
+                (o.last_velocity_change - before - expected).length() < 0.0001,
                 "{name} {:?}",
-                o.physics_previous_accel
+                o.last_velocity_change
             );
             assert_eq!(o.health.current, hp);
             assert_eq!(o.shock.stun_frames, 0);
@@ -716,9 +716,9 @@ End
                 world.atmosphere.emit(Parcel {
                     center, velocity: Vec3::Y, radius: 36., heat: 0.5, vapor: 1., smoke: 0., ceiling: None,
                 });
-                let before = world.objects[&id].physics_accel;
+                let before = world.objects[&id].pending_velocity_change;
                 world.integrate_owned_physics_motion_with_stun_hint(&mut Default::default()).unwrap();
-                let kick = world.objects[&id].physics_previous_accel - before;
+                let kick = world.objects[&id].last_velocity_change - before;
                 assert_eq!(kick == Vec3::ZERO, sheltered, "{name} {height} {wall} {kick:?}");
             }
         }
@@ -763,10 +763,10 @@ End
         assert!(p.center.y > 50. && p.vapor > 0.);
         let id = world.create_object("WINGSCraft", Team::Neutral, p.center).unwrap();
         let aircraft = &world.objects[&id];
-        let before = aircraft.physics_accel;
+        let before = aircraft.pending_velocity_change;
         assert_eq!(world.aircraft_air_acceleration(aircraft, p.center.y - 1.), Vec3::ZERO);
         world.integrate_owned_physics_motion_with_stun_hint(&mut Default::default()).unwrap();
-        let delta = world.host_object(id).unwrap().physics_previous_accel - before;
+        let delta = world.host_object(id).unwrap().last_velocity_change - before;
         let gust = delta.with_y(delta.y / 30.);
         assert!(gust.length() > 0.01 && gust.length() <= 0.151, "{delta:?}");
     }

@@ -74,10 +74,11 @@ permission is separately authored and exercised.
 Phase comparisons are exact. Heading tolerance is 2e-5 for the existing pose and
 trigonometric boundary. Nonzero movement/turn/impulse and single X/Z integration
 checks establish real host consumers, not full original physics equivalence.
-Movement integrates position before the later physics phase adds friction. The
-public previous_acceleration exposes that later increment; subtracting it from
-final velocity observes marched velocity. Alive, enabled, unstunned and no-bounce
-guards exclude later planar mutation or a second acceleration snapshot. The two
+Movement integrates position before the later physics phase adds friction.
+`previous_velocity_change()` records the change before gravity and friction.
+The shared `physics_friction::marched_velocity` helper reverses lateral or
+aerodynamic drag to recover the velocity used for marching. Alive, enabled,
+unstunned and no-bounce guards exclude later planar changes. The two
 supporting tests compare 17 finite nonzero-increment scalar phase samples and
 retain the raw-versus-adapted distinction.
 

@@ -59,7 +59,7 @@ fn actual_world_z_force_preserves_pose_until_one_source_physics_euler() {
     assert_eq!(world.objects[&id].get_position(), start);
     assert_eq!(world.objects[&id].movement.velocity, Vec3::ZERO);
     assert_eq!(
-        world.objects[&id].physics_accel,
+        world.objects[&id].pending_velocity_change,
         Vec3::ZERO,
         "zero authored lift remains zero force"
     );
@@ -69,11 +69,11 @@ fn actual_world_z_force_preserves_pose_until_one_source_physics_euler() {
     assert!((world.objects[&id].get_position().y - 0.1).abs() < 1e-6);
     assert!((world.objects[&id].movement.velocity.y + 3.).abs() < 1e-6);
     assert_eq!(
-        world.objects[&id].physics_previous_accel,
+        world.objects[&id].last_velocity_change,
         Vec3::ZERO,
         "gravity is not part of source prevAccel"
     );
-    assert_eq!(world.objects[&id].physics_accel, Vec3::ZERO);
+    assert_eq!(world.objects[&id].pending_velocity_change, Vec3::ZERO);
 }
 #[test]
 fn actual_world_z_controller_isolated_from_same_id_peer_lifecycle() {
@@ -245,7 +245,7 @@ fn hover_appearance_does_not_invent_a_source_z_motive_controller() {
         world.objects[&id].loco_behavior_z,
         LocomotorBehaviorZ::NoZMotiveForce
     );
-    assert_eq!(world.objects[&id].physics_accel, Vec3::ZERO);
+    assert_eq!(world.objects[&id].pending_velocity_change, Vec3::ZERO);
     assert_eq!(world.objects[&id].get_position().y, 0.2);
 }
 #[test]
@@ -254,7 +254,7 @@ fn source_post_transform_reset_keeps_bounce_for_the_next_actual_physics_phase() 
     let mut object = receiving_actor(id, LocomotorBehaviorZ::SurfaceRelativeHeight);
     object.set_position(Vec3::ZERO);
     object.movement.velocity = Vec3::ZERO;
-    object.physics_accel = Vec3::Y * 21.;
+    object.pending_velocity_change = Vec3::Y * 21.;
     object.shock.allow_bounce = true;
     // A 60 unit/s rebound covers two units on the next tick before gravity.
     let force = Vec3::Y * (object.physics_get_mass() * 60.);
@@ -280,7 +280,7 @@ fn source_post_transform_reset_keeps_bounce_for_the_next_actual_physics_phase() 
         "bounce is not another same-frame velocity integration"
     );
     assert!(
-        (object.physics_accel.y - 60.).abs() < 1e-6,
+        (object.pending_velocity_change.y - 60.).abs() < 1e-6,
         "source post-transform reset discards old/callback force before bounce admission"
     );
     let mut world = GameLogic::new();
@@ -290,7 +290,7 @@ fn source_post_transform_reset_keeps_bounce_for_the_next_actual_physics_phase() 
         .unwrap();
     assert!((world.objects[&id].movement.velocity.y - 57.).abs() < 1e-5);
     assert!((world.objects[&id].get_position().y - 1.9).abs() < 1e-5);
-    assert!((world.objects[&id].physics_previous_accel.y - 60.).abs() < 1e-5);
+    assert!((world.objects[&id].last_velocity_change.y - 60.).abs() < 1e-5);
 }
 
 #[test]

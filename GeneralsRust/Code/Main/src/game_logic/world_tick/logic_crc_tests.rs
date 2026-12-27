@@ -299,7 +299,7 @@ fn logic_crc_tracks_live_momentum_and_pending_impulses() {
     actor.apply_physics_force(Vec3::X, 0);
     assert_ne!(world.logic_crc(), idle);
     let actor = world.objects.get_mut(&id).unwrap();
-    actor.physics_accel = Vec3::ZERO;
+    actor.pending_velocity_change = Vec3::ZERO;
     actor.set_loose(Vec3::ONE);
     let at_rest = world.logic_crc();
     let actor = world.objects.get_mut(&id).unwrap();

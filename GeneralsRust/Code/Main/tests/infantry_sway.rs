@@ -116,7 +116,7 @@ fn admit(
     assert_eq!(object.movement.max_speed, binding.movement.max_speed);
     assert_eq!(object.braking, binding.braking);
     assert_eq!(object.movement.velocity, Vec3::ZERO);
-    assert_eq!(object.physics_accel, Vec3::ZERO);
+    assert_eq!(object.pending_velocity_change, Vec3::ZERO);
     active_guards(object, binding.appearance);
     (game, id)
 }
@@ -226,7 +226,7 @@ fn assert_active_result(object: &Object, row: &[&str], before: Vec3, target: Vec
         phase(object),
         object.get_orientation().to_bits(),
         object.movement.velocity,
-        object.previous_acceleration(),
+        object.previous_velocity_change(),
         marched_velocity,
         position
     );

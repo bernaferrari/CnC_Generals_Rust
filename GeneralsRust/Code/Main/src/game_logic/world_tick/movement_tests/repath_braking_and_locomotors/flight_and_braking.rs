@@ -250,9 +250,9 @@ fn march_apply_motive_force_zero_flags_driven() {
     let obj = logic.objects.get_mut(&ObjectId(9801)).expect("unit");
     obj.apply_physics_force(Vec3::new(10.0, 0.0, 0.0), frame);
     assert!(
-        obj.physics_accel.x.abs() < 1e-4,
+        obj.pending_velocity_change.x.abs() < 1e-4,
         "motive march must reject forward collide force, accel.x={}",
-        obj.physics_accel.x
+        obj.pending_velocity_change.x
     );
 }
 

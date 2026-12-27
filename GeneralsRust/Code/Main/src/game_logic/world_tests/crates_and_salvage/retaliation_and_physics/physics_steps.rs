@@ -183,12 +183,12 @@ fn apply_motive_force_arms_lateral_window() {
     // Motive force applies full forward push then arms motive.
     o.apply_motive_force(Vec3::new(10.0, 0.0, 0.0), 0);
     assert_eq!(o.motive_force_expires, MOTIVE_FRAMES_RESIDUAL);
-    o.integrate_physics_accel();
+    o.apply_pending_velocity_change();
     assert!(o.movement.velocity.x > 1.0);
     // While motive, lateral-only on subsequent apply_physics_force.
     let vx_before = o.movement.velocity.x;
     o.apply_physics_force(Vec3::new(5.0, 0.0, 0.0), 0); // forward stripped
-    o.integrate_physics_accel();
+    o.apply_pending_velocity_change();
     assert!(
         (o.movement.velocity.x - vx_before).abs() < 1e-3,
         "forward force while motive should be stripped"
@@ -203,7 +203,7 @@ fn reset_dynamic_physics_clears_motion_without_clearing_motive_deadline() {
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(942), Team::USA);
     o.movement.velocity = Vec3::new(1.0, 2.0, 3.0);
-    o.physics_accel = Vec3::ONE;
+    o.pending_velocity_change = Vec3::ONE;
     o.shock.yaw_rate = 0.5;
     o.physics_turning = PhysicsTurningType::TurnPositive;
     o.set_orientation(0.0);
@@ -212,13 +212,13 @@ fn reset_dynamic_physics_clears_motion_without_clearing_motive_deadline() {
     o.apply_motive_force(Vec3::ZERO, 100);
     o.reset_dynamic_physics();
     assert_eq!(o.movement.velocity, Vec3::ZERO);
-    assert_eq!(o.physics_accel, Vec3::ZERO);
+    assert_eq!(o.pending_velocity_change, Vec3::ZERO);
     assert_eq!(o.shock.yaw_rate, 0.0);
     assert_eq!(o.physics_turning, PhysicsTurningType::TurnNone);
     o.apply_physics_force(Vec3::new(5.0, 0.0, 0.0), 101);
-    assert_eq!(o.physics_accel, Vec3::ZERO, "active motive rejects forward force");
+    assert_eq!(o.pending_velocity_change, Vec3::ZERO, "active motive rejects forward force");
     o.apply_physics_force(Vec3::new(5.0, 0.0, 0.0), 110);
-    assert!(o.physics_accel.x > 0.0, "forward force resumes at expiry");
+    assert!(o.pending_velocity_change.x > 0.0, "forward force resumes at expiry");
 }
 
 #[test]
@@ -271,9 +271,9 @@ fn tick_physics_motion_step_clamps_ground() {
     // C++ PhysicsBehavior::handleBounce applies an upward force; the next
     // PhysicsUpdate integrates it into velocity.
     assert!(
-        o.physics_accel.y > 0.0,
+        o.pending_velocity_change.y > 0.0,
         "ground bounce must push the body back up, accel={:?}",
-        o.physics_accel
+        o.pending_velocity_change
     );
 }
 
@@ -604,7 +604,7 @@ fn fix_invalid_position_matches_cpp_3x3_veto_and_pending_accel() {
         !o.fix_invalid_position(0),
         "already-leaving unit must be vetoed by dot > 0.25"
     );
-    assert_eq!(o.physics_accel, Vec3::ZERO);
+    assert_eq!(o.pending_velocity_change, Vec3::ZERO);
 
     // Moving into invalid (+X velocity => dot < 0) -> applies extra sqrt(-dot)*mass + correction
     // as pending acceleration (velocity unchanged until physics tick).
@@ -613,14 +613,14 @@ fn fix_invalid_position_matches_cpp_3x3_veto_and_pending_accel() {
     assert_eq!(
         o.movement.velocity,
         Vec3::new(4.0, 0.0, 0.0),
-        "fixInvalidPosition must leave force pending on physics_accel, not integrate immediately"
+        "fixInvalidPosition must leave force pending on pending_velocity_change, not integrate immediately"
     );
     // 3x3 vote on x>=0 invalid yields dx_acc = -3 => correction.x = -3*mass/5 = -3,
     // plus extra push -sqrt(4)*mass = -10 => total force.x = -13, accel.x = -13/5 = -2.6.
     assert!(
-        (o.physics_accel.x - (-2.6)).abs() < 1e-4,
+        (o.pending_velocity_change.x - (-2.6)).abs() < 1e-4,
         "expected accel.x = -2.6, got {}",
-        o.physics_accel.x
+        o.pending_velocity_change.x
     );
 }
 
@@ -654,10 +654,10 @@ fn invalid_forces_preserve_valid_motion_and_control() {
         o.apply_physics_force(force, 0);
         o.apply_motive_force(force, 0);
         assert!(!o.apply_shock_wave_impulse(force));
-        assert_eq!(o.physics_accel, Vec3::Y * 2.);
+        assert_eq!(o.pending_velocity_change, Vec3::Y * 2.);
         assert!(!o.is_motive(0) && !o.is_shock_stunned());
     }
-    o.integrate_physics_accel();
+    o.apply_pending_velocity_change();
     assert_eq!(o.movement.velocity, Vec3::Y * 2.);
 }
 

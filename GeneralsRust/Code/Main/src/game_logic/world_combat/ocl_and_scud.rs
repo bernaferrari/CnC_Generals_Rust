@@ -1419,7 +1419,7 @@ impl GameLogic {
                 }
 
                 if generic.disposition.has(D::INHERIT_VELOCITY) && source_has_physics {
-                    object.accumulate_acceleration(source_velocity);
+                    object.queue_velocity_change(source_velocity);
                 }
             } else {
                 continue;

@@ -254,7 +254,7 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
                 let object = world.objects.get_mut(&id).unwrap();
                 object.pathfind_layer = 2;
                 object.movement.velocity = Vec3::ZERO;
-                object.physics_accel = Vec3::ZERO;
+                object.pending_velocity_change = Vec3::ZERO;
             }
             assert!(
                 world
@@ -268,7 +268,7 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
                 "source handleBehaviorZ admits force, never Euler"
             );
             assert_eq!(object.movement.velocity, Vec3::ZERO);
-            let pending = object.physics_accel.y;
+            let pending = object.pending_velocity_change.y;
             assert!(
                 pending > 150.,
                 "source current bridge plane52.5 + preferred10 requires upward lift"
@@ -283,10 +283,10 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
             );
             assert!((object.movement.velocity.y - 150.).abs() < 0.0001);
             assert_eq!(
-                object.physics_previous_accel.y, pending,
+                object.last_velocity_change.y, pending,
                 "source prevAccel precedes gravity/friction"
             );
-            assert_eq!(object.physics_accel, Vec3::ZERO);
+            assert_eq!(object.pending_velocity_change, Vec3::ZERO);
             let grid = &world.pathfinding_system.grid;
             let view = FlightTerrainView {
                 logical: None,

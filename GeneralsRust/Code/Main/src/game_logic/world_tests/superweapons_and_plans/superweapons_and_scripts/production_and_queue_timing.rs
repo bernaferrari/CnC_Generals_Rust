@@ -737,9 +737,9 @@ fn queue_exit_applies_airborne_motive_and_pitch_after_ground_snap() {
         unit.get_position()
     );
     assert!(
-        (unit.physics_accel - producer_vel).length() < 1e-4,
+        (unit.pending_velocity_change - producer_vel).length() < 1e-4,
         "startingForce = producer vel * mass → accel == vel, accel={:?} vel={:?}",
-        unit.physics_accel,
+        unit.pending_velocity_change,
         producer_vel
     );
     assert_eq!(unit.motive_force_expires, MOTIVE_FRAMES_RESIDUAL);
@@ -823,7 +823,7 @@ fn queue_exit_airborne_kick_keeps_y_when_allow_airborne() {
         "AllowAirborneCreation keeps transformed Y, pos={:?}",
         unit.get_position()
     );
-    assert!((unit.physics_accel - producer_vel).length() < 1e-4);
+    assert!((unit.pending_velocity_change - producer_vel).length() < 1e-4);
     assert_eq!(unit.motive_force_expires, MOTIVE_FRAMES_RESIDUAL);
     assert!((unit.shock.pitch_rate - (-1.25 * 0.04)).abs() < 1e-5);
 }
@@ -893,7 +893,7 @@ fn queue_exit_ground_spawn_skips_airborne_kick() {
     );
 
     let unit = logic.host_object(uid).expect("unit after exit");
-    assert_eq!(unit.physics_accel, glam::Vec3::ZERO);
+    assert_eq!(unit.pending_velocity_change, glam::Vec3::ZERO);
     assert_eq!(unit.motive_force_expires, 0);
     assert_eq!(unit.shock.pitch_rate, 0.0);
 }

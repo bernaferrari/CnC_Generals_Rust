@@ -455,17 +455,18 @@ impl Object {
             // vertical unchanged
         }
         let inv = 1.0 / self.physics_get_mass();
-        self.accumulate_acceleration(mod_force * inv)
+        self.queue_velocity_change(mod_force * inv)
     }
 
-    /// Reject a bad contribution without losing valid forces from this tick.
+    /// Queue a change in world units per second, after accounting for mass.
+    /// Reject a bad contribution without losing valid impulses from this tick.
     /// Even finite components can overflow the squared speeds used by contact.
-    pub(in crate::game_logic) fn accumulate_acceleration(&mut self, delta: glam::Vec3) -> bool {
-        let next = self.physics_accel + delta;
+    pub(in crate::game_logic) fn queue_velocity_change(&mut self, delta: glam::Vec3) -> bool {
+        let next = self.pending_velocity_change + delta;
         if !next.length_squared().is_finite() {
             return false;
         }
-        self.physics_accel = next;
+        self.pending_velocity_change = next;
         true
     }
 
@@ -907,7 +908,7 @@ impl Object {
     /// Dozer exempt only, 3×3 neighbor validity vote, `correction = (dx, dz) * mass / 5`,
     /// skip when already leaving (`dot > 0.25`), extra `sqrt(-dot) * mass` push when
     /// moving further into invalid terrain (`dot < 0`), and leave forces pending on
-    /// `physics_accel` via `apply_motive_force`.
+    /// `pending_velocity_change` via `apply_motive_force`.
     pub fn fix_invalid_position_with(
         &mut self,
         frame: u32,
@@ -999,8 +1000,8 @@ impl Object {
 
     /// C++ PhysicsBehavior::resetDynamicPhysics.
     pub fn reset_dynamic_physics(&mut self) {
-        self.physics_accel = glam::Vec3::ZERO;
-        self.physics_previous_accel = glam::Vec3::ZERO;
+        self.pending_velocity_change = glam::Vec3::ZERO;
+        self.last_velocity_change = glam::Vec3::ZERO;
         if let Some(body) = &mut self.loose {
             body.rest();
         }
@@ -1011,8 +1012,8 @@ impl Object {
 
     /// Last tick’s pending change in world velocity, before gravity and friction.
     #[must_use]
-    pub fn previous_acceleration(&self) -> glam::Vec3 {
-        self.physics_previous_accel
+    pub fn previous_velocity_change(&self) -> glam::Vec3 {
+        self.last_velocity_change
     }
 
     /// Apply pending impulses, gravity and friction once. Record the
@@ -1035,9 +1036,9 @@ impl Object {
     ) {
         // PhysicsUpdate.cpp622: previous acceleration excludes this phase's
         // gravity/friction. HELD still clears accumulated acceleration.
-        self.physics_previous_accel = self.physics_accel;
+        self.last_velocity_change = self.pending_velocity_change;
         if self.is_physics_held() {
-            self.physics_accel = glam::Vec3::ZERO;
+            self.pending_velocity_change = glam::Vec3::ZERO;
             return;
         }
         // A blast disables control, not gravity. The same acceleration
@@ -1047,7 +1048,7 @@ impl Object {
         } else {
             self.physics_gravity()
         };
-        self.physics_accel.y += gravity * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
+        self.pending_velocity_change.y += gravity * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
         self.apply_contact_friction(frame, grip, drag);
         self.integrate_physics_velocity();
     }
@@ -1198,12 +1199,14 @@ impl Object {
                     )))
     }
 
-    pub fn integrate_physics_accel(&mut self) {
+    /// Consume only the pending velocity change. Countermeasures do this
+    /// before starting their own flight without stepping gravity or friction.
+    pub fn apply_pending_velocity_change(&mut self) {
         self.integrate_physics_velocity();
-        self.physics_accel = glam::Vec3::ZERO;
+        self.pending_velocity_change = glam::Vec3::ZERO;
     }
     fn integrate_physics_velocity(&mut self) {
-        self.integrate_physics_delta_velocity(self.physics_accel, true);
+        self.integrate_physics_delta_velocity(self.pending_velocity_change, true);
     }
     fn integrate_physics_delta_velocity(&mut self, delta: glam::Vec3, vertical: bool) {
         self.add_velocity(delta);
@@ -1217,13 +1220,13 @@ impl Object {
     /// Existing native horizontal marching remains in its current phase.
     /// It must not consume an unrelated pending vertical/bounce force or age
     /// the Physics motive window before the actual Physics operation.
-    fn integrate_locomotor_horizontal_accel(&mut self) {
+    fn apply_horizontal_velocity_change(&mut self) {
         self.integrate_physics_delta_velocity(
-            glam::Vec3::new(self.physics_accel.x, 0., self.physics_accel.z),
+            glam::Vec3::new(self.pending_velocity_change.x, 0., self.pending_velocity_change.z),
             false,
         );
-        self.physics_accel.x = 0.;
-        self.physics_accel.z = 0.;
+        self.pending_velocity_change.x = 0.;
+        self.pending_velocity_change.z = 0.;
     }
 
     /// Invalidate cached velocity magnitude.
@@ -1336,7 +1339,7 @@ impl Object {
         } else {
             let aero = -self.get_aerodynamic_friction();
             let v = self.movement.velocity;
-            self.accumulate_acceleration(v * aero);
+            self.queue_velocity_change(v * aero);
             let d = 1.0 + aero;
             self.shock.apply_ypr_damping(d);
         }

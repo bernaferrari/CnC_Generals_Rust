@@ -252,11 +252,6 @@ impl Object {
         self.set_physical_velocity(velocity * generals_sim::time::LOGIC_FRAMES_PER_SECOND);
     }
 
-    /// Previous force phase's change in world velocity over one logic tick.
-    pub(crate) fn previous_velocity_change(&self) -> glam::Vec3 {
-        self.previous_acceleration()
-    }
-
     /// The complete physical description of this body right now.
     pub(crate) fn physical_profile(
         &self,

@@ -55,7 +55,7 @@ fn thrust_cpp_force_only_leaves_velocity_and_translation_until_physics() {
     );
     // Source: speed1/frame, accel1/frame², zero velocity => force/mass1.
     // Host accumulator delta-v converts1/frame to30/second exactly once.
-    assert!((object.physics_accel - glam::Vec3::X * 30.0).length() < 0.0001);
+    assert!((object.pending_velocity_change - glam::Vec3::X * 30.0).length() < 0.0001);
     world.objects.insert(id, object);
     let _ = world.integrate_owned_physics_motion_with_effects(&mut Default::default());
     let actual = world.objects.get(&id).unwrap();
@@ -64,7 +64,7 @@ fn thrust_cpp_force_only_leaves_velocity_and_translation_until_physics() {
         (actual.get_position() - (start + glam::Vec3::X)).length() < 0.0001,
         "one source-frame Physics Euler despite persistent move goal"
     );
-    assert_eq!(actual.physics_accel, glam::Vec3::ZERO);
+    assert_eq!(actual.pending_velocity_change, glam::Vec3::ZERO);
 }
 #[test]
 fn thrust_cpp_orients_in_3d_without_pivot_translation() {
@@ -93,7 +93,7 @@ fn sideways_velocity_does_not_count_as_forward_speed_for_thrust() {
     let goal = object.get_position() + glam::Vec3::X * 1000.0;
     object.move_towards_thrust(goal, 99999.0, 30.0, 1.0 / 30.0, 0);
     // The motor must cancel the slide and supply the requested forward speed.
-    assert!((object.physics_accel - glam::Vec3::new(30.0, 0.0, -30.0)).length() < 0.0001);
+    assert!((object.pending_velocity_change - glam::Vec3::new(30.0, 0.0, -30.0)).length() < 0.0001);
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn diagonal_thrust_accelerates_despite_crosswind() {
     object.braking = 900.;
     let goal = object.get_position() + forward * 1000.;
     object.move_towards_thrust(goal, 1000., 10., 1. / 30., 0);
-    assert!(object.physics_accel.dot(forward) > 0.);
+    assert!(object.pending_velocity_change.dot(forward) > 0.);
 }
 
 #[cfg(feature = "game_client")]
@@ -235,7 +235,7 @@ fn source_thrust_continuation_rereads_current_physics_velocity_after_orientation
     let damping = (acceleration / max_speed).clamp(0., 1.);
     let expected = (direction * acceleration - actor.movement.velocity / 30. * damping) * 30.;
     actor.finish_owned_thrust_step(step, 0);
-    assert!((actor.physics_accel - expected).length() < 0.0001);
+    assert!((actor.pending_velocity_change - expected).length() < 0.0001);
 }
 #[test]
 fn actual_owned_thrust_orientation_and_force_ignore_same_id_peer_lifecycle() {
@@ -272,8 +272,8 @@ fn actual_owned_thrust_orientation_and_force_ignore_same_id_peer_lifecycle() {
         alone.objects[&id].get_transform_matrix()
     );
     assert_eq!(
-        world.objects[&id].physics_accel,
-        alone.objects[&id].physics_accel
+        world.objects[&id].pending_velocity_change,
+        alone.objects[&id].pending_velocity_change
     );
-    assert_ne!(world.objects[&id].physics_accel, glam::Vec3::ZERO);
+    assert_ne!(world.objects[&id].pending_velocity_change, glam::Vec3::ZERO);
 }

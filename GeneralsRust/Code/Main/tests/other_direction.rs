@@ -103,8 +103,8 @@ fn active_guards(object: &Object, ultra: bool) {
         object.effective_acceleration(),
         object.movement.acceleration
     );
-    assert_eq!(object.physics_accel.x, 0.0);
-    assert_eq!(object.physics_accel.z, 0.0);
+    assert_eq!(object.pending_velocity_change.x, 0.0);
+    assert_eq!(object.pending_velocity_change.z, 0.0);
     assert_eq!(object.ground_height, 0.0);
     assert!(!object.height_treats_as_airborne(object.get_position().y));
     assert!(object.collision_interaction.current_overlap.is_none() && object.collision_interaction.previous_overlap.is_none());
@@ -188,8 +188,8 @@ fn run_case(name: &str, assert_original_force: bool) {
     {
         let object = game.host_object_mut(id).unwrap();
         assert_eq!(object.movement.velocity, Vec3::ZERO);
-        assert_eq!(object.physics_accel, Vec3::ZERO);
-        assert_eq!(object.previous_acceleration(), Vec3::ZERO);
+        assert_eq!(object.pending_velocity_change, Vec3::ZERO);
+        assert_eq!(object.previous_velocity_change(), Vec3::ZERO);
         assert_eq!(object.movement.max_speed, binding.movement.max_speed);
         assert_eq!(object.movement.acceleration, binding.movement.acceleration);
         assert_eq!(object.braking, binding.braking);

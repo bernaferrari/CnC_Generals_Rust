@@ -236,7 +236,7 @@ fn walk_unit_via_open_contain_exit_airborne_falls_without_invented_hull_kick() {
     let u = logic.host_object(rider).unwrap();
     assert!(u.physics_motion.allow_to_fall);
     assert_eq!(u.motive_force_expires, 0);
-    assert_eq!(u.physics_accel, Vec3::ZERO);
+    assert_eq!(u.pending_velocity_change, Vec3::ZERO);
 }
 
 #[test]
@@ -275,7 +275,7 @@ fn walk_unit_via_open_contain_exit_keep_velocity_applies_authored_kick() {
         u.motive_force_expires,
         crate::game_logic::MOTIVE_FRAMES_RESIDUAL
     );
-    assert!((u.physics_accel.x - 9.0).abs() < 1e-4);
+    assert!((u.pending_velocity_change.x - 9.0).abs() < 1e-4);
     assert!(!u.physics_motion.allow_to_fall);
 }
 

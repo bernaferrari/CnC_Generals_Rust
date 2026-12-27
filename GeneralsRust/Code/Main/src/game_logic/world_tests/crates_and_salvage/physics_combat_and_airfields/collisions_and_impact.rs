@@ -18,7 +18,7 @@ fn friction_slows_lateral_velocity() {
     o.forward_friction = 0.15;
     o.status.airborne_target = false;
     o.apply_frictional_forces(0);
-    o.integrate_physics_accel();
+    o.apply_pending_velocity_change();
     // Lateral friction force = -mass*lat_fric*lat_vel → accel reduces z
     assert!(
         o.movement.velocity.z.abs() < 10.0,
@@ -73,13 +73,13 @@ fn apply_physics_force_motive_lateral_only() {
     // Forward force should be rejected when motive; lateral accepted.
     o.apply_physics_force(Vec3::new(10.0, 0.0, 0.0), 0); // along facing
     assert!(
-        o.physics_accel.length() < 1e-4,
+        o.pending_velocity_change.length() < 1e-4,
         "forward force stripped when motive"
     );
     o.apply_physics_force(Vec3::new(0.0, 0.0, 10.0), 0); // lateral +Z
     // accel = force/mass lateral
-    assert!(o.physics_accel.z.abs() > 0.1, "lateral force kept");
-    o.integrate_physics_accel();
+    assert!(o.pending_velocity_change.z.abs() > 0.1, "lateral force kept");
+    o.apply_pending_velocity_change();
     assert!(o.movement.velocity.z.abs() > 0.1);
 }
 
@@ -951,9 +951,9 @@ fn try_physics_collide_skips_container_contained() {
     assert!(logic.try_physics_collide(iid, cid, 8.0).unwrap());
     let occ = logic.objects.get(&iid).unwrap();
     assert!(
-        occ.physics_accel.length_squared() < 1e-8,
+        occ.pending_velocity_change.length_squared() < 1e-8,
         "occupant must not bounce off container; accel={:?}",
-        occ.physics_accel
+        occ.pending_velocity_change
     );
     assert!(
         (occ.movement.velocity.x - 4.0).abs() < 1e-4,
@@ -1126,12 +1126,12 @@ fn shock_wave_impulse_applies_on_splash_impact() {
     let s1 = logic
         .objects
         .get(&v1)
-        .map(|o| o.physics_accel.length())
+        .map(|o| o.pending_velocity_change.length())
         .unwrap_or(0.0);
     let s2 = logic
         .objects
         .get(&v2)
-        .map(|o| o.physics_accel.length())
+        .map(|o| o.pending_velocity_change.length())
         .unwrap_or(0.0);
     assert!(s1 > 0.0, "near shock acceleration {s1}");
     assert!(s2 < s1 * 0.1, "far much weaker {s2} near {s1}");

@@ -225,7 +225,7 @@ impl MissileBody for ObjectMissileBody<'_, '_, '_, '_, '_> {
     fn finish_movement(&mut self, position: Vec3, frame: u32) {
         self.actor
             .set_position_with_effects(position, frame, self.effects);
-        self.actor.physics_accel = Vec3::ZERO;
+        self.actor.pending_velocity_change = Vec3::ZERO;
     }
 }
 

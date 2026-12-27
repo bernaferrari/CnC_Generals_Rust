@@ -1521,8 +1521,8 @@ fn moving_area_shock_final_state() {
     // PhysicsBehavior::applyShock queues force when the projectile hits.
     // PhysicsUpdate consumes that acceleration on the next Object update.
     assert_eq!(victim.movement.velocity, Vec3::ZERO);
-    assert!(victim.physics_accel.x > 0.0);
-    assert!(victim.physics_accel.y > 0.0);
+    assert!(victim.pending_velocity_change.x > 0.0);
+    assert!(victim.pending_velocity_change.y > 0.0);
     assert!(victim.is_shock_stunned());
     f.expect_fx("Regular", Some(f.shooters[0]));
 
@@ -1530,5 +1530,5 @@ fn moving_area_shock_final_state() {
     let victim = f.world.host_object(f.victim).unwrap();
     assert!(victim.movement.velocity.x > 0.0);
     assert!(victim.movement.velocity.y > 0.0);
-    assert_eq!(victim.physics_accel, Vec3::ZERO);
+    assert_eq!(victim.pending_velocity_change, Vec3::ZERO);
 }

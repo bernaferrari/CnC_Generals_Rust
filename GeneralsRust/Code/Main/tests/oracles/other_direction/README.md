@@ -20,7 +20,7 @@ The slide cases author 1000 milliseconds, check the admitted approximately 30-fr
 
 Independent yaw/direction comparisons precede the force assertion. Exact baseline entry/request and final heading observations are frozen before changing production, then compared exactly with the candidate. Their fixed 2e-6 tolerance against supplied original headings accommodates existing matrix/trigonometric representation. Expected forces always come from the pre-existing original fixture, never candidate motion.
 
-The later physics stage records friction in `previous_acceleration`; under the asserted admission and no-other-writer guards, final planar velocity minus that snapshot reconstructs marched XZ velocity. The test checks the separate lateral-friction decomposition and actual planar displacement equals marched velocity times dt. The force tolerance is 3e-5 host speed units and position tolerance is 2e-5. Y is not reconstructed. This is original-backed force-stage evidence through the actual host scheduler, not full original frame-phase, nonzero-speed, save/load or trajectory parity.
+`previous_velocity_change()` captures the pending change before gravity and friction. The shared `physics_friction::marched_velocity` helper reverses lateral or aerodynamic drag to recover the velocity used for marching. Subtracting entry velocity gives the impulse. The test checks the separate lateral-friction decomposition and actual planar displacement equals marched velocity times dt. The force tolerance is 3e-5 host speed units and position tolerance is 2e-5. Y is not reconstructed. This is original-backed force-stage evidence through the actual host scheduler, not full original frame-phase, nonzero-speed, save/load or trajectory parity.
 
 ## Executed boundary
 

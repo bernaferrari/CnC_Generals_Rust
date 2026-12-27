@@ -572,7 +572,7 @@ impl Object {
                 // PhysicsUpdate.cpp804: reset AFTER setTransform callbacks,
                 // before bounce admission. Callback-added force is cleared at
                 // this original boundary; bounce accumulates for next frame.
-                self.physics_accel = glam::Vec3::ZERO;
+                self.pending_velocity_change = glam::Vec3::ZERO;
                 self.sync_shock_up_from_transform();
                 let tail = LandingTail {
                     airborne: new_pos.y > ground_y + 0.05,
@@ -668,7 +668,7 @@ impl Object {
         let airborne = self.get_position().y > self.ground_height + 0.05;
         self.shock.was_airborne = airborne;
         self.set_status_disabled_freefall(airborne);
-        if !airborne && !was_airborne && self.physics_accel.y <= 0.0 {
+        if !airborne && !was_airborne && self.pending_velocity_change.y <= 0.0 {
             self.maybe_clear_shock_stun_relief(self.shock.grounded_once, false);
         }
         self.refresh_model_condition_bits();

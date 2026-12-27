@@ -186,7 +186,7 @@ fn authored_random_force_embers_launch_with_authored_physics() {
     );
     // Convert the pending or integrated launch speed to the authored
     // distance per frame, including at most one tick of gravity.
-    let launch = (ember.physics_accel.y + ember.movement.velocity.y) * LOGIC_FRAME_TIMESTEP;
+    let launch = (ember.pending_velocity_change.y + ember.movement.velocity.y) * LOGIC_FRAME_TIMESTEP;
     let min_launch = 2.0 * 60.0f32.to_radians().sin() / 2.0;
     let max_launch = 4.0 * 70.0f32.to_radians().sin() / 2.0;
     assert!(

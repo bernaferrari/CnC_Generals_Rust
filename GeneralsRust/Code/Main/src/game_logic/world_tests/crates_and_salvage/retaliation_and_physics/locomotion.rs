@@ -251,9 +251,9 @@ fn thrust_moves_toward_goal() {
     // C++ Locomotor::moveTowardsPosition (Thrust) only applyForce()s; the
     // PhysicsUpdate of the next frame integrates it into velocity/position.
     assert!(
-        o.physics_accel.length() > 1e-3,
+        o.pending_velocity_change.length() > 1e-3,
         "thrust must apply a motive force toward the goal, accel={:?}",
-        o.physics_accel
+        o.pending_velocity_change
     );
 }
 

@@ -243,8 +243,8 @@ fn assert_missile_object_state_eq(a: &crate::game_logic::object::Object, b: &cra
     assert_eq!(a.is_braking, b.is_braking);
     assert_eq!(a.braking_factor, b.braking_factor);
     assert_eq!(a.physics_mass, b.physics_mass);
-    assert_eq!(a.physics_accel, b.physics_accel);
-    assert_eq!(a.physics_previous_accel, b.physics_previous_accel);
+    assert_eq!(a.pending_velocity_change, b.pending_velocity_change);
+    assert_eq!(a.last_velocity_change, b.last_velocity_change);
     assert_eq!(a.motive_force_expires, b.motive_force_expires);
     assert_eq!(a.physics_turning, b.physics_turning);
     assert_eq!(a.physics_motion.is_in_freefall, b.physics_motion.is_in_freefall);

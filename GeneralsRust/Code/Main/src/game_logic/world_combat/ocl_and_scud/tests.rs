@@ -122,7 +122,7 @@ End"
         }
         let (force, _) = nugget.draw_flight(|min, max| random.next_real(min, max));
         let object = &owner.objects[id];
-        let actual = object.physics_accel * object.physics_get_mass()
+        let actual = object.pending_velocity_change * object.physics_get_mass()
             / generals_sim::time::LOGIC_FRAMES_PER_SECOND;
         assert!(actual.abs_diff_eq(Vec3::new(force.x, force.z, force.y), 1.0e-5));
     }
@@ -1168,13 +1168,13 @@ Object InheritingChild\n KindOf = PROJECTILE\n Body = ActiveBody Body\n  MaxHeal
         let obj = world.objects.get_mut(&child).unwrap();
         assert_eq!(obj.physics_get_mass(), mass);
         assert_eq!(obj.movement.velocity, Vec3::ZERO);
-        assert_eq!(obj.physics_accel, vel);
+        assert_eq!(obj.pending_velocity_change, vel);
         // Both children inherit the same speed, but the lighter one gets
         // a larger boost from the same separately authored impulse.
         obj.apply_physics_force(Vec3::Y * 20., 0);
-        obj.integrate_physics_accel();
+        obj.apply_pending_velocity_change();
         assert_eq!(obj.movement.velocity, vel + Vec3::Y * (20. / mass));
-        assert_eq!(obj.physics_accel, Vec3::ZERO);
+        assert_eq!(obj.pending_velocity_change, Vec3::ZERO);
     }
 }
 
@@ -1273,8 +1273,8 @@ Object FloatPhysChild\n KindOf = VEHICLE\n Body = ActiveBody Body\n  MaxHealth =
         panic!("expected one spawned child");
     };
     let obj = &world.objects[child];
-    assert_eq!(obj.physics_accel.y, 0.0);
-    assert!(obj.physics_accel.x != 0.0 || obj.physics_accel.z != 0.0);
+    assert_eq!(obj.pending_velocity_change.y, 0.0);
+    assert!(obj.pending_velocity_change.x != 0.0 || obj.pending_velocity_change.z != 0.0);
     assert!(obj.shock.yaw_rate.abs() <= 2.0 && obj.shock.yaw_rate != 0.0);
     assert!(obj.float_update.as_ref().is_some_and(|f| f.enabled));
 
@@ -1355,7 +1355,7 @@ Object GenericDebris\n KindOf = PROJECTILE\n Body = ActiveBody Body\n  MaxHealth
     };
     let obj = &world.objects[whirl_debris];
     assert_eq!(obj.physics_mass, 3.0);
-    assert!(obj.physics_accel.x != 0.0 || obj.physics_accel.z != 0.0);
+    assert!(obj.pending_velocity_change.x != 0.0 || obj.pending_velocity_change.z != 0.0);
     assert!(obj.shock.yaw_rate != 0.0);
 }
 

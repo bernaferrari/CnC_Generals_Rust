@@ -40,15 +40,15 @@ impl Object {
     /// push an object can also wake a wreck.
     fn absorb_forces(&mut self) -> bool {
         let Some(loose) = self.loose.as_mut() else { return false };
-        let push = self.physics_accel;
+        let push = self.pending_velocity_change;
         let rates = Vec3::new(self.shock.roll_rate, self.shock.yaw_rate, self.shock.pitch_rate) * HZ;
-        self.physics_accel = Vec3::ZERO;
+        self.pending_velocity_change = Vec3::ZERO;
         self.shock.clear_rotation_rates();
         // Torque alone can wake a wreck. An invalid channel must never
         // corrupt a valid impulse on the other channel.
         let finite = |v: Vec3| if v.length_squared().is_finite() { v } else { Vec3::ZERO };
         let (push, rates) = (finite(push), finite(rates));
-        self.physics_previous_accel = push;
+        self.last_velocity_change = push;
         if push == Vec3::ZERO && rates == Vec3::ZERO {
             return !loose.asleep();
         }
@@ -60,12 +60,12 @@ impl Object {
 
     pub(super) fn uses_loose_motion(&self) -> bool {
         self.loose.is_some()
-            || (self.debris_draw.is_some() && self.physics_accel.length_squared() >= 1e-6 * HZ * HZ)
+            || (self.debris_draw.is_some() && self.pending_velocity_change.length_squared() >= 1e-6 * HZ * HZ)
     }
 
     pub(super) fn needs_loose_step(&self) -> bool {
         self.loose.as_ref().is_none_or(|body| !body.asleep())
-            || self.physics_accel != Vec3::ZERO
+            || self.pending_velocity_change != Vec3::ZERO
             || self.shock.roll_rate != 0.
             || self.shock.yaw_rate != 0.
             || self.shock.pitch_rate != 0.
@@ -78,8 +78,8 @@ impl Object {
             // OCL launch forces are authored per tick. Preserve their direction,
             // but keep a torn-off panel low and a heavy part near its source.
             let limit = 48. / size.max(0.8);
-            self.physics_accel = self.physics_accel.clamp_length_max(limit);
-            self.physics_accel.y = self.physics_accel.y.min(0.55 * limit);
+            self.pending_velocity_change = self.pending_velocity_change.clamp_length_max(limit);
+            self.pending_velocity_change.y = self.pending_velocity_change.y.min(0.55 * limit);
             self.set_loose(Vec3::new(2.3, 0.7, 1.5) * size);
         }
         self.absorb_forces()
@@ -387,13 +387,13 @@ mod tests {
         assert_eq!(o.loose.as_ref().unwrap().spin, Vec3::Y * 3.);
         assert_eq!(o.shock.yaw_rate, 0.);
         o.loose.as_mut().unwrap().rest();
-        o.physics_accel = Vec3::X * 0.5;
+        o.pending_velocity_change = Vec3::X * 0.5;
         o.shock.pitch_rate = f32::INFINITY;
         assert!(o.admit_loose_body());
         assert!(o.admit_loose_body());
         assert_eq!(o.physical_velocity(), Vec3::X * 0.5);
         assert!(o.loose.as_ref().unwrap().valid());
-        assert_eq!(o.physics_accel, Vec3::ZERO);
+        assert_eq!(o.pending_velocity_change, Vec3::ZERO);
     }
 
     #[test]
@@ -447,7 +447,7 @@ mod tests {
         w.objects.get_mut(&WRECK).unwrap().set_position(Vec3::new(101.75, 4., 100.));
         assert!(w.apply_immobile_collide_bounce(WRECK, ObjectId(82), 1.).unwrap());
         let o = &w.objects[&WRECK];
-        assert_eq!(o.physics_accel, Vec3::ZERO);
+        assert_eq!(o.pending_velocity_change, Vec3::ZERO);
         assert_eq!(o.movement.velocity, v);
         assert_eq!(o.physical_velocity(), v);
     }

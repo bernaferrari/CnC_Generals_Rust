@@ -926,7 +926,7 @@ fn execute_exit_airborne_allows_fall_without_hull_velocity_kick() {
         "hq-qhzox: default KeepContainerVelocityOnExit is false; airborne must not invent a hull kick"
     );
     assert_eq!(
-        rider.physics_accel,
+        rider.pending_velocity_change,
         Vec3::ZERO,
         "hq-qhzox: rider must not inherit Chinook/Helix cruise velocity"
     );

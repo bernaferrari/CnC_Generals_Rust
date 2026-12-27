@@ -735,7 +735,7 @@ fn publication_preserves_motive_force_and_collision_state() {
         let o = logic.host_object_mut(oid).expect("o");
         o.motive_force_expires = 12;
         o.physics_mass = 2.5;
-        o.physics_accel = glam::Vec3::new(1.0, 0.0, 0.5);
+        o.pending_velocity_change = glam::Vec3::new(1.0, 0.0, 0.5);
         o.forward_friction = 0.15;
         o.lateral_friction = 0.2;
         o.z_friction = 0.1;
@@ -757,7 +757,7 @@ fn publication_preserves_motive_force_and_collision_state() {
     assert!(o.is_motive(11));
     assert!(!o.is_motive(12));
     assert_eq!(o.physics_mass, 2.5);
-    assert_eq!(o.physics_accel, Vec3::new(1.0, 0.0, 0.5));
+    assert_eq!(o.pending_velocity_change, Vec3::new(1.0, 0.0, 0.5));
     assert!(o.can_path_through_units && o.is_panicking);
     assert_eq!(o.ignore_collisions_until_frame, 40);
     assert_eq!(o.aerodynamic_friction, 0.05);

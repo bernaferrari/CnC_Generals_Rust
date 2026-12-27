@@ -39,7 +39,7 @@ fn chunk_rebound(rules: MotionRules, material: Material, model: Option<&str>) ->
     let body = &world.objects[&BODY];
     assert_eq!(body.ground_rebound_bias, 0., "no stamped response outlives its contact");
     assert_eq!(body.movement.velocity.y, 0., "the floor absorbs the incoming speed");
-    body.physics_accel.y
+    body.pending_velocity_change.y
 }
 
 #[test]

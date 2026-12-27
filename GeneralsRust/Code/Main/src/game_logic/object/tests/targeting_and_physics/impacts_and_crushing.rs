@@ -10,7 +10,7 @@ fn shock_wave_impulse_knocks_ground_units() {
     let mut o = Object::new(tmpl, ObjectId(1), Team::USA);
     o.movement.velocity = glam::Vec3::ZERO;
     assert!(o.apply_shock_wave_impulse(glam::Vec3::new(20.0, 10.0, 0.0)));
-    assert!(o.physics_accel.length() > 0.0);
+    assert!(o.pending_velocity_change.length() > 0.0);
     assert_eq!(o.movement.velocity, glam::Vec3::ZERO);
     assert!(o.is_shock_stunned());
     assert!(host_model_condition_has(
@@ -53,7 +53,7 @@ fn shock_force_mass_resistance_and_euler_witness() {
     // PhysicsUpdate.cpp:344-348 resistance first, then 304-319 F/m into
     // pending acceleration. Velocity is not replaced or mutated at admission.
     let expected_accel = Vec3::new(75.0, 37.5, 0.0) * (30.0 / 5.0);
-    assert!(o.physics_accel.abs_diff_eq(expected_accel, 1.0e-5));
+    assert!(o.pending_velocity_change.abs_diff_eq(expected_accel, 1.0e-5));
     assert_eq!(o.movement.velocity, Vec3::new(30.0, 0.0, 0.0));
 
     o.integrate_physics_force_phase(0);
@@ -77,7 +77,7 @@ fn shock_force_motive_lateral_filter_witness() {
     // At orientation zero the host facing is +X. PhysicsUpdate.cpp:307-314
     // keeps only the lateral XZ component while motive; vertical force is unchanged.
     assert!(o
-        .physics_accel
+        .pending_velocity_change
         .abs_diff_eq(Vec3::new(0.0, 300.0, 450.0), 1.0e-5));
 }
 
@@ -115,7 +115,7 @@ fn physics_force_euler_trajectory_matches_retail_witness() {
             "frame {frame}: position {} != {position}",
             o.get_position()
         );
-        assert_eq!(o.physics_accel, Vec3::ZERO);
+        assert_eq!(o.pending_velocity_change, Vec3::ZERO);
     }
 }
 

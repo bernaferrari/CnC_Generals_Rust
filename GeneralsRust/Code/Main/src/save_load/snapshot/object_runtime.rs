@@ -650,8 +650,8 @@ fn upgrade_legacy_motion(object: &mut Object, entry: &ObjectRuntimeSnapshot) {
     // Rigid momentum was always in world units, even when its mirror was stale.
     object.movement.velocity = object.loose.as_ref()
         .map_or(object.movement.velocity * scale, |rigid| rigid.velocity);
-    object.physics_accel *= scale;
-    object.physics_previous_accel *= scale;
+    object.pending_velocity_change *= scale;
+    object.last_velocity_change *= scale;
     object.invalidate_velocity_magnitude();
 }
 

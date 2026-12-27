@@ -448,7 +448,7 @@ impl GameLogic {
                     && source_has_physics
                     && object.authors_behavior_module("PhysicsBehavior")
                 {
-                    object.accumulate_acceleration(source_velocity);
+                    object.queue_velocity_change(source_velocity);
                 }
             } else {
                 continue;

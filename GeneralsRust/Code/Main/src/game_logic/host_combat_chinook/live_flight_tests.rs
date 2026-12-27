@@ -405,7 +405,7 @@ fn authored_explicit_vertical_goal_does_not_add_maintain_height_force() {
             object.set_position_with_partition_owner(start, 0, &mut Default::default(), partition);
             object.set_precise_z_and_ultra_accurate(true);
             object.set_locomotor_goal_position_explicit(start + Vec3::Y * 100.0);
-            assert_eq!(object.physics_accel.y, 0.0);
+            assert_eq!(object.pending_velocity_change.y, 0.0);
             // Exercise the real owned movement phase without a Chinook
             // callback. It already consumes lift/gravity in its height Euler
             // step, so a later maintain-position call must not add another
@@ -420,9 +420,9 @@ fn authored_explicit_vertical_goal_does_not_add_maintain_height_force() {
             assert!(object.get_position().y > start.y);
             assert!(object.movement.velocity.y > 0.0);
             assert!(
-                object.physics_accel.y.abs() < 0.00001,
+                object.pending_velocity_change.y.abs() < 0.00001,
                 "one explicit-goal height update must consume its force, without a second maintain-height force: {}",
-                object.physics_accel.y
+                object.pending_velocity_change.y
             );
         },
     );

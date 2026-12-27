@@ -498,7 +498,7 @@ impl GameLogic {
             && (o.is_kind_of(KindOf::Immobile) || o.is_kind_of(KindOf::Hulk))
             && o.movement.velocity.y.abs() < 0.001
             && o.movement.velocity.with_y(0.).length_squared() > 1e-6
-            && o.physics_accel.length_squared() <= 1e-6
+            && o.pending_velocity_change.length_squared() <= 1e-6
             && !o.physics_motion.allow_to_fall && !o.physics_motion.pending_ground_collide
             && matches!(Body::of(o, frame, None), Some(Body::Loose(_)))
     }
@@ -1137,12 +1137,12 @@ mod tests {
             assert!(world.apply_immobile_collide_bounce(ObjectId(2), ObjectId(1), 5.).unwrap());
             let body = &world.objects[&ObjectId(2)];
             assert_eq!(body.movement.velocity, Vec3::new(0., -60., 15.));
-            assert_eq!(body.physics_accel.y, 0.);
+            assert_eq!(body.pending_velocity_change.y, 0.);
         }
-        let rebound = world.objects[&ObjectId(2)].physics_accel;
+        let rebound = world.objects[&ObjectId(2)].pending_velocity_change;
         assert!(rebound.x > 0.);
         let body = world.objects.get_mut(&ObjectId(2)).unwrap();
-        body.physics_accel = Vec3::ZERO;
+        body.pending_velocity_change = Vec3::ZERO;
         // The movement mirror is still tangent, but a fresh blast has
         // pushed the rigid hull back into the obstacle.
         body.set_loose(Vec3::ONE).velocity = Vec3::new(-30., -60., 15.);
@@ -1151,7 +1151,7 @@ mod tests {
             let body = &world.objects[&ObjectId(2)];
             assert_eq!(body.physical_velocity(), Vec3::new(0., -60., 15.));
             assert_eq!(body.movement.velocity, Vec3::new(0., -60., 15.));
-            assert_eq!(body.physics_accel, rebound);
+            assert_eq!(body.pending_velocity_change, rebound);
         }
     }
 

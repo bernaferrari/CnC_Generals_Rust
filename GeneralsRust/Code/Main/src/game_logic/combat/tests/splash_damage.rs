@@ -128,9 +128,10 @@ fn projectile_with_only_secondary_radius_hits_outer_ring() {
     );
     assert_eq!(objects[&target].health.current, 175.0);
     assert_eq!(objects[&outer].health.current, 195.0);
-    assert!((objects[&outer].physics_accel - Vec3::new(40.0, 40.0, 0.0)).length() < 0.001);
+    let impulse = Vec3::new(40., 40., 0.) * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
+    assert!((objects[&outer].pending_velocity_change - impulse).length() < 0.001);
     assert_eq!(objects[&outside].health.current, 200.0);
-    assert_eq!(objects[&outside].physics_accel, Vec3::ZERO);
+    assert_eq!(objects[&outside].pending_velocity_change, Vec3::ZERO);
 }
 
 #[test]
@@ -188,7 +189,7 @@ fn shock_wave_pushes_mobile_units_outward() {
             "C++ attemptDamage must stun / STUNNED_FLAILING"
     );
     assert!(
-        victim.physics_accel.length() > 0.0,
+        victim.pending_velocity_change.length() > 0.0,
             "shockwave must enter applyForce's acceleration accumulator"
     );
     assert_eq!(

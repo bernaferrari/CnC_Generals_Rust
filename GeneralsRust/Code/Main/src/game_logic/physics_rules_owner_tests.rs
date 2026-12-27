@@ -133,7 +133,7 @@ fn receiving_rules_preserve_bounce_and_normal_saved_continuation() {
     source.tick_shock_stun_all();
     peer.tick_shock_stun_all();
     assert_ne!(
-        source.objects[&id].physics_accel.y, peer.objects[&id].physics_accel.y,
+        source.objects[&id].pending_velocity_change.y, peer.objects[&id].pending_velocity_change.y,
         "the impulse for the next step consumes the receiving authored stiffness"
     );
     let builder = crate::save_load::SnapshotBuilder::new();

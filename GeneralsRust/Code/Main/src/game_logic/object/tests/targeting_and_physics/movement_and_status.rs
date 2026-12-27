@@ -31,25 +31,25 @@ fn extra_friction_overlap_force_and_rest_kill() {
     let mut inf = Object::new(tm, ObjectId(7002), Team::USA);
     inf.set_position(Vec3::new(0.0, 0.0, 0.0));
     inf.physics_mass = 1.0;
-    inf.physics_accel = Vec3::ZERO;
+    inf.pending_velocity_change = Vec3::ZERO;
     inf.apply_overlap_collide_force(Vec3::new(2.0, 0.0, 0.0), 4.0, 0);
     // force = -4 * (2,0,0)/2 = (-4, 0, 0); accel = force/mass.
-    assert!((inf.physics_accel.x + 4.0).abs() < 1e-4);
-    assert!(inf.physics_accel.z.abs() < 1e-5);
+    assert!((inf.pending_velocity_change.x + 4.0).abs() < 1e-4);
+    assert!(inf.pending_velocity_change.z.abs() < 1e-5);
 
     // Overlap cap 5.
-    inf.physics_accel = Vec3::ZERO;
+    inf.pending_velocity_change = Vec3::ZERO;
     inf.apply_overlap_collide_force(Vec3::new(1.0, 0.0, 0.0), 9.0, 0);
-    assert!((inf.physics_accel.x + 5.0).abs() < 1e-4);
+    assert!((inf.pending_velocity_change.x + 5.0).abs() < 1e-4);
 
     // Airborne: 3D delta includes host Y.
     inf.set_position(Vec3::new(0.0, 10.0, 0.0));
     inf.ground_height = 0.0;
-    inf.physics_accel = Vec3::ZERO;
+    inf.pending_velocity_change = Vec3::ZERO;
     inf.apply_overlap_collide_force(Vec3::new(0.0, 2.0, 0.0), 4.0, 0);
     // force = -4 * (0,-8,0)/8 = (0, 4, 0); accel = force/mass (mass 1).
-    assert!((inf.physics_accel.y - 4.0).abs() < 1e-4);
-    assert!(inf.physics_accel.z.abs() < 1e-5);
+    assert!((inf.pending_velocity_change.y - 4.0).abs() < 1e-4);
+    assert!(inf.pending_velocity_change.z.abs() < 1e-5);
 
     // KillWhenResting uses Object::kill (UNRESISTABLE), not stun-destroy only.
     let mut tr = ThingTemplate::new("RestProp");

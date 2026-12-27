@@ -265,11 +265,11 @@ pub struct Object {
     #[serde(default)]
     pub contained_items_mass: f32,
     /// Pending change in world velocity (units/second) for this logic tick.
-    #[serde(default)]
-    pub physics_accel: glam::Vec3,
+    #[serde(default, rename = "physics_accel")]
+    pub pending_velocity_change: glam::Vec3,
     /// Previous tick’s change in world velocity, retained for locomotor visuals.
-    #[serde(default)]
-    pub(crate) physics_previous_accel: glam::Vec3,
+    #[serde(default, rename = "physics_previous_accel")]
+    pub(crate) last_velocity_change: glam::Vec3,
     /// C++ PhysicsBehavior::m_motiveForceExpires, an absolute logic frame.
     #[serde(default)]
     pub motive_force_expires: u32,

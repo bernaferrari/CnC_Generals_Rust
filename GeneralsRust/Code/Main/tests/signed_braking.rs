@@ -60,8 +60,8 @@ fn assert_isolated(object: &Object) {
     assert!(object.dozer_tasks.requests[1].target.is_none());
     assert!(object.preferred_dock_id.is_none());
     assert_eq!(object.physics_get_mass(), 1.0);
-    assert_eq!(object.physics_accel.x, 0.0);
-    assert_eq!(object.physics_accel.z, 0.0);
+    assert_eq!(object.pending_velocity_change.x, 0.0);
+    assert_eq!(object.pending_velocity_change.z, 0.0);
     assert_eq!(object.movement.velocity.z, 0.0);
     assert_eq!(object.ground_height, 0.0);
     assert!(!object.height_treats_as_airborne(object.get_position().y));
@@ -131,7 +131,7 @@ fn run_case(name: &str) {
         assert!(object.is_mobile());
         assert!(object.can_move());
         assert_eq!(object.movement.velocity, Vec3::ZERO);
-        assert_eq!(object.physics_accel, Vec3::ZERO);
+        assert_eq!(object.pending_velocity_change, Vec3::ZERO);
         object.add_velocity(Vec3::new(scalar(row[3]), 0.0, 0.0));
     }
     assert!(game.move_object_to(id, TARGET));

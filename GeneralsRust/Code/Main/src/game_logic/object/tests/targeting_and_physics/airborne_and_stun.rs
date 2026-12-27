@@ -38,9 +38,9 @@ fn scrub_velocity_and_structure_stiffness_bounce() {
     assert!(f.x < 0.0, "push back -X force={f:?}");
     assert_eq!(o.movement.velocity, glam::Vec3::ZERO);
     assert!(
-        o.physics_accel.abs_diff_eq(f / o.physics_get_mass(), 1e-4),
+        o.pending_velocity_change.abs_diff_eq(f / o.physics_get_mass(), 1e-4),
         "pending accel={:?} force={f:?} mass={}",
-        o.physics_accel,
+        o.pending_velocity_change,
         o.physics_get_mass()
     );
     assert!((clamp_structure_stiffness(0.5) - 0.5).abs() < 1e-6);
@@ -234,7 +234,7 @@ fn physics_held_wreck_friction_stun_shock() {
     hop.physics_mass = 1.0;
     hop.lateral_friction = 0.15;
     hop.apply_frictional_forces(0);
-    hop.integrate_physics_accel();
+    hop.apply_pending_velocity_change();
     assert!(
         hop.movement.velocity.z.abs() < 10.0,
         "5cm hop must scrub with ground friction, vz={}",

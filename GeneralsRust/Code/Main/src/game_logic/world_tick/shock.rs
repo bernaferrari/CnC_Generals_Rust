@@ -122,7 +122,7 @@ impl GameLogic {
                     && o.landing_bounce.audio_pending == 0
                     && !o.physics_motion.pending_ground_collide
                     && o.movement.velocity.length_squared() <= 1e-6
-                    && o.physics_accel.length_squared() <= 1e-6
+                    && o.pending_velocity_change.length_squared() <= 1e-6
                     && !o.is_physics_held()
                     && !o.is_motive(self.frame)
                 {
@@ -133,7 +133,7 @@ impl GameLogic {
                     || o.landing_bounce.audio_pending > 0
                     || o.physics_motion.pending_ground_collide
                     || o.movement.velocity.length_squared() > 1e-6
-                    || o.physics_accel.length_squared() > 1e-6
+                    || o.pending_velocity_change.length_squared() > 1e-6
                     || o.physics_motion.allow_to_fall
                     || o.is_physics_held()
                     || o.is_motive(self.frame)
@@ -209,7 +209,7 @@ impl GameLogic {
             }
             let kick = self.aircraft_air_acceleration(o, floor);
             if kick != glam::Vec3::ZERO && let Some(o) = self.objects.get_mut(&id) {
-                o.accumulate_acceleration(kick);
+                o.queue_velocity_change(kick);
             }
         }
         // The terrain reads above and this force pass visit the same receiving

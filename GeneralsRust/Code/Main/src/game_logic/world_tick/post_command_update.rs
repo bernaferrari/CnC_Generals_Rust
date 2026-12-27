@@ -289,7 +289,7 @@ impl GameLogic {
             }
             // A resting contact must have no residual impulse or landing.
             if o.movement.velocity.length_squared() > 1e-6
-                || o.physics_accel != glam::Vec3::ZERO
+                || o.pending_velocity_change != glam::Vec3::ZERO
                 || (o.get_position().y - o.ground_height).abs() > 0.01
                 || o.shock.stun_frames != 0
                 || o.landing_bounce.audio_pending != 0

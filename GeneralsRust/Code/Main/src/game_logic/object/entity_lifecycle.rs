@@ -264,8 +264,8 @@ impl PhysicsBehaviorResidual {
     pub(crate) fn from_object(object: &Object) -> Self {
         Self {
             owner: object.id,
-            accel: object.physics_accel,
-            previous_accel: object.physics_previous_accel,
+            accel: object.pending_velocity_change,
+            previous_accel: object.last_velocity_change,
             turning: object.physics_turning,
             mass: object.physics_mass,
             extra_bounciness: object.physics_motion.extra_bounciness,
@@ -286,8 +286,8 @@ impl PhysicsBehaviorResidual {
     }
 
     pub(crate) fn apply(self, object: &mut Object) {
-        object.physics_accel = self.accel;
-        object.physics_previous_accel = self.previous_accel;
+        object.pending_velocity_change = self.accel;
+        object.last_velocity_change = self.previous_accel;
         object.physics_turning = self.turning;
         object.physics_mass = self.mass;
         object.physics_motion.extra_bounciness = self.extra_bounciness;

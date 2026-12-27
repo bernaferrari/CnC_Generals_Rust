@@ -57,7 +57,7 @@ fn stunned_rebound_is_independent_of_where_the_tick_crosses_the_floor() {
         let body = &world.objects[&BODY];
         assert_eq!(body.get_position().y, 0.);
         assert_eq!(body.movement.velocity.y, 0.);
-        assert!((body.physics_accel.y - kick * generals_sim::time::LOGIC_FRAMES_PER_SECOND).abs() < 0.0001);
+        assert!((body.pending_velocity_change.y - kick * generals_sim::time::LOGIC_FRAMES_PER_SECOND).abs() < 0.0001);
         assert!(body.is_shock_stunned() && body.shock.grounded_once);
         assert_eq!(body.landing_bounce.events, 1);
         world.frame += 1;
@@ -106,7 +106,7 @@ fn stunned_body_lands_on_its_bridge_without_resampling_the_riverbed() {
     assert!(body.is_alive());
     assert_eq!(body.ground_height, 20.);
     assert_eq!(body.get_position().y, 20.);
-    assert!(body.physics_accel.y > 0.);
+    assert!(body.pending_velocity_change.y > 0.);
     assert!(!body.cell_is_cliff && !body.cell_is_underwater);
     assert!(!body.status.disabled_freefall && body.shock.grounded_once);
 }

@@ -101,7 +101,7 @@ fn hover_draw_uses_the_integrated_lift_and_horizontal_step() {
     helicopter.movement.velocity = Vec3::new(90.0, 30.0, 15.0);
     assert_eq!(helicopter.physical_velocity(), Vec3::new(90., 30., 15.));
     helicopter.movement.max_speed = 120.0;
-    helicopter.physics_previous_accel = Vec3::new(9.0, 3.0, 6.0);
+    helicopter.last_velocity_change = Vec3::new(9.0, 3.0, 6.0);
     let objects = registered_physics_objects([(helicopter.id, helicopter.clone())]);
     let mut body = body_for_object(&helicopter, objects.read(), 1, |_| None, |_| {
         ObjectVisualIni::default()
@@ -838,7 +838,7 @@ fn completed_inputs_are_inert_and_actual_admission_restore_reset_reject_stale_fr
     let matrix = input.world_matrix();
     let first = world.host_physics_visuals.loco_state(id);
     let _candidate = GameLogic::new();
-    world.host_object_mut(id).unwrap().physics_previous_accel = Vec3::splat(999.0);
+    world.host_object_mut(id).unwrap().last_velocity_change = Vec3::splat(999.0);
     world
         .host_physics_visuals
         .complete_input(&mut input, &frame, &mut Default::default());
