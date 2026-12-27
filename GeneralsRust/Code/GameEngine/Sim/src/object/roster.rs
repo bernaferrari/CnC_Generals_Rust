@@ -236,7 +236,22 @@ impl Activity {
     }
 }
 
-/// Stable per-match allocations with separate ID lookup and linked visitation.
+/// A match usually scans the same roster dozens of times between changes.
+/// Keep keys and slot indices contiguous so each pass reads just what it uses.
+#[derive(Debug)]
+struct RegistrationOrder {
+    ids: Vec<ObjectId>,
+    slots: Vec<usize>,
+}
+
+impl RegistrationOrder {
+    fn collect_from(rows: &BTreeMap<Reverse<u64>, (ObjectId, usize)>) -> Self {
+        let (ids, slots) = rows.values().copied().unzip();
+        Self { ids, slots }
+    }
+}
+
+/// Stable per-match allocations with separate ID lookup and ordered visitation.
 #[derive(Debug)]
 pub struct ObjectRoster<T> {
     // Dense slot storage so ordered scans (`registered`, `for_each_registered_mut`)
@@ -268,9 +283,9 @@ pub struct ObjectRoster<T> {
     laser_beams: FxHashMap<ObjectId, LaserBeamLifetime>,
     // Newest first, even when a casualty's slot or ID is reused. A wave
     // of births or deaths updates two logarithmic indexes without shifting
-    // the entire roster. Only slice consumers need the dense ID snapshot.
+    // the entire roster. The first scan rebuilds the dense traversal order.
     registrations: BTreeMap<Reverse<u64>, (ObjectId, usize)>,
-    registration_order: OnceLock<Vec<ObjectId>>,
+    registration_order: OnceLock<RegistrationOrder>,
     /// Reused across ordered mutable scans while list membership is stable.
     registration_positions: Option<FxHashMap<ObjectId, usize>>,
     // Test instrumentation for passes that must avoid mutable Object loans.
@@ -477,7 +492,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
     pub fn registered(
         &self,
     ) -> impl DoubleEndedIterator<Item = (&ObjectId, &T)> + ExactSizeIterator {
-        self.registrations.values().map(|&(_, slot)| {
+        self.scan_order().slots.iter().map(|&slot| {
             let Some((id, object)) = self.slots[slot].as_ref() else {
                 panic!("registered Object missing from lookup");
             };
@@ -493,7 +508,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
     pub fn registered_keys(
         &self,
     ) -> impl DoubleEndedIterator<Item = &ObjectId> + ExactSizeIterator {
-        self.registrations.values().map(|(id, _)| id)
+        self.ordered_ids().iter()
     }
 
     pub fn registered_len(&self) -> usize {
@@ -517,7 +532,8 @@ impl<T: RosterEntry> ObjectRoster<T> {
     pub fn for_each_registered_entry_mut(&mut self, mut visit: impl FnMut(ObjectId, &mut T)) {
         self.mark_objects_mutably_accessed();
         self.activity.touch_all();
-        for &(_, slot) in self.registrations.values() {
+        let order = self.registration_order.get_or_init(|| RegistrationOrder::collect_from(&self.registrations));
+        for &slot in &order.slots {
             let Some((id, object)) = self.slots[slot].as_mut() else {
                 panic!("registered Object exists");
             };
@@ -708,7 +724,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
     /// Unknown rows are always visited, including changes within this tick.
     pub fn candidates(&self, wanted: u64) -> impl Iterator<Item = (&ObjectId, &T)> {
-        self.registrations.values().filter_map(move |&(_, slot)| {
+        self.scan_order().slots.iter().filter_map(move |&slot| {
             if wanted != 0 && !self.activity.possible(slot, wanted) {
                 return None;
             }
@@ -725,9 +741,14 @@ impl<T: RosterEntry> ObjectRoster<T> {
         })
     }
 
+    #[inline]
+    fn scan_order(&self) -> &RegistrationOrder {
+        self.registration_order.get_or_init(|| RegistrationOrder::collect_from(&self.registrations))
+    }
+
     /// IDs in C++ `getFirstObject` / `getNextObject` order.
     pub fn ordered_ids(&self) -> &[ObjectId] {
-        self.registration_order.get_or_init(|| self.registered_keys().copied().collect())
+        &self.scan_order().ids
     }
 
     /// Internal storage operation; callers must validate the new lifetime first.
@@ -1010,8 +1031,12 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
     /// Visit live beams in original Object registration order.
     pub fn laser_beams(&self) -> impl Iterator<Item = (ObjectId, &T, LaserBeamLifetime)> + '_ {
-        let count = if self.laser_beams.is_empty() { 0 } else { self.registrations.len() };
-        self.registrations.values().take(count).filter_map(|&(_, slot)| {
+        let slots: &[usize] = if self.laser_beams.is_empty() {
+            &[]
+        } else {
+            &self.scan_order().slots
+        };
+        slots.iter().filter_map(|&slot| {
             let (id, object) = self.slots[slot].as_ref()?;
             let lifetime = self.laser_beam(*id)?;
             Some((*id, object.as_ref(), lifetime))
@@ -1517,6 +1542,13 @@ mod tests {
         assert!(store.registration_order.get().is_none());
         let expected: Vec<_> = (1..=1000).map(|i| ObjectId(2*i))
             .chain((1..=1000).rev().map(|i| ObjectId(2*i - 1))).collect();
+        assert!(store.registered().map(|(id, _)| *id).eq(expected.iter().copied()));
+        let cached = store.scan_order().slots.as_ptr();
+        assert!(store.candidates(0).map(|(id, _)| *id).eq(expected.iter().copied()));
+        let mut visited = Vec::new();
+        store.for_each_registered_entry_mut(|id, _| visited.push(id));
+        assert_eq!(visited, expected);
+        assert_eq!(store.scan_order().slots.as_ptr(), cached);
         assert_eq!(store.ordered_ids(), expected);
         assert!(store.registered_mut().map(|(id, _)| *id).eq(expected.iter().copied()));
         assert!(store.in_id_order().map(|(_, o)| o.roster_identity().id).eq((1..=2000).map(ObjectId)));
