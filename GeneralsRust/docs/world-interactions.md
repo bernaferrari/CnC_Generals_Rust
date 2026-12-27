@@ -54,6 +54,8 @@ The [factory exit](../Code/Main/src/ai/destination_clearance.rs) checks the lane
 
 ## How effects combine
 
+[Shells in flight](../Code/GameEngine/Sim/src/combat/projectile_snapshot.rs) keep the sampled trajectory, next sample index and launcher bonuses. A save halfway across a bridge resumes at that point. Loading consumes no movement or hit callbacks. The test `midflight_shell_resumes_at_the_same_position_and_hits_on_the_same_tick` compares every remaining tick against the uninterrupted shot.
+
 [Direct gunfire](../Code/Main/src/game_logic/gunnery.rs) uses rifle accuracy only for eligible single-target rounds. Launching a projectile or setting either damage radius gives the weapon its own impact point. The target handles its impact effect and sound cooldown even if a tracer has already been drawn.
 
 A shell crosses a street. Before the first damage callback the game measures cover along each path. A building can shield a unit behind it even when the same hit destroys the building. The crater and the debris affect later hits. Damage to the supports determines which way a facade falls. Its first collapse transition opens the navigation footprint and resolves a crush against bodies on that side. Restoring rubble never replays the crush.

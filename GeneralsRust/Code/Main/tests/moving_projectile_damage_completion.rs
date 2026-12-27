@@ -1,9 +1,5 @@
 //! Ordinary production-library regression for moving-projectile small- and large-radius hits.
 //! Real AttackObject admission, Weapon/DamageFX parsers, due frames, XP and FX.
-use game_engine::common::audio::audio_event_rts::{AudioEventInfo, ST_GLOBAL};
-use game_engine::common::audio::game_audio::{
-    get_global_audio_manager, initialize_global_audio_manager,
-};
 use game_engine::common::system::DataChunkOutput;
 use generals_main::assets::ini_template_loader::with_weapons_from_ini_text;
 use generals_main::command_system::{CommandType, GameCommand, ModifierKeys};
@@ -96,7 +92,7 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
     let builder = generals_main::save_load::SnapshotBuilder::new();
     // The next launch comes after the first shell lands but while the FX is
     // still throttled. Save between discharges to isolate the Body FX state
-    // from the immediate detonation of an in-flight shell on load.
+    // from the projectile flight state.
     advance_to_impact(&mut running, 2000.0);
     assert!(running.world.combat_system().projectiles_snapshot().is_empty());
 
@@ -208,6 +204,20 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
     assert_eq!(loaded.health.current, original.health.current);
     assert_eq!(original.next_damage_fx_time, deadline);
     assert_eq!(loaded.next_damage_fx_time, deadline);
+    let second_hit_health = original.health.current;
+    // The attack order can end while the second shell is airborne. Issue
+    // the post-expiry shot explicitly in both the live and restored world.
+    assert!(running.world.get_current_frame() < u64::from(deadline));
+    for _ in running.world.get_current_frame()..u64::from(deadline) {
+        running.world.update();
+        after_load.world.update();
+    }
+    for session in [&mut running, &mut after_load] {
+        let victim = session.world.host_object(session.victim).unwrap();
+        assert_eq!(victim.next_damage_fx_time, deadline);
+        assert_eq!(victim.health.current, second_hit_health);
+        session.queue_attack(2);
+    }
     for _ in 0..100 {
         if running
             .world
@@ -229,6 +239,7 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
     }
     let original = running.world.host_object(running.victim).unwrap();
     let loaded = after_load.world.host_object(after_load.victim).unwrap();
+    assert!(original.health.current < second_hit_health);
     assert!(
         original.next_damage_fx_time > deadline,
         "the next hit after expiry must admit FX again"
@@ -487,26 +498,6 @@ End
     world
         .admit_receiving_weapon_snapshot(vec![(rule.clone(), weapon)])
         .unwrap();
-    world.with_own_services(|| {
-        let manager = initialize_global_audio_manager();
-        let mut manager = manager.lock().unwrap();
-        for level in ["Regular", "Veteran", "Elite"] {
-            let name = format!("Sound_{rows}_{level}");
-            manager.register_audio_event_info(AudioEventInfo {
-                sounds: vec![format!("{name}.wav")],
-                audio_name: name,
-                type_field: ST_GLOBAL,
-                ..AudioEventInfo::default()
-            });
-        }
-        let name = format!("Shell_{rows}_Burned");
-        manager.register_audio_event_info(AudioEventInfo {
-            sounds: vec![format!("{name}.wav")],
-            audio_name: name,
-            type_field: ST_GLOBAL,
-            ..AudioEventInfo::default()
-        });
-    });
     world.clear_all_players();
     for (id, team, name) in [(0, Team::USA, "Shooter"), (1, Team::China, "Victim")] {
         let mut player = Player::new(id, team, name, id == 0);
@@ -617,18 +608,22 @@ fn set_team_override_for_members(
 }
 
 impl Fixture {
-    fn accept(&mut self) {
-        // A restore receiver starts without an outstanding player command.
+    fn queue_attack(&mut self, command_id: u32) {
         self.world.queue_command(GameCommand {
             command_type: CommandType::AttackObject {
                 target_id: self.victim,
             },
             player_id: 0,
-            command_id: 1,
-            timestamp: UNIX_EPOCH + Duration::from_secs(1),
+            command_id,
+            timestamp: UNIX_EPOCH + Duration::from_secs(u64::from(command_id)),
             selected_units: self.shooters.clone(),
             modifier_keys: ModifierKeys::default(),
         });
+    }
+
+    fn accept(&mut self) {
+        // A restore receiver starts without an outstanding player command.
+        self.queue_attack(1);
         self.world.update(); // frame99 aims
         for source in &self.shooters {
             assert_eq!(
@@ -678,26 +673,21 @@ impl Fixture {
             .map(|o| o.experience.current)
             .sum()
     }
+
+    // Headless updates queue sounds on the world before a native mixer can
+    // consume them. The positions here are already in world coordinates.
     fn damage_sounds(&self) -> Vec<(String, Vec3)> {
-        self.world.with_own_services(|| {
-            let manager =
-                get_global_audio_manager().expect("fixture initialized its audio manager");
-            let manager = manager.lock().unwrap();
-            manager
-                .pending_play_events()
-                .filter(|event| event.get_event_name().starts_with("Sound_LibraryMoving"))
-                .map(|event| {
-                    let position = event
-                        .get_position()
-                        .expect("damage sound has a victim pose");
-                    assert_eq!(event.get_player_index(), 1);
-                    (
-                        event.get_event_name().to_owned(),
-                        Vec3::new(position.x, position.z, position.y),
-                    )
-                })
-                .collect()
-        })
+        self.world
+            .queued_audio_events
+            .iter()
+            .filter(|event| event.event_type.starts_with("Sound_LibraryMoving"))
+            .map(|event| {
+                assert!(!event.stop);
+                assert_eq!(event.player_index, Some(1));
+                let position = event.position.expect("damage sound has a victim pose");
+                (event.event_type.clone(), position)
+            })
+            .collect()
     }
 
     fn expect_fx(&self, level: &str, source: Option<ObjectId>) {
@@ -713,15 +703,17 @@ impl Fixture {
         }
     }
 
-    fn shell_death_sounds(&self) -> usize {
-        self.world.with_own_services(|| {
-            let manager =
-                get_global_audio_manager().expect("fixture initialized its audio manager");
-            manager
-                .lock()
-                .unwrap()
-                .pending_play_request_count_for(&format!("Shell_{}_Burned", self.rows))
-        })
+    fn shell_death_sounds(&self) -> Vec<Vec3> {
+        let name = format!("Shell_{}_Burned", self.rows);
+        self.world
+            .queued_audio_events
+            .iter()
+            .filter(|event| event.event_type == name && !event.stop)
+            .map(|event| {
+                assert_eq!(event.player_index, Some(0));
+                event.position.expect("shell sound has an impact pose")
+            })
+            .collect()
     }
 
     fn no_repeat(&mut self) {
@@ -919,6 +911,43 @@ fn authored_shell_contact_uses_position_and_the_splash_mask() {
     }
 }
 
+// Compare each update through contact. Matching only the end state can miss
+// a restored shell detonating early while already inside its splash radius.
+fn advance_restored_shell_to_impact(live: &mut Fixture, loaded: &mut Fixture) {
+    let original = live.world.combat_system().projectiles_snapshot()[0];
+    let id = original.id;
+    let path = original.flight_runtime.path.clone();
+    let start = original.flight_runtime.step;
+    assert!(start > 0 && start < path.len());
+    for step in start..=path.len() + 1 {
+        assert_eq!(live.world.get_current_frame(), loaded.world.get_current_frame());
+        let shots = live.world.combat_system().projectiles_snapshot();
+        let resumed = loaded.world.combat_system().projectiles_snapshot();
+        assert_eq!(shots.len(), resumed.len(), "different impact frames");
+        if shots.is_empty() {
+            assert!(step > start + 1, "the shell must keep flying after reload");
+            assert_eq!(live.shell_death_sounds(), loaded.shell_death_sounds());
+            assert_eq!(live.damage_sounds(), loaded.damage_sounds());
+            return;
+        }
+        assert_eq!(shots.len(), 1);
+        assert_eq!(shots[0].position, resumed[0].position);
+        for (session, shot) in [(&*live, shots[0]), (&*loaded, resumed[0])] {
+            assert_eq!(shot.id, id);
+            assert_eq!(shot.flight_runtime.path, path);
+            assert_eq!(shot.flight_runtime.step, step);
+            assert_eq!(shot.position, path[step - 1]);
+            assert_eq!(session.world.host_objects()[&id].get_position(), shot.position);
+            assert_eq!(session.world.host_objects()[&session.victim].health.current, 150.0);
+            assert!(session.shell_death_sounds().is_empty());
+            assert!(session.damage_sounds().is_empty());
+        }
+        live.world.update();
+        loaded.world.update();
+    }
+    panic!("shell failed to retire at the end of its path");
+}
+
 #[test]
 fn projectile_suicide_applies_to_the_shell_inside_its_blast() {
     for (radius, affects, launcher_hp, victim_hp) in [
@@ -944,18 +973,24 @@ fn projectile_suicide_applies_to_the_shell_inside_its_blast() {
         // radius near the intended victim.
         let saved_pose_witness = affects.contains("ALLIES").then(|| {
             f.world
-                .create_object_for_player("QueuedSink", 0, Vec3::new(78.0, 0.0, 120.0))
+                .create_object_for_player("QueuedSink", 0, Vec3::new(88.0, 0.0, 120.0))
                 .unwrap()
         });
         f.accept();
         let shell = f.world.combat_system().projectiles_snapshot()[0].id;
         assert_eq!(f.world.host_object(shell).unwrap().health.current, 100.0);
-        assert_eq!(f.shell_death_sounds(), 0);
+        assert!(f.shell_death_sounds().is_empty());
         let launch_position = f.world.host_object(shell).unwrap().get_position();
         for _ in 0..4 {
             f.world.update();
         }
         let flight_position = f.world.combat_system().projectiles_snapshot()[0].position;
+        if let Some(witness) = saved_pose_witness {
+            let position = f.world.host_objects()[&witness].get_position();
+            let target = f.world.host_objects()[&f.victim].get_position();
+            assert!(position.distance(flight_position) < radius);
+            assert!(position.distance(target) > radius);
+        }
         let shell_object = f.world.host_object(shell).unwrap();
         assert_ne!(flight_position, launch_position);
         assert_eq!(shell_object.get_position(), flight_position);
@@ -990,16 +1025,12 @@ fn projectile_suicide_applies_to_the_shell_inside_its_blast() {
         assert_eq!(restored_shell.get_position(), flight_position);
         assert_eq!(restored_shell.producer_id, Some(restored.shooters[0]));
 
-        advance_to_impact(&mut f, 150.0);
-        // The original Xfer omits the generated path, so the restored
-        // shell detonates at its saved pose on the first update.
-        restored.world.update();
-        assert!(restored.world.combat_system().projectiles_snapshot().is_empty());
-        if let Some(witness) = saved_pose_witness {
-            assert_eq!(f.world.host_objects()[&witness].health.current, 500.0);
-            assert_eq!(restored.world.host_objects()[&witness].health.current, 400.0);
-        }
+        advance_restored_shell_to_impact(&mut f, &mut restored);
+        assert_ne!(restored.shell_death_sounds(), [flight_position]);
         for session in [&mut f, &mut restored] {
+            if let Some(witness) = saved_pose_witness {
+                assert_eq!(session.world.host_objects()[&witness].health.current, 500.0);
+            }
             let launcher = session.world.host_object(session.shooters[0]).unwrap();
             assert_eq!(
                 launcher.health.current, launcher_hp,
@@ -1015,9 +1046,9 @@ fn projectile_suicide_applies_to_the_shell_inside_its_blast() {
                 victim_hp
             );
             assert!(session.world.host_object(shell).is_none());
-            assert_eq!(session.shell_death_sounds(), 1);
+            assert_eq!(session.shell_death_sounds().len(), 1);
             session.no_repeat();
-            assert_eq!(session.shell_death_sounds(), 1);
+            assert_eq!(session.shell_death_sounds().len(), 1);
         }
     }
 }
@@ -1372,20 +1403,23 @@ fn moving_area_uses_projectile_default_team_identity_not_launcher_custom_team() 
 
 #[test]
 fn moving_area_projectile_default_team_identity_controls_collateral_filter() {
-    let mut f = fixture_custom_with_ai(
-        "DefaultTeamIdentity",
-        150.0,
-        false,
-        30,
-        1,
-        10.0,
-        10.0,
-        "ALLIES",
-        "",
-        true,
-        None,
-        None,
-    );
+    let make = || {
+        fixture_custom_with_ai(
+            "DefaultTeamIdentity",
+            150.0,
+            false,
+            30,
+            1,
+            10.0,
+            10.0,
+            "ALLIES",
+            "",
+            true,
+            None,
+            None,
+        )
+    };
+    let mut f = make();
     let collateral = f
         .world
         .create_object_for_player("QueuedVictim", 1, Vec3::new(151.0, 0.0, 120.0))
@@ -1402,46 +1436,24 @@ fn moving_area_projectile_default_team_identity_controls_collateral_filter() {
     );
     f.accept();
     let shell = f.world.combat_system().projectiles_snapshot()[0].id;
-    // Bring the shell within the collateral actor's blast radius before
-    // saving. C++ exhausts the omitted path at the saved position on load.
-    let collateral_position = f.world.host_objects()[&collateral].get_position();
-    let mut save_pose = None;
-    for _ in 0..40 {
+    // Save outside splash range so a premature detonation cannot satisfy
+    // the collateral filter assertions.
+    for _ in 0..4 {
         f.world.update();
-        let position = f.world.host_objects()[&shell].get_position();
-        if position.distance(collateral_position) < 8.0 {
-            save_pose = Some(position);
-            break;
-        }
     }
-    let save_pose = save_pose.expect("the intact shell must reach the blast radius");
+    let save_pose = f.world.host_objects()[&shell].get_position();
+    let collateral_position = f.world.host_objects()[&collateral].get_position();
+    assert!(save_pose.distance(collateral_position) > 10.0);
     assert_eq!(f.world.host_objects()[&collateral].health.current, 150.0);
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&f.world).unwrap();
-    let mut receiver = fixture_custom_with_ai(
-        "DefaultTeamIdentity",
-        150.0,
-        false,
-        30,
-        1,
-        10.0,
-        10.0,
-        "ALLIES",
-        "",
-        true,
-        None,
-        None,
-    )
-    .world;
+    let mut receiver = make();
     builder
-        .restore_from_snapshot(&snapshot, &mut receiver)
+        .restore_from_snapshot(&snapshot, &mut receiver.world)
         .unwrap();
-    assert_eq!(receiver.host_objects()[&shell].get_position(), save_pose);
-    receiver.update();
-    assert!(receiver.combat_system().projectiles_snapshot().is_empty());
-
-    advance_to_impact(&mut f, 150.0);
-    for world in [&f.world, &receiver] {
+    assert_eq!(receiver.world.host_objects()[&shell].get_position(), save_pose);
+    advance_restored_shell_to_impact(&mut f, &mut receiver);
+    for world in [&f.world, &receiver.world] {
         assert_eq!(world.host_objects()[&collateral].health.current, 50.0);
         assert_eq!(world.host_objects()[&f.victim].health.current, 50.0);
     }

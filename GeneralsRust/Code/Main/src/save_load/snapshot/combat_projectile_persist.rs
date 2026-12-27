@@ -55,7 +55,7 @@ pub(super) fn capture_record(
     }
     let effects = world.combat_system.projectile_effect_snapshot(pending);
     let record = CombatContinuationSnapshot {
-        flights: LiveProjectileArenaRecordSnapshot::capture_world(arena),
+        flights: arena.into(),
         effects: (!effects.is_empty()).then_some(effects),
     };
     record.decode(None)?;
@@ -124,7 +124,7 @@ mod tests {
 
     fn storage(arena: LiveProjectileArenaSnapshot) -> CombatContinuationSnapshot {
         CombatContinuationSnapshot {
-            flights: LiveProjectileArenaRecordSnapshot::capture_world(arena),
+            flights: arena.into(),
             effects: None,
         }
     }
@@ -280,7 +280,7 @@ mod tests {
     }
 
     #[test]
-    fn dumb_projectile_save_omits_generated_path_and_launcher_bonus() {
+    fn shell_keeps_the_exact_flight_cursor_and_bonuses_after_reload() {
         let mut arena = one_bound_flight();
         let shot = &mut arena.projectiles[0];
         shot.flight = Some(ProjectileFlight::Dumb(DumbProjectileFlight::default()));
@@ -290,8 +290,16 @@ mod tests {
         shot.flight_runtime.step = 1;
         shot.flight_runtime.path_segments = 2;
         let saved = storage(arena);
-        let bytes = generals_save::codec::encode(&saved).unwrap();
-        let loaded: CombatContinuationSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
+        let bytes = generals_save::encode(&saved).unwrap();
+        let loaded: CombatContinuationSnapshot = generals_save::decode(&bytes).unwrap();
+        let mut damaged = loaded.clone();
+        let path = &mut damaged.flights.projectiles[0].flight_runtime;
+        path.path_bits.clear();
+        path.step = 0;
+        assert!(damaged.decode(None).is_err());
+        let mut damaged = loaded.clone();
+        damaged.flights.projectiles[0].flight_runtime.path_bits[1][1] = f32::MAX.to_bits();
+        assert!(damaged.decode(None).is_err());
         let mut world = GameLogic::new();
         world
             .combat_system
@@ -301,10 +309,10 @@ mod tests {
         assert_eq!(shot.flight_runtime.path_start, glam::Vec3::X);
         assert_eq!(shot.flight_runtime.path_end, glam::Vec3::Y);
         assert_eq!(shot.flight_runtime.path_segments, 2);
-        assert!(shot.flight_runtime.path.is_empty());
-        assert_eq!(shot.flight_runtime.step, 0);
-        assert_eq!(shot.launcher_bonus_mask, 0);
+        assert_eq!(shot.flight_runtime.path, [glam::Vec3::X, glam::Vec3::Y]);
+        assert_eq!(shot.flight_runtime.step, 1);
+        assert_eq!(shot.launcher_bonus_mask, 1 << 5);
         assert_eq!(shot.projectile_bonus_mask, 1 << 8);
-        assert_eq!(shot.computed_bonus_mask, None);
+        assert_eq!(shot.computed_bonus_mask, Some((1 << 5) | (1 << 8)));
     }
 }

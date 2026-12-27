@@ -136,22 +136,6 @@ pub struct ProjectileGeometrySnapshot {
 }
 
 impl LiveProjectileArenaRecordSnapshot {
-    /// DumbProjectileBehavior::xfer keeps the path parameters. The receiving
-    /// module regenerates the points and starts with fresh launcher bonuses.
-    pub fn capture_world(mut arena: LiveProjectileArenaSnapshot) -> Self {
-        for shot in arena
-            .projectiles
-            .iter_mut()
-            .filter(|shot| shot.is_dumb_flight())
-        {
-            shot.flight_runtime.path.clear();
-            shot.flight_runtime.step = 0;
-            shot.launcher_bonus_mask = 0;
-            shot.computed_bonus_mask = None;
-        }
-        arena.into()
-    }
-
     pub fn validate_world(&self) -> Result<(), &'static str> {
         for shot in &self.projectiles {
             if !f32::from_bits(shot.radius_damage_angle_bits).is_finite() {
@@ -162,14 +146,6 @@ impl LiveProjectileArenaRecordSnapshot {
                 .is_some_and(|status| ObjectStatusTypes::from_u32(status) as u32 != status)
             {
                 return Err("invalid flight damage status");
-            }
-            if matches!(shot.flight, Some(ProjectileFlightSnapshot::Dumb(_)))
-                && (!shot.flight_runtime.path_bits.is_empty()
-                    || shot.flight_runtime.step != 0
-                    || shot.launcher_bonus_mask != 0
-                    || shot.computed_bonus_mask.is_some())
-            {
-                return Err("DumbProjectile records must rebuild generated flight state");
             }
         }
         Ok(())

@@ -64,6 +64,8 @@ def main():
         "motion_overflow_rejects_before_replacing_the_receiving_world",
         "save_uses_live_rigid_motion_and_rejects_conflicting_copies",
         "world_motion_and_exact_march_tick_survive_repeated_saves",
+        "shell_keeps_the_exact_flight_cursor_and_bonuses_after_reload",
+        "midflight_shell_resumes_at_the_same_position_and_hits_on_the_same_tick",
         "moving_above_the_authored_threshold_reveals",
         "wall_rebound_uses_a_world_speed_floor_before_stiffness",
         "vision_floor_tests::", "world_tick::crowd::", "world_tick::doorways::tests::", "world_objects::hotkey_squads::",
