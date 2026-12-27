@@ -603,6 +603,40 @@ fn apply_clocks(game_logic: &mut GameLogic, id: ObjectId, entry: &ObjectRuntimeS
     }
 }
 
+/// Check speed ranges before retiring the receiving world's objects.
+/// Controller selection happens later, so allow for the largest conversion
+/// on every axis. Contact and aiming also need finite squared speeds.
+pub(super) fn validate_motion_range(saved: &ObjectSnapshot) -> SaveLoadResult<()> {
+    use generals_sim::time::LOGIC_FRAMES_PER_SECOND as HZ;
+    use glam::Vec3;
+
+    let runtime = &saved.lifecycle.runtime;
+    let legacy = runtime.loco_flags & WORLD_VELOCITY == 0;
+    let scale = if legacy { HZ } else { 1. };
+    let fits = |value: Vec3| (value * scale).length_squared().is_finite();
+    // A legacy rigid body's host copy was stale. Only its solver velocity
+    // survives conversion. New records must have a usable host copy too.
+    let valid_speed = match &runtime.loose {
+        Some(body) => body.velocity.length_squared().is_finite()
+            && (legacy || fits(saved.movement.velocity)),
+        None => fits(saved.movement.velocity),
+    };
+    let valid_impulses = saved.lifecycle.components.physics.as_ref().is_none_or(|state| {
+        fits(state.accel) && fits(state.previous_accel)
+    });
+    let valid_skid = saved.lifecycle.behaviors.crash_skid.as_ref().is_none_or(|skid| {
+        fits(Vec3::new(skid.velocity[0], skid.velocity[1], 0.))
+            && fits(Vec3::X * skid.impact_speed)
+    });
+    if !valid_speed || !valid_impulses || !valid_skid {
+        let units = if legacy { "legacy" } else { "world" };
+        return Err(SaveLoadError::Corrupted(format!(
+            "invalid physics lifecycle for object {} ({units} motion out of range)", saved.id.0
+        )));
+    }
+    Ok(())
+}
+
 /// Decode mixed-unit saves once, after both the locomotor and the physics
 /// continuation have been restored. New saves never infer units from state.
 fn upgrade_legacy_motion(object: &mut Object, entry: &ObjectRuntimeSnapshot) {

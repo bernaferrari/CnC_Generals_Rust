@@ -776,6 +776,48 @@ fn legacy_motion_decodes_old_motor_and_scripted_payload_units() {
 }
 
 #[test]
+fn legacy_motion_overflow_rejects_before_replacing_the_receiving_world() {
+    use crate::game_logic::crash_skid::CrashSkid;
+
+    let mut world = GameLogic::new();
+    admit_clock_owner(&mut world);
+    world.add_player(Player::new(0, Team::USA, "USA", true));
+    let id = world.create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO).unwrap();
+    let builder = SnapshotBuilder::new();
+    let mut record = builder.create_world_snapshot(&world).unwrap();
+    let original = record.objects[&id].clone();
+    let survivor = Vec3::new(3., 4., 5.);
+    world.host_object_mut(id).unwrap().set_physical_velocity(survivor);
+
+    record.objects.get_mut(&id).unwrap().movement.velocity.x = f32::MAX;
+    let error = builder.restore_from_snapshot(&record, &mut world).unwrap_err();
+    assert!(error.to_string().contains("world motion"), "{error}");
+    assert_eq!(world.host_object(id).unwrap().physical_velocity(), survivor);
+
+    let corruptions: [fn(&mut ObjectSnapshot); 5] = [
+        |saved| saved.movement.velocity.y = -f32::MAX,
+        |saved| saved.lifecycle.components.physics.as_mut().unwrap().accel.x = f32::MAX,
+        // Squaring this value is safe until conversion to world units.
+        |saved| saved.lifecycle.components.physics.as_mut().unwrap().previous_accel.y = 1e18,
+        |saved| saved.lifecycle.behaviors.crash_skid = Some(CrashSkid {
+            velocity: [0., f32::MAX], ..Default::default()
+        }),
+        |saved| saved.lifecycle.behaviors.crash_skid = Some(CrashSkid {
+            impact_speed: f32::MAX, ..Default::default()
+        }),
+    ];
+    for corrupt in corruptions {
+        let saved = record.objects.get_mut(&id).unwrap();
+        *saved = original.clone();
+        saved.lifecycle.runtime.loco_flags &= !WORLD_VELOCITY;
+        corrupt(saved);
+        let error = builder.restore_from_snapshot(&record, &mut world).unwrap_err();
+        assert!(error.to_string().contains("legacy motion"), "{error}");
+        assert_eq!(world.host_object(id).unwrap().physical_velocity(), survivor);
+    }
+}
+
+#[test]
 fn legacy_motion_upgrades_once_before_continuing_a_saved_world() {
     let world = || {
         let mut world = GameLogic::new();

@@ -23,6 +23,7 @@ pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResul
             return Err(SaveLoadError::Corrupted("saved Object roster key must equal its nonzero identity".into()));
         }
         object.lifecycle.runtime.validate()?;
+        super::object_runtime::validate_motion_range(object)?;
         object.native_die.validate_shape()?;
         super::money_crate_persist::validate_crate(object)?;
         object.validate_module_continuations()?;
