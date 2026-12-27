@@ -322,11 +322,7 @@ fn prefer_mobile_over_structure(
     hit: impl Fn(&crate::presentation_frame::RenderableObject) -> Option<f32>,
     blocked: impl Fn(ObjectId) -> bool,
 ) -> ObjectId {
-    if !frame
-        .objects
-        .iter()
-        .any(|o| o.id == picked && o.is_structure)
-    {
+    if frame.objects.matching(picked, |o| o.is_structure).is_none() {
         return picked;
     }
     frame
@@ -359,7 +355,38 @@ fn modern_cycle_candidates(
         })
         .collect();
     targets.sort_unstable_by_key(|target| target.cycle_id.0);
+    targets.dedup_by_key(|target| target.cycle_id);
     targets
+}
+
+/// Combat shortcuts use the actual weapons and roles in the displayed frame.
+/// An empty troop carrier becomes a combat unit when its riders can fire.
+fn modern_combat_unit(unit: &crate::presentation_frame::RenderableObject) -> bool {
+    use crate::presentation_frame::PresentationFrame;
+
+    unit.is_mobile
+        && (unit.has_weapon || unit.has_secondary_weapon || unit.armed)
+        && !unit.under_construction
+        && !unit.disabled_unmanned
+        && unit.position.is_finite()
+        && !PresentationFrame::is_select_all_disqualified(unit)
+        && !PresentationFrame::object_has_kind(unit, KindOf::Worker)
+        && !PresentationFrame::object_has_kind(unit, KindOf::Projectile)
+}
+
+/// An assigned guard or a unit waiting for its path can be standing still.
+/// Both idle shortcuts must leave those orders alone.
+fn modern_idle_combat_unit(unit: &crate::presentation_frame::RenderableObject) -> bool {
+    modern_combat_unit(unit)
+        && unit.ai_state_ordinal == AIState::Idle.to_ordinal()
+        && !unit.disabled
+        && !unit.parachuting
+        && !unit.moving
+        && !unit.attacking
+        && unit.move_destination.is_none()
+        && unit.attack_target.is_none()
+        && unit.guard_target.is_none()
+        && unit.guard_position.is_none()
 }
 
 /// Both the Modern badge and the cycle command use this predicate. Retail
@@ -438,6 +465,22 @@ fn idle_worker_selection_targets_from_presentation(
     targets
 }
 
+/// Preserve the lead unit. Older squad records can include duplicate members
+/// as well as units that have since changed hands or boarded a transport.
+pub(super) fn modern_group_members(
+    frame: &crate::presentation_frame::PresentationFrame,
+    ids: &[ObjectId],
+) -> Vec<ObjectId> {
+    let mut seen = game_engine::common::fast_hash::FxHashSet::default();
+    ids.iter()
+        .copied()
+        .filter(|&id| {
+            seen.insert(id)
+                && frame.objects.by_id(id).is_some_and(|o| modern_local_focus_target(frame, o))
+        })
+        .collect()
+}
+
 /// A squad can outlive its members or be reassigned between logic ticks.
 /// Traverse the digit slots once, skipping any with no selectable units.
 fn next_control_group(
@@ -460,7 +503,7 @@ fn next_control_group(
             continue;
         }
         let selection = if modern {
-            frame.filter_alive_selectable_ids(&stored, frame.local_team())
+            modern_group_members(frame, &stored)
         } else {
             frame.filter_live_squad_ids(&stored, true)
         };
@@ -996,6 +1039,9 @@ impl CnCGameEngine {
 
     /// Cycle idle friendly combat units (Ctrl+Alt+, / .).
     pub(super) fn cycle_idle_military_selection(&mut self, delta: i32) {
+        if self.modern_production_enabled() {
+            return self.modern_cycle_selection(delta, modern_idle_combat_unit, "No idle combat units.");
+        }
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
@@ -1023,6 +1069,9 @@ impl CnCGameEngine {
     }
 
     pub(super) fn select_all_idle_military(&mut self) {
+        if self.modern_production_enabled() {
+            return self.select_modern_combat(modern_idle_combat_unit, "No idle combat units.");
+        }
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
@@ -1402,6 +1451,13 @@ impl CnCGameEngine {
 
     /// Cycle friendly producers with a non-empty queue (Ctrl+Alt+P).
     pub(super) fn cycle_busy_producer_selection(&mut self, delta: i32) {
+        if self.modern_production_enabled() {
+            return self.modern_cycle_selection(
+                delta,
+                |o| o.is_structure && !o.production_queue.is_empty(),
+                "No buildings with queued production.",
+            );
+        }
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
@@ -1447,6 +1503,13 @@ impl CnCGameEngine {
 
     /// Cycle structures with ready special power (Ctrl+Alt+V).
     pub(super) fn cycle_ready_special_power_structure(&mut self, delta: i32) {
+        if self.modern_production_enabled() {
+            return self.modern_cycle_selection(
+                delta,
+                |o| o.is_structure && o.special_power_ready && !o.disabled && !o.under_construction,
+                "No structures with a ready special power.",
+            );
+        }
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
@@ -1477,7 +1540,27 @@ impl CnCGameEngine {
         self.show_health_bars = !self.show_health_bars;
     }
 
+    fn select_modern_combat(
+        &mut self,
+        matches: fn(&crate::presentation_frame::RenderableObject) -> bool,
+        empty: &str,
+    ) {
+        let Some(frame) = self.last_presentation_frame.as_ref() else {
+            return;
+        };
+        let ids = frame.alive_selectable_friendly_filtered_ids(frame.local_team(), matches);
+        if ids.is_empty() {
+            self.host_push_info_message(empty);
+            return;
+        }
+        self.host_set_selection(frame.local_player_id, ids);
+        self.play_sound_effect(SoundType::Select);
+    }
+
     pub(super) fn select_all_friendly_combat(&mut self) {
+        if self.modern_production_enabled() {
+            return self.select_modern_combat(modern_combat_unit, "No combat units.");
+        }
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
@@ -1904,6 +1987,53 @@ mod idle_worker_selection_tests {
         assert_eq!(
             prefer_mobile_over_structure(&frame, ObjectId(1), |_| None, |_| false),
             ObjectId(1)
+        );
+    }
+
+    #[test]
+    fn modern_combat_shortcuts_agree_on_roles_and_leave_busy_units_out_of_idle_selection() {
+        use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
+        use crate::presentation_frame::PresentationFrame;
+
+        let mut world = GameLogic::new();
+        world.add_player(Player::new(0, Team::USA, "Local", true));
+        let mut template = ThingTemplate::new("SupplyEscort");
+        template.set_health(100.).add_kind_of(KindOf::Vehicle).add_kind_of(KindOf::Selectable);
+        world.templates.insert(template.name.clone(), template);
+        let id = world.create_object_for_player("SupplyEscort", 0, Vec3::ZERO).unwrap();
+        let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        let mut soldier = frame.objects.by_id(id).unwrap().clone();
+        soldier.is_mobile = true;
+        soldier.has_weapon = true;
+        soldier.id = ObjectId(10);
+        let mut rows: Vec<_> = (0..10).map(|i| {
+            let mut unit = soldier.clone();
+            unit.id = ObjectId(10 + i);
+            unit
+        }).collect();
+        rows[1].guard_position = Some(Vec3::Z);
+        rows[2].move_destination = Some(Vec3::X);
+        rows[3].disabled = true;
+        rows[4].has_weapon = false;
+        rows[5].has_weapon = false;
+        rows[5].armed = true;
+        std::sync::Arc::make_mut(&mut rows[6].kind_of).push(KindOf::Worker);
+        std::sync::Arc::make_mut(&mut rows[7].kind_of).push(KindOf::Harvester);
+        rows[8].owner_player_id = Some(1);
+        rows[9].contained_by = Some(ObjectId(14));
+        rows.push(soldier);
+        rows.reverse();
+        frame.objects = rows.into();
+
+        let combat = frame.alive_selectable_friendly_filtered_ids(frame.local_team(), modern_combat_unit);
+        assert_eq!(combat, [10, 11, 12, 13, 15].map(ObjectId));
+        let idle = frame.alive_selectable_friendly_filtered_ids(frame.local_team(), modern_idle_combat_unit);
+        assert_eq!(idle, [ObjectId(10), ObjectId(15)]);
+        let cycle = modern_cycle_candidates(&frame, modern_idle_combat_unit);
+        assert_eq!(cycle.iter().map(|t| t.selection_id).collect::<Vec<_>>(), idle);
+        assert_eq!(
+            modern_cycle_target(&cycle, &[ObjectId(10)], Vec3::ZERO, false).unwrap().selection_id,
+            ObjectId(15)
         );
     }
 

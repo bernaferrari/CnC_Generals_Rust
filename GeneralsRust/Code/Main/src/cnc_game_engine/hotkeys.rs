@@ -62,6 +62,44 @@ fn control_group_action(modern: bool, ctrl: bool, shift: bool, alt: bool) -> Con
     }
 }
 
+/// Ctrl+digit on a deliberately empty selection clears the slot. Inspecting
+/// an enemy or losing the last selectable member must not erase a squad.
+fn modern_group_assignment(
+    frame: &crate::presentation_frame::PresentationFrame,
+    selected: &[ObjectId],
+) -> Option<Vec<ObjectId>> {
+    let members = super::selection::modern_group_members(frame, selected);
+    (selected.is_empty() || !members.is_empty()).then_some(members)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum GroupRecall {
+    Unavailable,
+    Focus(Vec<ObjectId>),
+    SelectMembers(Vec<ObjectId>),
+    SelectTeam,
+}
+
+fn modern_group_recall(
+    frame: &crate::presentation_frame::PresentationFrame,
+    stored: &[ObjectId],
+    selected: &[ObjectId],
+    double_tap: bool,
+) -> GroupRecall {
+    let members = super::selection::modern_group_members(frame, stored);
+    if members.is_empty() {
+        GroupRecall::Unavailable
+    } else if double_tap && members == selected {
+        // A different shortcut can change selection between two taps.
+        GroupRecall::Focus(members)
+    } else if members != stored {
+        // Keep the squad itself intact so passengers rejoin after unloading.
+        GroupRecall::SelectMembers(members)
+    } else {
+        GroupRecall::SelectTeam
+    }
+}
+
 impl CnCGameEngine {
     /// Apply the CommandMap CREATE/SELECT/ADD/VIEW_TEAM action for a physical
     /// number-row key.  The caller deliberately resolves the group from the
@@ -86,24 +124,19 @@ impl CnCGameEngine {
     /// in creation order — not selection order — so recall ordering, double-tap
     /// camera target, and command source scanning match across peers.
     /// `frame.objects` is sorted by ascending ObjectId, which is creation order.
-    fn locally_controlled_selected_ids(&self) -> Vec<ObjectId> {
+    fn locally_controlled_selected_ids(&self) -> Option<Vec<ObjectId>> {
         let ids = self.ui_selected_ids(self.current_player_id);
-        if ids.is_empty() {
-            return Vec::new();
-        }
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return Vec::new();
-        };
+        let frame = self.last_presentation_frame.as_ref()?;
         if self.modern_camera_enabled() {
-            return frame.filter_alive_selectable_ids(&ids, frame.local_team());
+            return modern_group_assignment(frame, &ids);
         }
         let selected: std::collections::HashSet<ObjectId> = ids.into_iter().collect();
-        frame
+        Some(frame
             .objects
             .iter()
             .filter(|object| selected.contains(&object.id) && frame.is_owned_by_local(object))
             .map(|object| object.id)
-            .collect()
+            .collect())
     }
 
     /// C++ `Player::processCreateTeamGameMessage` leftover `m_squads` / Squad xfer.
@@ -145,11 +178,8 @@ impl CnCGameEngine {
 
     fn focus_modern_group(&mut self, live: &[ObjectId]) {
         let Some(frame) = self.last_presentation_frame.as_ref() else { return };
-        let ids: std::collections::HashSet<_> = live.iter().copied().collect();
-        let points = frame.objects.iter()
-            .filter(|unit| ids.contains(&unit.id) && frame.is_owned_by_local(unit)
-                && crate::presentation_frame::PresentationFrame::presentation_is_squad_live(unit)
-                && !unit.destroyed && !unit.drawable_hidden && unit.contained_by.is_none())
+        let points = live.iter()
+            .filter_map(|&id| frame.objects.by_id(id))
             .map(|unit| unit.position)
             .collect();
         // Use the shorter visible half-extent at the current zoom.
@@ -189,7 +219,10 @@ impl CnCGameEngine {
 
     /// C++ `MSG_META_CREATE_TEAM` + `Player::processCreateTeamGameMessage`.
     pub(super) fn create_control_group(&mut self, group_num: u8, reinforce: bool) {
-        let mut ids = self.locally_controlled_selected_ids();
+        let Some(mut ids) = self.locally_controlled_selected_ids() else {
+            self.host_push_info_message("Select your own units to assign a group.");
+            return;
+        };
         if reinforce {
             let Some(members) = self.game_logic.reinforced_hotkey_squad(
                 self.current_player_id,
@@ -286,8 +319,12 @@ impl CnCGameEngine {
             return;
         }
         if self.modern_camera_enabled() {
-            if let Some(ids) = self.game_logic.pending_hotkey_squad(self.current_player_id, group_num) {
-                self.focus_modern_group(&ids);
+            self.last_control_group_select = None;
+            if let Some(stored) = self.game_logic.pending_hotkey_squad(self.current_player_id, group_num)
+                && let Some(frame) = self.last_presentation_frame.as_deref()
+            {
+                let live = super::selection::modern_group_members(frame, &stored);
+                self.focus_modern_group(&live);
             }
             return;
         }
@@ -312,11 +349,26 @@ impl CnCGameEngine {
             .pending_hotkey_squad(self.current_player_id, group_num)
             .unwrap_or_default();
         let double_tap = self.note_control_group_double_tap(group_num);
-        if double_tap {
-            if self.modern_camera_enabled() {
-                self.focus_modern_group(&stored);
-                return;
+        if self.modern_camera_enabled() {
+            let Some(frame) = self.last_presentation_frame.as_deref() else { return };
+            match modern_group_recall(frame, &stored, &self.selected_objects, double_tap) {
+                GroupRecall::Unavailable => {
+                    self.last_control_group_select = None;
+                    self.host_push_info_message(&format!("Group {group_num} has no available units."));
+                    return;
+                }
+                GroupRecall::Focus(ids) => {
+                    self.focus_modern_group(&ids);
+                    return;
+                }
+                GroupRecall::SelectMembers(ids) => {
+                    self.host_set_selection_no_sound(self.current_player_id, ids);
+                    self.play_sound_effect(SoundType::Select);
+                    return;
+                }
+                GroupRecall::SelectTeam => {}
             }
+        } else if double_tap {
             let live = self
                 .game_logic
                 .live_player_hotkey_squad_ids(self.current_player_id, group_num)
@@ -331,20 +383,6 @@ impl CnCGameEngine {
             return;
         }
 
-        if self.modern_camera_enabled() {
-            let Some(frame) = self.last_presentation_frame.as_ref() else { return };
-            let selection = frame.filter_alive_selectable_ids(&stored, frame.local_team());
-            if selection != stored {
-                // A member can be captured or enter a transport between
-                // assignment and recall. Keep the squad intact for later,
-                // but never dispatch an order to those hidden members now.
-                if !selection.is_empty() {
-                    self.play_sound_effect(SoundType::Select);
-                }
-                self.host_set_selection_no_sound(self.current_player_id, selection);
-                return;
-            }
-        }
         // Keep the standard team command when the visible and stored
         // rosters match, including the player's control group statistics.
         self.admit_control_group_command(crate::command_system::CommandType::SelectTeamSlot {
@@ -627,9 +665,11 @@ impl CnCGameEngine {
             Key::Character(c)
                 if c.eq_ignore_ascii_case("v")
                     && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) =>
+                    && self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
+                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
+                    && cfg!(any(feature = "dev-tools", feature = "internal")) =>
             {
-                // Debug residual only — not retail CommandMap.
+                // A paste chord must never finish an ordinary match.
                 self.debug_show_victory(Some(self.current_player_id));
             }
             Key::Character(c)
@@ -652,7 +692,9 @@ impl CnCGameEngine {
             Key::Character(c)
                 if c.eq_ignore_ascii_case("l")
                     && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) =>
+                    && self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
+                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
+                    && cfg!(any(feature = "dev-tools", feature = "internal")) =>
             {
                 // Debug residual only — not retail CommandMap.
                 let winner = self.host_first_opponent_id(self.current_player_id);
@@ -1211,7 +1253,12 @@ impl CnCGameEngine {
             Key::Character(c) if c.eq_ignore_ascii_case("s") && ctrl_down => {
                 self.quick_save_from_hotkey("Ctrl+S");
             }
-            Key::Character(c) if c.eq_ignore_ascii_case("l") && ctrl_down => {
+            Key::Character(c)
+                if c.eq_ignore_ascii_case("l")
+                    && ctrl_down
+                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
+                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
+            {
                 self.quick_load_from_hotkey("Ctrl+L");
             }
             Key::Named(NamedKey::Enter) => {
@@ -2153,6 +2200,37 @@ mod tests {
         use glam::Vec3;
         let wings = vec![Vec3::X * 1000., Vec3::ZERO];
         assert_eq!(super::modern_group_center(wings, 100.), Some(Vec3::ZERO));
+    }
+
+    #[test]
+    fn modern_group_shortcuts_preserve_selection_and_squads_when_members_are_unavailable() {
+        use super::{GroupRecall, modern_group_assignment, modern_group_recall};
+        use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
+        use crate::presentation_frame::PresentationFrame;
+
+        let mut world = GameLogic::new();
+        world.add_player(Player::new(0, Team::USA, "Local", true));
+        world.add_player(Player::new(1, Team::USA, "Other", false));
+        let mut unit = ThingTemplate::new("Scout");
+        unit.set_health(100.).add_kind_of(KindOf::Selectable);
+        world.templates.insert(unit.name.clone(), unit);
+        let [lead, wing, passenger, enemy] = [0, 0, 0, 1].map(|owner| {
+            world.create_object_for_player("Scout", owner, glam::Vec3::ZERO).unwrap()
+        });
+        world.host_object_mut(passenger).unwrap().contained_by = Some(wing);
+        let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        let squad = [wing, passenger, lead, enemy, wing];
+        let visible = [wing, lead];
+        assert_eq!(modern_group_assignment(&frame, &[]), Some(vec![]));
+        assert_eq!(modern_group_assignment(&frame, &[enemy, passenger]), None);
+        assert_eq!(modern_group_assignment(&frame, &squad), Some(visible.to_vec()));
+
+        assert_eq!(modern_group_recall(&frame, &[], &visible, false), GroupRecall::Unavailable);
+        assert_eq!(modern_group_recall(&frame, &[enemy, passenger], &visible, true), GroupRecall::Unavailable);
+        assert_eq!(modern_group_recall(&frame, &squad, &[lead], false), GroupRecall::SelectMembers(visible.to_vec()));
+        assert_eq!(modern_group_recall(&frame, &squad, &visible, true), GroupRecall::Focus(visible.to_vec()));
+        assert_eq!(modern_group_recall(&frame, &visible, &[lead], true), GroupRecall::SelectTeam);
+        assert_eq!(modern_group_recall(&frame, &visible, &visible, false), GroupRecall::SelectTeam);
     }
 
     #[test]
