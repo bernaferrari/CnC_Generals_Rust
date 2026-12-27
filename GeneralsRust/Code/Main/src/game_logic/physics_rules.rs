@@ -5,7 +5,7 @@ pub(crate) use game_engine::common::ini::ini_game_data::PhysicsContentRules;
 /// Gravity=-64 dist/sec² is parsed to logic-frame acceleration by /900.
 pub(crate) fn default_host_physics_rules() -> PhysicsContentRules {
     PhysicsContentRules {
-        gravity: -64.0 / 900.0,
+        gravity: generals_sim::body::DEFAULT_GRAVITY_PER_TICK_SQUARED,
         ground_stiffness: 0.8,
         structure_stiffness: 0.3,
         default_structure_rubble_height: 1.0,
@@ -75,8 +75,14 @@ impl super::Object {
             self.min_fall_speed_for_damage = (2.0 * definition_gravity * height).abs().sqrt();
         }
     }
-    pub(crate) fn physics_gravity(&self) -> f32 {
+    pub(crate) fn gravity_per_tick_squared(&self) -> f32 {
         self.physics_rules.gravity
+    }
+    /// Authored acceleration is stored per tick². Continuous body motion
+    /// uses signed acceleration per second², with positive Y pointing up.
+    pub(crate) fn gravity_per_second_squared(&self) -> f32 {
+        use generals_sim::time::LOGIC_FRAMES_PER_SECOND as HZ;
+        self.gravity_per_tick_squared() * HZ * HZ
     }
     /// CPP PhysicsUpdate485–489: clamp only the bounce consumption.
     /// The immutable authored definition remains unchanged.

@@ -68,7 +68,7 @@ fn angle_min_speed_uses_same_thrust_position_kernel_without_changing_canonical_g
     );
     assert_eq!(object.movement.velocity, Vec3::ZERO);
     assert!(
-        object.physics_accel.x > 0.0,
+        object.pending_velocity_change.x > 0.0,
         "delegated force follows ANGLE override, not stale canonical target"
     );
     assert_eq!(

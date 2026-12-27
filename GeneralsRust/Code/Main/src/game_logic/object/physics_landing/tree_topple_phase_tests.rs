@@ -30,7 +30,7 @@ fn world() -> GameLogic {
     object.owner_player_id = Some(1);
     object.selection_radius = 8.0;
     object.crusher_level = 2;
-    object.movement.velocity = glam::Vec3::new(4.0, 0.0, 0.0);
+    object.set_velocity_per_tick(glam::Vec3::new(4.0, 0.0, 0.0));
     world.objects.insert(object.id, object);
     world.frame = 37;
     world
@@ -263,7 +263,7 @@ fn fast_travel_topples_midpoint_trees_only_in_the_travel_corridor() {
         let id = ObjectId(41);
         let vehicle = w.objects.get_mut(&id).unwrap();
         vehicle.set_position(glam::Vec3::new(start, height, 50.));
-        vehicle.movement.velocity = glam::Vec3::X * (end - start);
+        vehicle.set_velocity_per_tick(glam::Vec3::X * (end - start));
         let mut visual = tree_at(glam::Vec3::new(50., 50. + lateral, 0.));
         let mut effects = crate::game_logic::ScriptPresentationEffects {
             terrain: Some(&mut visual),

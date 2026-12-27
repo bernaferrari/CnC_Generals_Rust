@@ -846,13 +846,7 @@ fn inferno_fire_field_object_spawns_on_zone() {
 }
 
 #[test]
-fn midflight_dumb_shell_detonates_without_retail_flight_path_after_load() {
-    // DumbProjectileBehavior::xfer (DumbProjectileBehavior.cpp:709-764)
-    // persists the launcher/victim, segment count, speed, start/end, weapon,
-    // and lifespan only. It does not xfer m_flightPath or
-    // m_currentFlightPathStep; both reconstruct empty/zero. The next retail
-    // update therefore takes the exhausted-path detonation branch instead of
-    // continuing the pre-save Bezier from its middle.
+fn midflight_shell_resumes_at_the_same_position_and_hits_on_the_same_tick() {
     let (mut logic, source, enemy) =
         crate::game_logic::game_logic::accepted_projectile_owner_tests::patriot_flight_regression_tests::world_for(
             "FireBaseHowitzerGun",
@@ -893,12 +887,6 @@ fn midflight_dumb_shell_detonates_without_retail_flight_path_after_load() {
             .get(&shell)
             .is_some_and(|object| object.is_alive() && !object.status.destroyed)
     };
-    let shell_is_retired = |logic: &crate::game_logic::GameLogic| {
-        logic
-            .objects
-            .get(&shell)
-            .is_none_or(|object| !object.is_alive() || object.status.destroyed)
-    };
     assert!(shell_is_active(&logic));
     let midflight = logic.objects[&shell].get_position();
     assert!(
@@ -922,34 +910,27 @@ fn midflight_dumb_shell_detonates_without_retail_flight_path_after_load() {
     assert!(shell_is_active(&restored));
     assert_eq!(restored.objects[&shell].get_position(), midflight);
 
-    let _ = restored.update_with_dt(LOGIC_FRAME_TIMESTEP);
-    assert!(
-        shell_is_retired(&restored),
-        "retail load reconstructs no Bezier point vector, so the first update exhausts it"
-    );
-    assert_eq!(
-        restored.objects[&enemy].health.current, target_health_before,
-        "the early midflight airburst is outside the target's blast range"
-    );
-
-    // Observable control: without the save/load boundary the same shell is
-    // still flying on that frame and eventually reaches the target blast.
-    let _ = logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
-    assert!(
-        shell_is_active(&logic),
-        "uninterrupted shell must not exhaust on the same frame"
-    );
-    for _ in 0..180 {
-        if shell_is_retired(&logic) {
-            break;
-        }
+    for tick in 1..=180 {
         let _ = logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
+        let _ = restored.update_with_dt(LOGIC_FRAME_TIMESTEP);
+        assert_eq!(shell_is_active(&logic), shell_is_active(&restored), "tick {tick}");
+        assert_eq!(
+            logic.objects[&enemy].health.current,
+            restored.objects[&enemy].health.current,
+            "damage differs on tick {tick}"
+        );
+        if !shell_is_active(&logic) {
+            assert!(tick > 1, "the shell must stay airborne after loading");
+            assert!(logic.objects[&enemy].health.current < target_health_before);
+            return;
+        }
+        assert_eq!(
+            logic.objects[&shell].get_position(),
+            restored.objects[&shell].get_position(),
+            "flight diverged on tick {tick}"
+        );
     }
-    assert!(shell_is_retired(&logic));
-    assert!(
-        logic.objects[&enemy].health.current < target_health_before,
-        "uninterrupted shell reaches its endpoint blast"
-    );
+    panic!("the shell did not reach its target");
 }
 
 #[test]

@@ -613,9 +613,7 @@ fn listening_outpost_detect_stealth_in_range() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        o.movement.velocity = Vec3::new(10.0, 0.0, 0.0);
-        // Direct field writes bypass the C++ PhysicsBehavior velocity cache.
-        o.invalidate_velocity_magnitude();
+        o.set_physical_velocity(Vec3::new(10.0, 0.0, 0.0));
         o.set_status_stealthed(true);
     }
     game_logic.update_stealth_and_detection().unwrap();
@@ -634,8 +632,7 @@ fn listening_outpost_detect_stealth_in_range() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        o.movement.velocity = Vec3::ZERO;
-        o.invalidate_velocity_magnitude();
+        o.set_physical_velocity(Vec3::ZERO);
         o.set_status_moving(false);
     }
     {

@@ -1,6 +1,5 @@
 //! Direct second-material commands; the live residual belongs to Drawable.
 use super::Object;
-use serde::{Deserialize, Deserializer, Serializer};
 
 impl Object {
     pub(crate) fn queue_second_material_pass(&mut self, opacity: f32) {
@@ -30,19 +29,6 @@ impl Object {
             self.pending_second_material_pass = None;
         }
     }
-}
-
-pub(super) fn serialize_pending<S: Serializer>(
-    value: &Option<f32>,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    serializer.serialize_f32(value.unwrap_or(0.0))
-}
-
-pub(super) fn deserialize_pending<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<f32>, D::Error> {
-    f32::deserialize(deserializer).map(Some)
 }
 
 #[cfg(test)]
@@ -84,16 +70,16 @@ mod tests {
     }
 
     #[test]
-    fn historical_json_scalar_imports_one_pending_command() {
+    fn material_round_trip_distinguishes_idle_from_explicit_clear() {
         let mut owner = object();
-        let initial = serde_json::to_value(&owner).unwrap();
-        assert_eq!(initial["camo_heat_vision_opacity"], 0.0);
-        assert!(initial.get("pending_second_material_pass").is_none());
-        owner.queue_second_material_pass(0.625);
-        let json = serde_json::to_value(&owner).unwrap();
-        assert_eq!(json["camo_heat_vision_opacity"], 0.625);
-        let restored: Object = serde_json::from_value(json).unwrap();
-        assert_eq!(restored.pending_second_material_pass(), Some(0.625));
+        for pending in [None, Some(0.0), Some(0.625)] {
+            if let Some(opacity) = pending {
+                owner.queue_second_material_pass(opacity);
+            }
+            let bytes = serde_json::to_vec(&owner).unwrap();
+            let restored: Object = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(restored.pending_second_material_pass(), pending);
+        }
     }
 
     #[test]

@@ -6,6 +6,10 @@ impl NativeCameraContinuation {
         let Self(camera, extras) = self;
         camera.validate_with_completed_view(extras.completed_view)?;
         extras.planned_orders.validate()?;
+        #[cfg(gpui_menu_native)]
+        if let BlueprintContinuation::Plans(plans) = &extras.blueprints {
+            plans.validate()?;
+        }
         extras.constraints.validate()?;
         extras.camera_settings.validate()?;
         extras.shake_policy.validate()?;

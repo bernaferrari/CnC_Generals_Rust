@@ -134,6 +134,7 @@ pub struct WeaponFireOcl {
     pub source_team: crate::game_logic::Team,
     pub source_veterancy: crate::game_logic::VeterancyLevel,
     pub source_orientation: f32,
+    /// Launching body velocity in world units per second.
     pub source_velocity: Vec3,
     /// C++ Weapon.ini `FireFX` selected for the source's frozen veterancy.
     pub fire_fx_name: String,
@@ -600,7 +601,7 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
                 source_owner_player_id: source.owner_player_id,
                 source_veterancy: source.experience.level,
                 source_orientation: source.get_orientation(),
-                source_velocity: source.movement.velocity,
+                source_velocity: source.physical_velocity(),
                 launch_transform: None,
                 launcher_bonus_mask: source.projectile_launch_bonus_mask(),
             })

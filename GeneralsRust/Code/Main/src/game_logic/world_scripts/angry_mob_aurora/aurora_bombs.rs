@@ -63,8 +63,8 @@ impl GameLogic {
             None,
             effects,
         )?;
-        let speed = AURORA_BOMB_LOCO_SPEED / 30.0;
-        let min_speed = AURORA_BOMB_LOCO_MIN_SPEED / 30.0;
+        let speed = AURORA_BOMB_LOCO_SPEED;
+        let min_speed = AURORA_BOMB_LOCO_MIN_SPEED;
         let to_aim = aim - start;
         let dist = to_aim.length().max(0.001);
         let dir = to_aim / dist;
@@ -82,7 +82,7 @@ impl GameLogic {
                 AURORA_BOMB_PROJECTILE_MAX_HEALTH,
                 &mut self.health_events,
             );
-            o.movement.velocity = vel;
+            o.set_physical_velocity(vel);
             o.set_orientation_with_partition_owner(dir.z.p_atan2(dir.x), &mut self.partition_manager);
             if o.native_lifecycle.is_none() {
                 o.height_die = Some(HostHeightDieData::with_target(
@@ -138,8 +138,8 @@ impl GameLogic {
             let team = self.objects.lookup(&id).map(|o| o.team);
             let _ = self.mark_object_for_destruction_with_effects(id, team, effects);
         }
-        let speed = AURORA_BOMB_LOCO_SPEED / 30.0;
-        let min_speed = AURORA_BOMB_LOCO_MIN_SPEED / 30.0;
+        let speed = AURORA_BOMB_LOCO_SPEED;
+        let min_speed = AURORA_BOMB_LOCO_MIN_SPEED;
         if removed_stale {
             // Shell destruction callbacks can change which projectiles fly.
             flying.clear();
@@ -175,9 +175,9 @@ impl GameLogic {
                 glam::Vec3::new(0.0, -speed, 0.0)
             };
             if let Some(o) = self.objects.get_mut(&id) {
-                o.movement.velocity = vel;
-                let _ = o;
-                if !self.set_owned_object_position_with_effects(id, pos + vel, tree_move_frame, effects) {
+                o.set_physical_velocity(vel);
+                let next = pos + o.velocity_per_tick();
+                if !self.set_owned_object_position_with_effects(id, next, tree_move_frame, effects) {
                     continue;
                 }
                 let Some(o) = self.objects.get_mut(&id) else { continue };

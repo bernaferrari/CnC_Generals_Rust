@@ -498,7 +498,7 @@ impl GameLogic {
             && (o.is_kind_of(KindOf::Immobile) || o.is_kind_of(KindOf::Hulk))
             && o.movement.velocity.y.abs() < 0.001
             && o.movement.velocity.with_y(0.).length_squared() > 1e-6
-            && o.physics_accel.length_squared() <= 1e-6
+            && o.pending_velocity_change.length_squared() <= 1e-6
             && !o.physics_motion.allow_to_fall && !o.physics_motion.pending_ground_collide
             && matches!(Body::of(o, frame, None), Some(Body::Loose(_)))
     }
@@ -535,7 +535,7 @@ impl GameLogic {
             };
             gradient += Vec3::new(grade(glam::Vec2::X), 0., grade(glam::Vec2::Y));
         }
-        let gravity = o.physics_gravity().abs() / (DT * DT);
+        let gravity = o.gravity_per_second_squared().abs();
         let patch = crate::game_logic::ground_surface::ContactSurface::at(
             self.ground_surface.as_ref(), surface, start, on_deck,
         );
@@ -550,8 +550,7 @@ impl GameLogic {
         let Some(o) = self.objects.get_mut(&id) else {
             return;
         };
-        o.movement.velocity = Vec3::ZERO;
-        o.invalidate_velocity_magnitude();
+        o.set_physical_velocity(Vec3::ZERO);
         self.apply_contact_correction(id, Correction { actor, start, push, impulse_step: Vec3::ZERO, yielded: 0., limit: 2., rolling: true }, effects, &mut WalkerCells::default());
     }
 
@@ -577,24 +576,13 @@ impl GameLogic {
         let delta = (body.get_position() - prop.get_position()).with_y(0.);
         let push = Hull::of(prop).separation(Hull::of(body), delta);
         if let Some(normal) = push.try_normalize() {
-            let velocity = body.loose.as_ref().map_or(body.movement.velocity, |rigid| rigid.velocity);
+            let velocity = body.physical_velocity();
             let inward = -velocity.dot(normal);
             if inward > 0. {
                 if let Some(body) = self.objects.get_mut(&id) {
                     let along = velocity + normal * inward;
-                    // Remove the closing component from the actual integrator.
-                    // The queued rebound still uses the host force clock.
-                    let rebound = if let Some(rigid) = body.loose.as_mut() {
-                        let hz = generals_sim::time::LOGIC_FRAMES_PER_SECOND;
-                        rigid.velocity = along;
-                        body.movement.velocity = along / hz;
-                        inward / hz
-                    } else {
-                        body.movement.velocity = along;
-                        inward
-                    };
-                    body.invalidate_velocity_magnitude();
-                    let force = rebound * body.physics_structure_stiffness() * body.physics_get_mass();
+                    body.set_physical_velocity(along);
+                    let force = inward * body.physics_structure_stiffness() * body.physics_get_mass();
                     body.apply_physics_force(normal * force, self.frame);
                 }
             }
@@ -645,8 +633,7 @@ impl GameLogic {
         if change.impulse_step != Vec3::ZERO && matches!(body, Body::Walker(_) | Body::Chassis) {
             let step = (change.impulse_step / change.yielded.max(1.)).clamp_length_max(change.limit);
             let mover = self.objects.get_mut(&id).expect("validated mover");
-            mover.movement.velocity += step / generals_sim::time::LOGIC_FRAME_TIMESTEP;
-            mover.invalidate_velocity_magnitude();
+            mover.add_velocity(step / generals_sim::time::LOGIC_FRAME_TIMESTEP);
         }
         if correction.length_squared() < 0.0001 {
             return;
@@ -748,13 +735,11 @@ impl GameLogic {
                     // A rigid wreck integrates its own velocity on the next
                     // tick. Writing only the host mirror loses the shove.
                     rigid.push(step / dt, Vec3::ZERO);
-                    o.movement.velocity = rigid.velocity * dt;
-                    o.invalidate_velocity_magnitude();
+                    o.publish_loose_velocity();
                     return;
                 }
                 let previous = if change.rolling { Vec3::ZERO } else { o.movement.velocity.with_y(0.) };
-                o.movement.velocity = (previous + step / dt).clamp_length_max(change.limit / dt);
-                o.invalidate_velocity_magnitude();
+                o.set_physical_velocity((previous + step / dt).clamp_length_max(change.limit / dt));
                 if o.loose_remnant() {
                     return;
                 }
@@ -1142,19 +1127,19 @@ mod tests {
         let mut wreck = Object::new(ThingTemplate::new("Wreck"), ObjectId(2), Team::USA);
         wreck.set_position(Vec3::new(54., 5., 51.));
         wreck.health.current = 0.;
-        wreck.movement.velocity = Vec3::new(-1., -2., 0.5);
+        wreck.movement.velocity = Vec3::new(-30., -60., 15.);
         world.objects.insert(wall.id, wall);
         world.objects.insert(wreck.id, wreck);
         for _ in 0..2 {
             assert!(world.apply_immobile_collide_bounce(ObjectId(2), ObjectId(1), 5.).unwrap());
             let body = &world.objects[&ObjectId(2)];
-            assert_eq!(body.movement.velocity, Vec3::new(0., -2., 0.5));
-            assert_eq!(body.physics_accel.y, 0.);
+            assert_eq!(body.movement.velocity, Vec3::new(0., -60., 15.));
+            assert_eq!(body.pending_velocity_change.y, 0.);
         }
-        let rebound = world.objects[&ObjectId(2)].physics_accel;
+        let rebound = world.objects[&ObjectId(2)].pending_velocity_change;
         assert!(rebound.x > 0.);
         let body = world.objects.get_mut(&ObjectId(2)).unwrap();
-        body.physics_accel = Vec3::ZERO;
+        body.pending_velocity_change = Vec3::ZERO;
         // The movement mirror is still tangent, but a fresh blast has
         // pushed the rigid hull back into the obstacle.
         body.set_loose(Vec3::ONE).velocity = Vec3::new(-30., -60., 15.);
@@ -1162,8 +1147,8 @@ mod tests {
             assert!(world.apply_immobile_collide_bounce(ObjectId(2), ObjectId(1), 5.).unwrap());
             let body = &world.objects[&ObjectId(2)];
             assert_eq!(body.physical_velocity(), Vec3::new(0., -60., 15.));
-            assert_eq!(body.movement.velocity, Vec3::new(0., -2., 0.5));
-            assert_eq!(body.physics_accel, rebound);
+            assert_eq!(body.movement.velocity, Vec3::new(0., -60., 15.));
+            assert_eq!(body.pending_velocity_change, rebound);
         }
     }
 

@@ -5,7 +5,7 @@
 //! `StickyBombUpdate` already matches that table, and leftover `Object::xfer`
 //! already writes `BOOBY_TRAPPED` in the named status mask. Live host plants
 //! live in `HostBoobyTrapRegistry` plus `Object.status.booby_trapped`.
-//! Schema 104 stores that continuation as typed rows with exact IEEE bits.
+//! The snapshot stores that continuation as typed rows with exact IEEE bits.
 
 use crate::game_logic::host_booby_trap::HostBoobyTrapRegistry;
 use crate::game_logic::{GameLogic, ObjectId, Team};
@@ -320,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn v2_restore_clears_receiving_only_status_bits() {
+    fn restore_clears_receiving_only_status_bits() {
         let mut source = GameLogic::new();
         source
             .templates
@@ -350,13 +350,13 @@ mod tests {
             .unwrap()
             .apply_status_bits_upgrade_masks(&["BOOBY_TRAPPED"], &[]);
 
-        apply(snapshot.lifecycle_records.booby_traps.as_ref(), &mut receiving).expect("v2 restore");
+        apply(snapshot.lifecycle_records.booby_traps.as_ref(), &mut receiving).expect("restore traps");
         assert!(
             !receiving
                 .host_object(receiving_id)
                 .unwrap()
                 .has_object_status_bit("BOOBY_TRAPPED"),
-            "v2 exact status list clears receiving-only status"
+            "exact status list clears receiving-only status"
         );
     }
 }

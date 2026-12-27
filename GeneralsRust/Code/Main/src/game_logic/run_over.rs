@@ -87,8 +87,7 @@ impl Object {
     /// A body leaves the bumper with the speed of the vehicle, in units per second.
     fn bowl_over(&mut self, speed: Vec3) {
         if self.slow_death.is_none() || self.drawable_hidden { return; }
-        self.movement.velocity = speed / 30.;
-        self.invalidate_velocity_magnitude();
+        self.set_physical_velocity(speed);
         self.physics_motion.allow_to_fall = true;
         self.set_extra_friction(0.);
         self.shock.allow_bounce = false;
@@ -298,14 +297,18 @@ impl GameLogic {
         body.bowl_over(Vec3::new(flat.x, up, flat.y).clamp_length_max(46.));
         let Some(o) = self.objects.get_mut(&driver) else { return Ok(()) };
         let floor = MOMENTUM * o.effective_max_speed();
+        let mut velocity = o.physical_velocity();
         if speed > floor {
             let keeps = (1. - 0.06 / size).max(floor / speed);
-            let v = o.movement.velocity;
-            o.movement.velocity = Vec3::new(v.x * keeps, v.y, v.z * keeps);
+            velocity.x *= keeps;
+            velocity.z *= keeps;
         }
         // Something passes under the running gear.
-        if under && !o.is_above_terrain() { o.movement.velocity.y = o.movement.velocity.y.max(0.16 / size.sqrt()); }
-        o.invalidate_velocity_magnitude();
+        if under && !o.is_above_terrain() {
+            let bump = 0.16 * generals_sim::time::LOGIC_FRAMES_PER_SECOND / size.sqrt();
+            velocity.y = velocity.y.max(bump);
+        }
+        o.set_physical_velocity(velocity);
         self.queue_audio_event(crate::game_logic::AudioEventRequest::new("InfantryCrush").with_object(man).with_position(place));
         // Friends of his see it too.
         let side = self.objects.get(&driver).and_then(|o| o.owner_player_id);

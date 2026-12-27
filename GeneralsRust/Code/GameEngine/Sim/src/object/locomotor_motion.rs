@@ -50,7 +50,8 @@ pub fn calc_slow_down_dist(cur_speed: f32, desired_speed: f32, max_braking: f32)
 /// Far-from-goal IS_BRAKING clear in Locomotor.cpp:941-946. This decision is
 /// independent of NO_SLOW_DOWN_AS_APPROACHING_DEST.
 pub fn evaluate_far_braking_clear(on_path_dist: f32, max_speed: f32, braking: f32) -> bool {
-    if braking <= 0.0 {
+    let braking = braking.abs();
+    if braking == 0.0 {
         return false;
     }
     let dist_to_stop = (max_speed / braking) * max_speed / 2.0;
@@ -307,12 +308,13 @@ pub fn evaluate_approach_brake(facts: ApproachBrakeFacts) -> ApproachBrakeDecisi
         is_braking = false;
     }
     let actual_frame_speed = facts.actual_speed / frames;
-    let braking = facts.braking / frames / frames;
+    // Braking is a rate, regardless of the sign retained from the INI.
+    let braking = facts.braking.abs() / frames / frames;
     let mut goal_speed = facts.desired_speed;
 
     match facts.appearance {
         LocomotorAppearance::Treads => {
-            let slow_down_time = actual_frame_speed / braking;
+            let slow_down_time = if actual_frame_speed == 0. { 0. } else { actual_frame_speed / braking };
             let slow_down_dist = (actual_frame_speed / 1.5) * slow_down_time;
             if facts.on_path_dist < slow_down_dist
                 && !is_braking
@@ -327,11 +329,14 @@ pub fn evaluate_approach_brake(facts: ApproachBrakeFacts) -> ApproachBrakeDecisi
                 is_braking = false;
             }
             if is_braking {
-                braking_factor = slow_down_dist / facts.on_path_dist;
-                braking_factor *= braking_factor;
-                if braking_factor > MAX_BRAKING_FACTOR {
-                    braking_factor = MAX_BRAKING_FACTOR;
-                }
+                // A stopped tread at its destination has no remaining speed
+                // to shed. Keep a neutral factor for the next order.
+                braking_factor = if slow_down_dist == 0. && facts.on_path_dist == 0. {
+                    1.
+                } else {
+                    let ratio = slow_down_dist / facts.on_path_dist;
+                    (ratio * ratio).min(MAX_BRAKING_FACTOR)
+                };
                 if slow_down_dist > facts.on_path_dist {
                     let mut frame_goal = actual_frame_speed - braking;
                     if frame_goal < 0.0 {
@@ -350,7 +355,7 @@ pub fn evaluate_approach_brake(facts: ApproachBrakeFacts) -> ApproachBrakeDecisi
             }
         }
         LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle => {
-            let slow_down_time = actual_frame_speed / braking + 1.0;
+            let slow_down_time = if actual_frame_speed == 0. { 1. } else { actual_frame_speed / braking + 1. };
             let slow_down_dist = (actual_frame_speed / 1.5) * slow_down_time + actual_frame_speed;
             let mut effective = slow_down_dist;
             if effective < cell {
@@ -482,8 +487,10 @@ pub fn evaluate_locomotor_force_step(facts: LocomotorForceFacts) -> f32 {
     } else {
         brake_accel
     };
-    let step = rate * facts.dt;
-    if step.abs() > speed_delta.abs() {
+    // Direction comes from the signed speed gap. A negative braking
+    // coefficient must not add speed to a vehicle already above its goal.
+    let step = rate.abs() * facts.dt;
+    if step > speed_delta.abs() {
         speed_delta
     } else if speed_delta > 0.0 {
         step
@@ -515,6 +522,7 @@ mod tests {
     #[test]
     fn far_braking_clear_matches_half_speed_distance_gate() {
         assert!(evaluate_far_braking_clear(31.0, 30.0, 30.0));
+        assert!(evaluate_far_braking_clear(31.0, 30.0, -30.0));
         assert!(!evaluate_far_braking_clear(9.0, 30.0, 30.0));
         assert!(!evaluate_far_braking_clear(31.0, 30.0, 0.0));
     }
@@ -713,6 +721,29 @@ mod tests {
             Vec3::ZERO,
             Vec3::new(1.0, 0.0, 1.0),
         ));
+    }
+
+    #[test]
+    fn braking_always_closes_the_speed_gap_in_both_gears() {
+        for (reverse, sign) in [(false, 1.), (true, -1.)] {
+            for rate in [0., 450., -450., 900., -900., 1800., -1800.] {
+                let facts = LocomotorForceFacts {
+                    appearance: LocomotorAppearance::WheelsFour,
+                    signed_goal_speed: sign * 60.,
+                    forward_speed: sign * 90.,
+                    acceleration: 30.,
+                    braking: rate,
+                    braking_factor: 1.,
+                    move_backwards: reverse,
+                    dt: 1. / 30.,
+                };
+                let change = evaluate_locomotor_force_step(facts);
+                let expected = -sign * (rate.abs() / 30.).min(30.);
+                assert!((change - expected).abs() < 2e-6, "{rate}, reverse={reverse}");
+                let speed = (facts.forward_speed + change).abs();
+                assert!((60. ..=90.).contains(&speed));
+            }
+        }
     }
 
     #[test]

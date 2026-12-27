@@ -32,8 +32,6 @@ impl CnCGameEngine {
         #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
         if result.is_ok() {
             self.publish_save_preview(&save_path, save_info);
-            #[cfg(gpui_menu_native)]
-            self.save_pending_plans(&save_path, save_info.save_date);
         }
         self.surface_save_game_ui_feedback(&save_path, &result);
         result
@@ -719,8 +717,6 @@ impl CnCGameEngine {
         match self.host_try_load_game_authority(slot, SaveLoadEntry::UserInterface) {
             Ok(save_info) => {
                 self.autosave_clock.resumed(&self.save_file_manager.get_save_path(slot));
-                #[cfg(gpui_menu_native)]
-                self.restore_pending_plans(&self.save_file_manager.get_save_path(slot), save_info.save_date);
                 // A camera continuation includes the physical keys held at
                 // capture (e.g. Ctrl+S). Their releases belong to the old
                 // session. Only live UI loads discard that keyboard state.

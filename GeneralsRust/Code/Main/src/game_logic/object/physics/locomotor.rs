@@ -45,11 +45,18 @@ impl Object {
         max_turn
     }
 
+    /// Magnitude in world units per second squared. Keep the authored sign
+    /// for loading and saving. The speed gap determines the force direction.
+    pub(in crate::game_logic) fn braking_rate(&self) -> f32 {
+        self.braking.abs()
+    }
+
     /// How fast this body gets going and stops, per second squared. Authored
     /// rates move forty tons from rest to full speed in one tick. Heavy
     /// hulls take about a second, trucks less, and no two men step off alike.
     pub(in crate::game_logic) fn heft(&self, rules: MotionRules) -> (f32, f32) {
-        let authored = (self.effective_acceleration(), self.braking);
+        // Apply chassis limits to the braking magnitude regardless of the INI sign.
+        let authored = (self.effective_acceleration(), self.braking_rate());
         if !rules.enhanced() || self.ultra_accurate || self.contained_by.is_some() {
             return authored;
         }
@@ -382,23 +389,10 @@ impl Object {
         let mut delta = preferred_raw - p.y;
         delta *= self.loco_preferred_height_damping;
         let preferred = p.y + delta;
-        let lift = self.calc_lift_to_use_at_pt(p.y, preferred);
+        let lift = self.lift_per_tick_squared(p.y, preferred);
         if lift != 0.0 {
-            // C++ Locomotor.cpp:2281/2314 applies `liftToUse * mass` in
-            // units/frame^2. In Main, LocomotorAppearance::Thrust stores
-            // `movement.velocity` in units/second (30x per-frame; see
-            // `calc_lift_to_use_at_pt` v.y/30, `integrate_physics_force_phase`
-            // gravity*30, `finish_thrust_force` accel*30, and `contact.rs`
-            // v/30), so scaling Thrust lift force by 30 yields the exact same
-            // per-frame altitude delta as every other appearance and C++.
-            let force_y = lift
-                * self.physics_get_mass()
-                * if self.loco_appearance == LocomotorAppearance::Thrust {
-                    30.0
-                } else {
-                    1.0
-                };
-            self.apply_motive_force(glam::Vec3::new(0.0, force_y, 0.0), frame);
+            let force = glam::Vec3::Y * (lift * self.physics_get_mass());
+            self.apply_tick_motive_force(force, frame);
         }
         true
     }
@@ -835,16 +829,16 @@ impl Object {
         // arithmetic operates in 30Hz frames. Common MinSpeed is already raw
         // seconds (unlike Common Speed/Acceleration), so divide every actual
         // admitted host rate here, not in the shared profile binding.
-        const FPS: f32 = 30.0;
+        use generals_sim::time::LOGIC_FRAMES_PER_SECOND as FPS;
         let mut max_speed_frame = self.effective_max_speed() / FPS;
         let min_speed_frame = self.min_speed / FPS;
         let desired_speed_frame =
             (desired_speed / FPS).clamp(min_speed_frame, max_speed_frame.max(min_speed_frame));
         let mut desired_speed_frame = desired_speed_frame;
-        let velocity_frame = self.movement.velocity / FPS;
+        let velocity_frame = self.velocity_per_tick();
         let forward = self.get_transform_matrix().x_axis.truncate();
         let actual_frame = velocity_frame.dot(forward);
-        let braking_frame = self.braking / (FPS * FPS);
+        let braking_frame = self.braking_rate() / (FPS * FPS);
         if braking_frame > 0.0 && !self.no_slow_down_as_approaching_dest {
             let slow = calc_slow_down_dist(actual_frame, min_speed_frame, braking_frame);
             // AIUpdate already admitted getPathExtraDistance into this argument.
@@ -871,7 +865,7 @@ impl Object {
             local_goal,
             max_accel_frame,
             forward,
-            self.physics_gravity(),
+            self.gravity_per_tick_squared(),
         );
         let max_thrust_angle = if max_turn_frame > 0.0 {
             self.max_thrust_angle
@@ -938,16 +932,17 @@ impl Object {
         if let Some((thrust_dir, max_accel_frame, max_speed_frame)) = force {
             let damping = (max_accel_frame / max_speed_frame).clamp(0., 1.);
             // Locomotor.cpp1989 rereads current velocity AFTER orientation.
-            let accel_frame = thrust_dir * max_accel_frame - self.movement.velocity / 30. * damping;
+            let accel_frame = thrust_dir * max_accel_frame - self.velocity_per_tick() * damping;
             let mass = self.physics_get_mass();
-            self.apply_motive_force(accel_frame * (30. * mass), frame);
+            // Multiply scalars first to preserve the missile steering trajectory.
+            self.apply_motive_force(accel_frame * (generals_sim::time::LOGIC_FRAMES_PER_SECOND * mass), frame);
         }
     }
 
     /// C++ `Locomotor::maintainCurrentPositionHover` (Locomotor.cpp:2527-2576).
     /// Apply motive force along heading to close speedDelta; do not teleport vel.
     fn apply_hover_maintain_brake(&mut self, frame: u32) {
-        const FPS: f32 = 30.0;
+        use generals_sim::time::LOGIC_FRAMES_PER_SECOND as FPS;
         let min_speed = self.min_speed.max(1.0e-10);
         let actual = self.forward_speed_2d();
         let speed_delta = min_speed - actual;
@@ -961,7 +956,7 @@ impl Object {
         let acceleration = if speed_delta > 0.0 {
             self.effective_acceleration()
         } else {
-            -self.braking.max(0.0)
+            -self.braking_rate()
         };
         let mut accel_force = mass * (acceleration / FPS);
         let max_force_needed = mass * speed_delta;
@@ -973,7 +968,7 @@ impl Object {
             glam::Vec3::new(accel_force * dir.x, 0.0, accel_force * dir.y),
             frame,
         );
-        self.integrate_locomotor_horizontal_accel();
+        self.apply_horizontal_velocity_change();
     }
 
     /// Apply forward motive force to close speedDelta (C++ legs/other residual).
@@ -1002,7 +997,7 @@ impl Object {
         let acceleration = if speed_delta > 0.0 {
             self.effective_acceleration()
         } else {
-            -self.braking.max(0.0)
+            -self.braking_rate()
         };
         let mut accel_force = mass * acceleration * frame_dt;
         let max_force_needed = mass * speed_delta;
@@ -1017,8 +1012,7 @@ impl Object {
         );
         // C++ Locomotor.cpp:1660-1673 & :2380-2393 + PhysicsUpdate.cpp:634-636:
         // integrate m_accel into m_vel once per frame without a second velocity blend.
-        self.integrate_locomotor_horizontal_accel();
-        self.invalidate_velocity_magnitude();
+        self.apply_horizontal_velocity_change();
     }
 }
 
@@ -1222,5 +1216,61 @@ impl crate::game_logic::GameLogic {
     ) -> Option<(PhysicsTurningType, f32)> {
         let max_turn = self.objects.get(&id)?.maximum_towards_turn(dt, self.motion_rules);
         self.rotate_owned_pivot_with_effects(id, goal, max_turn, frame, effects)
+    }
+}
+
+#[test]
+fn signed_braking_respects_chassis_and_walker_stopping_limits() {
+    let mut body = Object::new(ThingTemplate::new("BrakeProbe"), ObjectId(92), Team::USA);
+    body.movement.max_speed = 60.;
+    for appearance in [
+        LocomotorAppearance::Treads,
+        LocomotorAppearance::WheelsFour,
+        LocomotorAppearance::Motorcycle,
+        LocomotorAppearance::LegsTwo,
+    ] {
+        body.loco_appearance = appearance;
+        body.braking = 1800.;
+        let limit = body.heft(MotionRules::Enhanced).1;
+        assert!(limit > 0. && limit < 1800.);
+        body.braking = -1800.;
+        assert_eq!(body.heft(MotionRules::Enhanced).1, limit);
+        assert_eq!(body.braking, -1800., "preserve the authored value");
+        body.braking = -15.;
+        assert_eq!(body.heft(MotionRules::Enhanced).1, 15.);
+    }
+}
+
+#[test]
+fn hover_forward_and_thrust_brake_for_either_authored_sign() {
+    for rate in [-450., 450.] {
+        let mut body = Object::new(ThingTemplate::new("FlightBrake"), ObjectId(93), Team::USA);
+        body.movement.max_speed = 120.;
+        body.min_speed = 0.;
+        body.braking = rate;
+        let start = glam::Vec3::X * 90.;
+
+        body.set_physical_velocity(start);
+        body.apply_hover_maintain_brake(1);
+        assert_eq!(body.forward_speed_2d(), 75.);
+
+        body.set_physical_velocity(start);
+        body.apply_forward_speed_force(60., 1. / 30., 2);
+        assert_eq!(body.forward_speed_2d(), 75.);
+
+        body.set_physical_velocity(start);
+        let step = body.prepare_thrust_step(
+            glam::Vec3::X * 200.,
+            200.,
+            60.,
+            3,
+            false,
+            0.,
+            None,
+            &mut Default::default(),
+        );
+        let (_, acceleration_per_tick, _) = step.force.expect("above target speed");
+        assert_eq!(acceleration_per_tick, -0.5);
+        assert_eq!(body.braking, rate);
     }
 }

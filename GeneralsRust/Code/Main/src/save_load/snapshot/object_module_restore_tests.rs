@@ -124,7 +124,7 @@ mod tests {
             object.aerodynamic_friction = 0.;
             object.physics_motion.allow_to_fall = true;
             object.is_braking = true;
-            object.apply_motive_force(Vec3::new(2., 1., 0.), 0);
+            object.apply_tick_motive_force(Vec3::new(2., 1., 0.), 0);
             object.motive_force_expires = 2;
         }
         let builder = super::super::SnapshotBuilder::new();
@@ -140,10 +140,10 @@ mod tests {
         for world in [&mut source, &mut loaded] {
             world.update_with_dt(1. / 30.);
             let object = world.host_object(id).unwrap();
-            assert_eq!(object.previous_acceleration(), Vec3::new(2., 1., 0.));
+            assert_eq!(object.previous_velocity_change(), Vec3::new(60., 30., 0.));
             assert!(object.is_motive(1));
-            assert!((object.movement.velocity.x - 2.).abs() < 1e-5);
-            assert!((object.movement.velocity.y - (1. - 64. / 900.)).abs() < 1e-5);
+            assert!((object.movement.velocity.x - 60.).abs() < 1e-5);
+            assert!((object.movement.velocity.y - (30. - 64. / 30.)).abs() < 1e-5);
             assert!((object.get_position().x - 10.).abs() < 1e-5);
             assert!((object.get_position().y - (101. - 64. / 900.)).abs() < 1e-5);
             world.update_with_dt(1. / 30.);
@@ -151,10 +151,10 @@ mod tests {
             world
                 .host_object_mut(id)
                 .unwrap()
-                .apply_physics_force(Vec3::new(3., 0., 0.), 2);
+                .apply_tick_force(Vec3::new(3., 0., 0.), 2);
             world.update_with_dt(1. / 30.);
             let object = world.host_object(id).unwrap();
-            assert!((object.movement.velocity.x - 5.).abs() < 1e-5);
+            assert!((object.movement.velocity.x - 150.).abs() < 1e-5);
             assert!((object.get_position().x - 10.).abs() < 1e-5);
         }
         let untouched = peer.host_object(peer_id).unwrap();
@@ -220,7 +220,7 @@ mod tests {
                 .host_object_mut(held)
                 .unwrap()
                 .apply_physics_force(Vec3::X, 10);
-            assert!(world.host_object(held).unwrap().physics_accel.x > 0.);
+            assert!(world.host_object(held).unwrap().pending_velocity_change.x > 0.);
         }
         assert_eq!(peer.host_object(peer_held).unwrap().motive_force_expires, 0);
         assert_eq!(
@@ -297,7 +297,7 @@ mod tests {
             .unwrap()
             .visual_draw_identity_token
             .clone();
-        let pending_before = receiver.host_object(id).unwrap().physics_accel;
+        let pending_before = receiver.host_object(id).unwrap().pending_velocity_change;
         assert!(pending_before.x > 0.);
         let builder = super::super::SnapshotBuilder::new();
         let valid = builder.create_world_snapshot(&source).unwrap();
@@ -308,7 +308,7 @@ mod tests {
             let saved = bad.objects.get_mut(&id).unwrap();
             let physics = &mut saved.lifecycle.components.physics;
             match corruption {
-                0 => physics.as_mut().unwrap().accel.x = f32::NAN,
+                0 => physics.as_mut().unwrap().pending_velocity_change.x = f32::NAN,
                 1 => physics.as_mut().unwrap().owner = ObjectId(id.0 + 1),
                 _ => *physics = None,
             }
@@ -321,10 +321,10 @@ mod tests {
                 &receiver.host_object(id).unwrap().visual_draw_identity_token,
             ));
             assert_eq!(
-                receiver.host_object(id).unwrap().physics_accel,
+                receiver.host_object(id).unwrap().pending_velocity_change,
                 pending_before
             );
-            assert_eq!(peer.host_object(peer_id).unwrap().physics_accel, Vec3::ZERO);
+            assert_eq!(peer.host_object(peer_id).unwrap().pending_velocity_change, Vec3::ZERO);
         }
 
         assert!(std::sync::Arc::ptr_eq(
@@ -339,10 +339,10 @@ mod tests {
             &receiver.host_object(id).unwrap().visual_draw_identity_token
         ));
         assert_eq!(
-            receiver.host_object(id).unwrap().physics_accel,
-            source.host_object(id).unwrap().physics_accel
+            receiver.host_object(id).unwrap().pending_velocity_change,
+            source.host_object(id).unwrap().pending_velocity_change
         );
-        assert_eq!(peer.host_object(peer_id).unwrap().physics_accel, Vec3::ZERO);
+        assert_eq!(peer.host_object(peer_id).unwrap().pending_velocity_change, Vec3::ZERO);
     }
 
     #[test]
@@ -363,9 +363,9 @@ mod tests {
         assert_eq!(id, peer_id);
         {
             let object = source.host_object_mut(id).unwrap();
-            object.movement.velocity = Vec3::new(2.0, -3.0, 1.0);
-            object.physics_accel = Vec3::new(0.3, 0.2, -0.1);
-            object.physics_previous_accel = Vec3::new(0.4, 0.5, 0.6);
+            object.set_velocity_per_tick(Vec3::new(2.0, -3.0, 1.0));
+            object.pending_velocity_change = Vec3::new(9., 6., -3.);
+            object.last_velocity_change = Vec3::new(12., 15., 18.);
             object.physics_mass = 4.0;
             object.physics_motion.extra_bounciness = 0.6;
             object.physics_motion.extra_friction = 0.1;
@@ -395,8 +395,8 @@ mod tests {
             (
                 object.get_position(),
                 object.movement.velocity,
-                object.physics_accel,
-                object.physics_previous_accel,
+                object.pending_velocity_change,
+                object.last_velocity_change,
                 object.shock.allow_bounce,
                 object.physics_motion.was_airborne_last_frame,
                 object.collision_interaction.current_overlap,

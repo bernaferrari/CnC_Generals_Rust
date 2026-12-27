@@ -129,7 +129,7 @@ fn prepare_fall(world: &mut GameLogic, shipping: bool, lethal: bool) {
     );
     object.physics_motion.was_airborne_last_frame = true;
     object.immune_to_falling_damage = false;
-    object.movement.velocity = Vec3::new(0., -4., 0.);
+    object.set_velocity_per_tick(Vec3::new(0., -4., 0.));
     object.physics_mass = if lethal { 100. } else { 1. };
     object.fall_height_damage_factor = 1.;
     object.physics_motion.stick_to_ground = false;
@@ -374,7 +374,7 @@ fn shipping_motion_and_shock_destruction_route_actual_receiving_view_effects() {
                 Quat::from_rotation_z(std::f32::consts::PI),
                 Vec3::new(0., 1., 0.),
             ));
-            object.movement.velocity = Vec3::new(0., -4., 0.);
+            object.set_velocity_per_tick(Vec3::new(0., -4., 0.));
             object.shock.stun_frames = 20;
             object.shock.allow_bounce = true;
             object.shock.grounded_once = false;

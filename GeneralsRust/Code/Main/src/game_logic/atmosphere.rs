@@ -615,8 +615,8 @@ impl GameLogic {
         let mut drift = Vec3::ZERO;
         if canopy {
             // A canopy goes where the wind goes, against its pilot's wishes.
-            let wind = self.prevailing_wind(self.frame) / 30.;
-            let slip = wind - o.movement.velocity.xz();
+            let wind = self.prevailing_wind(self.frame);
+            let slip = wind - o.physical_velocity().xz();
             if wind != Vec2::ZERO {
                 drift = Vec3::new(slip.x, 0., slip.y) * (0.05 * clearance);
             }
@@ -626,12 +626,18 @@ impl GameLogic {
             let inertia = o.physics_get_mass().max(1.).sqrt().clamp(1., 4.);
             force = self.pressure_at(p, Some(o.id), None) * (0.006 * clearance * coupling / inertia);
         }
-        force += drift;
         let air = &self.atmosphere;
+        if !air.parcels().is_empty() {
+            force += air.gust(p, self.frame, |from| self.transport_clear(from, p)) * (0.15 * clearance);
+        }
+        // The engine holds its course against lateral gusts. A canopy has
+        // no engine. Both receive the full vertical kick, tuned per frame.
+        let hz = generals_sim::time::LOGIC_FRAMES_PER_SECOND;
+        force *= if canopy { Vec3::splat(hz) } else { Vec3::new(1., hz, 1.) };
+        force += drift;
         if air.parcels().is_empty() {
             return force;
         }
-        force += air.gust(p, self.frame, |from| self.transport_clear(from, p)) * (0.15 * clearance);
         if p.y > floor + 10.
             && o.owner_player_id.and_then(|id| self.get_player(id)).is_some_and(|player| !player.is_human)
         {

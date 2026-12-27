@@ -455,7 +455,7 @@ impl GameLogic {
             let step = vel.length().max(step_speed);
             let new_pos = pos + vel;
             if let Some(o) = self.objects.get_mut(&id) {
-                o.movement.velocity = vel;
+                o.set_velocity_per_tick(vel);
                 let _ = o;
                 if !self.set_owned_object_position_with_effects(id, new_pos, self.frame, presentation_effects) {
                     continue;

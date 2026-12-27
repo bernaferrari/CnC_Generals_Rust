@@ -7,6 +7,16 @@ mod routing_and_occupancy;
 
 mod path_follow_receiver;
 
+fn open_grid(width: i32, height: i32) -> super::PathfindingGrid {
+    super::PathfindingGrid::new(width as f32 * 10.0, height as f32 * 10.0, 10.0)
+}
+
+fn sphere(template: &mut crate::game_logic::ThingTemplate, radius: f32) {
+    template.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
+    template.geometry_info.major_radius = radius;
+    template.geometry_info.authored = true;
+}
+
 fn adjust_fixture(
     grid: &super::PathfindingGrid,
     start: glam::Vec3,

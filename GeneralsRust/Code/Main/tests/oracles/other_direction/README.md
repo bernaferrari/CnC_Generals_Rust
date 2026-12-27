@@ -1,5 +1,13 @@
 # OTHER scheduled entry-force direction regression
 
+## Current Rust behavior
+
+The scheduled tests check the actual change in velocity against the entry
+heading and one tick of acceleration. A nearby slide uses the direction to
+the goal. Rotation, admission and friction are checked separately.
+
+## Historical extraction and comparison
+
 The public `tests/other_direction.rs` covers a Worker-only object admitted from an authored ground OTHER locomotor, then an ordinary scheduled fixed tick. Every case begins at exactly zero velocity. The intended correction concerns only the force direction retained across a turn. The current nonzero OTHER speed metric and sampling phase are separate unresolved behavior and are deliberately unchanged.
 
 ## Original authority and reproduction
@@ -20,7 +28,7 @@ The slide cases author 1000 milliseconds, check the admitted approximately 30-fr
 
 Independent yaw/direction comparisons precede the force assertion. Exact baseline entry/request and final heading observations are frozen before changing production, then compared exactly with the candidate. Their fixed 2e-6 tolerance against supplied original headings accommodates existing matrix/trigonometric representation. Expected forces always come from the pre-existing original fixture, never candidate motion.
 
-The later physics stage records friction in `previous_acceleration`; under the asserted admission and no-other-writer guards, final planar velocity minus that snapshot reconstructs marched XZ velocity. The test checks the separate lateral-friction decomposition and actual planar displacement equals marched velocity times dt. The force tolerance is 3e-5 host speed units and position tolerance is 2e-5. Y is not reconstructed. This is original-backed force-stage evidence through the actual host scheduler, not full original frame-phase, nonzero-speed, save/load or trajectory parity.
+`previous_velocity_change()` captures the pending change before gravity and friction. The shared `physics_friction::marched_velocity` helper reverses lateral or aerodynamic drag to recover the velocity used for marching. Subtracting entry velocity gives the impulse. The test checks the separate lateral-friction decomposition and actual planar displacement equals marched velocity times dt. The force tolerance is 3e-5 host speed units and position tolerance is 2e-5. Y is not reconstructed. This is original-backed force-stage evidence through the actual host scheduler, not full original frame-phase, nonzero-speed, save/load or trajectory parity.
 
 ## Executed boundary
 

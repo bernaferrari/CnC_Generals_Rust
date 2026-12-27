@@ -157,7 +157,7 @@ impl Object {
         fx: &mut dyn FnMut(&str, &Object, bool),
         rng: &game_engine::common::random_value::SessionRandom,
     ) -> bool {
-        let gravity = self.physics_gravity();
+        let gravity = self.gravity_per_tick_squared();
         let Some(sc) = self.structure_collapse_data.as_mut() else {
             return false;
         };
@@ -687,15 +687,11 @@ impl Object {
             return false;
         }
         self.mark_ai_dead();
-        // Retire the old motor before adding the per-tick fling. Thrust
-        // also stores the vertical component in units per second.
-        if self.horizontal_stepped_frame.is_some() || self.stores_thrust_velocity() {
-            self.movement.velocity = self.velocity_per_tick();
-            self.physics_accel /= self.physics_velocity_scale();
+        // Retire the motor without changing the body's momentum or pending impulses.
+        if self.horizontal_stepped_frame.is_some() || self.thrust_controls_motion() {
             self.horizontal_stepped_frame = None;
             self.movement.clear_path();
             self.movement.target_position = None;
-            self.invalidate_velocity_magnitude();
         }
         let mut sd = crate::game_logic::host_slow_death::HostSlowDeathData::from_ini_with_deadlines(
             current_frame, ini, deadlines,
@@ -714,7 +710,7 @@ impl Object {
             }
         }
         if let Some((fx, fy, fz)) = sd.take_fling_impulse() {
-            self.add_velocity(glam::Vec3::new(fx, fy, fz));
+            self.add_velocity(glam::Vec3::new(fx, fy, fz) * generals_sim::time::LOGIC_FRAMES_PER_SECOND);
             // C++ SlowDeathBehavior.cpp:282 setExtraFriction(-3 * SECONDS_PER_LOGICFRAME).
             self.set_extra_friction(-3.0 * (1.0 / 30.0));
             self.physics_motion.allow_to_fall = true;
@@ -1553,10 +1549,11 @@ impl Object {
         &mut self,
         fx: &mut dyn FnMut(&str, &Object, bool),
     ) -> bool {
+        let gravity = self.gravity_per_second_squared().abs();
         let Some(td) = self.topple_data.as_mut() else {
             return false;
         };
-        let died = td.tick();
+        let died = td.tick_with_gravity(gravity);
         self.dispatch_pending_topple_fx_with(fx);
         if !died {
             return false;

@@ -24,7 +24,7 @@ defaults:
 
 jobs:
   ratchets:
-    name: Rust LOC and unsafe policy ratchets
+    name: Rust size, safety and movement checks
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -44,6 +44,9 @@ jobs:
 
       - name: Enforce shrinking Rust LOC ratchet
         run: python3 Code/Main/scripts/check_rust_loc.py
+
+      - name: Check gameplay velocity writes
+        run: python3 Code/Main/scripts/check_motion_writes.py
 
       - name: Enforce unsafe-code safety contract ratchet
         run: python3 Code/Main/scripts/check_unsafe_contracts.py

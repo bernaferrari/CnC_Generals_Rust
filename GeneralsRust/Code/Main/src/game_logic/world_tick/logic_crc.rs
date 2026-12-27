@@ -250,7 +250,12 @@ fn write_object_crc(crc: &mut WordCrc, object: &Object) {
     crc.write_u8(object.weapon_lock_slot);
     crc.write_u32(object.weapon_condition_flags);
 
-    write_vec3(crc, object.movement.velocity);
+    // Rigid contacts can change momentum before the next pose is published.
+    write_vec3(crc, object.physical_velocity());
+    if object.pending_velocity_change != glam::Vec3::ZERO {
+        crc.write_ascii("Physics:Impulse");
+        write_vec3(crc, object.pending_velocity_change);
+    }
     write_option_vec3(crc, object.movement.target_position);
     write_option_vec3(crc, object.requested_destination);
     write_option_vec3(crc, object.path_goal_position);

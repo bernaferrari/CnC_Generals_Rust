@@ -442,13 +442,13 @@ impl GameLogic {
                     );
                 }
 
-                // C++ ObjectCreationList.cpp:1013-1021: INHERIT_VELOCITY applies
-                // source velocity as a physics force when both have PhysicsBehavior.
+                // A newborn shares the carrier's speed regardless of mass.
+                // Queue it beside the separate, mass-dependent launch impulses.
                 if generic.disposition.has(DebrisDisposition::INHERIT_VELOCITY)
                     && source_has_physics
                     && object.authors_behavior_module("PhysicsBehavior")
                 {
-                    object.apply_physics_force(source_velocity, frame);
+                    object.queue_velocity_change(source_velocity);
                 }
             } else {
                 continue;
@@ -551,7 +551,7 @@ impl GameLogic {
                     let horiz = 4.0 * generic.disposition_intensity;
                     let fx = self.logic_random.next_real(-horiz, horiz);
                     let fy = self.logic_random.next_real(-horiz, horiz);
-                    object.apply_physics_force(Vec3::new(fx, 0.0, fy), self.frame);
+                    object.apply_tick_force(Vec3::new(fx, 0.0, fy), self.frame);
                     if generic.orient_in_force_direction {
                         effective_orientation = fy.p_atan2(fx);
                     }
@@ -598,7 +598,7 @@ impl GameLogic {
                     object.set_bounce_sound(generic.bounce_sound.clone());
                     let (force, [yaw, roll, pitch]) =
                         generic.draw_flight(|lo, hi| self.logic_random.next_real(lo, hi));
-                    object.apply_physics_force(Vec3::new(force.x, force.z, force.y), self.frame);
+                    object.apply_tick_force(Vec3::new(force.x, force.z, force.y), self.frame);
                     object.shock.yaw_rate = yaw;
                     object.shock.roll_rate = roll;
                     object.shock.pitch_rate = pitch;
@@ -618,6 +618,7 @@ impl GameLogic {
                             *body = moving;
                         }
                         body.fuel = body.fuel.max(0.8);
+                        object.publish_loose_velocity();
                         // Two hulls in one place would fight and flicker.
                         if let OclActor::Object { id, .. } = actor
                             && let Some(shell) = self.objects.get_mut(&id).filter(|o| o.slow_death.is_some())

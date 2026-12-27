@@ -9,8 +9,10 @@ use glam::{Quat, Vec2, Vec3};
 const HZ: f32 = crate::time::LOGIC_HZ as f32;
 const TICK: f32 = 1. / HZ;
 
-/// World gravity in units per second squared, the retail GameData value.
+/// Downward acceleration in units per second squared when no map overrides it.
 pub const GRAVITY: f32 = 64.;
+/// The same default in the signed, per-tick units used by authored physics.
+pub const DEFAULT_GRAVITY_PER_TICK_SQUARED: f32 = -GRAVITY / (HZ * HZ);
 
 /// Speed a blast gives a body, in units per second. `damage` is what the
 /// blast did there after distance and cover. A soldier hit by one shell flies
@@ -72,13 +74,18 @@ pub mod column {
         (0.30 + 1.25 * force.clamp(0., 1.2)) * TICK
     }
 
-    /// Fall one tick as a rod pivoting on its foot: 3g/2L of torque, less
-    /// what the fibres still hold, against the drag of the crown.
+    /// Fall one tick under the default gravity.
     pub fn fall(angle: f32, rate: f32, height: f32) -> f32 {
+        fall_with_gravity(angle, rate, height, GRAVITY)
+    }
+
+    /// Fall as a rod pivoting on its foot. The torque uses the same downward
+    /// acceleration (distance/second²) as loose bodies in this world.
+    pub fn fall_with_gravity(angle: f32, rate: f32, height: f32, gravity: f32) -> f32 {
         let height = height.max(4.);
         let speed = rate * HZ;
         let held = 0.72 * (1. - angle / FIBRES).max(0.);
-        let torque = 1.5 * GRAVITY / height * angle.max(0.06).p_sin() * (1. - held);
+        let torque = 1.5 * gravity / height * angle.max(0.06).p_sin() * (1. - held);
         let drag = 0.55 * speed * speed.abs();
         let next = speed + (torque - drag) * TICK;
         // Only the way down is guaranteed. A rebound is free to stall.
@@ -121,10 +128,8 @@ pub mod loose {
         /// Half length, half height and half width.
         pub half: Vec3,
         /// Share of its fuel still burning inside.
-        #[serde(default)]
         pub fuel: f32,
         /// Exchanges left until that fuel goes up at once. Zero is unlit.
-        #[serde(default)]
         pub fuse: u8,
         quiet: u8,
     }
@@ -164,8 +169,11 @@ pub mod loose {
         }
 
         pub fn valid(&self) -> bool {
-            self.velocity.is_finite() && self.spin.is_finite() && self.half.is_finite()
-                && self.half.min_element() > 0. && (0. ..=4.).contains(&self.fuel)
+            self.velocity.length_squared().is_finite()
+                && self.spin.length_squared().is_finite()
+                && self.half.length_squared().is_finite()
+                && self.half.min_element() > 0.
+                && (0. ..=4.).contains(&self.fuel)
         }
 
         /// It lies where it is until something pushes it.

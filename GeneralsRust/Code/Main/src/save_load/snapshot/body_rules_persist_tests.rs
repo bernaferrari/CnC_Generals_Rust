@@ -163,7 +163,6 @@ fn current_encoded_save_restores_queued_a10_deliveries() {
     );
     assert!(source.a10_strike_flight_reg.transports_spawned > 0);
     let builder = SnapshotBuilder::new();
-    // Current envelope only; capsule-less v30 bodies were Rust-only history.
     let saved = builder.create_world_snapshot(&source).unwrap();
     let mut receiving = world(0.5, 0.2);
     let bytes = generals_save::codec::encode(&saved).unwrap();

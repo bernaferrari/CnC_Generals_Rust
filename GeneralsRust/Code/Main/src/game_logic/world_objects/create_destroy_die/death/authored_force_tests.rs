@@ -3,6 +3,15 @@ use super::*;
 use crate::game_logic::combat::DamageType;
 use crate::game_logic::host_usa_pilot::HostDeathType;
 use crate::game_logic::object::DamageHitContext;
+use generals_sim::time::{LOGIC_FRAMES_PER_SECOND, LOGIC_FRAME_TIMESTEP};
+
+/// The INI gives a per-frame impulse. The pending velocity change is in
+/// world units per second and must include the wreck's actual loaded mass.
+fn assert_vertical_launch(wreck: &crate::game_logic::Object, magnitude: f32) {
+    let expected = magnitude / wreck.physics_get_mass();
+    let actual = wreck.pending_velocity_change.y / LOGIC_FRAMES_PER_SECOND;
+    assert!((actual - expected).abs() < 1e-5, "expected {expected}, got {actual}");
+}
 
 fn force_world(magnitude: u32, physics: bool, death: &str) -> GameLogic {
     force_world_with_kinds("VEHICLE", magnitude, physics, death)
@@ -92,12 +101,12 @@ fn authored_object_death_consumes_force_draws_on_the_receiving_world() {
     expected.next_real(0.0, std::f32::consts::TAU);
     expected.next_real(std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
     expected.next_real(50.0, 50.0);
-    let spin = 90.0_f32.to_radians() * (1.0 / 30.0);
+    let spin = 90.0_f32.to_radians() * LOGIC_FRAME_TIMESTEP;
     let rates = std::array::from_fn::<_, 3, _>(|_| expected.next_real(-spin, spin));
 
     peer.with_own_services(|| kill(&mut first, id));
     let object = &first.objects[&id];
-    assert!((object.physics_accel.y - 50.0 / object.physics_get_mass()).abs() < 1e-5);
+    assert_vertical_launch(object, 50.0);
     assert_eq!(object.get_transform_matrix(), original_pose);
     assert_eq!(object.movement.velocity, original_velocity);
     assert!((object.shock.yaw_rate - rates[0]).abs() < 1e-7);
@@ -105,14 +114,14 @@ fn authored_object_death_consumes_force_draws_on_the_receiving_world() {
     assert!((object.shock.pitch_rate - rates[2]).abs() < 1e-7);
     assert_eq!(first.logic_random.seed_words(), expected.seed_words());
     assert_eq!(peer.logic_random.seed_words(), original_peer_seed);
-    assert_eq!(peer.objects[&id].physics_accel, Vec3::ZERO);
+    assert_eq!(peer.objects[&id].pending_velocity_change, Vec3::ZERO);
 
     kill(&mut peer, id);
     let peer_object = &peer.objects[&id];
-    assert!((peer_object.physics_accel.y - 100.0 / peer_object.physics_get_mass()).abs() < 1e-5);
+    assert_vertical_launch(peer_object, 100.0);
     let seed = no_physics.logic_random.seed_words();
     kill(&mut no_physics, id);
-    assert_eq!(no_physics.objects[&id].physics_accel, Vec3::ZERO);
+    assert_eq!(no_physics.objects[&id].pending_velocity_change, Vec3::ZERO);
     assert_eq!(no_physics.logic_random.seed_words(), seed);
 }
 
@@ -132,7 +141,7 @@ fn ordinary_slow_death_runs_initial_force_once_at_admission() {
     expected.next_int(5, 9); // C++ midpoint bounds for a 15-frame lifetime.
     expected.next_int(0, 0); // One authored INITIAL entry.
     expected.next_real(0.0, std::f32::consts::TAU);
-    let spin = 90.0_f32.to_radians() * (1.0 / 30.0);
+    let spin = 90.0_f32.to_radians() * LOGIC_FRAME_TIMESTEP;
     for _ in 0..3 {
         expected.next_real(-spin, spin);
     }
@@ -145,11 +154,11 @@ fn ordinary_slow_death_runs_initial_force_once_at_admission() {
             .as_ref()
             .is_some_and(|death| death.is_active())
     );
-    let accel = wreck.physics_accel;
-    assert!((accel.y - 75.0 / wreck.physics_get_mass()).abs() < 1e-5);
+    let accel = wreck.pending_velocity_change;
+    assert_vertical_launch(wreck, 75.0);
     assert_eq!(world.logic_random.seed_words(), expected.seed_words());
     kill(&mut world, id);
-    assert_eq!(world.objects[&id].physics_accel, accel);
+    assert_eq!(world.objects[&id].pending_velocity_change, accel);
     assert_eq!(world.logic_random.seed_words(), expected.seed_words());
 }
 
@@ -299,8 +308,7 @@ End";
     peer.with_own_services(|| kill(&mut owner, id));
     let wreck = &owner.objects[&id];
     assert!(
-        wreck
-            .physics_accel
+        (wreck.pending_velocity_change / LOGIC_FRAMES_PER_SECOND)
             .abs_diff_eq(force / wreck.physics_get_mass(), 1e-5)
     );
     assert_eq!(wreck.movement.velocity, initial_velocity);
@@ -322,7 +330,7 @@ End";
     kill(&mut peer, id);
     let wreck = &peer.objects[&id];
     assert_eq!(wreck.get_position(), Vec3::ZERO);
-    assert_eq!(wreck.physics_accel, Vec3::ZERO);
+    assert_eq!(wreck.pending_velocity_change, Vec3::ZERO);
     assert_eq!(wreck.movement.velocity, initial_velocity);
     assert_eq!(peer.logic_random.seed_words(), no_physics_seed);
 }
@@ -661,8 +669,8 @@ End";
         .unwrap();
     assert_eq!(read(&source), read(&restored));
     assert_eq!(
-        source.objects[&id].physics_accel,
-        restored.objects[&id].physics_accel
+        source.objects[&id].pending_velocity_change,
+        restored.objects[&id].pending_velocity_change
     );
     assert_eq!(
         source.objects[&id].get_transform_matrix(),
@@ -797,7 +805,7 @@ fn location_ocl_with_owner_id_never_draws_object_force() {
             Vec3::X,
         )
         .unwrap();
-    assert_eq!(world.objects[&id].physics_accel, Vec3::ZERO);
+    assert_eq!(world.objects[&id].pending_velocity_change, Vec3::ZERO);
     assert_eq!(world.logic_random.seed_words(), seed);
 }
 
@@ -820,7 +828,7 @@ End";
         .deck_height_offset = true;
     kill(&mut world, id);
     let wreck = &world.objects[&id];
-    assert!((wreck.physics_accel.y - 50.0 / wreck.physics_get_mass()).abs() < 1e-5);
+    assert_vertical_launch(wreck, 50.0);
     assert!(!wreck.status.deck_height_offset);
     assert!(wreck.slow_death.is_none());
     assert!(
@@ -872,7 +880,7 @@ End";
     expected.next_int(0, 0);
     expected.next_int(105, 195);
     expected.next_int(0, 0);
-    let spin = 90.0_f32.to_radians() * (1.0 / 30.0);
+    let spin = 90.0_f32.to_radians() * LOGIC_FRAME_TIMESTEP;
     for _ in 0..2 {
         expected.next_real(0.0, std::f32::consts::TAU);
         for _ in 0..3 {
@@ -881,7 +889,7 @@ End";
     }
     kill(&mut world, id);
     let wreck = &world.objects[&id];
-    assert!((wreck.physics_accel.y - 100.0 / wreck.physics_get_mass()).abs() < 1e-5);
+    assert_vertical_launch(wreck, 100.0);
     let jet = wreck.jet_slow_death.as_ref().unwrap();
     assert_eq!(jet.death_frame, 41);
     assert_eq!(jet.roll_rate, 0.125);
@@ -938,7 +946,7 @@ End";
     let tick = |world: &mut GameLogic, frame| {
         world.frame = frame;
         world
-            .update_ai_with_effects(&[id], 1.0 / 30.0, &mut Default::default())
+            .update_ai_with_effects(&[id], LOGIC_FRAME_TIMESTEP, &mut Default::default())
             .unwrap();
     };
     let read = |world: &GameLogic| {
@@ -1052,7 +1060,7 @@ fn legacy_air_death_name_does_not_supply_an_unauthored_force() {
     let velocity = world.objects[&id].movement.velocity;
     kill(&mut world, id);
     assert_eq!(world.objects[&id].movement.velocity, velocity);
-    assert_eq!(world.objects[&id].physics_accel, Vec3::ZERO);
+    assert_eq!(world.objects[&id].pending_velocity_change, Vec3::ZERO);
 }
 
 #[test]
@@ -1067,7 +1075,7 @@ fn same_frame_slow_death_runs_midpoint_then_final_before_retirement() {
         .create_object("AuthoredWreck", Team::GLA, Vec3::ZERO)
         .unwrap();
     kill(&mut world, id);
-    assert_eq!(world.objects[&id].physics_accel, Vec3::ZERO);
+    assert_eq!(world.objects[&id].pending_velocity_change, Vec3::ZERO);
     let mut expected = game_engine::common::random_value::RandomState::default();
     expected.set_seed_words(world.logic_random.seed_words());
     let mut expected_force = 0.0;
@@ -1082,7 +1090,7 @@ fn same_frame_slow_death_runs_midpoint_then_final_before_retirement() {
                 expected_force += 50.0;
                 expected.next_real(0.0, std::f32::consts::TAU);
                 let spin = if action == "ocl WreckToss" {
-                    90.0_f32.to_radians() * (1.0 / 30.0)
+                    90.0_f32.to_radians() * LOGIC_FRAME_TIMESTEP
                 } else {
                     0.0
                 };
@@ -1092,9 +1100,9 @@ fn same_frame_slow_death_runs_midpoint_then_final_before_retirement() {
             _ => panic!("unexpected original SlowDeath action: {action}"),
         }
     }
-    world.update_ai(&[id], 1.0 / 30.0).unwrap();
+    world.update_ai(&[id], LOGIC_FRAME_TIMESTEP).unwrap();
     let wreck = &world.objects[&id];
-    assert!((wreck.physics_accel.y - expected_force / wreck.physics_get_mass()).abs() < 1e-5);
+    assert_vertical_launch(wreck, expected_force);
     assert_eq!(
         [
             wreck.shock.yaw_rate,
@@ -1127,7 +1135,7 @@ fn saved_slow_death_resumes_selected_clock_without_replaying_midpoint() {
     let receipt = source.objects[&id].native_die_runtime.slow_death.unwrap();
     assert!((51..=60).contains(&receipt.midpoint_frame));
     source.frame = receipt.midpoint_frame;
-    source.update_ai(&[id], 1.0 / 30.0).unwrap();
+    source.update_ai(&[id], LOGIC_FRAME_TIMESTEP).unwrap();
     let timer = source.objects[&id].slow_death.as_ref().unwrap();
     assert!(timer.midpoint_played);
     let final_frame = timer.destroy_at_frame;
@@ -1142,13 +1150,13 @@ fn saved_slow_death_resumes_selected_clock_without_replaying_midpoint() {
         Some(receipt)
     );
     let post_midpoint = restored.logic_random.seed_words();
-    let saved_accel = restored.objects[&id].physics_accel;
-    restored.update_ai(&[id], 1.0 / 30.0).unwrap();
+    let saved_accel = restored.objects[&id].pending_velocity_change;
+    restored.update_ai(&[id], LOGIC_FRAME_TIMESTEP).unwrap();
     assert_eq!(restored.logic_random.seed_words(), post_midpoint);
-    assert_eq!(restored.objects[&id].physics_accel, saved_accel);
+    assert_eq!(restored.objects[&id].pending_velocity_change, saved_accel);
     for world in [&mut restored, &mut source] {
         world.frame = final_frame;
-        world.update_ai(&[id], 1.0 / 30.0).unwrap();
+        world.update_ai(&[id], LOGIC_FRAME_TIMESTEP).unwrap();
         assert!(
             world
                 .pending_object_removal_snapshot()
@@ -1294,7 +1302,7 @@ End";
             ..Default::default()
         };
         world
-            .update_ai_with_effects(&[id], 1.0 / 30.0, &mut effects)
+            .update_ai_with_effects(&[id], LOGIC_FRAME_TIMESTEP, &mut effects)
             .unwrap();
     };
     tick(&mut source, 42);
@@ -1344,7 +1352,7 @@ End";
         let x = blade_position.next().unwrap();
         let z = blade_position.next().unwrap();
         let y = blade_position.next().unwrap();
-        assert_ne!(blade.physics_accel, Vec3::ZERO);
+        assert_ne!(blade.pending_velocity_change, Vec3::ZERO);
         assert_eq!(blade.get_orientation(), 0.0);
         assert!((blade.get_position() - Vec3::new(x, y, z)).length() < 0.001);
         check_heading(world, 1.0);

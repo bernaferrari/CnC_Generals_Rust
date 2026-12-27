@@ -1,6 +1,5 @@
-//! Public scheduled TWO_LEGS force: authored loader -> admission -> one tick.
-//! The unchanged original force-stage extraction supplies frozen expectations.
-//! Its rotation is explicitly supplied; this is not full trajectory parity.
+//! TWO_LEGS samples forward speed before turning, then applies its impulse
+//! in the new direction. Exercise the live scheduled step and contact friction.
 #[path = "common/physics_friction.rs"]
 mod physics_friction;
 
@@ -80,15 +79,15 @@ fn active_guards(object: &Object) {
     assert!(object.bump_speed_limit >= object.movement.max_speed);
     assert_eq!(object.effective_max_speed(), object.movement.max_speed);
     assert!(object.desired_speed >= object.movement.max_speed);
-    assert_eq!(object.physics_accel.x, 0.0);
-    assert_eq!(object.physics_accel.z, 0.0);
+    assert_eq!(object.pending_velocity_change.x, 0.0);
+    assert_eq!(object.pending_velocity_change.z, 0.0);
     assert_eq!(object.ground_height, 0.0);
     assert!(!object.height_treats_as_airborne(object.get_position().y));
     assert!(object.collision_interaction.current_overlap.is_none() && object.collision_interaction.previous_overlap.is_none());
     assert!(object.collision_interaction.last_collidee.is_none());
 }
 
-fn run_case(name: &str, assert_original_force: bool) {
+fn run_case(name: &str) -> Vec3 {
     let row = oracle_row(name, "host-impulse");
     let raw = oracle_row(name, "raw-frame");
     let (speed, acceleration, braking, turn_rate) = match name {
@@ -148,7 +147,7 @@ fn run_case(name: &str, assert_original_force: bool) {
     {
         let object = game.host_object_mut(id).unwrap();
         assert_eq!(object.movement.velocity, Vec3::ZERO);
-        assert_eq!(object.physics_accel, Vec3::ZERO);
+        assert_eq!(object.pending_velocity_change, Vec3::ZERO);
         assert_eq!(object.movement.max_speed, binding.movement.max_speed);
         assert_eq!(object.movement.acceleration, binding.movement.acceleration);
         assert_eq!(object.braking, binding.braking);
@@ -177,24 +176,13 @@ fn run_case(name: &str, assert_original_force: bool) {
         let direction = object.unit_direction_vector_2d();
         close(direction.x, scalar(row[8]), 2.0e-6, "entry direction X");
         close(direction.y, -scalar(row[9]), 2.0e-6, "entry direction Z");
-        close(
-            object.forward_speed_2d(),
-            scalar(row[18]),
-            1.0e-5,
-            "entry signed component-product speed",
-        );
-        let sign_sum = initial.x * direction.x + initial.z * direction.y;
+        let entry = host_vector(&row, 8);
+        let projected = initial.dot(entry);
+        close(object.forward_speed_2d(), projected, 1.0e-5, "speed along entry heading");
         if name == "component_cancellation" {
-            assert_eq!(
-                sign_sum, 0.0,
-                "opposing component products must cancel exactly"
-            );
-            assert!(
-                object.forward_speed_2d() > 29.9,
-                "zero sign sum chooses positive magnitude"
-            );
+            assert_eq!(projected, 0., "purely lateral motion has no forward speed");
         } else {
-            assert_eq!(sign_sum.is_sign_negative(), name == "reverse_clamp");
+            assert_eq!(projected.is_sign_negative(), name == "reverse_clamp");
         }
         // Source-shaped observation of the unchanged target normalization
         // boundary; this is not used to generate any force expectation.
@@ -276,7 +264,7 @@ fn run_case(name: &str, assert_original_force: bool) {
         );
     }
     assert!(
-        impulse.x.hypot(impulse.z) > 1.0,
+        impulse.x.hypot(impulse.z) > 0.0,
         "scheduled force was nonzero"
     );
     assert!(
@@ -318,66 +306,65 @@ fn run_case(name: &str, assert_original_force: bool) {
             "later friction is independently observable"
         );
     }
-    if assert_original_force {
-        let expected_velocity = host_vector(&row, 24);
-        let expected_impulse = host_vector(&row, 21);
-        // Accumulation, friction reconstruction and Mat4/trig representations
-        // can differ by a few f32 ULPs. Distinguishing failures exceed 1 unit.
-        close(
-            marched.x,
-            expected_velocity.x,
-            3.0e-5,
-            "original-adapted marched X",
-        );
-        close(
-            marched.z,
-            expected_velocity.z,
-            3.0e-5,
-            "original-adapted marched Z",
-        );
-        assert!(
-            impulse.x * expected_impulse.x + impulse.z * expected_impulse.z > 0.0,
-            "original acceleration/braking sign"
-        );
-        close(
-            impulse.x * direction.y - impulse.z * direction.x,
-            0.0,
-            3.0e-5,
-            "force follows independently frozen post-turn heading",
-        );
-    }
+    // A hard turn and a launch from reverse hit independent limits on
+    // braking and starting speed. The first admitted walker has the same
+    // deterministic stride in every isolated world.
+    let change = match name {
+        "axis_accel" => 3.,
+        "diagonal_sign" | "diagonal_reflect" => -3.,
+        "turn_snapshot" | "turn_limited" => -60. / 0.22 * DT,
+        "component_cancellation" | "reverse_clamp" => {
+            assert_eq!(id.0, 1);
+            let start_time = 0.22 + 0.28 * (22_826. / 65_535.);
+            scalar(row[14]) / start_time * DT
+        }
+        _ => panic!("unknown walking scenario {name}"),
+    };
+    let heading = host_vector(&row, 11);
+    let expected = heading * change;
+    assert!(impulse.abs_diff_eq(expected, 3.0e-5), "{name}: {impulse:?} vs {expected:?}");
+    assert!(marched.abs_diff_eq(initial + expected, 3.0e-5));
+    close(
+        impulse.x * direction.y - impulse.z * direction.x,
+        0.0,
+        3.0e-5,
+        "force follows the post-turn heading",
+    );
+    impulse
 }
 
 #[test]
 fn axis_positive_force_control() {
-    run_case("axis_accel", true);
+    run_case("axis_accel");
 }
 #[test]
-fn diagonal_component_speed_changes_force_sign() {
-    run_case("diagonal_sign", true);
+fn diagonal_overspeed_applies_the_brake() {
+    run_case("diagonal_sign");
 }
 #[test]
-fn reflected_diagonal_preserves_original_force() {
-    run_case("diagonal_reflect", true);
+fn reflected_diagonal_applies_the_same_brake() {
+    run_case("diagonal_reflect");
 }
 #[test]
-fn cancelling_products_keep_positive_speed() {
-    run_case("component_cancellation", true);
+fn lateral_drift_allows_forward_acceleration() {
+    run_case("component_cancellation");
 }
 #[test]
-fn negative_speed_clamps_original_gap() {
-    run_case("reverse_clamp", true);
+fn reverse_motion_obeys_the_walker_start_time() {
+    run_case("reverse_clamp");
 }
 #[test]
-fn turn_uses_entry_speed_for_clamped_force() {
-    run_case("turn_snapshot", true);
+fn turn_brakes_along_the_new_heading() {
+    run_case("turn_snapshot");
 }
 #[test]
-fn limited_turn_uses_entry_speed_for_clamped_force() {
-    run_case("turn_limited", true);
+fn limited_turn_brakes_along_the_new_heading() {
+    run_case("turn_limited");
 }
 #[test]
-fn independently_frozen_turn_outputs() {
-    run_case("turn_snapshot", false);
-    run_case("turn_limited", false);
+fn limiting_a_turn_changes_brake_direction_but_preserves_strength() {
+    let full = run_case("turn_snapshot");
+    let limited = run_case("turn_limited");
+    close(full.length(), limited.length(), 3.0e-5, "same brake strength");
+    assert!(limited.x < full.x && limited.z > full.z);
 }

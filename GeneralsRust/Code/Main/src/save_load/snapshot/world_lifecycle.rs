@@ -161,7 +161,7 @@ fn rebind_helix_portable_structures(game_logic: &mut GameLogic) {
 mod tests {
     use super::*;
     #[test]
-    fn spawn_point_invalid_occupant_and_v43_fail_before_world_replacement() {
+    fn spawn_point_invalid_occupant_and_missing_template_fail_before_world_replacement() {
         use crate::game_logic::Team;
         use crate::save_load::snapshot::SnapshotBuilder;
         // Retail GLAStingerSite authors SpawnBehavior (its Stinger soldiers)

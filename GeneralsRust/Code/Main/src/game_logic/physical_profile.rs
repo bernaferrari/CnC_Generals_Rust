@@ -105,7 +105,7 @@ impl Object {
         } else {
             self.body_material()
         };
-        let motion = self.movement.velocity;
+        let motion = self.physical_velocity();
         let direction = self
             .broken_side()
             .map(glam::Vec2::from)
@@ -204,60 +204,55 @@ impl Object {
 
     /// A skid or slow death has already taken velocity from the engine,
     /// even though the object still names its former locomotor.
-    pub(in crate::game_logic) fn stores_thrust_velocity(&self) -> bool {
+    pub(in crate::game_logic) fn thrust_controls_motion(&self) -> bool {
         self.loco_appearance == super::LocomotorAppearance::Thrust
             && self.crash_skid.is_none()
             && self.slow_death.is_none()
             && self.debris_draw.is_none()
     }
 
-    /// Stored velocity units per unit of displacement in one physics tick.
-    /// March owns horizontal speed in units/second. Thrust owns all three
-    /// axes in units/second. Free physics stores displacement per tick.
-    pub(in crate::game_logic) fn physics_velocity_scale(&self) -> glam::Vec3 {
-        use generals_sim::time::LOGIC_FRAMES_PER_SECOND as HZ;
-        if self.stores_thrust_velocity() {
-            glam::Vec3::splat(HZ)
-        } else if self.horizontal_stepped_frame.is_some() {
-            glam::Vec3::new(HZ, 1., HZ)
-        } else {
-            glam::Vec3::ONE
-        }
-    }
-
-    pub(in crate::game_logic) fn velocity_per_tick(&self) -> glam::Vec3 {
-        self.movement.velocity / self.physics_velocity_scale()
-    }
-
-    /// At the world boundary a live motor can already have its initial
-    /// speed before it takes its first step. An interrupted free body can
-    /// instead be carrying a per-tick kick before any motor has run.
-    fn world_velocity_scale(&self) -> glam::Vec3 {
-        use generals_sim::time::LOGIC_FRAMES_PER_SECOND as HZ;
-        if self.stores_thrust_velocity() {
-            return glam::Vec3::ONE;
-        }
-        if self.crash_skid.is_some() || self.debris_draw.is_some()
-            || (self.horizontal_stepped_frame.is_none()
-                && (self.slow_death.is_some() || self.is_shock_stunned()
-                    || (!self.is_alive() && !self.loose_remnant())))
-        {
-            return glam::Vec3::splat(HZ);
-        }
-        glam::Vec3::new(1., HZ, 1.)
-    }
-
-    /// World units per second. A rigid body owns its live momentum.
+    /// World units per second, independent of the controller that last stepped.
+    /// Rigid bodies own their live momentum until the end of the contact pass.
     pub(crate) fn physical_velocity(&self) -> glam::Vec3 {
-        match &self.loose {
-            Some(body) => body.velocity,
-            None => self.movement.velocity * self.world_velocity_scale(),
+        self.loose.as_ref().map_or(self.movement.velocity, |body| body.velocity)
+    }
+
+    /// Set all three axes in world units per second. Keep the last valid
+    /// velocity if a controller would overflow a squared-speed calculation.
+    pub(crate) fn set_physical_velocity(&mut self, velocity: glam::Vec3) {
+        if !velocity.length_squared().is_finite() {
+            return;
+        }
+        if let Some(body) = &mut self.loose {
+            if body.asleep() && velocity != glam::Vec3::ZERO {
+                // Sleeping rigid bodies have zero momentum. A direct launch
+                // must wake the solver as well as update the host mirror.
+                body.push(velocity, glam::Vec3::ZERO);
+            } else {
+                body.velocity = velocity;
+            }
+            self.movement.velocity = body.velocity;
+        } else {
+            self.movement.velocity = velocity;
         }
     }
 
-    /// Previous force phase's change in world velocity over one logic tick.
-    pub(crate) fn previous_velocity_change(&self) -> glam::Vec3 {
-        self.previous_acceleration() * self.world_velocity_scale()
+    /// Publish impulses before the next integration so combat, saves and
+    /// effects all observe the same velocity even between contacts.
+    pub(in crate::game_logic) fn publish_loose_velocity(&mut self) {
+        if let Some(body) = &self.loose {
+            self.movement.velocity = body.velocity;
+        }
+    }
+
+    /// Displacement over one fixed logic tick. Use at integration boundaries
+    /// and for data authored in distance per frame.
+    pub(crate) fn velocity_per_tick(&self) -> glam::Vec3 {
+        self.physical_velocity() / generals_sim::time::LOGIC_FRAMES_PER_SECOND
+    }
+
+    pub(crate) fn set_velocity_per_tick(&mut self, velocity: glam::Vec3) {
+        self.set_physical_velocity(velocity * generals_sim::time::LOGIC_FRAMES_PER_SECOND);
     }
 
     /// The complete physical description of this body right now.

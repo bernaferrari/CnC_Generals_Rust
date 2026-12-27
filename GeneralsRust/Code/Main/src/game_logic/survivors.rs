@@ -86,8 +86,7 @@ impl GameLogic {
             if !self.set_owned_object_position_with_effects(*id, to, now, effects) { continue; }
             self.rotate_owned_pivot_with_effects(*id, to + Vec3::new(away.x, 0., away.y) * 100., 10., now, effects);
             if let Some(o) = self.objects.get_mut(id) {
-                o.movement.velocity = Vec3::ZERO;
-                o.invalidate_velocity_magnitude();
+                o.set_physical_velocity(Vec3::ZERO);
             }
             self.crews.spare(*id, now + 40);
             self.stroll(*id, walls.id, at + away * (16. + 14. * noise(id.0, 121)));
@@ -214,7 +213,7 @@ mod tests {
         for damage in [130., 300., 2000.] {
             let (mut world, _, men) = world(&[Vec3::new(120., 0., 120.)]);
             world.lab_blast(Vec3::new(112., 0., 120.), damage);
-            let v = world.objects[&men[0]].movement.velocity * 30.;
+            let v = world.objects[&men[0]].physical_velocity();
             let up = v.y * v.y / (2. * generals_sim::body::GRAVITY);
             let far = v.with_y(0.).length() * 2. * v.y / generals_sim::body::GRAVITY;
             assert!(up < 14. && far < 60., "{damage}: {up} up and {far} far");

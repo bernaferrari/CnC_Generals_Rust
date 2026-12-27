@@ -200,8 +200,7 @@ impl GameLogic {
         let rolling = o.movement.velocity;
         self.dozer_inherited_ai_idle_owned(id)?;
         if let Some(o) = self.objects.get_mut(&id) {
-            o.movement.velocity = rolling;
-            o.invalidate_velocity_magnitude();
+            o.set_physical_velocity(rolling);
         }
         Ok(())
     }
@@ -271,8 +270,7 @@ impl GameLogic {
         let rolling = o.movement.velocity.xz().dot(ahead);
         let rate = dt * if goal.abs() > rolling.abs() && goal * rolling >= 0. { start } else { stop };
         let rolling = rolling + (goal - rolling).clamp(-rate, rate);
-        o.movement.velocity = Vec3::new(ahead.x * rolling, o.movement.velocity.y, ahead.y * rolling);
-        o.invalidate_velocity_magnitude();
+        o.set_physical_velocity(Vec3::new(ahead.x * rolling, o.physical_velocity().y, ahead.y * rolling));
         o.maintain_pos_valid = false;
         o.horizontal_stepped_frame = Some(self.frame);
         o.set_actively_constructing(labours);

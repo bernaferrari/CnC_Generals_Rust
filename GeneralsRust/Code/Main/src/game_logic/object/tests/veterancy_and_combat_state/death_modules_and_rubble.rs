@@ -929,7 +929,7 @@ fn structure_collapse_uses_retail_gravity_timing() {
         &rng,
     ));
     assert!(
-        (object.physics_gravity() - (-64.0 / 900.0)).abs() < 1e-6,
+        (object.gravity_per_tick_squared() - (-64.0 / 900.0)).abs() < 1e-6,
         "the fixture must use retail GameData gravity in logic-frame units"
     );
 
@@ -995,10 +995,10 @@ fn structure_collapse_binds_and_plays_phase_fx() {
         let sc = b.structure_collapse_data.as_ref().unwrap();
         assert!(sc.initial_played);
         assert_eq!(sc.min_burst_delay, 66);
-        assert_eq!(sc.fx_initial.as_deref(), Some("FX_DieInitial"));
-        assert_eq!(sc.fx_burst.as_deref(), Some("FX_DieBurst"));
-        assert_eq!(sc.fx_delay.as_deref(), Some("FX_DieDelay"));
-        assert_eq!(sc.fx_final.as_deref(), Some("FX_DieFinal"));
+        assert_eq!(sc.fx.initial, ["FX_DieInitial"]);
+        assert_eq!(sc.fx.burst, ["FX_DieBurst"]);
+        assert_eq!(sc.fx.delay, ["FX_DieDelay"]);
+        assert_eq!(sc.fx.final_phase, ["FX_DieFinal"]);
         assert!(
             sc.pending_phase_fx.is_empty(),
             "INITIAL dispatched at begin"
@@ -1007,8 +1007,8 @@ fn structure_collapse_binds_and_plays_phase_fx() {
     {
         let sc = other.structure_collapse_data.as_ref().unwrap();
         assert_eq!(sc.min_burst_delay, 132);
-        assert_eq!(sc.fx_initial.as_deref(), Some("FX_OtherInitial"));
-        assert_eq!(sc.fx_burst.as_deref(), Some("FX_OtherBurst"));
+        assert_eq!(sc.fx.initial, ["FX_OtherInitial"]);
+        assert_eq!(sc.fx.burst, ["FX_OtherBurst"]);
     }
     let mut saw_start_burst = false;
     let mut done = false;

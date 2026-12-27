@@ -95,7 +95,7 @@ fn pose_physics_translation_notifies_own_trigger_before_census_case() {
     // (PhysicsUpdate.cpp update -> Object::setPosition).
     {
         let object = a.host_object_mut(aid).unwrap();
-        object.movement.velocity = Vec3::new(15.0, 0.0, 0.0);
+        object.set_velocity_per_tick(Vec3::new(15.0, 0.0, 0.0));
         object.integrate_physics_force_phase(frame);
     }
     let _ = a.drive_owned_contact(

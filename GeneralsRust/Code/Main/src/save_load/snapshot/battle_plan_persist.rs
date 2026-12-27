@@ -1,9 +1,7 @@
 //! Typed Strategy Center battle-plan lifecycle state.
 //!
-//! Schema 89 promotes the former opaque BPPL payload. Typed state preserves
-//! the registry, per-center door continuations, and per-object bonus rows;
-//! positional bincode framing, byte order, and f32 byte representations are
-//! representation details. Exact IEEE bits are retained for sight scalars.
+//! The snapshot stores the registry, per-center doors and per-object bonuses.
+//! Sight values retain their exact IEEE bits.
 
 use crate::game_logic::host_strategy_center::{
     HostBattlePlan, HostBattlePlanDoor, HostBattlePlanRegistry, HostBattlePlanTransition,

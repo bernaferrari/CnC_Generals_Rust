@@ -113,9 +113,9 @@ fn validate_projectile(p: &Projectile) -> Result<(), ProjectileArenaError> {
         p.historic_bonus_radius,
         runtime.path_speed_per_frame,
     ];
-    if vectors.iter().any(|v| !v.is_finite())
+    if vectors.iter().any(|v| !v.length_squared().is_finite())
         || scalars.iter().any(|v| !v.is_finite())
-        || runtime.path.iter().any(|v| !v.is_finite())
+        || runtime.path.iter().any(|v| !v.length_squared().is_finite())
     {
         return Err(ProjectileArenaError::NonfiniteContinuation);
     }
@@ -128,9 +128,9 @@ fn validate_projectile(p: &Projectile) -> Result<(), ProjectileArenaError> {
     if runtime.step > runtime.path.len() || p.lifetime < 0.0 || p.max_lifetime < 0.0 {
         return Err(ProjectileArenaError::FlightContinuation);
     }
-    // The shared Bezier producer emits exactly one point per segment. Empty
-    // paths remain valid for unbound/legacy projectiles and Missile flight.
-    if !runtime.path.is_empty() && runtime.path_segments != runtime.path.len() {
+    // The Bezier producer emits one point per segment. A missing vector
+    // would turn a shell still in flight into an immediate detonation.
+    if runtime.path_segments != runtime.path.len() {
         return Err(ProjectileArenaError::PathSegmentCount);
     }
     let dumb_parameters;

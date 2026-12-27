@@ -57,7 +57,7 @@ impl CrashBreakupTracker {
                 breakup: CrashBreakup {
                     at: Vec3::new(x, z, y),
                     heading,
-                    speed: skid.impact_speed * generals_sim::time::LOGIC_HZ as f32,
+                    speed: skid.impact_speed,
                     age: 0.,
                     seed: o.id.0,
                     material: obj.body_material(),
@@ -93,9 +93,9 @@ mod tests {
         let mut wreck = Object::new(ThingTemplate::new("Comanche"), ObjectId(9), Team::USA);
         wreck.set_position(Vec3::new(64., 3., 80.));
         wreck.crash_skid = Some(Box::new(CrashSkid {
-            velocity: [4., 0.],
+            velocity: [120., 0.],
             impact_frame: 10,
-            impact_speed: 4.,
+            impact_speed: 120.,
             impact_at: [64., 3., 80.],
             impact_heading: heading,
             ..Default::default()

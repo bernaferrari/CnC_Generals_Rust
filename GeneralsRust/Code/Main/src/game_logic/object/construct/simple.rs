@@ -64,7 +64,7 @@ impl Object {
         {
             template.min_fall_speed_for_damage
         } else {
-            Self::height_to_fall_speed(40.0)
+            Self::fall_speed_per_tick_from_height(40.0)
         };
         let fall_height_damage_factor = if template.fall_height_damage_factor.is_finite() {
             template.fall_height_damage_factor
@@ -233,8 +233,8 @@ impl Object {
             is_panicking: false,
             physics_mass,
             contained_items_mass: 0.0,
-            physics_accel: glam::Vec3::ZERO,
-            physics_previous_accel: glam::Vec3::ZERO,
+            pending_velocity_change: glam::Vec3::ZERO,
+            last_velocity_change: glam::Vec3::ZERO,
             motive_force_expires: 0,
             waiting_for_path: false,
             final_position: Default::default(),
@@ -253,7 +253,6 @@ impl Object {
             lateral_friction,
             z_friction,
             aerodynamic_friction,
-            velocity_magnitude_cache: -1.0,
             center_of_mass_offset,
             pitch_roll_yaw_factor,
             is_braking: false,

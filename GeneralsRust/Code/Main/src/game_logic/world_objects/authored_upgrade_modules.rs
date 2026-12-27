@@ -17,10 +17,8 @@ enum PlantPowerBonus {
 const CONTROL_RODS_UPGRADE_KEY_PREFIX: &str = "PowerPlantUpgrade#";
 
 pub(super) fn control_rods_upgrade_key(index: usize, tag: Option<&str>) -> String {
-    match tag {
-        Some(tag) => format!("{CONTROL_RODS_UPGRADE_KEY_PREFIX}{tag}"),
-        None => format!("{CONTROL_RODS_UPGRADE_KEY_PREFIX}PowerPlantUpgrade{index}"),
-    }
+    // Number both tagged and anonymous slots so their keys cannot collide.
+    format!("{CONTROL_RODS_UPGRADE_KEY_PREFIX}{index}:{}", tag.unwrap_or_default())
 }
 
 /// Parse the C++ `UpgradeMuxData` trigger fields of one authored module.
@@ -326,28 +324,15 @@ impl Object {
         (executed != 0).then(|| (self.get_template().energy_bonus.unwrap_or(0), executed))
     }
 
-    /// Visit credited bonuses in behavior order. Older saves could latch
-    /// several Control Rods modules in one pass but credit the bonus once.
-    /// Their saved gross output bounds the number of credits we can move.
+    /// A completed rod module and an enabled overcharge each own a bonus.
+    /// Replay these callbacks in authored order during load, capture and removal.
     fn active_plant_power_bonuses(&self) -> impl Iterator<Item = (usize, PlantPowerBonus)> + '_ {
         let has_control_rods = self
             .applied_upgrades
             .iter()
             .any(|key| key.starts_with(CONTROL_RODS_UPGRADE_KEY_PREFIX));
         let template = self.get_template();
-        let bonus = template.energy_bonus.unwrap_or(0);
-        let credited = if bonus == 0 {
-            usize::MAX
-        } else {
-            self.power_provided
-                .wrapping_sub(template.energy_production.unwrap_or(0))
-                .checked_div(bonus)
-                .unwrap_or(0)
-                .max(0) as usize
-        };
-        let mut overcharge =
-            self.overcharge_enabled && template.supports_overcharge() && credited != 0;
-        let mut rods_left = credited.saturating_sub(usize::from(overcharge));
+        let mut overcharge = self.overcharge_enabled && template.supports_overcharge();
         let mut rod_index = 0;
         template
             .receiving_object_definition
@@ -356,18 +341,12 @@ impl Object {
             .flat_map(|definition| &definition.behavior_modules)
             .enumerate()
             .filter_map(move |(source_index, module)| {
-                if has_control_rods
-                    && rods_left != 0
-                    && module.class_name.eq_ignore_ascii_case("PowerPlantUpgrade")
-                {
+                if has_control_rods && module.class_name.eq_ignore_ascii_case("PowerPlantUpgrade") {
                     let key = control_rods_upgrade_key(rod_index, module.module_tag.as_deref());
                     rod_index += 1;
-                    if self.applied_upgrades.contains(&key) {
-                        rods_left -= 1;
-                        Some((source_index, PlantPowerBonus::ControlRods(key)))
-                    } else {
-                        None
-                    }
+                    self.applied_upgrades
+                        .contains(&key)
+                        .then_some((source_index, PlantPowerBonus::ControlRods(key)))
                 } else if overcharge && module.class_name.eq_ignore_ascii_case("OverchargeBehavior")
                 {
                     overcharge = false;
@@ -519,6 +498,26 @@ mod tests {
     }
 
     const ARMOR: &str = "Behavior = MaxHealthUpgrade ArmorTag\nTriggeredBy = Upgrade_TestPlating\nAddMaxHealth = 100.0\nChangeType = ADD_CURRENT_HEALTH_TOO\nEnd\n";
+
+    #[test]
+    fn control_rod_modules_credit_only_the_slots_that_ran() {
+        let mut world = GameLogic::new();
+        admit(
+            &mut world,
+            "TwinRods",
+            "EnergyProduction = 20\nEnergyBonus = 5\n\
+             Behavior = PowerPlantUpgrade PrimaryRods\nTriggeredBy = Upgrade_TestPlating\nEnd\n\
+             Behavior = PowerPlantUpgrade ExtraRods\nTriggeredBy = Upgrade_Other\nEnd\n",
+        );
+        let id = world.create_object_for_player("TwinRods", 0, glam::Vec3::ZERO).unwrap();
+        assert!(world.apply_authored_power_plant_upgrades(id, |name| name == "Upgrade_Other"));
+        assert_eq!(world.objects[&id].active_plant_power_bonus_count(), 1);
+        assert_eq!(world.objects[&id].power_provided, 25);
+        assert!(world.apply_authored_power_plant_upgrades(id, |_| true));
+        assert_eq!(world.objects[&id].active_plant_power_bonus_count(), 2);
+        assert_eq!(world.objects[&id].power_provided, 30);
+        assert!(!world.apply_authored_power_plant_upgrades(id, |_| true));
+    }
 
     #[test]
     fn authored_max_health_upgrade_applies_once_to_any_template_name() {

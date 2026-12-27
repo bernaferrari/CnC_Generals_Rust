@@ -226,6 +226,10 @@ impl HostToppleData {
     /// C++ ToppleUpdate::update one logic frame.
     /// Returns true when the object should die via DEATH_TOPPLED this frame.
     pub fn tick(&mut self) -> bool {
+        self.tick_with_gravity(generals_sim::body::GRAVITY)
+    }
+
+    pub(in crate::game_logic) fn tick_with_gravity(&mut self, gravity: f32) -> bool {
         if self.state != HostToppleState::Falling {
             return false;
         }
@@ -265,8 +269,8 @@ impl HostToppleData {
                 self.pending_bounce_fx = self.bounce_fx.clone();
             }
         } else if self.column_height > 0. {
-            self.angular_velocity = generals_sim::body::column::fall(
-                self.angular_accumulation, self.angular_velocity, self.column_height,
+            self.angular_velocity = generals_sim::body::column::fall_with_gravity(
+                self.angular_accumulation, self.angular_velocity, self.column_height, gravity,
             );
         } else {
             self.angular_velocity += self.angular_acceleration;

@@ -685,7 +685,7 @@ impl GameLogic {
                         &mut self.health_events,
                     );
                     // Fall residual toward ground.
-                    o.movement.velocity = Vec3::new(0.0, -14.0, 0.0);
+                    o.set_velocity_per_tick(Vec3::new(0.0, -14.0, 0.0));
                 }
                 self.special_power_strikes
                     .record_howitzer_shell_object_spawn();

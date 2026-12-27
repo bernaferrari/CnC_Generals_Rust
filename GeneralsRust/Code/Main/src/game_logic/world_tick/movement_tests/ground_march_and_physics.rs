@@ -812,7 +812,7 @@ fn landing_from_last_frame_air_deals_falling_damage() {
     unit.ground_height = 0.0;
     // Already on the layer. The bounce correction is zero; damage uses vy.
     unit.set_position(Vec3::ZERO);
-    unit.movement.velocity = Vec3::new(0.0, -40.0, 0.0);
+    unit.set_velocity_per_tick(Vec3::new(0.0, -40.0, 0.0));
     unit.health.current = 200.0;
     logic.objects.insert(ObjectId(9515), unit);
     locomote_then_integrate(&mut logic, &[ObjectId(9515)]);
@@ -842,7 +842,7 @@ fn unit_still_above_the_layer_does_not_bounce() {
     unit.physics_motion.stick_to_ground = false;
     unit.ground_height = 0.0;
     unit.set_position(Vec3::new(0.0, 30.0, 0.0));
-    unit.movement.velocity = Vec3::new(0.0, -40.0, 0.0);
+    unit.set_velocity_per_tick(Vec3::new(0.0, -40.0, 0.0));
     unit.health.current = 200.0;
     logic.objects.insert(ObjectId(9518), unit);
     logic.update_movement_for_test(&[ObjectId(9518)], 1.0 / 30.0);

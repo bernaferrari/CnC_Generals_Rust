@@ -1,14 +1,97 @@
-use generals_main::game_logic::{GameLogic, KindOf, ObjectId, Player, Team, ThingTemplate};
+use game_engine::common::{ini::ini_locomotor::LocomotorStore, system::DataChunkOutput};
+use generals_main::game_logic::{
+    GameLogic, GameMode, KindOf, ObjectId, Player, Team, ThingTemplate,
+};
+use generals_main::save_load::WorldSnapshot;
 use glam::Vec3;
+use std::path::Path;
+
+#[path = "common/player_slots.rs"]
+mod player_slots;
+
+const WAYPOINT_OWNER: &str = "WaypointOwner";
+
+fn admit_owner(world: &mut GameLogic) -> u32 {
+    let [owner] = player_slots::free_player_ids(world);
+    world.add_player(
+        Player::new(owner, Team::USA, "Owner", true).with_script_identity(WAYPOINT_OWNER),
+    );
+    owner
+}
+
+fn assert_walker_owner(world: &GameLogic, unit: ObjectId, owner: u32) {
+    assert_eq!(
+        world.host_object(unit).unwrap().owner_player_id,
+        Some(owner)
+    );
+    assert_eq!(
+        world.get_player(owner).unwrap().map_side.map_player_name,
+        WAYPOINT_OWNER
+    );
+}
+
+fn write_waypoint_map(map: &Path) {
+    let mut data = DataChunkOutput::new();
+    data.open_data_chunk("HeightMapData", 3);
+    for value in [41, 41, 1, 1681] {
+        data.write_int(value);
+    }
+    for _ in 0..1681 {
+        data.write_byte(0);
+    }
+    data.close_data_chunk();
+    data.open_data_chunk("ObjectsList", 3);
+    data.close_data_chunk();
+    std::fs::write(map, data.into_ckmp_bytes()).unwrap();
+}
+
+fn walker_world(map: &Path) -> (GameLogic, u32) {
+    let mut world = GameLogic::new();
+    let mut locomotors = LocomotorStore::new_owned();
+    locomotors
+        .apply_source(
+            "Locomotor WaypointWalk
+ Surfaces = GROUND
+ Speed = 30
+ Acceleration = 60
+ TurnRate = 360
+ Appearance = TWO_LEGS
+End
+",
+        )
+        .unwrap();
+    world.admit_locomotor_definitions(locomotors).unwrap();
+    world
+        .admit_object_ini_sources([(
+            "WaypointWalk.ini".into(),
+            "Object WaypointWalker
+ KindOf = SELECTABLE INFANTRY
+ Locomotor = SET_NORMAL WaypointWalk
+ Body = ActiveBody Body
+ MaxHealth = 100
+ InitialHealth = 100
+ End
+ Behavior = AIUpdateInterface Brain
+ End
+End
+"
+            .into(),
+        )])
+        .unwrap();
+    world.start_new_game(GameMode::SinglePlayer).unwrap();
+    assert!(world.load_map(map.to_str().unwrap()));
+    let owner = admit_owner(&mut world);
+    (world, owner)
+}
 
 fn world() -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
-    world.add_player(Player::new(0, Team::USA, "Owner", true));
+    let owner = admit_owner(&mut world);
     let mut template = ThingTemplate::new("WaypointInfantry");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
     world.templates.insert("WaypointInfantry".into(), template);
     let unit = world
-        .create_object_for_player("WaypointInfantry", 0, Vec3::ZERO)
+        .create_object_for_player("WaypointInfantry", owner, Vec3::ZERO)
         .expect("unit");
     (world, unit)
 }
@@ -76,7 +159,10 @@ fn appending_to_an_unpathed_move_queues_after_the_active_goal() {
     assert!(world.append_unit_waypoint(id, next_goal));
     let movement = &world.host_object(id).unwrap().movement;
     assert_eq!(movement.target_position, Some(current_goal));
-    assert_eq!(movement.path[movement.path.cursor_ordinal(&movement.path_cursor)], current_goal);
+    assert_eq!(
+        movement.path[movement.path.cursor_ordinal(&movement.path_cursor)],
+        current_goal
+    );
     assert_eq!(movement.path.last(), Some(&next_goal));
 }
 
@@ -86,47 +172,52 @@ fn first_waypoint_starts_on_the_first_path_segment() {
     assert!(world.append_unit_waypoint(id, Vec3::new(80.0, 0.0, 0.0)));
     let movement = &world.host_object(id).unwrap().movement;
     assert_eq!(
-        movement.path.get(movement.path.cursor_ordinal(&movement.path_cursor)).copied(),
+        movement
+            .path
+            .get(movement.path.cursor_ordinal(&movement.path_cursor))
+            .copied(),
         movement.target_position
     );
 }
 
 #[test]
-fn append_while_waiting_survives_the_pending_path_result() {
-    use game_engine::common::{ini::ini_locomotor::LocomotorStore, system::DataChunkOutput};
-    use generals_main::game_logic::GameMode;
-    use generals_main::save_load::{ WorldSnapshot};
+fn appending_after_a_cell_center_keeps_the_requested_turn() {
+    let directory = tempfile::tempdir().unwrap();
+    let map = directory.path().join("CellCenterWaypoint.map");
+    write_waypoint_map(&map);
+    let (mut world, owner) = walker_world(&map);
+    let id = world
+        .create_object_for_player("WaypointWalker", owner, Vec3::new(105.0, 0.0, 105.0))
+        .unwrap();
+    // This click coincides with the last A* node. There is no separate
+    // off-center correction node to identify it as a requested destination.
+    let turn = Vec3::new(105.0, 0.0, 155.0);
+    let end = Vec3::new(155.0, 0.0, 155.0);
+    assert!(world.append_unit_waypoint(id, turn));
+    assert!(world.append_unit_waypoint(id, end));
+    let mut closest = f32::INFINITY;
+    for _ in 0..300 {
+        world.update();
+        let position = world.host_object(id).unwrap().get_position();
+        closest = closest.min(position.distance(turn));
+        if position.distance(end) < 15.0 {
+            assert!(closest < 15.0, "bypassed the requested turn by {closest}");
+            return;
+        }
+    }
+    panic!("walker did not finish both legs of the order");
+}
 
+#[test]
+fn append_while_waiting_survives_the_pending_path_result() {
     let directory = tempfile::tempdir().unwrap();
     let map = directory.path().join("QueuedWaypoint.map");
-    let mut data = DataChunkOutput::new();
-    data.open_data_chunk("HeightMapData", 3);
-    for value in [41, 41, 1, 1681] {
-        data.write_int(value);
-    }
-    for _ in 0..1681 {
-        data.write_byte(0);
-    }
-    data.close_data_chunk();
-    data.open_data_chunk("ObjectsList", 3);
-    data.close_data_chunk();
-    std::fs::write(&map, data.into_ckmp_bytes()).unwrap();
-
-    let make_world = || {
-        let mut world = GameLogic::new();
-        let mut locomotors = LocomotorStore::new_owned();
-        locomotors.apply_source("Locomotor WaypointWalk\n Surfaces = GROUND\n Speed = 30\n Acceleration = 60\n TurnRate = 360\n Appearance = TWO_LEGS\nEnd\n").unwrap();
-        world.admit_locomotor_definitions(locomotors).unwrap();
-        world.admit_object_ini_sources([("WaypointWalk.ini".into(), "Object WaypointWalker\n KindOf = SELECTABLE INFANTRY\n Locomotor = SET_NORMAL WaypointWalk\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = AIUpdateInterface Brain\n End\nEnd\n".into())]).unwrap();
-        world.start_new_game(GameMode::SinglePlayer).unwrap();
-        assert!(world.load_map(map.to_str().unwrap()));
-        world.add_player(Player::new(1, Team::USA, "Owner", true));
-        world
-    };
-    let mut world = make_world();
-    let mut restored = make_world();
+    write_waypoint_map(&map);
+    let make_world = || walker_world(&map);
+    let (mut world, owner) = make_world();
+    let (mut restored, _) = make_world();
     let id = world
-        .create_object_for_player("WaypointWalker", 1, Vec3::new(100.0, 0.0, 100.0))
+        .create_object_for_player("WaypointWalker", owner, Vec3::new(100.0, 0.0, 100.0))
         .unwrap();
     let intermediate = Vec3::new(100.0, 0.0, 125.0);
     let first = Vec3::new(100.0, 0.0, 150.0);
@@ -143,6 +234,7 @@ fn append_while_waiting_survives_the_pending_path_result() {
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
+    assert_walker_owner(&restored, id, owner);
     let pending = restored.snapshot_pending_host_paths();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].unit_id, id);
@@ -197,15 +289,23 @@ fn append_while_waiting_survives_the_pending_path_result() {
 
     // A stop invalidates the actor's queued request; the pathfinder still
     // visits the queued ID but must not reissue its appended goals.
-    let mut stopped = make_world();
+    let (mut stopped, stopped_owner) = make_world();
     let stopped_id = stopped
-        .create_object_for_player("WaypointWalker", 1, Vec3::new(100.0, 0.0, 100.0))
+        .create_object_for_player(
+            "WaypointWalker",
+            stopped_owner,
+            Vec3::new(100.0, 0.0, 100.0),
+        )
         .unwrap();
     assert!(stopped.assign_unit_path(stopped_id, first, &[intermediate]));
     assert!(stopped.host_object(stopped_id).unwrap().waiting_for_path);
     assert!(stopped.append_unit_waypoint(stopped_id, second));
     let other_id = stopped
-        .create_object_for_player("WaypointWalker", 1, Vec3::new(200.0, 0.0, 100.0))
+        .create_object_for_player(
+            "WaypointWalker",
+            stopped_owner,
+            Vec3::new(200.0, 0.0, 100.0),
+        )
         .unwrap();
     let other_first = Vec3::new(200.0, 0.0, 150.0);
     let other_intermediate = Vec3::new(200.0, 0.0, 125.0);
@@ -214,7 +314,7 @@ fn append_while_waiting_survives_the_pending_path_result() {
     assert!(stopped.append_unit_waypoint(other_id, other_second));
     assert!(stopped.private_stop(stopped_id));
     let snapshot = builder.create_world_snapshot(&stopped).unwrap();
-    let mut stopped_restored = make_world();
+    let (mut stopped_restored, _) = make_world();
     builder
         .restore_from_snapshot(&snapshot, &mut stopped_restored)
         .unwrap();
@@ -231,11 +331,15 @@ fn append_while_waiting_survives_the_pending_path_result() {
         assert_eq!(other.movement.path.last().copied(), Some(other_second));
     }
 
-    let mut resetting = make_world();
-    let mut peer = make_world();
-    for receiver in [&mut resetting, &mut peer] {
+    let (mut resetting, reset_owner) = make_world();
+    let (mut peer, peer_owner) = make_world();
+    for (receiver, receiver_owner) in [(&mut resetting, reset_owner), (&mut peer, peer_owner)] {
         let id = receiver
-            .create_object_for_player("WaypointWalker", 1, Vec3::new(100.0, 0.0, 100.0))
+            .create_object_for_player(
+                "WaypointWalker",
+                receiver_owner,
+                Vec3::new(100.0, 0.0, 100.0),
+            )
             .unwrap();
         assert!(receiver.assign_unit_path(id, first, &[intermediate]));
         assert!(receiver.append_unit_waypoint(id, second));
@@ -266,14 +370,14 @@ fn append_while_waiting_survives_the_pending_path_result() {
 
     // A replacement load must retire the receiver's old queue, then admit
     // the saved requests in their original order, including same-ID entries.
-    let mut source = make_world();
-    let mut fresh = make_world();
-    let mut untouched_peer = make_world();
+    let (mut source, source_owner) = make_world();
+    let (mut fresh, _) = make_world();
+    let (mut untouched_peer, untouched_owner) = make_world();
     let a = source
-        .create_object_for_player("WaypointWalker", 1, Vec3::new(100.0, 0.0, 100.0))
+        .create_object_for_player("WaypointWalker", source_owner, Vec3::new(100.0, 0.0, 100.0))
         .unwrap();
     let b = source
-        .create_object_for_player("WaypointWalker", 1, Vec3::new(200.0, 0.0, 100.0))
+        .create_object_for_player("WaypointWalker", source_owner, Vec3::new(200.0, 0.0, 100.0))
         .unwrap();
     assert!(source.assign_unit_path(b, other_first, &[other_intermediate]));
     assert!(source.assign_unit_path(a, first, &[intermediate]));
@@ -286,11 +390,15 @@ fn append_while_waiting_survives_the_pending_path_result() {
     );
     let mut saved = builder.create_world_snapshot(&source).unwrap();
     let peer_unit = untouched_peer
-        .create_object_for_player("WaypointWalker", 1, Vec3::new(100.0, 0.0, 100.0))
+        .create_object_for_player(
+            "WaypointWalker",
+            untouched_owner,
+            Vec3::new(100.0, 0.0, 100.0),
+        )
         .unwrap();
     assert!(untouched_peer.assign_unit_path(peer_unit, first, &[intermediate]));
     let obsolete = source
-        .create_object_for_player("WaypointWalker", 1, Vec3::new(300.0, 0.0, 100.0))
+        .create_object_for_player("WaypointWalker", source_owner, Vec3::new(300.0, 0.0, 100.0))
         .unwrap();
     assert!(source.assign_unit_path(
         obsolete,
@@ -343,12 +451,12 @@ fn append_while_waiting_survives_the_pending_path_result() {
         assert_eq!(original.movement.path.last().copied(), Some(expected_goal));
     }
 
-    let mut empty_receiver = make_world();
+    let (mut empty_receiver, empty_owner) = make_world();
     let prior = empty_receiver
-        .create_object_for_player("WaypointWalker", 1, Vec3::new(100.0, 0.0, 100.0))
+        .create_object_for_player("WaypointWalker", empty_owner, Vec3::new(100.0, 0.0, 100.0))
         .unwrap();
     assert!(empty_receiver.assign_unit_path(prior, first, &[intermediate]));
-    let empty = builder.create_world_snapshot(&make_world()).unwrap();
+    let empty = builder.create_world_snapshot(&make_world().0).unwrap();
     builder
         .restore_from_snapshot(&empty, &mut empty_receiver)
         .unwrap();
@@ -360,42 +468,15 @@ fn append_while_waiting_survives_the_pending_path_result() {
 
 #[test]
 fn waypoints_are_traversed_in_order_by_the_owning_world() {
-    use game_engine::common::ini::ini_locomotor::LocomotorStore;
-    use game_engine::common::system::DataChunkOutput;
-    use generals_main::game_logic::GameMode;
-    use generals_main::save_load::{ WorldSnapshot};
-
     let directory = tempfile::tempdir().unwrap();
     let map = directory.path().join("WaypointWalk.map");
-    let mut data = DataChunkOutput::new();
-    data.open_data_chunk("HeightMapData", 3);
-    for value in [41, 41, 1, 1681] {
-        data.write_int(value);
-    }
-    for _ in 0..1681 {
-        data.write_byte(0);
-    }
-    data.close_data_chunk();
-    data.open_data_chunk("ObjectsList", 3);
-    data.close_data_chunk();
-    std::fs::write(&map, data.into_ckmp_bytes()).unwrap();
-
-    let make_world = || {
-        let mut world = GameLogic::new();
-        let mut locomotors = LocomotorStore::new_owned();
-        locomotors.apply_source("Locomotor WaypointWalk\n Surfaces = GROUND\n Speed = 30\n Acceleration = 60\n TurnRate = 360\n Appearance = TWO_LEGS\nEnd\n").unwrap();
-        world.admit_locomotor_definitions(locomotors).unwrap();
-        world.admit_object_ini_sources([("WaypointWalk.ini".into(), "Object WaypointWalker\n KindOf = SELECTABLE INFANTRY\n Locomotor = SET_NORMAL WaypointWalk\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = AIUpdateInterface Brain\n End\nEnd\n".into())]).unwrap();
-        world.start_new_game(GameMode::SinglePlayer).unwrap();
-        assert!(world.load_map(map.to_str().unwrap()));
-        world.add_player(Player::new(1, Team::USA, "Owner", true));
-        world
-    };
-    let mut world = make_world();
-    let mut restored = make_world();
-    let mut reloaded = make_world();
+    write_waypoint_map(&map);
+    let make_world = || walker_world(&map);
+    let (mut world, owner) = make_world();
+    let (mut restored, _) = make_world();
+    let (mut reloaded, _) = make_world();
     let id = world
-        .create_object_for_player("WaypointWalker", 1, Vec3::new(100.0, 0.0, 100.0))
+        .create_object_for_player("WaypointWalker", owner, Vec3::new(100.0, 0.0, 100.0))
         .unwrap();
     let first = Vec3::new(100.0, 0.0, 150.0);
     let second = Vec3::new(150.0, 0.0, 150.0);
@@ -406,7 +487,7 @@ fn waypoints_are_traversed_in_order_by_the_owning_world() {
         world.update_with_dt(1.0 / 30.0);
     }
     let builder = generals_main::save_load::SnapshotBuilder::new();
-    let mut snapshot = builder
+    let snapshot = builder
         .create_world_snapshot(&world)
         .expect("capture route");
     let bytes = snapshot.to_bytes().expect("write route");
@@ -416,7 +497,9 @@ fn waypoints_are_traversed_in_order_by_the_owning_world() {
         unit.get_position(),
         unit.movement.velocity,
         unit.movement.target_position,
-        unit.movement.path.cursor_ordinal(&unit.movement.path_cursor),
+        unit.movement
+            .path
+            .cursor_ordinal(&unit.movement.path_cursor),
     );
     let mut expected = Vec::new();
     for _ in 0..10 {
@@ -427,19 +510,24 @@ fn waypoints_are_traversed_in_order_by_the_owning_world() {
             timing.steps_run,
             unit.get_position(),
             unit.movement.target_position,
-            unit.movement.path.cursor_ordinal(&unit.movement.path_cursor),
+            unit.movement
+                .path
+                .cursor_ordinal(&unit.movement.path_cursor),
         ));
     }
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore route");
+    assert_walker_owner(&restored, id, owner);
     let unit = restored.host_object(id).unwrap();
     assert_eq!(
         (
             unit.get_position(),
             unit.movement.velocity,
             unit.movement.target_position,
-            unit.movement.path.cursor_ordinal(&unit.movement.path_cursor)
+            unit.movement
+                .path
+                .cursor_ordinal(&unit.movement.path_cursor)
         ),
         saved_motion,
         "restore must preserve motion before stepping"
@@ -453,7 +541,9 @@ fn waypoints_are_traversed_in_order_by_the_owning_world() {
                 timing.steps_run,
                 unit.get_position(),
                 unit.movement.target_position,
-                unit.movement.path.cursor_ordinal(&unit.movement.path_cursor),
+                unit.movement
+                    .path
+                    .cursor_ordinal(&unit.movement.path_cursor),
             ),
             expected_step,
             "saved route must continue with the same movement state"
@@ -469,6 +559,7 @@ fn waypoints_are_traversed_in_order_by_the_owning_world() {
     builder
         .restore_from_snapshot(&snapshot, &mut reloaded)
         .expect("reload active session");
+    assert_walker_owner(&reloaded, id, owner);
     let mut after_reload = builder.create_world_snapshot(&reloaded).unwrap();
     assert_eq!(
         after_reload.logic_rng_seed_words,
@@ -483,7 +574,9 @@ fn waypoints_are_traversed_in_order_by_the_owning_world() {
                 timing.steps_run,
                 unit.get_position(),
                 unit.movement.target_position,
-                unit.movement.path.cursor_ordinal(&unit.movement.path_cursor)
+                unit.movement
+                    .path
+                    .cursor_ordinal(&unit.movement.path_cursor)
             ),
             expected_step,
             "reloading an advanced session must preserve route continuation"
@@ -519,9 +612,13 @@ fn waypoints_are_traversed_in_order_by_the_owning_world() {
     reloaded.reset();
     reloaded.start_new_game(GameMode::SinglePlayer).unwrap();
     assert!(reloaded.load_map(map.to_str().unwrap()));
-    reloaded.add_player(Player::new(1, Team::USA, "Owner", true));
+    let restarted_owner = admit_owner(&mut reloaded);
     let restarted = reloaded
-        .create_object_for_player("WaypointWalker", 1, Vec3::new(100.0, 0.0, 100.0))
+        .create_object_for_player(
+            "WaypointWalker",
+            restarted_owner,
+            Vec3::new(100.0, 0.0, 100.0),
+        )
         .unwrap();
     assert!(reloaded.append_unit_waypoint(restarted, first));
     for _ in 0..10 {
@@ -549,13 +646,17 @@ fn waypoints_are_traversed_in_order_by_the_owning_world() {
                 unit.get_position(),
                 unit.movement.velocity,
                 unit.movement.target_position,
-                unit.movement.path.cursor_ordinal(&unit.movement.path_cursor)
+                unit.movement
+                    .path
+                    .cursor_ordinal(&unit.movement.path_cursor)
             ),
             (
                 peer.get_position(),
                 peer.movement.velocity,
                 peer.movement.target_position,
-                peer.movement.path.cursor_ordinal(&peer.movement.path_cursor)
+                peer.movement
+                    .path
+                    .cursor_ordinal(&peer.movement.path_cursor)
             ),
             "freshly restored session must continue the same route"
         );
@@ -579,6 +680,9 @@ fn waypoints_are_traversed_in_order_by_the_owning_world() {
         object.get_position(),
         object.movement.target_position,
         object.movement.path,
-        object.movement.path.cursor_ordinal(&object.movement.path_cursor)
+        object
+            .movement
+            .path
+            .cursor_ordinal(&object.movement.path_cursor)
     );
 }

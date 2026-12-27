@@ -30,9 +30,9 @@ fn fix_invalid_position_3x3_shoves_off_water() {
         "3x3 shove must applyMotiveForce"
     );
     assert!(
-        obj.physics_accel.x != 0.0 || obj.physics_accel.z != 0.0,
+        obj.pending_velocity_change.x != 0.0 || obj.pending_velocity_change.z != 0.0,
         "correction must be non-zero, accel={:?}",
-        obj.physics_accel
+        obj.pending_velocity_change
     );
     assert!(
         (obj.get_position().x - 50.0).abs() < 0.01,
@@ -220,21 +220,21 @@ fn lift_ignores_goal_y_without_precise_z_pos() {
     heli.max_lift = 20.0;
     heli.ultra_accurate = true;
     heli.physics_mass = 1.0;
-    heli.physics_accel = Vec3::ZERO;
+    heli.pending_velocity_change = Vec3::ZERO;
     let _ = heli.handle_behavior_z(40.0, Some(80.0), 0);
     assert!(
-        heli.physics_accel.y < -1.0,
+        heli.pending_velocity_change.y < -1.0,
         "without PRECISE_Z_POS lift must seek preferred+surface (50), not hold 80; accel.y={}",
-        heli.physics_accel.y
+        heli.pending_velocity_change.y
     );
 
-    heli.physics_accel = Vec3::ZERO;
+    heli.pending_velocity_change = Vec3::ZERO;
     heli.precise_z_pos = true;
     let _ = heli.handle_behavior_z(40.0, Some(80.0), 0);
     assert!(
-        heli.physics_accel.y > -1.0,
+        heli.pending_velocity_change.y > -1.0,
         "PRECISE_Z_POS may hold goal_y=80; accel.y={}",
-        heli.physics_accel.y
+        heli.pending_velocity_change.y
     );
 }
 
@@ -253,15 +253,15 @@ fn landing_lift_tracks_runway_goal_y() {
     jet.loco_preferred_height_damping = 1.0;
     jet.max_lift = 20.0;
     jet.physics_mass = 1.0;
-    jet.physics_accel = Vec3::ZERO;
+    jet.pending_velocity_change = Vec3::ZERO;
     jet.movement.target_position = Some(Vec3::new(0.0, 5.0, 0.0));
     jet.set_precise_z_and_ultra_accurate(true);
     GameLogic::apply_live_handle_behavior_z_for_test(&mut jet, 0.0, None);
     assert!(
-        jet.physics_accel.y < -1.0 || jet.get_position().y < 79.0,
+        jet.pending_velocity_change.y < -1.0 || jet.get_position().y < 79.0,
         "landing PRECISE_Z_POS must seek runway Y=5 not cruise 50; y={} accel.y={}",
         jet.get_position().y,
-        jet.physics_accel.y
+        jet.pending_velocity_change.y
     );
 }
 
@@ -331,7 +331,7 @@ fn surface_relative_is_lift_not_kinematic_snap() {
     heli.loco_preferred_height_damping = 1.0;
     heli.max_lift = 5.0;
     heli.physics_mass = 1.0;
-    heli.physics_accel = Vec3::ZERO;
+    heli.pending_velocity_change = Vec3::ZERO;
     GameLogic::apply_live_handle_behavior_z_for_test(&mut heli, 20.0, None);
     // Lift is a motive force until PhysicsBehavior::update integrates it
     // (Locomotor.cpp:2288-2316 applyMotiveForce, then one Euler step).
@@ -366,7 +366,7 @@ fn absolute_height_is_lift_not_kinematic_snap() {
     heli.loco_preferred_height_damping = 1.0;
     heli.max_lift = 5.0;
     heli.physics_mass = 1.0;
-    heli.physics_accel = Vec3::ZERO;
+    heli.pending_velocity_change = Vec3::ZERO;
     GameLogic::apply_live_handle_behavior_z_for_test(&mut heli, 20.0, None);
     // Lift is a motive force until PhysicsBehavior::update integrates it
     // (Locomotor.cpp:2288-2316 applyMotiveForce, then one Euler step).
@@ -401,7 +401,7 @@ fn hover_at_preferred_height_does_not_climb() {
     heli.loco_preferred_height_damping = 1.0;
     heli.max_lift = 5.0;
     heli.physics_mass = 1.0;
-    heli.physics_accel = Vec3::ZERO;
+    heli.pending_velocity_change = Vec3::ZERO;
     heli.movement.velocity = Vec3::ZERO;
     GameLogic::apply_live_handle_behavior_z_for_test(&mut heli, 20.0, None);
     let y = heli.get_position().y;
@@ -681,11 +681,11 @@ fn wings_maintain_does_not_rearm_an_expired_motive_deadline() {
     expired.loco_maintain_current_position(0.0, 1.0 / 30.0, 10);
     assert_eq!(expired.get_position(), position);
     assert_eq!(expired.movement.velocity, Vec3::ZERO);
-    assert_eq!(expired.physics_accel, Vec3::ZERO);
+    assert_eq!(expired.pending_velocity_change, Vec3::ZERO);
     assert_eq!(expired.motive_force_expires, 10);
     assert!(!expired.is_motive(10));
     expired.apply_physics_force(Vec3::X, 10);
-    assert!(expired.physics_accel.x > 0.0, "expired motive must not filter forward force");
+    assert!(expired.pending_velocity_change.x > 0.0, "expired motive must not filter forward force");
 }
 
 /// FACE leftover handleBehaviorZ is leftover-terrain, not pose-Y.
@@ -707,7 +707,7 @@ fn face_angle_does_not_double_lift_off_own_altitude() {
     heli.loco_preferred_height_damping = 1.0;
     heli.max_lift = 5.0;
     heli.physics_mass = 1.0;
-    heli.physics_accel = Vec3::ZERO;
+    heli.pending_velocity_change = Vec3::ZERO;
     heli.movement.velocity = Vec3::ZERO;
     heli.min_speed = 0.0;
     heli.locomotor_goal_type = LocoGoalType::Angle;

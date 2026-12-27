@@ -135,20 +135,25 @@ pub(super) fn complete_record(state: CameraState) -> NativeCameraContinuation {
         follow_snap_immediate: camera.camera_follow_snap_immediate,
         constraints: camera.constraints,
         planned_orders: Default::default(),
+        blueprints: BlueprintContinuation::Empty,
     };
     NativeCameraContinuation(state, extras)
 }
 
 #[test]
-fn native_save_before_shift_plans_restores_an_empty_queue() {
-    let mut prior = serde_json::to_value(complete_record(fixture())).unwrap();
-    let extras = prior[1].as_object_mut().unwrap();
-    assert!(extras.remove("planned_orders").is_some());
-    let archive = generals_save::encode(&prior).unwrap();
+fn native_v1_requires_explicit_order_and_blueprint_state() {
+    for field in ["planned_orders", "blueprints"] {
+        let mut record = serde_json::to_value(complete_record(fixture())).unwrap();
+        assert!(record[1].as_object_mut().unwrap().remove(field).is_some());
+        let archive = generals_save::encode(&record).unwrap();
+        assert!(generals_save::decode::<NativeCameraContinuation>(&archive).is_err());
+    }
+    let archive = generals_save::encode(&complete_record(fixture())).unwrap();
     let decoded: NativeCameraContinuation = generals_save::decode(&archive).unwrap();
     decoded.validate().unwrap();
     let world = crate::game_logic::GameLogic::new();
     assert!(!decoded.1.planned_orders.restore(&world).needs_tick());
+    assert!(matches!(decoded.1.blueprints, BlueprintContinuation::Empty));
 }
 
 /// Bind the synthetic native fixture to the same owner used for the world record.
@@ -363,14 +368,10 @@ fn raw_pose_and_committed_view_remain_distinct_and_keys_survive() {
     assert_eq!(pose.target, state.camera_target.to_array());
 }
 
-#[test]
 #[cfg(feature = "game_client")]
-fn native_camera_continuation_actual_archives_use_one_canonical_pose() {
-    use crate::save_load::snapshot::{CameraPersist, ClientDrawableWorldSnapshot, ClientSaveState};
-    use crate::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo};
-    let directory = tempfile::tempdir().unwrap();
-    let mut saves = SaveFileManager::with_save_directory(directory.path());
-    let info = SaveGameInfo {
+fn archive_info(save_type: crate::save_load::SaveFileType) -> crate::save_load::SaveGameInfo {
+    use crate::save_load::{GameDifficulty, SaveGameInfo};
+    SaveGameInfo {
         filename: "camera".into(),
         display_name: "camera".into(),
         description: "camera".into(),
@@ -382,8 +383,65 @@ fn native_camera_continuation_actual_archives_use_one_canonical_pose() {
         game_version: "test".into(),
         play_time: Duration::ZERO,
         difficulty: GameDifficulty::Medium,
-        save_type: SaveFileType::Normal,
+        save_type,
+    }
+}
+
+#[cfg(all(gpui_menu_native, feature = "game_client"))]
+#[test]
+fn native_v1_blueprints_roundtrip_and_clear_on_same_slot_overwrite() {
+    use crate::cnc_game_engine::gpui_single_host::build_plans::SavedBlueprintPlans;
+    use crate::save_load::snapshot::{
+        ClientDrawableWorldSnapshot, ClientSaveState, read_native_camera_continuation,
     };
+    use crate::save_load::{SaveFileManager, SaveFileType, SaveRequest};
+
+    let directory = tempfile::tempdir().unwrap();
+    let mut saves = SaveFileManager::with_save_directory(directory.path());
+    let mut world = crate::game_logic::GameLogic::new();
+    let mut state = fixture();
+    fixture_on_owner(&mut state, &mut world);
+    let expected = SavedBlueprintPlans::fixture();
+    for kind in [SaveFileType::Normal, SaveFileType::AutoSave] {
+        let info = archive_info(kind);
+        // Reuse both the slot and timestamp. Only the archive owns its plans.
+        for populated in [true, false] {
+            let mut native = record_for_camera(&state, &world.session_view.camera);
+            if populated {
+                native.1.blueprints = BlueprintContinuation::Plans(expected.clone());
+            }
+            let mut client = game_client::core::game_client::GameClient::new().unwrap();
+            saves.save(
+                SaveRequest::new("plans", &world, &info)
+                    .with_client_drawables(ClientDrawableWorldSnapshot::default())
+                    .with_client(&mut client)
+                    .with_session_state(ClientSaveState {
+                        camera: None,
+                        camera_continuation: Some(native),
+                        control_groups: None,
+                    }),
+            ).unwrap();
+            let snapshot = saves.load_game_snapshot("plans").unwrap().snapshot;
+            let loaded = read_native_camera_continuation(&snapshot).unwrap().unwrap();
+            match loaded.1.blueprints {
+                BlueprintContinuation::Plans(plans) => {
+                    assert!(populated);
+                    assert_eq!(plans, expected);
+                }
+                BlueprintContinuation::Empty => assert!(!populated),
+            }
+        }
+    }
+}
+
+#[test]
+#[cfg(feature = "game_client")]
+fn native_camera_continuation_actual_archives_use_one_canonical_pose() {
+    use crate::save_load::snapshot::{CameraPersist, ClientDrawableWorldSnapshot, ClientSaveState};
+    use crate::save_load::{SaveFileManager, SaveFileType};
+    let directory = tempfile::tempdir().unwrap();
+    let mut saves = SaveFileManager::with_save_directory(directory.path());
+    let info = archive_info(SaveFileType::Normal);
     let mut world = crate::game_logic::GameLogic::new();
     let mut a = fixture();
     a.camera_zoom_target = Some(0.7);

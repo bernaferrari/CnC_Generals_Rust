@@ -177,30 +177,23 @@ pub struct WorldRuntimeSnapshot {
     pub radar_events: Vec<RadarEventPersist>,
     pub radar_next_event: i32,
     pub radar_last_event: i32,
-    /// Original View::xfer load value, detached from native full-pose saves.
-    /// The versioned archive stores it as typed admission metadata; the old
-    /// sidecar chunk that used to carry it no longer exists.
+    /// Tactical view used during map admission, separate from the native camera pose.
     pub tactical_view_camera: Option<TacticalViewPersist>,
     pub camera: Option<CameraPersist>,
     pub drawable_xfer: Vec<DrawableXferPersist>,
-    /// Script state once stored in a nested Xfer block. Serde owns it since schema 117.
+    /// Script state needed to continue the current mission.
     pub script_engine_tail: Option<ScriptContinuation>,
     pub side_scripts: Option<generals_sim::scripting::side_scripts::SideScriptContinuation>,
     /// Active parcels and surface losses continue on the next simulation tick.
     landscape: generals_sim::environment::landscape::Landscape,
     atmosphere: generals_sim::environment::atmosphere::Atmosphere,
     /// Who makes way for whom, and what soldiers under fire have in mind.
-    #[serde(default)]
     fieldcraft: crate::game_logic::fieldcraft::Fieldcraft,
     /// The added skirmish rules of this match and where they stand.
-    #[serde(default)]
     extras: game_engine::common::system::skirmish_game_info::MatchExtras,
-    #[serde(default)]
     air_drops: crate::game_logic::air_drops::AirDrops,
-    #[serde(default)]
     last_bases: crate::game_logic::last_bases::LastBases,
     /// Inputs already admitted at save time but awaiting a simulation tick.
-    #[serde(default)]
     pub(super) pending_commands: super::pending_commands::PendingCommands,
 }
 
@@ -667,8 +660,6 @@ pub(super) fn apply_world_runtime(
         })
         .transpose()?;
     // Reject invalid ring references before mutating this candidate or any adapter.
-    // C++ requires exactly MAX_RADAR_EVENTS in binary Xfer; absent JSON fields
-    // retain their existing default representation for older host save tails.
     if persist.radar_events.len() > MAX_RADAR_EVENTS
         || !(0..MAX_RADAR_EVENTS as i32).contains(&persist.radar_next_event)
         || !(-1..MAX_RADAR_EVENTS as i32).contains(&persist.radar_last_event)

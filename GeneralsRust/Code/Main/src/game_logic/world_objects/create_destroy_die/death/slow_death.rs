@@ -331,7 +331,7 @@ impl GameLogic {
             return false;
         };
         object.physics_motion.allow_to_fall = true;
-        object.apply_physics_force(Vec3::new(force.x, force.z, force.y), self.frame);
+        object.apply_tick_force(Vec3::new(force.x, force.z, force.y), self.frame);
         object.set_extra_bounciness(-1.0);
         object.set_extra_friction(
             -3.0 * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL,

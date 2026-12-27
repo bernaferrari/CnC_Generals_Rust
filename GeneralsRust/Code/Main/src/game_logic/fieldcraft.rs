@@ -282,6 +282,22 @@ impl GameLogic {
         }).collect::<Vec<_>>().into();
     }
 
+    fn engage_nearby_contact(
+        &mut self,
+        id: ObjectId,
+        owner: u32,
+        at: Vec2,
+        range: f32,
+        stuck: bool,
+    ) -> bool {
+        let Some((foe, to, _)) = self.fieldcraft.contacts.nearest(owner, at, range * 0.9) else {
+            return false;
+        };
+        let ahead = (to.xz() - at).normalize_or_zero() * ROOM;
+        let clear = self.fieldcraft.at(owner, at) < 2. && self.fieldcraft.at(owner, at + ahead) < 2.;
+        (stuck || clear) && self.unit_command_attack_soft(id, foe)
+    }
+
     /// Arrivals settle down, the frightened hug the ground, the dead are forgotten.
     fn keep_posts(&mut self) {
         let now = self.frame;
@@ -303,15 +319,20 @@ impl GameLogic {
                     let at = o.get_position().xz();
                     let owner = o.owner_player_id.unwrap_or_default();
                     let range = o.selected_weapon_slot().and_then(|s| o.weapon_slot(s)).map_or(0., |w| w.range);
-                    let foe = self.fieldcraft.contacts.nearest(owner, at, range * 0.9);
-                    if let Some((foe, to, _)) = foe {
-                        let ahead = (to.xz() - at).normalize_or_zero() * ROOM;
-                        let clear = self.fieldcraft.at(owner, at) < 2. && self.fieldcraft.at(owner, at + ahead) < 2.;
-                        if (clear || stuck) && self.unit_command_attack_soft(id, foe) {
-                            (man.post, man.prey, man.cover) = (None, None, 0.);
-                            man.next = now + 60 + (120. * noise(id.0 ^ now, 62)) as u32;
-                            return true;
-                        }
+                    // Repositioning clears the active target. A lone unit then
+                    // disappears from its own side's next contact survey. Try
+                    // its saved target before looking for a replacement.
+                    let saved = man.prey.filter(|target| {
+                        self.objects.get(target).is_some_and(|enemy| {
+                            enemy.is_alive() && at.distance_squared(enemy.get_position().xz()) <= range * range
+                        })
+                    });
+                    if saved.is_some_and(|target| self.unit_command_attack_soft(id, target))
+                        || self.engage_nearby_contact(id, owner, at, range, stuck)
+                    {
+                        (man.post, man.prey, man.cover) = (None, None, 0.);
+                        man.next = now + 60 + (120. * noise(id.0 ^ now, 62)) as u32;
+                        return true;
                     }
                     if stuck {
                         // Shut in by his own side: think again.

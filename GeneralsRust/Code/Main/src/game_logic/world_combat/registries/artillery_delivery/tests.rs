@@ -431,7 +431,7 @@ fn authored_artillery_recovers_at_the_active_edge_after_loading_off_map() {
             let outside = Vec3::new(390.0, 300.0, 82.0);
             source.set_fixture_object_position(carrier, outside);
             source.apply_player_drawable_selection(OWNER_PLAYER, &[carrier], true);
-            source.objects.get_mut(&carrier).unwrap().physics_accel = Vec3::Y;
+            source.objects.get_mut(&carrier).unwrap().pending_velocity_change = Vec3::Y;
             source.update_artillery_barrage_flights().unwrap();
             let carrier_object = &source.objects[&carrier];
             assert!(
@@ -441,7 +441,7 @@ fn authored_artillery_recovers_at_the_active_edge_after_loading_off_map() {
             assert!(!carrier_object.status.selected);
             assert!(!source.players[&OWNER_PLAYER].selected_objects.contains(&carrier));
             assert!(!source.partition_manager.is_registered(carrier.0));
-            assert_eq!(carrier_object.physics_accel, Vec3::ZERO);
+            assert_eq!(carrier_object.pending_velocity_change, Vec3::ZERO);
             assert_eq!(carrier_object.movement.velocity, Vec3::ZERO);
             assert_eq!(carrier_object.get_position(), outside);
             // ObjectCreationList.cpp pushes the launch origin back by
@@ -1020,7 +1020,7 @@ fn recovering_artillery_runs_wing_hold_and_restarts_approach_in_the_fixed_tick()
             world.set_fixture_object_position(carrier, outside);
             let object = world.objects.get_mut(&carrier).unwrap();
             object.set_orientation_with_partition_owner(0.0, &mut world.partition_manager);
-            object.movement.velocity = Vec3::X * 9.0;
+            object.set_velocity_per_tick(Vec3::X * 9.0);
 
             world.frame = 61;
             let result = world.update_simulation(SECONDS_PER_LOGICFRAME_REAL);
@@ -1032,11 +1032,11 @@ fn recovering_artillery_runs_wing_hold_and_restarts_approach_in_the_fixed_tick()
             let max_turn = 200.0_f32.to_radians() * SECONDS_PER_LOGICFRAME_REAL;
             assert!((object.get_orientation() + max_turn).abs() < 1e-5);
             let velocity = object.movement.velocity;
-            let first_x = 80.0 / 900.0;
+            let first_x = 80.0 * SECONDS_PER_LOGICFRAME_REAL;
             assert!((velocity.x - first_x).abs() < 1e-5, "{velocity:?}");
             assert!(velocity.z.abs() < 1e-5);
-            assert!(object.physics_previous_accel.y > 0.0);
-            assert!((object.get_position().x - outside.x - first_x).abs() < 1e-4);
+            assert!(object.last_velocity_change.y > 0.0);
+            assert!((object.get_position().x - outside.x - first_x * SECONDS_PER_LOGICFRAME_REAL).abs() < 1e-4);
 
             let mut saves = crate::save_load::SaveFileManager::with_save_directory(
                 temp.path().join("wing-saves"),
@@ -1105,8 +1105,8 @@ fn authored_artillery_carrier_has_one_physics_step_with_the_authored_launch_forc
     assert_eq!(pose.y, 500.0, "post-creation preferred height");
     assert_eq!(unboosted.objects[&peer].get_position(), pose);
     let direction = (aim - pose).with_y(0.0).normalize();
-    let launch_acceleration = boosted.objects[&carrier].physics_accel;
-    let peer_acceleration = unboosted.objects[&peer].physics_accel;
+    let launch_acceleration = boosted.objects[&carrier].pending_velocity_change;
+    let peer_acceleration = unboosted.objects[&peer].pending_velocity_change;
     assert_eq!(boosted.objects[&carrier].physics_get_mass(), 2.0);
     assert_eq!(boosted.objects[&carrier].movement.velocity, Vec3::ZERO);
     assert_eq!(peer_acceleration, Vec3::ZERO);
@@ -1119,7 +1119,7 @@ fn authored_artillery_carrier_has_one_physics_step_with_the_authored_launch_forc
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
     assert_eq!(
-        restored.objects[&carrier].physics_accel,
+        restored.objects[&carrier].pending_velocity_change,
         launch_acceleration
     );
 
@@ -1132,7 +1132,7 @@ fn authored_artillery_carrier_has_one_physics_step_with_the_authored_launch_forc
     let boosted_delta = (boosted.objects[&carrier].get_position() - pose).with_y(0.0);
     let unboosted_delta = (unboosted.objects[&peer].get_position() - pose).with_y(0.0);
     assert!(
-        launch_acceleration.abs_diff_eq(direction * 5.0, 1e-4),
+        launch_acceleration.abs_diff_eq(direction * 150.0, 1e-4),
         "StartAtMaxSpeed is an accumulated motive impulse; got {launch_acceleration:?}, first fixed step travelled {boosted_delta:?}"
     );
     let drive_accel = 80.0 / 900.0;
@@ -1167,16 +1167,16 @@ fn authored_artillery_carrier_has_one_physics_step_with_the_authored_launch_forc
         assert_ne!(object.get_orientation(), heading);
         assert_eq!(object.get_position(), position);
         assert_eq!(object.movement.velocity, velocity);
-        assert!(object.physics_accel.x * direction.x < 0.0);
-        assert!(object.physics_accel.z.abs() < 1e-5);
+        assert!(object.pending_velocity_change.x * direction.x < 0.0);
+        assert!(object.pending_velocity_change.z.abs() < 1e-5);
     }
     assert_eq!(
         restored.objects[&carrier].get_orientation(),
         boosted.objects[&carrier].get_orientation()
     );
     assert_eq!(
-        restored.objects[&carrier].physics_accel,
-        boosted.objects[&carrier].physics_accel
+        restored.objects[&carrier].pending_velocity_change,
+        boosted.objects[&carrier].pending_velocity_change
     );
 }
 
@@ -1194,8 +1194,8 @@ fn visible_artillery_shell_inherits_a_pending_motive_impulse() {
     assert!(world.combat_system.get_projectiles().is_empty());
     let object = &world.objects[&carrier];
     let inherited = object.movement.velocity;
-    assert!(inherited.with_y(0.0).length() > 5.0);
-    let launch_position = object.get_position() - inherited;
+    assert!(inherited.with_y(0.0).length() > 150.0);
+    let launch_position = object.get_position() - inherited * SECONDS_PER_LOGICFRAME_REAL;
     let direction = object.get_transform_matrix().x_axis.truncate().normalize();
 
     world.frame = 61;
@@ -1211,9 +1211,9 @@ fn visible_artillery_shell_inherits_a_pending_motive_impulse() {
     // queues InitialVelocity. Physics has run neither force yet.
     assert_eq!(shell.movement.velocity, Vec3::ZERO);
     assert_eq!(projectile.velocity, Vec3::ZERO);
-    let expected = shell.physics_accel;
+    let expected = shell.pending_velocity_change;
     // The gun adds its own speed on top. No two shells leave quite alike.
-    let launch = expected - inherited / SECONDS_PER_LOGICFRAME_REAL;
+    let launch = expected - inherited;
     assert!((launch.length() - 60.0).abs() < 0.01, "{launch:?}");
     assert!(launch.dot(direction) > 54.0, "{launch:?} along {direction:?}");
 
@@ -1221,7 +1221,7 @@ fn visible_artillery_shell_inherits_a_pending_motive_impulse() {
     assert_eq!(format!("{result:?}"), "Advanced");
     let shell = &world.objects[&id];
     let travelled = (shell.get_position() - launch_position).with_y(0.0);
-    let committed = shell.physics_previous_accel.with_y(0.0);
+    let committed = shell.last_velocity_change.with_y(0.0);
     // With no preexisting velocity, the first horizontal displacement is
     // exactly the accumulated motive force, including any first-tick steering.
     assert!(travelled.abs_diff_eq(committed * SECONDS_PER_LOGICFRAME_REAL, 1e-4));
@@ -1280,7 +1280,7 @@ fn retail_artillery_releases_authored_shells_and_damages_the_target() {
                         let position = object.get_position();
                         let ground = world.raw_terrain_ground_height_at(position);
                         assert!((position.y - ground - 500.0).abs() < 1e-4);
-                        assert!((object.physics_accel.with_y(0.0).length() - 5.0).abs() < 1e-4);
+                        assert!((object.pending_velocity_change.with_y(0.0).length() - 150.0).abs() < 1e-4);
                         id
                     })
                     .collect();

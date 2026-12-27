@@ -84,9 +84,6 @@ pub(super) fn default_lateral_friction() -> f32 {
 pub(super) fn default_z_friction() -> f32 {
     DEFAULT_Z_FRICTION_RESIDUAL
 }
-pub(super) fn default_invalid_vel_mag() -> f32 {
-    -1.0
-}
 
 pub(super) fn default_min_fall_speed_for_damage() -> f32 {
     Object::min_fall_speed_for_damage()

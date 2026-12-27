@@ -667,9 +667,7 @@ End
             let tank = spawn(&mut world, "Tank", Vec3::ZERO);
             let soldier = spawn(&mut world, "Rifleman", Vec3::new(5., 0., 0.));
             let far = spawn(&mut world, "Tank", Vec3::new(40., 0., 0.));
-            // The host stores vertical travel per tick. Approach at 20 units/s.
-            world.objects.get_mut(&wreck).unwrap().movement.velocity =
-                -Vec3::Y * (20. * generals_sim::time::LOGIC_FRAME_TIMESTEP);
+            world.objects.get_mut(&wreck).unwrap().movement.velocity = -Vec3::Y * 20.;
             world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
             world.apply_crash_landing_impact(wreck, &mut Default::default()).unwrap();
             let lost = |id: ObjectId, max: f32| {

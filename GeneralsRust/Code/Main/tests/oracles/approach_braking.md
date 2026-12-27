@@ -1,5 +1,14 @@
 # Main approach-braking consumer correction
 
+## Current Rust behavior
+
+Rust uses the magnitude of the authored braking rate when approaching a
+destination. A stationary tracked vehicle at its destination retains a finite,
+neutral braking factor. The tests keep the original loader inputs, state
+transitions and timer checks alongside these revised speed and factor checks.
+
+## Historical extraction and comparison
+
 ## Scope and executable boundary
 
 This patch corrects `Object::apply_cpp_approach_brake`, its shared scalar `calc_slow_down_dist`, and the existing Main movement-pass call guard. The tests call the existing public Object method. They do not construct, admit to, or tick a world. Ordinary Object construction and the existing loader → resolver → binding application are used without scalar repairs. Pre-call appearance flags, factor and initialized timer are explicit phase inputs.

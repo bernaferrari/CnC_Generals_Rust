@@ -1,5 +1,14 @@
 # Infantry wander: signed speed and admitted movement phase
 
+## Current Rust behavior
+
+Rust advances the gait by the signed distance traveled along the entry
+heading each tick. Sideways and vertical drift leave the phase unchanged.
+The scheduled tests also check that blocked movement preserves phase and
+that reversing direction continues from the prior step.
+
+## Historical extraction and comparison
+
 Implementation base: `5ad1b5dac509c7c2574250b9f9d00542ede9b652`, atop upstream
 `8360dbea5c9dc2bb8c19b900c951ec8dfbe8e84d`.
 
@@ -74,10 +83,11 @@ permission is separately authored and exercised.
 Phase comparisons are exact. Heading tolerance is 2e-5 for the existing pose and
 trigonometric boundary. Nonzero movement/turn/impulse and single X/Z integration
 checks establish real host consumers, not full original physics equivalence.
-Movement integrates position before the later physics phase adds friction. The
-public previous_acceleration exposes that later increment; subtracting it from
-final velocity observes marched velocity. Alive, enabled, unstunned and no-bounce
-guards exclude later planar mutation or a second acceleration snapshot. The two
+Movement integrates position before the later physics phase adds friction.
+`previous_velocity_change()` records the change before gravity and friction.
+The shared `physics_friction::marched_velocity` helper reverses lateral or
+aerodynamic drag to recover the velocity used for marching. Alive, enabled,
+unstunned and no-bounce guards exclude later planar changes. The two
 supporting tests compare 17 finite nonzero-increment scalar phase samples and
 retain the raw-versus-adapted distinction.
 

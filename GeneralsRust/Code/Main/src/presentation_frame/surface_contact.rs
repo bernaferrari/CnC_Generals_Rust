@@ -107,7 +107,7 @@ fn wreck_warmth(obj: &crate::game_logic::Object, now: u32) -> f32 {
         // Sliding contact leaves a shorter thermal trace than a building fire.
         // Use the saved impact, never the time at which it came into view.
         let elapsed = now.saturating_sub(skid.impact_frame) as f32 * LOGIC_FRAME_TIMESTEP;
-        let heat = (skid.impact_speed / 4.).clamp(0., 1.);
+        let heat = (skid.impact_speed / 120.).clamp(0., 1.);
         return heat * (1. - elapsed / 6.).max(0.).powi(2);
     }
     let Some(data) = obj.structure_collapse_data.as_ref() else { return 0. };

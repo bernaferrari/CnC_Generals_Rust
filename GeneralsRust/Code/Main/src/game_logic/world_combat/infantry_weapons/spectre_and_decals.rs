@@ -382,7 +382,7 @@ impl GameLogic {
                 continue;
             }
             let Some(o) = self.objects.get_mut(&id) else { continue };
-            o.movement.velocity = tick.vel;
+            o.set_velocity_per_tick(tick.vel);
             if tick.vel.length_squared() > 1.0e-6 {
                 o.set_orientation_with_partition_owner(
                     tick.vel.z.p_atan2(tick.vel.x),

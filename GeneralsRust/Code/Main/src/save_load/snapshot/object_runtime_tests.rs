@@ -11,7 +11,7 @@ fn restore_test_record(record: &WorldSnapshot, world: &mut GameLogic) -> SaveLoa
 }
 
 #[test]
-fn cluster_mines_delivery_resumes_after_version_zero_roundtrip() {
+fn cluster_mines_delivery_resumes_after_roundtrip() {
     use crate::game_logic::host_mines::CLUSTER_MINES_OCL_TRANSPORT;
     use crate::game_logic::host_anthrax_bomb_flight::AnthraxBombPayloadTier;
     use crate::game_logic::host_daisy_cutter_flight::DaisyFlightPayloadTier;
@@ -725,20 +725,175 @@ fn direct_object_runtime_preserves_exact_float_bits() {
 }
 
 #[test]
-fn locomotor_step_marker_survives_the_loco_flag_word() {
-    use crate::game_logic::{Object, ThingTemplate, Team};
+fn locomotor_flags_round_trip_independently_of_motion() {
     let mut object = Object::new(ThingTemplate::new("StepProbe"), ObjectId(41), Team::USA);
-    object.is_braking = true;
-    object.wander_offset_increasing = true;
-    for (stepped, frame) in [(None, 90), (Some(90), 90), (Some(87), 90), (Some(0), 0x9000)] {
-        object.horizontal_stepped_frame = stepped;
-        let flags = pack_loco_flags(&object, frame);
-        // The original LocoFlag bits stay where C++ Locomotor::xfer put them.
-        assert_eq!(flags & 0xfff, 1 | 1 << 11);
-        let mut restored = Object::new(ThingTemplate::new("StepProbe"), ObjectId(41), Team::USA);
-        apply_loco_flags(&mut restored, flags, frame);
-        let expected = stepped.map(|s| s.max(frame.saturating_sub(STEPPED_AGE_MAX)));
-        assert_eq!(restored.horizontal_stepped_frame, expected);
-        assert!(restored.is_braking && restored.wander_offset_increasing);
+    for flags in 0..(1 << 12) {
+        apply_loco_flags(&mut object, flags);
+        assert_eq!(pack_loco_flags(&object), flags);
     }
+}
+
+#[test]
+fn motion_overflow_rejects_before_replacing_the_receiving_world() {
+    use crate::game_logic::crash_skid::CrashSkid;
+
+    let mut world = GameLogic::new();
+    admit_clock_owner(&mut world);
+    world.add_player(Player::new(0, Team::USA, "USA", true));
+    let id = world
+        .create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO)
+        .unwrap();
+    let builder = SnapshotBuilder::new();
+    let mut record = builder.create_world_snapshot(&world).unwrap();
+    let original = record.objects[&id].clone();
+    let survivor = Vec3::new(3., 4., 5.);
+    world
+        .host_object_mut(id)
+        .unwrap()
+        .set_physical_velocity(survivor);
+
+    fn skid() -> CrashSkid {
+        CrashSkid {
+            velocity: [60., 0.],
+            impact_speed: 60.,
+            spin: 1.,
+            impact_heading: [1., 0.],
+            ..Default::default()
+        }
+    }
+    assert!(skid().valid());
+
+    let corruptions: &[fn(&mut ObjectSnapshot)] = &[
+        |saved| saved.movement.velocity.y = -f32::MAX,
+        |saved| {
+            saved
+                .lifecycle
+                .components
+                .physics
+                .as_mut()
+                .unwrap()
+                .pending_velocity_change
+                .x = f32::MAX
+        },
+        |saved| {
+            saved
+                .lifecycle
+                .components
+                .physics
+                .as_mut()
+                .unwrap()
+                .last_velocity_change
+                .y = 1e20
+        },
+        |saved| saved.lifecycle.behaviors.crash_skid = Some(CrashSkid {
+            velocity: [0., f32::MAX],
+            ..skid()
+        }),
+        |saved| saved.lifecycle.behaviors.crash_skid = Some(CrashSkid {
+            impact_speed: f32::MAX,
+            ..skid()
+        }),
+        |saved| saved.lifecycle.behaviors.crash_skid = Some(CrashSkid {
+            spin: f32::NAN,
+            ..skid()
+        }),
+        |saved| saved.lifecycle.behaviors.crash_skid = Some(CrashSkid {
+            impact_at: [0., f32::MAX, 0.],
+            ..skid()
+        }),
+        |saved| saved.lifecycle.behaviors.crash_skid = Some(CrashSkid {
+            impact_heading: [0., 0.],
+            ..skid()
+        }),
+        |saved| {
+            let mut body = generals_sim::body::loose::Loose::new(Vec3::ONE);
+            body.spin.x = f32::MAX;
+            saved.lifecycle.runtime.loose = Some(body);
+        },
+        |saved| {
+            let mut body = generals_sim::body::loose::Loose::new(Vec3::ONE);
+            body.half.z = f32::MAX;
+            saved.lifecycle.runtime.loose = Some(body);
+        },
+    ];
+    for corrupt in corruptions {
+        let saved = record.objects.get_mut(&id).unwrap();
+        *saved = original.clone();
+        corrupt(saved);
+        let error = builder
+            .restore_from_snapshot(&record, &mut world)
+            .unwrap_err();
+        let message = error.to_string();
+        assert!(
+            message.contains("world motion")
+                || message.contains("physics lifecycle")
+                || message.contains("invalid saved rigid body"),
+            "{error}"
+        );
+        assert_eq!(world.host_object(id).unwrap().physical_velocity(), survivor);
+    }
+}
+
+#[test]
+fn world_motion_and_exact_march_tick_survive_repeated_saves() {
+    let world = || {
+        let mut world = GameLogic::new();
+        admit_clock_owner(&mut world);
+        world.add_player(Player::new(0, Team::USA, "USA", true));
+        world
+    };
+    let mut source = world();
+    let id = source
+        .create_object("AmericaInfantryRanger", Team::USA, Vec3::new(10., 30., 8.))
+        .unwrap();
+    let actor = source.host_object_mut(id).unwrap();
+    actor.horizontal_stepped_frame = Some(0);
+    actor.set_physical_velocity(Vec3::new(30., -2., 15.));
+    actor.pending_velocity_change = Vec3::new(3., 1., 0.);
+    actor.last_velocity_change = Vec3::new(0., 2., 5.);
+    source.frame = 100_000;
+
+    let builder = SnapshotBuilder::new();
+    let mut record = builder.create_world_snapshot(&source).unwrap();
+    for _ in 0..2 {
+        let bytes = generals_save::codec::encode(&record).unwrap();
+        let decoded = generals_save::codec::decode_exact(&bytes).unwrap();
+        let mut restored = world();
+        builder
+            .restore_from_snapshot(&decoded, &mut restored)
+            .unwrap();
+        let actor = restored.host_object_mut(id).unwrap();
+        let expected = Vec3::new(30., -2., 15.);
+        assert_eq!(actor.movement.velocity, expected);
+        assert_eq!(actor.velocity_magnitude(), expected.length());
+        assert_eq!(actor.pending_velocity_change, Vec3::new(3., 1., 0.));
+        assert_eq!(actor.previous_velocity_change(), Vec3::new(0., 2., 5.));
+        assert_eq!(actor.horizontal_stepped_frame, Some(0));
+        record = builder.create_world_snapshot(&restored).unwrap();
+    }
+}
+
+#[test]
+fn save_uses_live_rigid_motion_and_rejects_conflicting_copies() {
+    let mut world = GameLogic::new();
+    admit_clock_owner(&mut world);
+    world.add_player(Player::new(0, Team::USA, "USA", true));
+    let id = world
+        .create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO)
+        .unwrap();
+    let mut body = generals_sim::body::loose::Loose::new(Vec3::ONE);
+    body.velocity = Vec3::new(3., 4., 5.);
+    world.host_object_mut(id).unwrap().loose = Some(Box::new(body));
+
+    let mut record = capture_record(&world).unwrap();
+    assert_eq!(record.objects[&id].movement.velocity, body.velocity);
+    record.objects.get_mut(&id).unwrap().movement.velocity = Vec3::ZERO;
+    let error = SnapshotBuilder::new()
+        .restore_from_snapshot(&record, &mut world)
+        .unwrap_err();
+    assert!(error.to_string().contains("world motion"), "{error}");
+    assert_eq!(
+        world.host_object(id).unwrap().physical_velocity(),
+        body.velocity
+    );
 }

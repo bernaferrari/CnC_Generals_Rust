@@ -1,6 +1,5 @@
-//! Ordinary public fixed tick: loader -> template -> admission -> movement -> physics.
-//! Expected live values are the explicitly adapted column of the extracted C++
-//! force oracle. Raw original frame values are retained separately in the fixture.
+//! One scheduled step starting above the speed limit. Admission preserves
+//! the authored sign, while a brake always reduces speed toward the goal.
 
 use game_engine::common::ini::ini_locomotor::LocomotorStore;
 use generals_main::game_logic::locomotor_bootstrap::resolve_host_locomotor_binding_from_store;
@@ -60,8 +59,8 @@ fn assert_isolated(object: &Object) {
     assert!(object.dozer_tasks.requests[1].target.is_none());
     assert!(object.preferred_dock_id.is_none());
     assert_eq!(object.physics_get_mass(), 1.0);
-    assert_eq!(object.physics_accel.x, 0.0);
-    assert_eq!(object.physics_accel.z, 0.0);
+    assert_eq!(object.pending_velocity_change.x, 0.0);
+    assert_eq!(object.pending_velocity_change.z, 0.0);
     assert_eq!(object.movement.velocity.z, 0.0);
     assert_eq!(object.ground_height, 0.0);
     assert!(!object.height_treats_as_airborne(object.get_position().y));
@@ -131,7 +130,7 @@ fn run_case(name: &str) {
         assert!(object.is_mobile());
         assert!(object.can_move());
         assert_eq!(object.movement.velocity, Vec3::ZERO);
-        assert_eq!(object.physics_accel, Vec3::ZERO);
+        assert_eq!(object.pending_velocity_change, Vec3::ZERO);
         object.add_velocity(Vec3::new(scalar(row[3]), 0.0, 0.0));
     }
     assert!(game.move_object_to(id, TARGET));
@@ -180,12 +179,18 @@ fn run_case(name: &str) {
         object.braking.to_bits(),
         object.movement.max_speed.to_bits()
     );
-    eq_bits(object.movement.velocity.x, row[15], name);
-    eq_bits(
-        object.get_position().x,
-        row[16],
-        "one host fixed-frame displacement",
-    );
+    let initial = scalar(row[3]);
+    let goal = scalar(row[4]);
+    let speed = (initial - scalar(row[17]).abs()).max(goal);
+    assert_eq!(object.movement.velocity.x.to_bits(), speed.to_bits(), "{name}");
+    assert_eq!(object.get_position().x.to_bits(), (speed * DT).to_bits(), "{name}");
+    assert!((goal..=initial).contains(&object.movement.velocity.x));
+    if name.starts_with("negative_") {
+        let positive = name.replacen("negative_", "positive_", 1);
+        let control = cases.iter().find(|r| r[1] == positive).unwrap();
+        eq_bits(object.movement.velocity.x, control[15], "same speed for either sign");
+        eq_bits(object.get_position().x, control[16], "same displacement for either sign");
+    }
 }
 
 #[test]
@@ -193,11 +198,11 @@ fn negative_large_clamps_to_signed_gap() {
     run_case("negative_large");
 }
 #[test]
-fn negative_below_preserves_accelerating_sign() {
+fn negative_below_brakes_without_reversing_the_impulse() {
     run_case("negative_below");
 }
 #[test]
-fn negative_equal_preserves_strict_comparison() {
+fn negative_equal_reaches_the_target_without_overshooting() {
     run_case("negative_equal");
 }
 #[test]

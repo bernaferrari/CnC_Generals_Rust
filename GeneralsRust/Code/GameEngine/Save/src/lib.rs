@@ -67,10 +67,8 @@ pub mod codec {
     }
 }
 
-/// Self-describing payload codec: every struct field and enum variant is stored
-/// under its name (MessagePack maps). A field added later loads from an older
-/// save as its `#[serde(default)]` (or `None` for an `Option`), and a field
-/// removed later is skipped, so ordinary schema growth needs no migration.
+/// Struct fields and enum variants are encoded by name in MessagePack.
+/// Fields that may be absent in v1 must be optional or have an explicit default.
 ///
 /// `Option<Option<T>>` cannot be told apart in this format; wrap such a field
 /// with [`nested_option`].
@@ -120,10 +118,8 @@ pub mod nested_option {
 /// File-family magic. First 8 bytes of every archive; identifies the framing.
 pub const SAVE_MAGIC: &[u8; 8] = b"GZHRMPK\0";
 
-/// The named-field archive family starts at one. The distinct magic
-/// prevents a positional prototype with version 1 from being misread.
+/// The only supported archive format.
 pub const FORMAT_VERSION: u32 = 1;
-pub const MIN_SUPPORTED_FORMAT_VERSION: u32 = FORMAT_VERSION;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ArchiveHeader {
@@ -150,7 +146,7 @@ const MAX_METADATA_BYTES: usize = 64 * 1024;
 pub enum SaveError {
     /// Bytes are not a `SAVE_MAGIC` archive (too short, or wrong magic).
     InvalidFormat,
-    /// Outer header version is outside the supported range.
+    /// Outer header version differs from the current format.
     VersionMismatch { expected: u32, actual: u32 },
     /// The frame authenticated but is malformed: size overflow, size cap
     /// exceeded, or declared vs. actual decompressed length mismatch.
@@ -200,18 +196,22 @@ fn encode_frame<T: Serialize + ?Sized>(value: &T, metadata: Option<&[u8]>) -> Sa
     check_payload_size(plain.len())?;
     let compressed = zstd::bulk::compress(&plain, ZSTD_LEVEL)
         .map_err(|e| SaveError::Compression(e.to_string()))?;
+    Ok(archive_bytes(plain.len(), &compressed, metadata))
+}
+
+fn archive_bytes(plain_len: usize, compressed: &[u8], metadata: Option<&[u8]>) -> Vec<u8> {
     let metadata_bytes = metadata.map_or(0, |bytes| 8 + bytes.len());
     let mut out = Vec::with_capacity(HEADER_BYTES + metadata_bytes + compressed.len());
     out.extend_from_slice(SAVE_MAGIC);
     out.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
-    out.extend_from_slice(&(plain.len() as u64).to_le_bytes());
+    out.extend_from_slice(&(plain_len as u64).to_le_bytes());
     if let Some(metadata) = metadata {
         out.extend_from_slice(&METADATA_FRAME_MAGIC);
         out.extend_from_slice(&(metadata.len() as u32).to_le_bytes());
         out.extend_from_slice(metadata);
     }
-    out.extend_from_slice(&compressed);
-    Ok(out)
+    out.extend_from_slice(compressed);
+    out
 }
 
 /// Add a metadata record that can be read separately from the compressed payload.
@@ -281,7 +281,7 @@ pub fn inspect_header(data: &[u8]) -> SaveResult<ArchiveHeader> {
         .split_first_chunk::<8>()
         .ok_or(SaveError::InvalidFormat)?;
     let format_version = u32::from_le_bytes(*version_bytes);
-    if !(MIN_SUPPORTED_FORMAT_VERSION..=FORMAT_VERSION).contains(&format_version) {
+    if format_version != FORMAT_VERSION {
         return Err(SaveError::VersionMismatch {
             expected: FORMAT_VERSION,
             actual: format_version,
@@ -366,21 +366,7 @@ fn check_payload_size(len: usize) -> SaveResult<()> {
 
 /// Frame already-compressed zstd bytes into an archive with [`FORMAT_VERSION`].
 pub fn frame_compressed(plain_len: usize, compressed: &[u8]) -> Vec<u8> {
-    frame_compressed_with_version(FORMAT_VERSION, plain_len, compressed)
-}
-
-/// Frame already-compressed zstd bytes with an explicit header version (for testing).
-pub fn frame_compressed_with_version(
-    version: u32,
-    plain_len: usize,
-    compressed: &[u8],
-) -> Vec<u8> {
-    let mut out = Vec::with_capacity(compressed.len() + HEADER_BYTES);
-    out.extend_from_slice(SAVE_MAGIC);
-    out.extend_from_slice(&version.to_le_bytes());
-    out.extend_from_slice(&(plain_len as u64).to_le_bytes());
-    out.extend_from_slice(compressed);
-    out
+    archive_bytes(plain_len, compressed, None)
 }
 
 #[cfg(test)]
@@ -415,8 +401,9 @@ mod tests {
 
     #[test]
     fn rejects_unsupported_format_version_before_decompressing() {
-        for bad_version in [0_u32, 8, 9, FORMAT_VERSION + 1, u32::MAX] {
-            let framed = frame_compressed_with_version(bad_version, 4, b"junk");
+        for bad_version in [0_u32, FORMAT_VERSION + 1, u32::MAX] {
+            let mut framed = frame_compressed(4, b"junk");
+            framed[8..12].copy_from_slice(&bad_version.to_le_bytes());
             assert!(matches!(
                 decode::<Fixture>(&framed),
                 Err(SaveError::VersionMismatch { expected: FORMAT_VERSION, actual })
@@ -546,18 +533,18 @@ mod tests {
     }
 
     #[test]
-    fn prototype_archives_cannot_alias_the_new_version_one() {
-        let mut old = encode(&fixture()).unwrap();
-        assert_eq!(&old[8..12], &1_u32.to_le_bytes());
-        old[..8].copy_from_slice(b"GZHRSAV\0");
-        assert!(matches!(decode::<Fixture>(&old), Err(SaveError::InvalidFormat)));
-        assert!(matches!(decode_reader::<Fixture>(&old[..]), Err(SaveError::InvalidFormat)));
+    fn wrong_magic_is_rejected_even_with_a_valid_version() {
+        let mut bytes = encode(&fixture()).unwrap();
+        assert_eq!(&bytes[8..12], &1_u32.to_le_bytes());
+        bytes[0] ^= 0xff;
+        assert!(matches!(decode::<Fixture>(&bytes), Err(SaveError::InvalidFormat)));
+        assert!(matches!(decode_reader::<Fixture>(&bytes[..]), Err(SaveError::InvalidFormat)));
     }
 
     #[test]
-    fn older_saves_survive_added_removed_and_reordered_fields() {
+    fn named_maps_support_partial_reads_and_explicit_defaults() {
         #[derive(Debug, PartialEq, Serialize, Deserialize)]
-        struct Grown {
+        struct Summary {
             #[serde(default)]
             morale: u32,
             maybe: Option<(i64, f64)>,
@@ -565,8 +552,8 @@ mod tests {
             name: String,
         }
         assert_eq!(
-            decode::<Grown>(&encode(&fixture()).unwrap()).unwrap(),
-            Grown { morale: 0, maybe: Some((-7, 0.5)), crew: None, name: "dune".into() }
+            decode::<Summary>(&encode(&fixture()).unwrap()).unwrap(),
+            Summary { morale: 0, maybe: Some((-7, 0.5)), crew: None, name: "dune".into() }
         );
     }
 

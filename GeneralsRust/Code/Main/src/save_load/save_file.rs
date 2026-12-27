@@ -19,7 +19,7 @@ pub(crate) use decoded::SaveArchive;
 use decoded::{SaveArchiveRef, SaveMapArchive};
 
 /// Production saves are a single versioned serde archive compressed with zstd.
-/// The wire envelope (magic, `FORMAT_VERSION`, size field, zstd+bincode 2 codec)
+/// The wire envelope (magic, `FORMAT_VERSION`, size field, zstd and named MessagePack codec)
 /// is owned by the `generals_save` crate.
 #[cfg(test)]
 pub(crate) const VERSIONED_SAVE_MAGIC: &[u8; 8] = generals_save::SAVE_MAGIC;

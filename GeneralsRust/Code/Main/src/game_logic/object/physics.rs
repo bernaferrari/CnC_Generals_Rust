@@ -95,18 +95,6 @@ impl Object {
         self.take_damage_from(damage, None, frame, health_events)
     }
 
-    /// Apply damage with optional C++ BodyModule last-damage-source.
-    ///
-    /// Passive AI mood (WaitForAttack) uses `last_damage_source` for idle
-    /// mood-target retaliate residual.
-
-    /// C++ PhysicsBehavior::applyShock (ground units only).
-    ///
-    /// Resists the incoming force, then admits it through applyForce's pending
-    /// acceleration accumulator. Airborne targets and projectiles are immune
-    /// (C++ Object.cpp:1808 isAirborneTarget / KINDOF_PROJECTILE). Parked
-    /// aircraft are *not* immune.
-
     /// PhysicsUpdate.cpp:355–372 only accumulates rates. The physics tick
     /// applies them to the existing transform once, after friction and with
     /// PitchRollYawFactor (PhysicsUpdate.cpp:711–735). A yaw-only rebuild at
@@ -130,6 +118,8 @@ impl Object {
         );
     }
 
+    /// Admit a resisted shock into this tick's pending velocity change.
+    /// Airborne targets and projectiles are immune. Parked aircraft can be hit.
     pub fn apply_shock_wave_impulse(&mut self, force: glam::Vec3) -> bool {
         self.apply_shock_wave_impulse_with_operation(force, 0, &mut Default::default())
     }
@@ -162,7 +152,7 @@ impl Object {
         // timing are all observable parts of the original operation.
         // Shock is authored per tick. Accumulate it on the same clock as
         // the velocity it will change, even on a previously moving actor.
-        let resisted = self.shock.resisted_force(force) * self.physics_velocity_scale();
+        let resisted = self.shock.resisted_force(force) * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
         if !self.try_apply_force(resisted, self.is_motive(operation_frame)) {
             return false;
         }
@@ -187,7 +177,7 @@ impl Object {
     }
 
     /// Retail GameData.ini Gravity -64 dist/sec² → parseAccelerationReal / 900.
-    pub const SHOCK_GRAVITY: f32 = -64.0 / 900.0;
+    pub const SHOCK_GRAVITY: f32 = generals_sim::body::DEFAULT_GRAVITY_PER_TICK_SQUARED;
     /// C++ handleBounce YPR damping.
     pub const BOUNCE_YPR_DAMPING: f32 = generals_sim::shock::BOUNCE_YPR_DAMPING;
     /// C++ PhysicsBehavior mass default.
@@ -196,45 +186,30 @@ impl Object {
     pub const FALL_MIN_ANGLE_TAN: f32 = 3.0;
     pub const FALL_TINY_DELTA: f32 = 0.01;
 
-    /// C++ heightToSpeed(height) = sqrt(|2*g*h|) with parsed GlobalData gravity.
-    pub fn height_to_fall_speed(height: f32) -> f32 {
+    /// Authored fall speed in units per tick for a drop under default gravity.
+    pub fn fall_speed_per_tick_from_height(height: f32) -> f32 {
         (2.0 * Self::SHOCK_GRAVITY.abs() * height.abs()).sqrt()
     }
 
     /// C++ PhysicsBehaviorModuleData::m_minFallSpeedForDamage default (height 40).
     pub fn min_fall_speed_for_damage() -> f32 {
-        Self::height_to_fall_speed(40.0)
+        Self::fall_speed_per_tick_from_height(40.0)
     }
 
     /// Already-resolved module data stays exact; no numeric default guessing.
-    pub(super) fn fall_damage_speed_threshold(&self, stored: f32) -> f32 {
+    pub(super) fn fall_damage_speed_per_tick(&self, stored: f32) -> f32 {
         if stored.is_finite() && stored >= 0.0 {
             stored
         } else {
-            (2.0 * self.physics_gravity().abs() * 40.0).sqrt()
+            (2.0 * self.gravity_per_tick_squared().abs() * 40.0).sqrt()
         }
     }
 
-    /// C++ falling-damage residual when leaving airborne for ground.
-    ///
-    /// `impact_vy` is world-Y velocity at impact (negative when falling).
-    /// Returns damage applied (0 if none).
-
-    /// C++ isVerySmall3D residual on velocity.
+    /// Compare each axis against the authored resting threshold per tick.
     pub fn velocity_is_very_small(&self) -> bool {
         let v = self.velocity_per_tick();
         v.x.abs() < VERY_SMALL_VEL && v.y.abs() < VERY_SMALL_VEL && v.z.abs() < VERY_SMALL_VEL
     }
-
-    /// C++ PhysicsBehavior::doBounceSound (event count + fall dy + volume).
-
-    /// C++ PhysicsBehavior onCollide vehicle-into-immobile crash.
-
-    /// C++ PhysicsBehavior::scrubVelocity2D (host XZ ground plane).
-    ///
-    /// If desired < 0.001, zero lateral velocity. Else scale down if faster than desired.
-
-    /// C++ PhysicsBehavior::setIgnoreCollisionsWith.
 
     /// C++ Object::getUnitDirectionVector2D (XZ ground, glam x/z).
     pub fn unit_direction_vector_2d(&self) -> glam::Vec2 {
@@ -450,10 +425,20 @@ impl Object {
         self.motive_force_expires > frame
     }
 
-    /// C++ PhysicsBehavior::applyForce.
+    /// Authored impulses use distance per frame. Convert once, before mass
+    /// and directional filtering, to match the world velocity accumulator.
+    pub(crate) fn apply_tick_force(&mut self, force: glam::Vec3, frame: u32) {
+        self.apply_physics_force(force * generals_sim::time::LOGIC_FRAMES_PER_SECOND, frame);
+    }
+
+    pub(crate) fn apply_tick_motive_force(&mut self, force: glam::Vec3, frame: u32) {
+        self.apply_motive_force(force * generals_sim::time::LOGIC_FRAMES_PER_SECOND, frame);
+    }
+
+    /// Apply an impulse in mass times world units per second.
     ///
-    /// When motive, only lateral component (perp to unit facing) is accepted.
-    /// Host XZ ground plane maps C++ XY; world Y is vertical.
+    /// A running motor rejects longitudinal pushes. Lateral and vertical
+    /// impulses are still admitted.
     pub fn apply_physics_force(&mut self, force: glam::Vec3, frame: u32) {
         self.try_apply_force(force, self.is_motive(frame));
     }
@@ -470,17 +455,18 @@ impl Object {
             // vertical unchanged
         }
         let inv = 1.0 / self.physics_get_mass();
-        self.accumulate_acceleration(mod_force * inv)
+        self.queue_velocity_change(mod_force * inv)
     }
 
-    /// Reject a bad contribution without losing valid forces from this tick.
+    /// Queue a change in world units per second, after accounting for mass.
+    /// Reject a bad contribution without losing valid impulses from this tick.
     /// Even finite components can overflow the squared speeds used by contact.
-    pub(in crate::game_logic) fn accumulate_acceleration(&mut self, delta: glam::Vec3) -> bool {
-        let next = self.physics_accel + delta;
+    pub(in crate::game_logic) fn queue_velocity_change(&mut self, delta: glam::Vec3) -> bool {
+        let next = self.pending_velocity_change + delta;
         if !next.length_squared().is_finite() {
             return false;
         }
-        self.physics_accel = next;
+        self.pending_velocity_change = next;
         true
     }
 
@@ -504,14 +490,8 @@ impl Object {
         self.get_position().y > self.ground_height
     }
 
-    /// C++ Locomotor::getMaxLift (host world-Y).
-    /// C++ Locomotor::getMaxLift (damage-conditioned).
-    pub fn get_max_lift(&self) -> f32 {
-        self.effective_max_lift()
-    }
-
-    /// C++ Locomotor::getMaxLift(BodyDamageType).
-    pub fn effective_max_lift(&self) -> f32 {
+    /// Authored vertical acceleration after damage and the runtime lift cap.
+    pub fn max_lift_per_tick_squared(&self) -> f32 {
         use generals_sim::object::BodyDamageType;
         let definition = self
             .selected_locomotor_definition
@@ -526,18 +506,21 @@ impl Object {
         lift.min(self.max_lift)
     }
 
-    /// C++ Locomotor::calcLiftToUseAtPt (simplified).
-    ///
-    /// Gravity is leftover `TheGlobalData->m_gravity` (host world-Y).
-    /// Returns lift accel to apply (not force).
-    pub fn calc_lift_to_use_at_pt(&self, cur_y: f32, preferred_height: f32) -> f32 {
-        let gravity = self.physics_gravity();
-        let max_gross = self.get_max_lift();
+    /// Requested lift in world units per tick squared, before gravity.
+    /// The locomotor's lift and vertical speed limits are authored per frame.
+    pub fn lift_per_tick_squared(&self, cur_y: f32, preferred_height: f32) -> f32 {
+        let gravity = self.gravity_per_tick_squared();
+        let max_gross = self.max_lift_per_tick_squared();
         let mut max_net = max_gross + gravity;
         if max_net < 0.0 {
             max_net = 0.0;
         }
         let cur_vy = self.velocity_per_tick().y;
+        if !cur_vy.is_finite() {
+            // Leave invalid motion for the contact step to reject. In
+            // particular, never pass NaN speed bounds to f32::clamp.
+            return 0.;
+        }
         let max_accel = if self.ultra_accurate {
             if cur_vy < 0.0 {
                 2.0 * max_net
@@ -551,14 +534,22 @@ impl Object {
         };
         let desired_accel = if max_accel.abs() > 0.001 {
             let delta_y = preferred_height - cur_y;
-            let brake_dist = (cur_vy * cur_vy) / max_accel.abs().max(1e-6);
-            if brake_dist.abs() > delta_y.abs() {
-                max_accel
-            } else if cur_vy.abs() > self.speed_limit_z {
-                self.speed_limit_z - cur_vy
+            let brake_dist = (cur_vy * cur_vy) / max_accel.abs();
+            let limit = self.speed_limit_z.max(0.);
+            if brake_dist > delta_y.abs() {
+                if max_accel.abs() < cur_vy.abs() {
+                    max_accel
+                } else {
+                    // Full braking could reverse direction in one tick. If
+                    // the goal is ahead, land on it. Otherwise stop first.
+                    let approach = delta_y.clamp(cur_vy.min(0.), cur_vy.max(0.));
+                    approach.clamp(-limit, limit) - cur_vy
+                }
             } else {
-                // a = 2(dz - v) assuming t=1 frame
-                2.0 * (delta_y - cur_vy)
+                // Bound the next signed speed. Targeting a positive speed
+                // unconditionally reverses an over-speed descent into a climb.
+                let desired = 2.0 * (delta_y - cur_vy);
+                desired.clamp(-limit - cur_vy, limit - cur_vy)
             }
         } else {
             0.0
@@ -912,7 +903,7 @@ impl Object {
     /// Dozer exempt only, 3×3 neighbor validity vote, `correction = (dx, dz) * mass / 5`,
     /// skip when already leaving (`dot > 0.25`), extra `sqrt(-dot) * mass` push when
     /// moving further into invalid terrain (`dot < 0`), and leave forces pending on
-    /// `physics_accel` via `apply_motive_force`.
+    /// `pending_velocity_change` via `apply_motive_force`.
     pub fn fix_invalid_position_with(
         &mut self,
         frame: u32,
@@ -1004,24 +995,24 @@ impl Object {
 
     /// C++ PhysicsBehavior::resetDynamicPhysics.
     pub fn reset_dynamic_physics(&mut self) {
-        self.physics_accel = glam::Vec3::ZERO;
-        self.physics_previous_accel = glam::Vec3::ZERO;
-        self.movement.velocity = glam::Vec3::ZERO;
-        self.invalidate_velocity_magnitude();
+        self.pending_velocity_change = glam::Vec3::ZERO;
+        self.last_velocity_change = glam::Vec3::ZERO;
+        if let Some(body) = &mut self.loose {
+            body.rest();
+        }
+        self.set_physical_velocity(glam::Vec3::ZERO);
         self.shock.clear_rotation_rates();
         self.physics_turning = PhysicsTurningType::TurnNone;
     }
 
-    /// C++ `PhysicsBehavior::getAcceleration()` = previous-frame accel.
+    /// Last tick’s pending change in world velocity, before gravity and friction.
     #[must_use]
-    pub fn previous_acceleration(&self) -> glam::Vec3 {
-        self.physics_previous_accel
+    pub fn previous_velocity_change(&self) -> glam::Vec3 {
+        self.last_velocity_change
     }
 
-    /// Integrate physics_accel into velocity (a → v per logic frame).
-    ///
-    /// C++ `getAcceleration()` returns `m_prevAccel` (previous frame). Store
-    /// the current accel before zeroing so the visual calc can read it.
+    /// Apply pending impulses, gravity and friction once. Record the
+    /// pre-gravity velocity change for presentation before integration.
     pub(in crate::game_logic) fn integrate_physics_force_phase(&mut self, frame: u32) {
         self.integrate_force_with_grip(frame, 1.);
     }
@@ -1040,21 +1031,19 @@ impl Object {
     ) {
         // PhysicsUpdate.cpp622: previous acceleration excludes this phase's
         // gravity/friction. HELD still clears accumulated acceleration.
-        self.physics_previous_accel = self.physics_accel;
+        self.last_velocity_change = self.pending_velocity_change;
         if self.is_physics_held() {
-            self.physics_accel = glam::Vec3::ZERO;
+            self.pending_velocity_change = glam::Vec3::ZERO;
             return;
         }
         // A blast disables control, not gravity. The same acceleration
         // feeds the swept step for free flight and for stunned actors.
-        let gravity = if self.stores_thrust_velocity() {
-            self.physics_gravity() * generals_sim::time::LOGIC_FRAMES_PER_SECOND
-        } else if self.rolling_chassis() && self.is_above_terrain() {
-            self.jump_gravity()
+        let gravity = if self.rolling_chassis() && self.is_above_terrain() {
+            self.jump_gravity_per_tick_squared()
         } else {
-            self.physics_gravity()
+            self.gravity_per_tick_squared()
         };
-        self.physics_accel.y += gravity;
+        self.pending_velocity_change.y += gravity * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
         self.apply_contact_friction(frame, grip, drag);
         self.integrate_physics_velocity();
     }
@@ -1074,8 +1063,8 @@ impl Object {
     /// Compress the airborne portion of ground travel to half the hang time
     /// for a given drop (distance = 1/2 g t²). Respect the map gravity sign
     /// and scale. Forced falls, cargo drops and wrecks keep normal gravity.
-    pub(in crate::game_logic) fn jump_gravity(&self) -> f32 {
-        self.physics_gravity() * 4.0
+    pub(in crate::game_logic) fn jump_gravity_per_tick_squared(&self) -> f32 {
+        self.gravity_per_tick_squared() * 4.0
     }
 
     // Sample after locomotion, once per logic tick. An order can remain live
@@ -1205,46 +1194,40 @@ impl Object {
                     )))
     }
 
-    pub fn integrate_physics_accel(&mut self) {
+    /// Consume only the pending velocity change. Countermeasures do this
+    /// before starting their own flight without stepping gravity or friction.
+    pub fn apply_pending_velocity_change(&mut self) {
         self.integrate_physics_velocity();
-        self.physics_accel = glam::Vec3::ZERO;
+        self.pending_velocity_change = glam::Vec3::ZERO;
     }
     fn integrate_physics_velocity(&mut self) {
-        self.integrate_physics_delta_velocity(self.physics_accel, true);
+        self.integrate_physics_delta_velocity(self.pending_velocity_change, true);
     }
     fn integrate_physics_delta_velocity(&mut self, delta: glam::Vec3, vertical: bool) {
         self.add_velocity(delta);
         if vertical {
-            let tiny_y = 0.001 * self.physics_velocity_scale().y;
-            if self.movement.velocity.y.abs() < tiny_y {
-                self.movement.velocity.y = 0.
+            let tiny_y = 0.001 * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
+            let velocity = self.physical_velocity();
+            if velocity.y.abs() < tiny_y {
+                self.set_physical_velocity(velocity.with_y(0.));
             }
         }
     }
     /// Existing native horizontal marching remains in its current phase.
     /// It must not consume an unrelated pending vertical/bounce force or age
     /// the Physics motive window before the actual Physics operation.
-    fn integrate_locomotor_horizontal_accel(&mut self) {
+    fn apply_horizontal_velocity_change(&mut self) {
         self.integrate_physics_delta_velocity(
-            glam::Vec3::new(self.physics_accel.x, 0., self.physics_accel.z),
+            glam::Vec3::new(self.pending_velocity_change.x, 0., self.pending_velocity_change.z),
             false,
         );
-        self.physics_accel.x = 0.;
-        self.physics_accel.z = 0.;
+        self.pending_velocity_change.x = 0.;
+        self.pending_velocity_change.z = 0.;
     }
 
-    /// Invalidate cached velocity magnitude.
-    pub fn invalidate_velocity_magnitude(&mut self) {
-        self.velocity_magnitude_cache = -1.0;
-    }
-
-    /// C++ PhysicsBehavior::getVelocityMagnitude.
-    pub fn velocity_magnitude(&mut self) -> f32 {
-        if self.velocity_magnitude_cache < 0.0 {
-            let v = self.movement.velocity;
-            self.velocity_magnitude_cache = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
-        }
-        self.velocity_magnitude_cache
+    /// Read the solver's current speed, even between impulses and pose publication.
+    pub fn velocity_magnitude(&self) -> f32 {
+        self.physical_velocity().length()
     }
 
     /// Signed speed along the hull. Sideways slip never advances the throttle.
@@ -1278,7 +1261,7 @@ impl Object {
 
     /// C++ Locomotor.cpp:1005-1008 treatAsAirborne — 3 frames of gravity.
     pub fn height_treats_as_airborne(&self, height_above_surface: f32) -> bool {
-        height_above_surface > -(3.0 * 3.0) * self.physics_gravity()
+        height_above_surface > -(3.0 * 3.0) * self.gravity_per_tick_squared()
     }
 
     /// C++ DISABLED_HELD: garrisoned / parachute-cargo / prison / Battle Bus hulk.
@@ -1339,7 +1322,7 @@ impl Object {
         } else {
             let aero = -self.get_aerodynamic_friction();
             let v = self.movement.velocity;
-            self.accumulate_acceleration(v * aero);
+            self.queue_velocity_change(v * aero);
             let d = 1.0 + aero;
             self.shock.apply_ypr_damping(d);
         }
@@ -1347,14 +1330,19 @@ impl Object {
 
     /// C++ PhysicsBehavior::transferVelocityTo.
     pub fn transfer_velocity_to(&self, other: &mut Object) {
-        other.add_velocity(self.velocity_per_tick() * other.physics_velocity_scale());
+        other.add_velocity(self.physical_velocity());
     }
 
     pub fn add_velocity(&mut self, vel: glam::Vec3) {
-        let next = self.movement.velocity + vel;
-        if next.length_squared().is_finite() {
-            self.movement.velocity = next;
-            self.invalidate_velocity_magnitude();
+        if let Some(body) = &mut self.loose {
+            // A push uses the solver's speed cap and sleep rules.
+            if !(body.velocity + vel).length_squared().is_finite() {
+                return;
+            }
+            body.push(vel, glam::Vec3::ZERO);
+            self.publish_loose_velocity();
+        } else {
+            self.set_physical_velocity(self.movement.velocity + vel);
         }
     }
 }
@@ -1391,30 +1379,86 @@ mod source_lift_cap_tests {
         object
     }
     #[test]
+    fn lift_controller_leaves_invalid_speed_for_contact_rejection() {
+        let mut body = admitted(4., 4.);
+        body.set_position(glam::Vec3::Y * 300.);
+        body.movement.velocity.y = f32::NAN;
+        assert_eq!(body.lift_per_tick_squared(300., 30.), 0.);
+        body.tick_physics_motion_step(1, 0., &mut Default::default());
+        assert!(body.status.destroyed);
+        assert!(body.get_position().is_finite());
+    }
+
+    fn hover_fixture(height: f32, goal: f32, incoming: f32) -> Object {
+        let mut body = admitted(4., 4.);
+        body.loco_appearance = LocomotorAppearance::Hover;
+        body.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+        body.loco_preferred_height = goal;
+        body.loco_preferred_height_damping = 1.;
+        body.speed_limit_z = 1.;
+        body.max_lift = 4.;
+        body.aerodynamic_friction = 0.;
+        body.physics_mass = 2.;
+        body.set_position(glam::Vec3::Y * height);
+        body.set_physical_velocity(glam::Vec3::Y * incoming);
+        body
+    }
+
+    #[test]
+    fn controlled_descent_settles_at_target_without_a_rebound() {
+        let mut body = hover_fixture(30.5, 30., -60.);
+        for frame in 1..=4 {
+            assert!(body.handle_behavior_z(0., None, frame));
+            body.tick_physics_motion_step(frame, 0., &mut Default::default());
+            assert!((body.get_position().y - 30.).abs() < 1e-4);
+            let expected = if frame == 1 { -15. } else { 0. };
+            assert!((body.movement.velocity.y - expected).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn controlled_descent_brakes_to_a_signed_limit_without_reversing() {
+        for (height, goal, incoming, expected) in [
+            (300., 30., -60., -30.),
+            (300., 30., -30., -30.),
+            (30., 300., 0., 30.),
+        ] {
+            let mut body = hover_fixture(height, goal, incoming);
+            for frame in 1..=3 {
+                assert!(body.handle_behavior_z(0., None, frame));
+                body.tick_physics_motion_step(frame, 0., &mut Default::default());
+                let y = height + frame as f32 * expected / 30.;
+                assert!((body.get_position().y - y).abs() < 1e-4, "{incoming} at frame {frame}");
+                assert!((body.movement.velocity.y - expected).abs() < 1e-4);
+            }
+        }
+    }
+
+    #[test]
     fn actual_admitted_lift_definition_zero_damage_and_runtime_cap_are_distinct() {
         let mut object = admitted(0.2, 0.);
         assert_eq!(
             object.max_lift,
             crate::game_logic::locomotor_bootstrap::DEFAULT_HOST_LIFT_CAP
         );
-        assert_eq!(object.get_max_lift(), 0.2);
+        assert_eq!(object.max_lift_per_tick_squared(), 0.2);
         object.body_damage_state = generals_sim::object::BodyDamageType::ReallyDamaged;
         assert_eq!(
-            object.get_max_lift(),
+            object.max_lift_per_tick_squared(),
             0.,
             "explicit damaged zero is not invented half healthy lift"
         );
         object.body_damage_state = generals_sim::object::BodyDamageType::Pristine;
         object.max_lift = 0.05;
-        assert_eq!(object.get_max_lift(), 0.05);
+        assert_eq!(object.max_lift_per_tick_squared(), 0.05);
         assert_eq!(object.selected_locomotor_definition.unwrap().max_lift, 0.2);
     }
     #[test]
     fn actual_admitted_damaged_lift_can_exceed_healthy_until_source_cap() {
         let mut object = admitted(0.1, 0.3);
         object.body_damage_state = generals_sim::object::BodyDamageType::ReallyDamaged;
-        assert_eq!(object.get_max_lift(), 0.3);
+        assert_eq!(object.max_lift_per_tick_squared(), 0.3);
         object.max_lift = 0.25;
-        assert_eq!(object.get_max_lift(), 0.25);
+        assert_eq!(object.max_lift_per_tick_squared(), 0.25);
     }
 }

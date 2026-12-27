@@ -10,6 +10,8 @@
 //! Enhanced rules only. The notes live for one tick; the errands of those
 //! stepping aside are passing state and never saved.
 mod bins;
+#[cfg(test)]
+mod crossing_tests;
 
 use super::super::*;
 use super::contact_policy::{GroundRole, collidable, walker_radius, wreck_response};
@@ -19,6 +21,13 @@ use glam::{Vec2, Vec3Swizzles, Vec4};
 use std::collections::BTreeMap;
 
 const CELL: f32 = 40.;
+const MIN_STEERING_SPEED: f32 = 4.;
+/// A driver slow enough to be blocked can give up its extra prediction
+/// margin after five ticks. Never shrink the hull used by the contact sweep.
+const TIGHT_TURN_TICKS: u16 = PROBE_TICKS / 2;
+/// After a third of a second with no useful displacement, an unreserved vehicle
+/// can make a short swept step to let the contact pass find a slide.
+const PROBE_TICKS: u16 = generals_sim::time::LOGIC_HZ as u16 / 3;
 /// Directions tried, to either side of the wanted one.
 const FAN: [f32; 8] = [0., 0.18, 0.38, 0.62, 0.92, 1.25, 1.65, 2.1];
 
@@ -778,6 +787,19 @@ struct SteeringGoal {
 
 impl SteeringGoal {
     fn stalled_walker(&self, me: &Body) -> bool { me.man && self.stalled }
+
+    fn prediction_radius(&self, me: &Body, peer: &Body) -> f32 {
+        let margin = if self.close_pass {
+            0.2
+        } else if me.man && peer.man {
+            0.5
+        } else if peer.moving {
+            2.5
+        } else {
+            1.5
+        };
+        me.radius + peer.radius + margin
+    }
 }
 
 impl Course {
@@ -816,7 +838,7 @@ impl Sight<'_> {
         plan.content = !me.man && goal.left < 0.35 * (me.half + me.radius)
             && goal.want.dot(me.axis) < 0.7 && !o.movement.has_next_path_node()
             && o.requested_destination.is_some_and(|to| self.room.bound_for(me.id, to.xz()));
-        let pace = o.effective_max_speed().min(o.desired_speed.max(1.)).max(4.);
+        let pace = o.effective_max_speed().min(o.desired_speed.max(1.)).max(MIN_STEERING_SPEED);
         let look = if me.man { (pace * 1.6).clamp(14., 45.) } else { (pace * 2.2).clamp(45., 120.) };
         let look = look.min(goal.left.max(me.half + me.radius));
         let mut search = HeadingSearch::new(crowd, me, goal.want, pace, look);
@@ -842,8 +864,11 @@ impl Sight<'_> {
         let queue = crowd.queue.get(&me.id).copied();
         // A stopped driver can look for a tighter turn while lining up
         // for an entrance. A probe still requires an unreserved route.
-        let close_pass = !me.man && bay.is_none() && queue.is_none()
-            && me.going.length_squared() < 4. && stalled;
+        let close_pass = !me.man
+            && bay.is_none()
+            && queue.is_none()
+            && me.speed < MIN_STEERING_SPEED * 0.5
+            && (stalled || o.standstill.1 >= TIGHT_TURN_TICKS);
         Some(SteeringGoal {
             want: lead.unwrap_or(want),
             left,
@@ -861,7 +886,6 @@ impl Sight<'_> {
         let (me, pace, look, want) = (search.me, search.pace, search.look, goal.want);
         let at = o.get_position().xz();
         let wedged = goal.stalled_walker(me);
-        let fed_up = goal.close_pass;
         // A moving friendly pedestrian only slows a chassis at a one-lane
         // approach. In an open field this pair cannot affect any heading.
         let mut narrow = None;
@@ -880,8 +904,7 @@ impl Sight<'_> {
             let ahead = to.dot(want);
             let span = me.half + me.radius + peer.half + peer.radius;
             if ahead < -0.3 * me.half || to.length_squared() > (look + span + 20.).powi(2) { continue; }
-            // Men walk between their own. Nobody needs a wide berth.
-            let reach = me.radius + peer.radius + if fed_up { 0.2 } else if me.man && peer.man { 0.5 } else if peer.moving { 2.5 } else { 1.5 };
+            let reach = goal.prediction_radius(me, peer);
             if wedged && peer.man && peer.owner == me.owner
                 && (peer.moving || self.objects.get(&peer.id).is_some_and(|other| o.slips_past(other)))
             {
@@ -989,7 +1012,7 @@ impl HeadingSearch<'_> {
             return Course { heading: ahead, speed_limit: self.pace * 0.4 };
         }
         if goal.close_pass && goal.left > 2. * (me.half + me.radius)
-            && o.standstill.1 >= 90
+            && o.standstill.1 >= PROBE_TICKS
             && let Some(lane) = crowd.rank_course(o, ahead)
         {
             // Stopped hulls can each predict every exit is occupied. Try
@@ -1012,8 +1035,8 @@ impl GameLogic {
             && GroundRole::active(a).is_some() && GroundRole::active(b).is_some()
     }
 
-    /// A bend in the road is no place to be reached: once the way beyond it
-    /// is clear, it is left aside. Otherwise all would queue for one spot.
+    /// Skip clear routing bends so units don't all queue for the same spot.
+    /// A waypoint chosen by the player still has to be reached.
     pub(super) fn cut_corners(&mut self, ids: &[ObjectId]) {
         for id in ids {
             let Some(o) = self.objects.get(id).filter(|o| o.movement.has_next_path_node() && GroundRole::active(o).is_some()
@@ -1028,17 +1051,28 @@ impl GameLogic {
             let man = o.is_kind_of(KindOf::Infantry);
             let at = o.get_position();
             let m = &o.movement;
-            let (Some(node), Some(next)) = (m.current_path_position(), {
-                let mut ahead = m.path_cursor;
-                ahead.advance(&m.path);
-                ahead.current().and_then(|i| m.path.node(i))
-            }) else { continue };
+            let Some(current) = m.path_cursor.current().and_then(|i| m.path.node(i)) else { continue };
+            let Some(next) = current.next_optimized.and_then(|i| m.path.node(i)) else { continue };
+            let node = current.position;
+            let distance_sq = node.xz().distance_squared(at.xz());
+            let reach = if man { 40. } else { 60. };
+            if distance_sq > reach * reach { continue; }
+            let grid = &self.pathfinding_system.grid;
+            let cell_sq = grid.grid_size().powi(2);
+            // The pathfinder can leave a cell center just before the exact
+            // click. Skipping that center projects the mover past the short
+            // return leg, losing the waypoint as well. Rank routes contain
+            // generated lane points and use their own progress rules.
+            let before_waypoint = !next.can_optimize && next.next_optimized.is_some()
+                && node.xz().distance_squared(next.position.xz()) <= cell_sq;
+            if distance_sq > cell_sq && (!current.can_optimize || before_waypoint)
+                && !self.fieldcraft.room.marching(o)
+            {
+                continue;
+            }
             // Bends on and before a bridge lead onto it.
             if m.path.nodes().iter().any(|n| n.layer.is_some_and(|l| l != o.pathfind_layer)) { continue; }
-            let near = node.xz().distance(at.xz());
-            if near > if man { 40. } else { 60. } { continue; }
             let next = next.position;
-            let grid = &self.pathfinding_system.grid;
             // Whoever is still in the yard of his factory leaves by the door.
             if grid.is_static_blocked(grid.world_to_grid(at)) { continue; }
             if !grid.ground_leg_clear(at, next, o.ground_surfaces(), o.crusher_level > 0) { continue; }
@@ -1202,6 +1236,8 @@ fn corner_cutting_keeps_special_routes_banks_and_fire_detours() {
     };
     assert_eq!(advance(&mut world), Some(bend));
     world.objects.get_mut(&id).unwrap().is_exact_path = false;
+    assert_eq!(advance(&mut world), Some(bend), "keep the explicit waypoint");
+    world.objects.get_mut(&id).unwrap().movement.path.set_node_can_optimize(1, true);
     let bank = start + Vec3::X * 30.;
     let cell = world.pathfinding_system.grid.world_to_grid(bank);
     world.pathfinding_system.grid.set_cell_type(cell, PathfindCellType::Water);

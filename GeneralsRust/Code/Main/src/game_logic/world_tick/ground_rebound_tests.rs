@@ -20,7 +20,7 @@ fn chunk_rebound(rules: MotionRules, material: Material, model: Option<&str>) ->
     world.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
     let mut body = Object::new(ThingTemplate::new("Crate"), BODY, Team::Neutral);
     body.set_position(Vec3::new(200., 1., 200.));
-    body.movement.velocity = Vec3::new(0., -4., 0.);
+    body.set_velocity_per_tick(Vec3::new(0., -4., 0.));
     body.shock.stun_frames = 20;
     body.shock.allow_bounce = true;
     body.shock.grounded_once = false;
@@ -39,7 +39,7 @@ fn chunk_rebound(rules: MotionRules, material: Material, model: Option<&str>) ->
     let body = &world.objects[&BODY];
     assert_eq!(body.ground_rebound_bias, 0., "no stamped response outlives its contact");
     assert_eq!(body.movement.velocity.y, 0., "the floor absorbs the incoming speed");
-    body.physics_accel.y
+    body.pending_velocity_change.y
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn clangs(rules: MotionRules, material: Material) -> bool {
     world.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
     let mut body = Object::new(ThingTemplate::new("Crate"), BODY, Team::Neutral);
     body.set_position(Vec3::new(200., 1., 200.));
-    body.movement.velocity = Vec3::new(0., -4., 0.);
+    body.set_velocity_per_tick(Vec3::new(0., -4., 0.));
     body.shock.stun_frames = 20;
     body.shock.allow_bounce = true;
     body.shock.grounded_once = false;

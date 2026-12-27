@@ -38,38 +38,14 @@ pub struct HostStructureCollapseIni {
     pub big_burst_frequency: i32,
     pub collapse_damping: Option<f32>,
     pub max_shudder: Option<f32>,
-    /// C++ `FXList = INITIAL ...` first non-empty FXList name.
-    pub fx_initial: Option<String>,
-    /// C++ `FXList = DELAY ...` first non-empty FXList name.
-    pub fx_delay: Option<String>,
-    /// C++ `FXList = BURST ...` first non-empty FXList name.
-    pub fx_burst: Option<String>,
-    /// C++ `FXList = FINAL ...` first non-empty FXList name.
-    pub fx_final: Option<String>,
-    /// C++ `m_fxs[SC_PHASE_COUNT]`: every authored candidate for each phase.
-    pub fx_initial_names: Vec<String>,
-    pub fx_delay_names: Vec<String>,
-    pub fx_burst_names: Vec<String>,
-    pub fx_final_names: Vec<String>,
-    /// C++ `m_ocls[SC_PHASE_COUNT]`: synchronized object-creation lists.
-    pub ocl_initial_names: Vec<String>,
-    pub ocl_delay_names: Vec<String>,
-    pub ocl_burst_names: Vec<String>,
-    pub ocl_final_names: Vec<String>,
+    pub fx: CollapsePhaseNames,
+    pub ocl: CollapsePhaseNames,
 }
 
 impl HostStructureCollapseIni {
     pub fn has_authored_phase_fx(&self) -> bool {
-        self.fx_initial.is_some()
-            || self.fx_delay.is_some()
-            || self.fx_burst.is_some()
-            || self.fx_final.is_some()
-            || !self.fx_initial_names.is_empty()
-            || !self.fx_delay_names.is_empty()
-            || !self.fx_burst_names.is_empty()
-            || !self.fx_final_names.is_empty()
+        !self.fx.is_empty()
     }
-
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -111,33 +87,10 @@ pub struct HostStructureCollapseData {
     /// C++ `m_bigBurstFrequency`.
     #[serde(default)]
     pub big_burst_frequency: i32,
-    #[serde(default)]
-    pub fx_initial: Option<String>,
-    #[serde(default)]
-    pub fx_delay: Option<String>,
-    #[serde(default)]
-    pub fx_burst: Option<String>,
-    #[serde(default)]
-    pub fx_final: Option<String>,
-    /// Full authored phase candidates. If a decoded representation omits
-    /// them, the legacy first-entry slots above are the effective one-entry
-    /// lists.
-    #[serde(default)]
-    pub fx_initial_names: Vec<String>,
-    #[serde(default)]
-    pub fx_delay_names: Vec<String>,
-    #[serde(default)]
-    pub fx_burst_names: Vec<String>,
-    #[serde(default)]
-    pub fx_final_names: Vec<String>,
-    #[serde(default)]
-    pub ocl_initial_names: Vec<String>,
-    #[serde(default)]
-    pub ocl_delay_names: Vec<String>,
-    #[serde(default)]
-    pub ocl_burst_names: Vec<String>,
-    #[serde(default)]
-    pub ocl_final_names: Vec<String>,
+    /// Ordered candidates are part of the collapse continuation. Even an
+    /// unresolved authored name counts toward the random selection range.
+    pub fx: CollapsePhaseNames,
+    pub ocl: CollapsePhaseNames,
     #[serde(default)]
     pub pending_phase_fx: Vec<String>,
     /// OCL names queued by the same C++ `doPhaseStuff` call. They are drained
@@ -191,18 +144,8 @@ impl Default for HostStructureCollapseData {
             min_burst_delay: STRUCTURE_COLLAPSE_MIN_BURST_DELAY_DEFAULT,
             max_burst_delay: 0,
             big_burst_frequency: 0,
-            fx_initial: None,
-            fx_delay: None,
-            fx_burst: None,
-            fx_final: None,
-            fx_initial_names: Vec::new(),
-            fx_delay_names: Vec::new(),
-            fx_burst_names: Vec::new(),
-            fx_final_names: Vec::new(),
-            ocl_initial_names: Vec::new(),
-            ocl_delay_names: Vec::new(),
-            ocl_burst_names: Vec::new(),
-            ocl_final_names: Vec::new(),
+            fx: CollapsePhaseNames::default(),
+            ocl: CollapsePhaseNames::default(),
             pending_phase_fx: Vec::new(),
             pending_phase_ocl: Vec::new(),
             initial_played: false,
@@ -267,99 +210,19 @@ impl HostStructureCollapseData {
         if let Some(s) = ini.max_shudder {
             self.max_shudder = s;
         }
-        self.fx_initial = ini.fx_initial.clone();
-        self.fx_delay = ini.fx_delay.clone();
-        self.fx_burst = ini.fx_burst.clone();
-        self.fx_final = ini.fx_final.clone();
-        self.fx_initial_names = ini.fx_initial_names.clone();
-        self.fx_delay_names = ini.fx_delay_names.clone();
-        self.fx_burst_names = ini.fx_burst_names.clone();
-        self.fx_final_names = ini.fx_final_names.clone();
-        self.ocl_initial_names = ini.ocl_initial_names.clone();
-        self.ocl_delay_names = ini.ocl_delay_names.clone();
-        self.ocl_burst_names = ini.ocl_burst_names.clone();
-        self.ocl_final_names = ini.ocl_final_names.clone();
+        self.fx.clone_from(&ini.fx);
+        self.ocl.clone_from(&ini.ocl);
     }
 
-    /// C++ `buildNonDupRandomIndexList` draws from the GameLogic stream even
-    /// when the phase has exactly one candidate. The runtime data carries the
-    /// full authored vector; old saves fall back to their serialized first FX.
-    fn select_phase_names(
-        names: &[String],
-        legacy_first: &Option<String>,
-        rng: &SessionRandom,
-    ) -> Vec<String> {
-        let legacy_valid = legacy_first
-            .as_deref()
-            .is_some_and(|name| !name.trim().is_empty() && !name.eq_ignore_ascii_case("None"));
-        let len = if names.is_empty() {
-            usize::from(legacy_valid)
-        } else {
-            names.len()
-        };
-        if len == 0 {
-            return Vec::new();
-        }
-        // The C++ count fields are initialized to one and have no INI parse
-        // entry, so each StructureCollapse phase chooses exactly one entry.
-        let count = 1usize.min(len);
-        let mut chosen = Vec::with_capacity(count);
-        while chosen.len() < count {
-            let index = rng.next_int(0, i32::try_from(len - 1).unwrap_or(i32::MAX));
-            if index < 0 {
-                continue;
-            }
-            let index = usize::try_from(index).unwrap_or_default();
-            if chosen.contains(&index) {
-                continue;
-            }
-            chosen.push(index);
-        }
-        chosen
-            .into_iter()
-            .filter_map(|index| {
-                let name = if names.is_empty() {
-                    legacy_first.as_deref()
-                } else {
-                    names.get(index).map(String::as_str)
-                }?;
-                let name = name.trim();
-                (!name.is_empty() && !name.eq_ignore_ascii_case("None")).then(|| name.to_owned())
-            })
-            .collect()
-    }
-
-    fn fx_candidates(&self, phase: CollapsePhase) -> (&[String], &Option<String>) {
-        match phase {
-            CollapsePhase::Initial => (&self.fx_initial_names, &self.fx_initial),
-            CollapsePhase::Delay => (&self.fx_delay_names, &self.fx_delay),
-            CollapsePhase::Burst => (&self.fx_burst_names, &self.fx_burst),
-            CollapsePhase::Final => (&self.fx_final_names, &self.fx_final),
-        }
-    }
-
-    fn ocl_candidates(&self, phase: CollapsePhase) -> &[String] {
-        match phase {
-            CollapsePhase::Initial => &self.ocl_initial_names,
-            CollapsePhase::Delay => &self.ocl_delay_names,
-            CollapsePhase::Burst => &self.ocl_burst_names,
-            CollapsePhase::Final => &self.ocl_final_names,
-        }
-    }
-
-    /// C++ `doPhaseStuff`: consume the full FX selection draws first, then the
-    /// OCL selection draws. The world executes OCLs after the object loan ends.
+    /// Draw FX before OCL on the same world stream. Dispatch remains deferred
+    /// until the world releases the mutable object borrow.
     fn do_phase_stuff(&mut self, phase: CollapsePhase, rng: &SessionRandom) {
-        let fx_names = {
-            let (names, legacy_first) = self.fx_candidates(phase);
-            Self::select_phase_names(names, legacy_first, rng)
-        };
-        self.pending_phase_fx.extend(fx_names);
-        let ocl_names = {
-            let names = self.ocl_candidates(phase);
-            Self::select_phase_names(names, &None, rng)
-        };
-        self.pending_phase_ocl.extend(ocl_names);
+        if let Some(name) = self.fx.draw(phase, rng) {
+            self.pending_phase_fx.push(name);
+        }
+        if let Some(name) = self.ocl.draw(phase, rng) {
+            self.pending_phase_ocl.push(name);
+        }
     }
 
     fn queue_phase_initial(&mut self, rng: &SessionRandom) {
@@ -480,14 +343,7 @@ impl HostStructureCollapseData {
     }
 
     pub fn has_authored_phase_fx(&self) -> bool {
-        self.fx_initial.is_some()
-            || self.fx_delay.is_some()
-            || self.fx_burst.is_some()
-            || self.fx_final.is_some()
-            || !self.fx_initial_names.is_empty()
-            || !self.fx_delay_names.is_empty()
-            || !self.fx_burst_names.is_empty()
-            || !self.fx_final_names.is_empty()
+        !self.fx.is_empty()
     }
 
     /// One logic frame. Returns true when collapse completes. `gravity` is
@@ -529,15 +385,51 @@ impl HostStructureCollapseData {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
-struct CollapsePhaseNames {
-    initial: Vec<String>,
-    delay: Vec<String>,
-    burst: Vec<String>,
-    final_phase: Vec<String>,
+/// One candidate list per collapse phase, in authored order.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CollapsePhaseNames {
+    pub initial: Vec<String>,
+    pub delay: Vec<String>,
+    pub burst: Vec<String>,
+    pub final_phase: Vec<String>,
 }
 
 impl CollapsePhaseNames {
+    fn is_empty(&self) -> bool {
+        self.initial.is_empty() && self.delay.is_empty()
+            && self.burst.is_empty() && self.final_phase.is_empty()
+    }
+
+    /// The count is always one. Even a singleton advances the RNG, while an
+    /// empty phase consumes nothing. Only the selected name needs a copy.
+    fn draw(&self, phase: CollapsePhase, rng: &SessionRandom) -> Option<String> {
+        let names = match phase {
+            CollapsePhase::Initial => &self.initial,
+            CollapsePhase::Delay => &self.delay,
+            CollapsePhase::Burst => &self.burst,
+            CollapsePhase::Final => &self.final_phase,
+        };
+        let last = names.len().checked_sub(1)?;
+        let index = rng.next_int(0, i32::try_from(last).unwrap_or(i32::MAX)) as usize;
+        let name = names.get(index)?.trim();
+        (!name.is_empty() && !name.eq_ignore_ascii_case("None")).then(|| name.to_owned())
+    }
+
+    /// Raw ObjectDefinition lists retain unresolved names. Prefer each
+    /// authored phase independently, keeping typed module data for absent phases.
+    fn overlay(&mut self, authored: Self) {
+        for (current, names) in [
+            (&mut self.initial, authored.initial),
+            (&mut self.delay, authored.delay),
+            (&mut self.burst, authored.burst),
+            (&mut self.final_phase, authored.final_phase),
+        ] {
+            if !names.is_empty() {
+                *current = names;
+            }
+        }
+    }
+
     fn push(&mut self, phase: &str, name: &str) {
         let name = name.trim();
         if name.is_empty() || name.eq_ignore_ascii_case("None") {
@@ -586,10 +478,6 @@ fn parse_collapse_phase_names(attrs: &[(&str, &str)], field: &str) -> CollapsePh
     parsed
 }
 
-fn first_name(names: &[String]) -> Option<String> {
-    names.first().cloned()
-}
-
 fn parse_msec_or_frames(raw: &str) -> Option<u32> {
     let token = raw.split_whitespace().next()?;
     let n: u32 = token.parse().ok()?;
@@ -612,12 +500,6 @@ pub fn collapse_ini_from_behavior_attrs(attrs: &[(&str, &str)]) -> HostStructure
             .find(|(n, _)| n.eq_ignore_ascii_case(key))
             .map(|(_, v)| *v)
     };
-    let fx = parse_collapse_phase_names(attrs, "FXList");
-    let ocl = parse_collapse_phase_names(attrs, "OCL");
-    let fx_initial = first_name(&fx.initial);
-    let fx_delay = first_name(&fx.delay);
-    let fx_burst = first_name(&fx.burst);
-    let fx_final = first_name(&fx.final_phase);
     HostStructureCollapseIni {
         min_collapse_delay: get("MinCollapseDelay")
             .and_then(parse_msec_or_frames)
@@ -636,18 +518,8 @@ pub fn collapse_ini_from_behavior_attrs(attrs: &[(&str, &str)]) -> HostStructure
             .unwrap_or(0),
         collapse_damping: get("CollapseDamping").and_then(parse_real_token),
         max_shudder: get("MaxShudder").and_then(parse_real_token),
-        fx_initial,
-        fx_delay,
-        fx_burst,
-        fx_final,
-        fx_initial_names: fx.initial,
-        fx_delay_names: fx.delay,
-        fx_burst_names: fx.burst,
-        fx_final_names: fx.final_phase,
-        ocl_initial_names: ocl.initial,
-        ocl_delay_names: ocl.delay,
-        ocl_burst_names: ocl.burst,
-        ocl_final_names: ocl.final_phase,
+        fx: parse_collapse_phase_names(attrs, "FXList"),
+        ocl: parse_collapse_phase_names(attrs, "OCL"),
     }
 }
 
@@ -674,10 +546,6 @@ fn collapse_ini_from_modules(
         let guard = entry.data.read();
         if let Some(data) = guard.downcast_ref::<generals_sim::object::structure_collapse_update::StructureCollapseUpdateModuleData>()
         {
-            let fx_initial_names = named_fx_slots(&data.fxs[0]);
-            let fx_delay_names = named_fx_slots(&data.fxs[1]);
-            let fx_burst_names = named_fx_slots(&data.fxs[2]);
-            let fx_final_names = named_fx_slots(&data.fxs[3]);
             return Some(HostStructureCollapseIni {
                 min_collapse_delay: data.min_collapse_delay,
                 max_collapse_delay: data.max_collapse_delay,
@@ -686,36 +554,24 @@ fn collapse_ini_from_modules(
                 collapse_damping: Some(data.collapse_damping),
                 big_burst_frequency: data.big_burst_frequency,
                 max_shudder: Some(data.max_shudder),
-                fx_initial: first_name(&fx_initial_names),
-                fx_delay: first_name(&fx_delay_names),
-                fx_burst: first_name(&fx_burst_names),
-                fx_final: first_name(&fx_final_names),
-                fx_initial_names,
-                fx_delay_names,
-                fx_burst_names,
-                fx_final_names,
-                // Resolved legacy ObjectCreationList values do not retain their
-                // authored names. The receiving ObjectDefinition merge below
-                // supplies those names from the admitted INI text.
-                ocl_initial_names: Vec::new(),
-                ocl_delay_names: Vec::new(),
-                ocl_burst_names: Vec::new(),
-                ocl_final_names: Vec::new(),
+                fx: CollapsePhaseNames {
+                    initial: named_fx_slots(&data.fxs[0]),
+                    delay: named_fx_slots(&data.fxs[1]),
+                    burst: named_fx_slots(&data.fxs[2]),
+                    final_phase: named_fx_slots(&data.fxs[3]),
+                },
+                // Resolved ObjectCreationList values lack names. The receiving
+                // ObjectDefinition supplies them during the phase merge.
+                ocl: CollapsePhaseNames::default(),
             });
         }
-        let fxlist = guard.get_ini_field("FXList").unwrap_or("");
         let body = guard
             .downcast_ref::<game_engine::common::thing::module::CapturedModuleData>()
             .map(|c| c.raw_body())
-            .unwrap_or("");
-        let combined = if body.is_empty() {
-            fxlist.to_string()
-        } else {
-            body.to_string()
-        };
+            .filter(|body| !body.is_empty());
         let mut attrs: Vec<(&str, &str)> = vec![
-            ("FXList", combined.as_str()),
-            ("OCL", combined.as_str()),
+            ("FXList", body.or_else(|| guard.get_ini_field("FXList")).unwrap_or("")),
+            ("OCL", body.or_else(|| guard.get_ini_field("OCL")).unwrap_or("")),
         ];
         let min_c = guard.get_ini_field("MinCollapseDelay").unwrap_or("");
         let max_c = guard.get_ini_field("MaxCollapseDelay").unwrap_or("");
@@ -770,65 +626,14 @@ pub(crate) fn collapse_ini_from_definition(
     None
 }
 
-fn merge_phase_fx(
-    target_names: &mut Vec<String>,
-    target_first: &mut Option<String>,
-    source_names: &[String],
-    source_first: &Option<String>,
-) {
-    // The receiving ObjectDefinition preserves authored names even when the
-    // legacy resolved store cannot resolve one. C++ keeps that null entry in
-    // the candidate vector, so the raw definition is authoritative whenever
-    // it has a phase list; resolved typed data remains the fallback for
-    // module entries constructed outside receiving INI admission.
-    if !source_names.is_empty() {
-        *target_names = source_names.to_vec();
-        *target_first = source_first.clone();
-    } else if target_first.is_none() {
-        *target_first = first_name(target_names);
-    }
-}
-
-fn merge_phase_ocl(target_names: &mut Vec<String>, source_names: &[String]) {
-    if !source_names.is_empty() {
-        *target_names = source_names.to_vec();
-    }
-}
-
 fn merge_collapse_ini(
     leftover: Option<HostStructureCollapseIni>,
     assets: Option<HostStructureCollapseIni>,
 ) -> Option<HostStructureCollapseIni> {
     match (leftover, assets) {
         (Some(mut ini), Some(am)) => {
-            merge_phase_fx(
-                &mut ini.fx_initial_names,
-                &mut ini.fx_initial,
-                &am.fx_initial_names,
-                &am.fx_initial,
-            );
-            merge_phase_fx(
-                &mut ini.fx_delay_names,
-                &mut ini.fx_delay,
-                &am.fx_delay_names,
-                &am.fx_delay,
-            );
-            merge_phase_fx(
-                &mut ini.fx_burst_names,
-                &mut ini.fx_burst,
-                &am.fx_burst_names,
-                &am.fx_burst,
-            );
-            merge_phase_fx(
-                &mut ini.fx_final_names,
-                &mut ini.fx_final,
-                &am.fx_final_names,
-                &am.fx_final,
-            );
-            merge_phase_ocl(&mut ini.ocl_initial_names, &am.ocl_initial_names);
-            merge_phase_ocl(&mut ini.ocl_delay_names, &am.ocl_delay_names);
-            merge_phase_ocl(&mut ini.ocl_burst_names, &am.ocl_burst_names);
-            merge_phase_ocl(&mut ini.ocl_final_names, &am.ocl_final_names);
+            ini.fx.overlay(am.fx);
+            ini.ocl.overlay(am.ocl);
             Some(ini)
         }
         (Some(ini), None) => Some(ini),
@@ -854,7 +659,6 @@ mod tests {
 
     #[test]
     fn collapse_module_data_is_read_from_its_own_template() {
-        use game_engine::common::ascii_string::AsciiString;
         use game_engine::common::thing::thing_template::ModuleInfo;
         use generals_sim::object::structure_collapse_update::StructureCollapseUpdateModuleData;
 
@@ -891,6 +695,36 @@ mod tests {
     }
 
     #[test]
+    fn captured_phase_fields_keep_fx_and_creation_lists_distinct() {
+        use game_engine::common::thing::module::{CapturedModuleData, ModuleDataHandle};
+        use game_engine::common::thing::thing_template::ModuleInfo;
+
+        let data = CapturedModuleData::new(
+            "Collapse",
+            String::new(),
+            [
+                ("FXList".into(), "INITIAL FX_Dust".into()),
+                ("OCL".into(), "BURST OCL_Debris".into()),
+            ]
+            .into(),
+        );
+        let mut modules = ModuleInfo::new();
+        modules.add_module_info(
+            "StructureCollapseUpdate".into(),
+            "Collapse".into(),
+            ModuleDataHandle::new(data),
+            0,
+            false,
+            false,
+        );
+        let ini = collapse_ini_from_modules(&modules).unwrap();
+        assert_eq!(ini.fx.initial, ["FX_Dust"]);
+        assert!(ini.fx.burst.is_empty());
+        assert!(ini.ocl.initial.is_empty());
+        assert_eq!(ini.ocl.burst, ["OCL_Debris"]);
+    }
+
+    #[test]
     fn structure_collapse_sinks_and_completes() {
         let mut c = HostStructureCollapseData::default();
         c.building_height = 20.0;
@@ -920,13 +754,10 @@ mod tests {
                 "INITIAL FX_StructureMediumCollapse\nDELAY FX_StructureCollapseDelay\nBURST FX_StructureCollapseBurst\nFINAL FX_StructureCollapseFinal",
             ),
         ]);
-        assert_eq!(
-            ini.fx_initial.as_deref(),
-            Some("FX_StructureMediumCollapse")
-        );
-        assert_eq!(ini.fx_delay.as_deref(), Some("FX_StructureCollapseDelay"));
-        assert_eq!(ini.fx_burst.as_deref(), Some("FX_StructureCollapseBurst"));
-        assert_eq!(ini.fx_final.as_deref(), Some("FX_StructureCollapseFinal"));
+        assert_eq!(ini.fx.initial, ["FX_StructureMediumCollapse"]);
+        assert_eq!(ini.fx.delay, ["FX_StructureCollapseDelay"]);
+        assert_eq!(ini.fx.burst, ["FX_StructureCollapseBurst"]);
+        assert_eq!(ini.fx.final_phase, ["FX_StructureCollapseFinal"]);
         assert_eq!(
             ini.min_burst_delay,
             crate::game_logic::host_slow_death::msec_to_logic_frames(250)
@@ -935,30 +766,26 @@ mod tests {
 
     #[test]
     fn receiving_definition_phase_names_override_lossy_resolved_slots() {
-        let leftover = HostStructureCollapseIni {
-            fx_initial_names: vec!["FX_Known".to_string()],
-            fx_initial: Some("FX_Known".to_string()),
-            ..HostStructureCollapseIni::default()
-        };
-        let definition = HostStructureCollapseIni {
-            fx_initial_names: vec![
-                "FX_UnresolvedButAuthored".to_string(),
-                "FX_Known".to_string(),
-            ],
-            fx_initial: Some("FX_UnresolvedButAuthored".to_string()),
-            ocl_initial_names: vec!["OCL_UnresolvedButAuthored".to_string()],
-            ..HostStructureCollapseIni::default()
-        };
+        let leftover = collapse_ini_from_behavior_attrs(&[
+            ("FXList", "INITIAL FX_Known\nBURST FX_TypedBurst"),
+            ("OCL", "DELAY OCL_TypedDelay"),
+        ]);
+        let definition = collapse_ini_from_behavior_attrs(&[
+            ("FXList", "INITIAL FX_UnresolvedButAuthored FX_Known"),
+            ("OCL", "INITIAL OCL_UnresolvedButAuthored"),
+        ]);
         let merged = merge_collapse_ini(Some(leftover), Some(definition)).unwrap();
+        assert_eq!(merged.fx.burst, ["FX_TypedBurst"]);
+        assert_eq!(merged.ocl.delay, ["OCL_TypedDelay"]);
         assert_eq!(
-            merged.fx_initial_names,
+            merged.fx.initial,
             vec![
                 "FX_UnresolvedButAuthored".to_string(),
                 "FX_Known".to_string()
             ]
         );
         assert_eq!(
-            merged.ocl_initial_names,
+            merged.ocl.initial,
             vec!["OCL_UnresolvedButAuthored".to_string()]
         );
     }
@@ -976,27 +803,57 @@ mod tests {
             ),
         ]);
         assert_eq!(
-            ini.fx_initial_names,
+            ini.fx.initial,
             vec!["FX_InitialA".to_string(), "FX_InitialB".to_string()]
         );
         assert_eq!(
-            ini.ocl_initial_names,
+            ini.ocl.initial,
             vec!["OCL_InitialA".to_string(), "OCL_InitialB".to_string()]
         );
-        assert_eq!(ini.fx_burst_names, vec!["FX_Burst".to_string()]);
-        assert_eq!(ini.ocl_final_names, vec!["OCL_Final".to_string()]);
+        assert_eq!(ini.fx.burst, vec!["FX_Burst".to_string()]);
+        assert_eq!(ini.ocl.final_phase, vec!["OCL_Final".to_string()]);
 
         let rng = SessionRandom::default();
         // C++ doPhaseStuff performs the FX list draw before the OCL list draw,
         // even when each phase count is its fixed default of one.
         rng.script_int(0, 1, 1);
-        rng.script_int(0, 1, 1);
+        rng.script_int(0, 1, 0);
         let mut data = HostStructureCollapseData::default();
         data.bind_ini(&ini);
         data.begin(0, 0, &rng);
         assert_eq!(data.take_pending_phase_fx(), vec!["FX_InitialB"]);
-        assert_eq!(data.take_pending_phase_ocl(), vec!["OCL_InitialB"]);
+        assert_eq!(data.take_pending_phase_ocl(), vec!["OCL_InitialA"]);
         assert_eq!(rng.script_remaining(), 0);
+    }
+
+    #[test]
+    fn saved_phase_lists_and_queued_effects_resume_without_redrawing() {
+        let ini = collapse_ini_from_behavior_attrs(&[
+            ("FXList", "INITIAL FX_A FX_B\nBURST FX_Only"),
+            ("OCL", "INITIAL OCL_Only\nBURST OCL_A OCL_B"),
+        ]);
+        let rng = SessionRandom::default();
+        rng.script_int(0, 1, 1);
+        rng.script_int(0, 0, 0);
+        rng.script_int(0, 0, 0);
+        rng.script_int(0, 1, 1);
+        rng.script_int(0, 1, 0);
+        let mut data = HostStructureCollapseData::default();
+        data.bind_ini(&ini);
+        data.begin(0, 1, &rng);
+        assert_eq!(rng.script_remaining(), 3);
+        let bytes = generals_save::codec::encode(&data).unwrap();
+        let mut resumed: HostStructureCollapseData =
+            generals_save::codec::decode_exact(&bytes).unwrap();
+        assert_eq!(resumed.fx, ini.fx);
+        assert_eq!(resumed.ocl, ini.ocl);
+        resumed.queue_phase_initial(&rng);
+        resumed.do_phase_stuff(CollapsePhase::Delay, &rng);
+        assert_eq!(rng.script_remaining(), 3, "played and empty phases consume no draws");
+        resumed.do_phase_stuff(CollapsePhase::Burst, &rng);
+        assert_eq!(resumed.take_pending_phase_fx(), ["FX_B", "FX_Only"]);
+        assert_eq!(resumed.take_pending_phase_ocl(), ["OCL_Only", "OCL_B"]);
+        assert_eq!(rng.script_remaining(), 1);
     }
 
     #[test]

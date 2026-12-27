@@ -215,7 +215,7 @@ fn companion_aware_save_preserves_client_drawable_snapshot() {
         pristine_map_name: None,
         filename: "client_drawable_companion".to_string(),
         display_name: "Client Drawable Companion".to_string(),
-        description: "v4 renderer companion".to_string(),
+        description: "renderer companion".to_string(),
         map_name: "CompanionMap".to_string(),
         campaign_side: None,
         mission_number: None,
@@ -287,7 +287,7 @@ fn typed_world_preserves_hacker_disable_tail() {
     let object = restored
         .objects
         .get(&object_id)
-        .expect("restored v3 object");
+        .expect("restored object");
     assert!(object.weapons.iter().all(Option::is_none));
     assert_eq!(object.last_weapon_discharge_sequence, 0);
     assert_eq!(restored.next_weapon_discharge_sequence, 1);
@@ -365,7 +365,7 @@ fn typed_world_round_trips_logical_and_client_drawable_tails() {
     let object = restored
         .objects
         .get(&object_id)
-        .expect("restored v4 object");
+        .expect("restored object");
     assert_eq!(
         object.weapons.each_ref().map(|slot| slot.as_ref().unwrap().barrel),
         [
@@ -561,7 +561,7 @@ fn typed_world_round_trips_weapon_fx_deadlines_in_sparse_slots() {
     let restored_object = restored
         .objects
         .get(&object_id)
-        .expect("restored v7 object");
+        .expect("restored object");
     let [primary, secondary, tertiary] = &restored_object.weapons;
     assert!(secondary.is_none());
     let primary = &primary.as_ref().unwrap().weapon;
@@ -646,7 +646,7 @@ fn typed_world_round_trips_temporary_weapon_tail() {
         restored
             .objects
             .get(&object_id)
-            .expect("restored v8 object")
+            .expect("restored object")
             .temporary_weapon_runtime,
         Some(runtime)
     );

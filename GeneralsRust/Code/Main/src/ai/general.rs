@@ -6,9 +6,8 @@
 //! for what guards the target, stays together on the way, falls back from a
 //! fight it is losing, and turns to whoever attacks the base.
 //!
-//! The map scripts still decide which teams are raised, since they know good
-//! mixtures. Once a team is complete its men are his: left to the scripts,
-//! each marched off alone and died alone.
+//! The map scripts choose which teams to raise. A completed team can still
+//! have an active mission. Its units become available once that order ends.
 use super::*;
 use glam::Vec2;
 use std::collections::{BTreeMap, BTreeSet};
@@ -105,10 +104,22 @@ impl Fighter {
     pub(super) fn can_depart(&self) -> bool { self.free && !self.flies }
 }
 
-/// Check availability once per muster. The same ground troops must be able to
-/// leave whether the destination is a rally point, a crate or the enemy base.
+/// Check the retained order, since a Hunt or Guard can have an idle child.
+/// Attack-move temporarily gives control to the AI while it fires. Both
+/// command sources survive a save, unlike the temporary script group.
+fn has_script_order(o: &Object) -> bool {
+    use crate::game_logic::{HUNT_CMD_FROM_AI, HUNT_CMD_FROM_SCRIPT};
+    let root = o.retained_ai_root_state();
+    root != AIState::Idle
+        && (o.last_command_source == HUNT_CMD_FROM_SCRIPT
+            || (root == AIState::AttackMoving
+                && o.last_command_source == HUNT_CMD_FROM_AI
+                && o.attack_move_command_src == Some(HUNT_CMD_FROM_SCRIPT)))
+}
+
+/// Recruitment and orders to the existing army use the same availability check.
 fn can_take_orders(o: &Object) -> bool {
-    !o.forbid_player_commands && o.can_move() && !o.is_contained()
+    !o.forbid_player_commands && !has_script_order(o) && o.can_move() && !o.is_contained()
         && (o.is_kind_of(KindOf::Aircraft)
             || ((o.is_kind_of(KindOf::Infantry) || o.is_kind_of(KindOf::Vehicle))
                 && !o.is_parachuting() && !o.is_rappelling() && !o.is_significantly_above_terrain()))

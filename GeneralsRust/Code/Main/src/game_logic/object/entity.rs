@@ -264,12 +264,10 @@ pub struct Object {
     /// C++ OpenContain::getContainedItemsMass cache (sum of rider getMass).
     #[serde(default)]
     pub contained_items_mass: f32,
-    /// C++ PhysicsBehavior m_accel (integrated each frame).
-    #[serde(default)]
-    pub physics_accel: glam::Vec3,
-    /// C++ PhysicsBehavior::m_prevAccel, retained for drawable locomotor visuals.
-    #[serde(default)]
-    pub(crate) physics_previous_accel: glam::Vec3,
+    /// Pending change in world velocity (units/second) for this logic tick.
+    pub pending_velocity_change: glam::Vec3,
+    /// Previous tick’s change in world velocity, retained for locomotor visuals.
+    pub(crate) last_velocity_change: glam::Vec3,
     /// C++ PhysicsBehavior::m_motiveForceExpires, an absolute logic frame.
     #[serde(default)]
     pub motive_force_expires: u32,
@@ -301,9 +299,6 @@ pub struct Object {
     /// C++ m_aerodynamicFriction (per frame).
     #[serde(default)]
     pub aerodynamic_friction: f32,
-    /// Cached velocity magnitude (negative = invalid).
-    #[serde(default = "default_invalid_vel_mag")]
-    pub velocity_magnitude_cache: f32,
     /// C++ PhysicsBehaviorModuleData m_centerOfMassOffset.
     #[serde(default)]
     pub center_of_mass_offset: f32,
@@ -466,9 +461,8 @@ pub struct Object {
     /// C++ m_requestedVictimID.
     #[serde(default)]
     pub requested_victim_id: Option<ObjectId>,
-    /// Logic frame in which `update_movement` already integrated horizontal
-    /// `v.xz * dt`, preventing `step_motion_contact` from re-applying `v.xz`
-    /// as a 30x per-frame teleport on waypoint-leg arrival frames.
+    /// Frame in which locomotion already integrated horizontal movement.
+    /// Prevents the physics phase from advancing a second time on arrival.
     #[serde(skip)]
     pub(crate) horizontal_stepped_frame: Option<u32>,
     /// Enhanced ground response under this body for the contact about to
@@ -1445,13 +1439,6 @@ pub struct Object {
     #[serde(default)]
     pub camo_stealth_look: u8,
     /// Pending direct opacity write, admitted once by the receiving Drawable.
-    /// The historical JSON member remains a scalar for old saves.
-    #[serde(
-        default,
-        rename = "camo_heat_vision_opacity",
-        serialize_with = "material_commands::serialize_pending",
-        deserialize_with = "material_commands::deserialize_pending"
-    )]
     pub(crate) pending_second_material_pass: Option<f32>,
 
     /// C++ `Drawable::fadeIn` / `fadeOut` (0 none, 1 in, 2 out).

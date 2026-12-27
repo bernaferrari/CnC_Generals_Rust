@@ -158,8 +158,11 @@ impl GameLogic {
         if self.object_birth_matches(other_id, &birth)
             && let Some(other) = self.objects.get_mut(&other_id)
         {
-            if !infantry || other.velocity_magnitude() <= 5.0 {
-                other.add_velocity(delta);
+            // Track speed, the knock-away caps and the infantry cutoff
+            // are authored as distance travelled in one logic frame.
+            let hz = generals_sim::time::LOGIC_FRAMES_PER_SECOND;
+            if !infantry || other.velocity_magnitude() <= 5.0 * hz {
+                other.add_velocity(delta * hz);
             }
             other.physics_motion.allow_to_fall = true;
             other.set_allow_bouncing(true);
@@ -241,7 +244,7 @@ impl GameLogic {
             point
         };
         let volume = railroad_impact_volume(
-            victim.movement.velocity.length(),
+            victim.velocity_per_tick().length(),
             victim.physics_get_mass().abs(),
             physics,
         );
@@ -331,6 +334,7 @@ mod tests {
         assert!(struck.physics_motion.apply_friction_2d_when_airborne);
         assert!(struck.shock.allow_bounce);
         assert!(struck.get_position().y >= 2.0);
+        assert!(struck.physical_velocity().y > 1., "the car should lift the victim");
 
         let mut expected = RandomState::default();
         expected.set_seed_words(SEED);

@@ -133,14 +133,13 @@ pub(crate) fn kneels(id: u32) -> bool {
     noise(id, 7) < 0.55
 }
 
-/// Damage that a bullet does.
-pub(crate) fn is_bullet(damage: super::combat::DamageType) -> bool {
-    use super::combat::DamageType as D;
-    matches!(damage, D::Bullet | D::Gattling | D::ComancheVulcan)
-}
-
+/// Only single-target gunfire uses the accuracy and tracer model. A shell
+/// or area weapon can share the same damage type but owns its impact point,
+/// falloff and damage budget for all victims.
 fn fires_bullets(rule: &WeaponDefinition) -> bool {
     matches!(rule.damage_type, DamageType::SmallArms | DamageType::Gattling | DamageType::Sniper | DamageType::ComancheVulcan)
+        && rule.primary_damage_radius == 0.
+        && rule.secondary_damage_radius == 0.
         && !rule.is_laser()
         && (rule.projectile_name.is_empty() || rule.projectile_name.eq_ignore_ascii_case("none"))
         // Knives, fists and mine probes share the damage type.
@@ -295,13 +294,14 @@ impl GameLogic {
         aim.y = self.terrain_ground_height_at(aim).unwrap_or(aim.y);
         let Some(o) = self.objects.get_mut(&id) else { return };
         let at = o.get_position();
-        let speed = o.movement.velocity.length().clamp(26., 46.);
-        let now = o.movement.velocity.normalize_or(Vec3::NEG_Y);
+        let step = o.velocity_per_tick();
+        let speed = step.length().clamp(26., 46.);
+        let now = step.normalize_or(Vec3::NEG_Y);
         let left = aim - at;
         // The turn tightens as it closes in.
         let grip = (0.22 + 14. / left.length().max(1.)).min(1.);
         let way = now.lerp(left.normalize_or(Vec3::NEG_Y), grip).normalize_or(Vec3::NEG_Y);
-        o.movement.velocity = way * speed.min(left.length().max(6.));
+        o.set_velocity_per_tick(way * speed.min(left.length().max(6.)));
         let side = way.cross(Vec3::Y).normalize_or(Vec3::Z);
         let up = side.cross(way);
         let pose = glam::Mat4::from_cols(way.extend(0.), up.extend(0.), side.extend(0.), at.extend(1.));
@@ -513,6 +513,22 @@ mod tests {
         assert_eq!(world.charges.len(), 1);
         world.expire_combat_effects(round.tick.wrapping_add(CHARGE_TICKS));
         assert!(world.rounds.is_empty() && world.charges.is_empty());
+    }
+
+    #[test]
+    fn damage_type_alone_does_not_turn_an_area_weapon_into_a_rifle() {
+        let mut rule = WeaponDefinition::new("Burst".into());
+        rule.damage_type = DamageType::SmallArms;
+        rule.attack_range = 100.;
+        assert!(fires_bullets(&rule));
+        rule.primary_damage_radius = 5.;
+        assert!(!fires_bullets(&rule));
+        rule.primary_damage_radius = 0.;
+        rule.secondary_damage_radius = 10.;
+        assert!(!fires_bullets(&rule));
+        rule.secondary_damage_radius = 0.;
+        rule.projectile_name = "Shell".into();
+        assert!(!fires_bullets(&rule));
     }
 
     fn range(rules: MotionRules, far: f32) -> (f32, usize) {

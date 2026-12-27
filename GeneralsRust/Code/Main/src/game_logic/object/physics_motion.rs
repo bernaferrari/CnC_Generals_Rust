@@ -370,38 +370,31 @@ impl Object {
         if !desired_velocity.is_finite() {
             return;
         }
+        let velocity = self.physical_velocity();
         if desired_velocity < 0.001 {
-            self.movement.velocity.x = 0.0;
-            self.movement.velocity.z = 0.0;
-            self.invalidate_velocity_magnitude();
+            self.set_physical_velocity(glam::Vec3::new(0., velocity.y, 0.));
             return;
         }
-        let vx = self.movement.velocity.x;
-        let vz = self.movement.velocity.z;
+        let vx = velocity.x;
+        let vz = velocity.z;
         let cur = (vx * vx + vz * vz).sqrt();
         if desired_velocity > cur || cur < 1e-6 {
             return;
         }
         let s = desired_velocity / cur;
-        self.movement.velocity.x = vx * s;
-        self.movement.velocity.z = vz * s;
-        self.invalidate_velocity_magnitude();
+        self.set_physical_velocity(glam::Vec3::new(vx * s, velocity.y, vz * s));
     }
 
     /// C++ PhysicsBehavior::scrubVelocityZ (host Y-up vertical).
     pub fn scrub_velocity_vertical(&mut self, desired_velocity: f32) {
+        let velocity = self.physical_velocity();
         if desired_velocity.abs() < 0.001 {
-            self.movement.velocity.y = 0.0;
-        } else {
-            let vy = self.movement.velocity.y;
-            if (desired_velocity < 0.0 && vy < desired_velocity)
-                || (desired_velocity > 0.0 && vy > desired_velocity)
-            {
-                self.movement.velocity.y = desired_velocity;
-            }
+            self.set_physical_velocity(velocity.with_y(0.));
+        } else if (desired_velocity < 0. && velocity.y < desired_velocity)
+            || (desired_velocity > 0. && velocity.y > desired_velocity)
+        {
+            self.set_physical_velocity(velocity.with_y(desired_velocity));
         }
-        // C++ PhysicsUpdate.cpp:1008 always invalidates, even with no write.
-        self.invalidate_velocity_magnitude();
     }
 
     /// C++ parachute vs building jam: push out + scrub lateral.
@@ -468,14 +461,13 @@ impl Object {
         if dist < 1.0 {
             dist = 1.0;
         }
-        let mag = self.movement.velocity.length();
+        let mag = self.velocity_magnitude();
         let stiffness = self.physics_structure_stiffness();
         let mass = self.physics_get_mass();
         let factor = structure_immobile_bounce_factor(mag, mass, stiffness);
         let dir = glam::Vec3::new(dx / dist, dy / dist, dz / dist);
         let force = dir * factor;
-        self.movement.velocity = glam::Vec3::ZERO;
-        self.invalidate_velocity_magnitude();
+        self.set_physical_velocity(glam::Vec3::ZERO);
         // PhysicsUpdate.cpp:1377-1398: current velocity is nuked, but the
         // stiffness impulse itself is only applyForce input. Motive lateral
         // filtering and F/m conversion belong to the pending-acceleration API.

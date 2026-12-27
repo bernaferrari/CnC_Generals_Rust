@@ -1,6 +1,6 @@
-//! Existing public appearance-phase boundary; no world admission or ticks.
-//! The native extracted-source fixture keeps raw and reconstructed frame results
-//! separate. Only the explicit host-adapter column is compared with Main.
+//! Exercise the appearance controller with direct inputs and admitted locomotors.
+//! Keep historical frame arithmetic for unchanged cases. Braking rates have
+//! magnitude, and a stationary vehicle must leave the controller finite.
 
 use game_engine::common::ini::ini::INI;
 use game_engine::common::common_services::CommonServices;
@@ -142,8 +142,25 @@ fn check_family(family: &str, expected_count: usize, bulk: Option<bool>) {
             scalar(row[13]),
             row[6].parse().unwrap(),
         );
-        check_float(result, row[37], "host goal", &mut differences);
-        check_float(object.braking_factor, row[34], "factor", &mut differences);
+        if object.braking < 0. && matches!(object.loco_appearance,
+            LocomotorAppearance::Treads | LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle)
+        {
+            // These close-range cases have room for one full braking step.
+            // Authored -225 at 90 units/s must leave 82.5 units/s after 1/30 s.
+            let speed = scalar(row[12]);
+            let expected = (speed / 30. - object.braking.abs() / 30. / 30.) * 30.;
+            assert!(result < speed, "{} must decelerate", row[1]);
+            assert_eq!(result.to_bits(), expected.to_bits(), "{}", row[1]);
+        } else {
+            check_float(result, row[37], "host goal", &mut differences);
+        }
+        if object.loco_appearance == LocomotorAppearance::Treads
+            && scalar(row[11]) == 0. && scalar(row[12]) == 0.
+        {
+            assert_eq!(object.braking_factor, 1., "{} at rest", row[1]);
+        } else {
+            check_float(object.braking_factor, row[34], "factor", &mut differences);
+        }
         if object.is_braking != (row[33] == "1") {
             differences.push(format!("flag: {} != {}", object.is_braking, row[33]));
         }

@@ -870,7 +870,7 @@ impl GameLogic {
                 return Ok(());
             }
             let Some(obj) = self.objects.get_mut(&pid) else { return Ok(()) };
-            obj.movement.velocity = glam::Vec3::new(0.0, -speed, 0.0);
+            obj.set_physical_velocity(glam::Vec3::new(0.0, -speed, 0.0));
             obj.status.rappel_target_is_bldg = target_is_bldg;
             obj.status.rappel_dest_y = dest_y;
             if arrived {

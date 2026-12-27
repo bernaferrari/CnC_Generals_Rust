@@ -53,7 +53,7 @@ impl GameLogic {
         if !object.has_ai_update_interface() {
             return Ok(());
         }
-        object.max_lift = -object.physics_gravity() * (1.0 - definition.fall_how_fast);
+        object.max_lift = -object.gravity_per_tick_squared() * (1.0 - definition.fall_how_fast);
         object.braking = definition.braking;
         if let Some(particle) = &definition.effects.attach_particle {
             let object = &self.objects[&id];
@@ -209,7 +209,7 @@ impl GameLogic {
             return Ok(false);
         };
         if object.authors_behavior_module("PhysicsBehavior") {
-            object.apply_motive_force(force, self.frame);
+            object.apply_tick_motive_force(force, self.frame);
         }
         flight.forward_angle += definition.spiral_turn_rate;
         flight.forward_speed *= definition.forward_damping;

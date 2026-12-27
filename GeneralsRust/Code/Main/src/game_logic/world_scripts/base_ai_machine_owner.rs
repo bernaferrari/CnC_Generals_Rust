@@ -436,7 +436,7 @@ impl GameLogic {
         unit.target_location = None;
         unit.set_turret_target_object(None, false);
         unit.unit_ai_runtime.set_machine_goal_object(None);
-        unit.movement.velocity = Vec3::ZERO;
+        unit.set_physical_velocity(Vec3::ZERO);
         unit.set_status_moving(false);
         unit.set_locomotor_goal_none();
         if !self.enter_ai_idle_child_from_result_owned(id) {

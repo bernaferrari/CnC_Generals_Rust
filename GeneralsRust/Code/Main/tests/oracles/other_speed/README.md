@@ -1,5 +1,14 @@
 # Normal OTHER scheduled speed regression
 
+## Current Rust behavior
+
+Rust projects velocity onto the heading at the start of each step. The
+scheduled tests bound the impulse by the signed speed gap and the available
+acceleration or braking. They also check the selected heading, reflected
+motion, slide direction and friction.
+
+## Historical extraction and comparison
+
 The public `tests/other_speed.rs` covers thirteen immutable original-backed scenarios through the authored loader, Worker-only object admission, public pose/velocity/move setup, and one scheduled fixed tick. It distinguishes the signed component-product speed metric from ordinary dot projection, and independently distinguishes the entry sample from a sample after rotation. Cached entry force direction remains a separate obligation. The rested slide is only an unchanged-direction sentinel; nonzero slide speed is outside this slice.
 
 ## Original authority and replay
@@ -20,7 +29,7 @@ The test starts with an empty warm tick so the measured movement is due. It veri
 
 Entry values, requested normalized heading, scalar inputs, and the observed output yaw/direction are recorded before production changes, then matched exactly in baseline/candidate evidence. Fixed tolerances against the separately supplied original headings allow pre-existing matrix/trigonometric differences; force never generates a heading expectation.
 
-Default lateral friction and public ultra-accurate extra friction stay active. Under the asserted no-other-writer guards, final XZ velocity minus `previous_acceleration` reconstructs marched velocity; subtracting entry velocity isolates impulse. Both marched velocity and impulse are compared with frozen original host rows. Lateral friction is separately checked, and actual XZ displacement must equal marched velocity times dt. The force tolerance is 3e-5 and position tolerance 2e-5 host units; Y is not reconstructed. This is bounded force-stage evidence, not original whole-frame or full-trajectory parity.
+Default lateral friction and public ultra-accurate extra friction stay active. `previous_velocity_change()` captures the pending change before gravity and friction. The shared `physics_friction::marched_velocity` helper reverses lateral or aerodynamic drag to recover the velocity used for marching. Subtracting entry velocity gives the impulse. Both marched velocity and impulse are compared with frozen original host rows. Lateral friction is separately checked, and actual XZ displacement must equal marched velocity times dt. The force tolerance is 3e-5 and position tolerance 2e-5 host units; Y is not reconstructed. This is bounded force-stage evidence, not original whole-frame or full-trajectory parity.
 
 The production scope is normal non-slide OTHER. TWO_LEGS, Hover, Wings, Treads, Climber, Wheels, nonzero slide semantics, persistent state, serialization and ownership remain outside this correction.
 

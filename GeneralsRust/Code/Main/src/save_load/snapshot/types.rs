@@ -20,34 +20,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::time::SystemTime;
 
-/// Optimized successors must be later raw nodes, never cycles or invalid indices.
-pub(crate) fn validate_path_links(path: &PathRoute) -> SaveLoadResult<()> {
-    let nodes = path.nodes();
-    for (index, node) in nodes.iter().enumerate() {
-        if let Some(next) = node.next_optimized {
-            if next <= index || next >= nodes.len() {
-                return Err(crate::save_load::SaveLoadError::Corrupted(format!(
-                    "invalid optimized path link {index} -> {next} ({} raw nodes)",
-                    nodes.len()
-                )));
-            }
-        }
-    }
-    if !nodes.is_empty() {
-        let mut index = 0;
-        while let Some(next) = nodes[index].next_optimized {
-            index = next;
-        }
-        if index != nodes.len() - 1 {
-            return Err(crate::save_load::SaveLoadError::Corrupted(format!(
-                "optimized path ends at raw node {index} before tail {}",
-                nodes.len() - 1
-            )));
-        }
-    }
-    Ok(())
-}
-
 pub(crate) fn validate_movement_path(movement: &Movement) -> SaveLoadResult<()> {
     if !movement.velocity.is_finite()
         || movement
@@ -68,7 +40,10 @@ pub(crate) fn validate_movement_path(movement: &Movement) -> SaveLoadResult<()> 
             "non-finite movement state".into(),
         ));
     }
-    validate_path_links(&movement.path)?;
+    movement
+        .path
+        .validate()
+        .map_err(crate::save_load::SaveLoadError::Corrupted)?;
     if movement
         .path
         .cursor_from_raw(
@@ -89,6 +64,38 @@ pub(crate) fn validate_world_path_links(snapshot: &WorldSnapshot) -> SaveLoadRes
         validate_movement_path(&object.movement)?;
     }
     Ok(())
+}
+
+#[test]
+fn malformed_path_nodes_reject_before_world_replacement() {
+    use crate::save_load::SnapshotBuilder;
+
+    let mut world = GameLogic::new();
+    world.add_player(Player::new(0, Team::USA, "PathOwner", true));
+    let mut template = ThingTemplate::new("RouteUnit");
+    template.set_health(100.);
+    world.templates.insert(template.name.clone(), template);
+    let id = world.create_object_for_player("RouteUnit", 0, Vec3::ZERO).unwrap();
+    let builder = SnapshotBuilder::new();
+    let mut saved = builder.create_world_snapshot(&world).unwrap();
+    let movement = &mut saved.objects.get_mut(&id).unwrap().movement;
+    movement.set_path_coords(vec![Vec3::ZERO, Vec3::X]);
+    let valid = generals_save::named::encode(&*movement).unwrap();
+    generals_save::named::decode_exact::<Movement>(&valid).unwrap();
+    let survivor = Vec3::new(13., 0., 17.);
+    world.host_object_mut(id).unwrap().requested_destination = Some(survivor);
+
+    for (position, layer) in [(Vec3::splat(f32::INFINITY), None), (Vec3::X, Some(u8::MAX))] {
+        let movement = &mut saved.objects.get_mut(&id).unwrap().movement;
+        movement.path.set_node_position(1, position);
+        movement.path.set_node_layer(1, layer);
+        let wire = generals_save::named::encode(&*movement).unwrap();
+        assert!(generals_save::named::decode_exact::<Movement>(&wire).is_err());
+        assert!(saved.to_bytes().is_err());
+        let error = builder.restore_from_snapshot(&saved, &mut world).unwrap_err();
+        assert!(error.to_string().contains("path node"), "{error}");
+        assert_eq!(world.host_object(id).unwrap().requested_destination, Some(survivor));
+    }
 }
 
 /// Game world snapshot containing all persistent game state

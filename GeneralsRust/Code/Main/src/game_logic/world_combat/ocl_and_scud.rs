@@ -244,15 +244,7 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id) else {
             return OclExecutionOutcome::success(Vec::new());
         };
-        let source_velocity = if object.horizontal_stepped_frame.is_some() {
-            Vec3::new(
-                object.movement.velocity.x * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL,
-                object.movement.velocity.y,
-                object.movement.velocity.z * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL,
-            )
-        } else {
-            object.movement.velocity
-        };
+        let source_velocity = object.physical_velocity();
         self.execute_parsed_weapon_ocl_with_lifetime_and_births(
             ocl_name,
             OclPrimary::Object { pre_physics_pose },
@@ -297,15 +289,7 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id) else {
             return OclExecutionOutcome::success(Vec::new());
         };
-        let source_velocity = if object.horizontal_stepped_frame.is_some() {
-            Vec3::new(
-                object.movement.velocity.x * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL,
-                object.movement.velocity.y,
-                object.movement.velocity.z * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL,
-            )
-        } else {
-            object.movement.velocity
-        };
+        let source_velocity = object.physical_velocity();
         self.execute_parsed_weapon_ocl_with_lifetime_and_births(
             ocl_name,
             OclPrimary::Position,
@@ -341,15 +325,7 @@ impl GameLogic {
         };
         let team = object.team;
         let veterancy = object.experience.level;
-        let velocity = if object.horizontal_stepped_frame.is_some() {
-            Vec3::new(
-                object.movement.velocity.x * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL,
-                object.movement.velocity.y,
-                object.movement.velocity.z * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL,
-            )
-        } else {
-            object.movement.velocity
-        };
+        let velocity = object.physical_velocity();
         self.execute_ocl_for_actor(
             ocl_name,
             OclPrimary::Position,
@@ -446,7 +422,7 @@ impl GameLogic {
                         && object.authors_behavior_module("PhysicsBehavior")
                     {
                         let applied = force.draw_force(|lo, hi| self.logic_random.next_real(lo, hi));
-                        object.apply_physics_force(
+                        object.apply_tick_force(
                             Vec3::new(applied.x, applied.z, applied.y),
                             self.frame,
                         );
@@ -957,7 +933,7 @@ impl GameLogic {
                 object.set_orientation_with_partition_owner(orient, &mut self.partition_manager);
                 if delivery.start_at_max_speed && object.authors_behavior_module("PhysicsBehavior") {
                     let direction = object.unit_direction_vector_2d();
-                    let speed = object.effective_max_speed() * SECONDS_PER_LOGICFRAME_REAL;
+                    let speed = object.effective_max_speed();
                     let force = speed * object.physics_get_mass();
                     object.apply_motive_force(
                         Vec3::new(direction.x, 0.0, direction.y) * force,
@@ -1443,7 +1419,7 @@ impl GameLogic {
                 }
 
                 if generic.disposition.has(D::INHERIT_VELOCITY) && source_has_physics {
-                    object.apply_physics_force(source_velocity, frame);
+                    object.queue_velocity_change(source_velocity);
                 }
             } else {
                 continue;
@@ -1524,7 +1500,7 @@ impl GameLogic {
                     let horiz = 4.0 * generic.disposition_intensity;
                     let fx = self.logic_random.next_real(-horiz, horiz);
                     let fy = self.logic_random.next_real(-horiz, horiz);
-                    object.apply_physics_force(Vec3::new(fx, 0.0, fy), self.frame);
+                    object.apply_tick_force(Vec3::new(fx, 0.0, fy), self.frame);
                     if generic.orient_in_force_direction {
                         effective_orientation = fy.p_atan2(fx);
                     }
@@ -1558,7 +1534,7 @@ impl GameLogic {
                     object.landing_bounce.sound_name = generic.bounce_sound.clone();
                     let (force, [yaw, roll, pitch]) =
                         generic.draw_flight(|lo, hi| self.logic_random.next_real(lo, hi));
-                    object.apply_physics_force(Vec3::new(force.x, force.z, force.y), self.frame);
+                    object.apply_tick_force(Vec3::new(force.x, force.z, force.y), self.frame);
                     let final_orient = if generic.orient_in_force_direction {
                         force.y.p_atan2(force.x)
                     } else {

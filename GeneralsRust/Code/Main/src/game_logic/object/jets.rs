@@ -128,8 +128,7 @@ pub(crate) struct NativeJetLockon {
     pub(crate) source: crate::game_logic::NativeAuxiliarySource,
 }
 
-/// Most recent command to reissue after rearming or takeoff. Append new
-/// variants so old saves retain the same discriminants.
+/// Most recent command to reissue after rearming or takeoff.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum HostJetPendingResume {
     #[default]
@@ -863,7 +862,7 @@ impl Object {
             // then captures damage-conditioned lift (JetAIUpdate.cpp:708-724).
             // Applying the complete binding above restores its authored lift.
             self.max_lift = crate::game_logic::locomotor_bootstrap::DEFAULT_HOST_LIFT_CAP;
-            self.jet_ai.takeoff_max_lift = self.get_max_lift();
+            self.jet_ai.takeoff_max_lift = self.max_lift_per_tick_squared();
             // C++ chooseLocomotorSet then setUsePreciseZPos (JetAIUpdate.cpp:709,725-726).
             self.set_precise_z_and_ultra_accurate(true);
         }

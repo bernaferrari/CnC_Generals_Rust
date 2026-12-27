@@ -123,8 +123,7 @@ impl GameLogic {
                 {
                     attacker.movement.clear_path();
                     attacker.movement.target_position = None;
-                    attacker.movement.velocity.x = 0.0;
-                    attacker.movement.velocity.z = 0.0;
+                    attacker.scrub_velocity_2d(0.);
                     attacker.set_status_moving(false);
                 }
                 if flying && attacker.ai_state() != AIState::AttackMoving {

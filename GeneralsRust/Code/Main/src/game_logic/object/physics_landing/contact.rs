@@ -134,11 +134,11 @@ impl Object {
         }
         // The threshold comes from gravity in units/tick². Compare the
         // incoming velocity on the same clock, before ground clamping.
-        let impact = self.movement.velocity.with_y(impact_vy) / self.physics_velocity_scale();
+        let impact = self.movement.velocity.with_y(impact_vy) / generals_sim::time::LOGIC_FRAMES_PER_SECOND;
         if !impact.is_finite() {
             return None;
         }
-        let min_fall = self.fall_damage_speed_threshold(self.min_fall_speed_for_damage);
+        let min_fall = self.fall_damage_speed_per_tick(self.min_fall_speed_for_damage);
         let net_speed = -impact.y - min_fall;
         if net_speed <= 0.0 {
             return None;
@@ -372,9 +372,9 @@ impl Object {
     // The floor absorbs the incoming normal velocity. A bounce queues
     // its own outgoing impulse, independent of penetration depth.
     fn stop_normal_velocity(&mut self) {
-        if self.movement.velocity.y != 0. {
-            self.movement.velocity.y = 0.;
-            self.invalidate_velocity_magnitude();
+        let velocity = self.physical_velocity();
+        if velocity.y != 0. {
+            self.set_physical_velocity(velocity.with_y(0.));
         }
     }
 
@@ -397,7 +397,7 @@ impl Object {
         if self.is_braking {
             return vertical_only;
         }
-        if self.stores_thrust_velocity() {
+        if self.thrust_controls_motion() {
             return old_pos + v;
         }
         let marching = match self
@@ -482,12 +482,7 @@ impl Object {
                 let old_y = old_pos.y;
 
                 // Retire the march once its last step has been consumed.
-                // Thrust keeps all three axes in seconds until engine cutoff.
                 if !self.is_alive() && self.horizontal_stepped_frame.is_some_and(|f| f != frame) {
-                    if !self.stores_thrust_velocity() {
-                        self.movement.velocity = self.velocity_per_tick();
-                        self.invalidate_velocity_magnitude();
-                    }
                     self.horizontal_stepped_frame = None;
                     self.movement.clear_path();
                     self.movement.target_position = None;
@@ -534,9 +529,10 @@ impl Object {
                         let slope = (new_pos.y - old_pos.y).abs().max(1.0);
                         if slope > 1.0 {
                             let scale = 1.0 / (slope * 4.0);
-                            self.movement.velocity.x *= scale;
-                            self.movement.velocity.z *= scale;
-                            self.invalidate_velocity_magnitude();
+                            let mut velocity = self.physical_velocity();
+                            velocity.x *= scale;
+                            velocity.z *= scale;
+                            self.set_physical_velocity(velocity);
                         }
                     }
                 }
@@ -577,7 +573,7 @@ impl Object {
                 // PhysicsUpdate.cpp804: reset AFTER setTransform callbacks,
                 // before bounce admission. Callback-added force is cleared at
                 // this original boundary; bounce accumulates for next frame.
-                self.physics_accel = glam::Vec3::ZERO;
+                self.pending_velocity_change = glam::Vec3::ZERO;
                 self.sync_shock_up_from_transform();
                 let tail = LandingTail {
                     airborne: new_pos.y > ground_y + 0.05,
@@ -673,7 +669,7 @@ impl Object {
         let airborne = self.get_position().y > self.ground_height + 0.05;
         self.shock.was_airborne = airborne;
         self.set_status_disabled_freefall(airborne);
-        if !airborne && !was_airborne && self.physics_accel.y <= 0.0 {
+        if !airborne && !was_airborne && self.pending_velocity_change.y <= 0.0 {
             self.maybe_clear_shock_stun_relief(self.shock.grounded_once, false);
         }
         self.refresh_model_condition_bits();
@@ -690,8 +686,7 @@ impl Object {
             return (0.0, None);
         };
         let bounce = force.y / self.physics_get_mass();
-        self.movement.velocity.y = bounce;
-        self.invalidate_velocity_magnitude();
+        self.set_physical_velocity(self.physical_velocity().with_y(bounce));
         (bounce, self.prepare_stun_kill())
     }
 }

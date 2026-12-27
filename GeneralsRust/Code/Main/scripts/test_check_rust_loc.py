@@ -17,6 +17,13 @@ class RustLocRatchetTests(unittest.TestCase):
         self.assertFalse(is_test_path(Path("Code/GameEngine/Common/src/testing_adapter.rs")))
 
 
+    def test_new_production_and_test_files_share_the_same_ceiling(self) -> None:
+        for role in ("test", "production"):
+            with self.subTest(role=role):
+                limits = {"production": {}, "test": {}}
+                self.assertEqual(violations([RustFile("file.rs", 2_000, role)], limits), [])
+                self.assertIn(f"oversized {role}", violations([RustFile("file.rs", 2_001, role)], limits)[0])
+
     def test_new_oversized_file_fails(self) -> None:
         files = [RustFile("src/new.rs", HARD_LIMIT + 1, "production")]
         self.assertIn(

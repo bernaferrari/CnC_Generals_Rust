@@ -290,3 +290,24 @@ fn enhanced_motion_is_folded_but_classic_matches_the_original_sections() {
     b.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     assert_eq!(a.logic_crc(), b.logic_crc());
 }
+
+#[test]
+fn logic_crc_tracks_live_momentum_and_pending_impulses() {
+    let (mut world, id) = make_crc_world();
+    let idle = world.logic_crc();
+    let actor = world.objects.get_mut(&id).unwrap();
+    actor.apply_physics_force(Vec3::X, 0);
+    assert_ne!(world.logic_crc(), idle);
+    let actor = world.objects.get_mut(&id).unwrap();
+    actor.pending_velocity_change = Vec3::ZERO;
+    actor.set_loose(Vec3::ONE);
+    let at_rest = world.logic_crc();
+    let actor = world.objects.get_mut(&id).unwrap();
+    actor.set_loose(Vec3::ONE).push(Vec3::X * 20., Vec3::ZERO);
+    assert_eq!(actor.movement.velocity, Vec3::ZERO);
+    let moving = world.logic_crc();
+    assert_ne!(moving, at_rest);
+    let actor = world.objects.get_mut(&id).unwrap();
+    actor.movement.velocity = actor.physical_velocity();
+    assert_eq!(world.logic_crc(), moving);
+}

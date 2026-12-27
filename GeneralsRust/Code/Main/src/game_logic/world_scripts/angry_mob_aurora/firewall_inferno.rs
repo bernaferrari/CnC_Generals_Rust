@@ -101,10 +101,8 @@ impl GameLogic {
         Some(id)
     }
 
-    /// Resolve the retail damage source for a wall victim. FireWallSegment
-    /// objects fire their own weapons; the caster is producer/owner lineage,
-    /// not the DamageInfo source. Legacy saves or failed spawns keep the older
-    /// caster fallback.
+    /// A FireWallSegment fires its own weapon. Use the caster as the
+    /// damage source only when no live segment is available.
     fn firewall_segment_damage_source(&self, wall_id: u32, target_pos: Vec3) -> Option<ObjectId> {
         self.objects
             .registered()

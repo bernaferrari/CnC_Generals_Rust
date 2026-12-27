@@ -43,8 +43,15 @@ class TrafficTest(unittest.TestCase):
         self.assertEqual(len(messages), 3)
         self.assertTrue(all(message.startswith("200 movers:") for message in messages))
 
+    def test_motion_alone_cannot_pass_a_progress_requirement(self):
+        self.assertEqual(list(traffic.violations({"moved": 100}, min_progressed=90)),
+                         ["missing progressed in current executable"])
+        self.assertEqual(list(traffic.violations({"moved": 100, "progressed": 89}, min_progressed=90)),
+                         ["progressed was 89, expected at least 90"])
+        self.assertFalse(list(traffic.violations({"progressed": 90}, min_progressed=90)))
+
     def test_nonsensical_limits_fail_before_building(self):
-        for option, value in [("--min-near-goal", "401"), ("--max-stalled", "-1"), ("--max-p95-ms", "nan")]:
+        for option, value in [("--min-progressed", "401"), ("--min-near-goal", "401"), ("--max-stalled", "-1"), ("--max-p95-ms", "nan")]:
             with (patch("sys.argv", ["benchmark", option, value]), patch.object(traffic, "build") as build,
                   redirect_stderr(io.StringIO()), self.assertRaises(SystemExit)):
                 traffic.main()

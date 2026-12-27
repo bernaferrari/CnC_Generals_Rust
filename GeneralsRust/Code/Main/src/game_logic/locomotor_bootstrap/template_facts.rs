@@ -42,7 +42,7 @@ mod tests {
         object.wander_offset_increasing = true;
         object.braking_factor = 0.7;
         object.is_braking = true;
-        object.physics_accel = glam::Vec3::new(1.0, 2.0, 3.0);
+        object.pending_velocity_change = glam::Vec3::new(1.0, 2.0, 3.0);
         object.movement.velocity = glam::Vec3::new(4.0, 5.0, 6.0);
         object.movement.max_speed = 123.0;
         object.requested_destination = Some(glam::Vec3::new(100.0, 0.0, 200.0));
@@ -81,7 +81,7 @@ mod tests {
         assert!(object.wander_offset_increasing);
         assert_eq!(object.braking_factor, 0.7);
         assert!(object.is_braking);
-        assert_eq!(object.physics_accel, glam::Vec3::new(1.0, 2.0, 3.0));
+        assert_eq!(object.pending_velocity_change, glam::Vec3::new(1.0, 2.0, 3.0));
         assert_eq!(object.movement.velocity, glam::Vec3::new(4.0, 5.0, 6.0));
         assert_eq!(object.movement.max_speed, 123.0);
         assert_eq!(

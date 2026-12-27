@@ -183,12 +183,18 @@ fn moving_above_the_authored_threshold_reveals() {
     let id = world.create_object("PlainScout", Team::USA, Vec3::ZERO).unwrap();
     tick_to(&mut world, 1);
     assert!(stealthed(&world, id));
-    world.host_object_mut(id).unwrap().movement.velocity = Vec3::new(0.5, 0.0, 0.0);
-    tick_to(&mut world, 2);
-    assert!(stealthed(&world, id), "below MoveThresholdSpeed stays cloaked");
-    world.host_object_mut(id).unwrap().movement.velocity = Vec3::new(2.0, 0.0, 0.0);
-    tick_to(&mut world, 3);
-    assert!(!stealthed(&world, id), "MOVING above the threshold reveals");
+    // A diagonal at exactly 30 units/s is still permitted. Adding just
+    // one unit/s of vertical motion takes the combined speed over the limit.
+    for (frame, velocity, cloaked) in [
+        (2, Vec3::X * 29., true),
+        (3, Vec3::new(18., 0., 24.), true),
+        (4, Vec3::new(18., 1., 24.), false),
+        (5, Vec3::Z * 30., true),
+    ] {
+        world.host_object_mut(id).unwrap().set_physical_velocity(velocity);
+        tick_to(&mut world, frame);
+        assert_eq!(stealthed(&world, id), cloaked, "world velocity {velocity:?}");
+    }
 }
 
 #[test]

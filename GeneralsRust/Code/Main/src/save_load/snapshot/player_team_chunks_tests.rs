@@ -44,7 +44,7 @@ fn invalid_typed_player_replacement_leaves_snapshot_unchanged() {
 }
 
 #[test]
-fn version_zero_requires_the_player_team_record() {
+fn snapshot_requires_the_player_team_record() {
     let mut encoded = serde_json::to_value(snapshot()).unwrap();
     assert!(serde_json::from_value::<WorldSnapshot>(encoded.clone()).is_ok());
     encoded.as_object_mut().unwrap().remove("player_team");
