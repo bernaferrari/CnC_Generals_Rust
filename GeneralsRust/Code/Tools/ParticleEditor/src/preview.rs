@@ -2,8 +2,8 @@
 //!
 //! Handles real-time particle system preview and rendering.
 
-use crate::particles::ParticleSystem;
-use anyhow::Result;
+use crate::particles::{Coord3D, ParticleSystem};
+use eframe::egui::{self, Color32, Painter, Pos2, Rect, Stroke};
 
 /// Particle preview system
 #[derive(Debug, Clone)]
@@ -30,58 +30,21 @@ impl ParticlePreview {
         }
     }
 
-    pub fn initialize(&mut self) -> Result<()> {
-        log::info!("Initializing particle preview");
-        Ok(())
-    }
-
-    pub fn set_system(&mut self, system: Option<&ParticleSystem>) -> Result<()> {
-        if system.is_some() {
-            log::debug!("Preview system set");
+    pub fn show(&mut self, ui: &mut egui::Ui, system: Option<&ParticleSystem>, current_time: f32) {
+        if !self.is_enabled {
+            return;
         }
-        Ok(())
-    }
-
-    pub fn update(&mut self, _dt: f32) -> Result<()> {
-        if self.is_enabled {
-            // Update preview state
-        }
-        Ok(())
-    }
-
-    pub fn render(&mut self) -> Result<()> {
-        if self.is_enabled {
-            // Render particle preview
-            log::debug!("Rendering particle preview");
-        }
-        Ok(())
-    }
-
-    pub fn show(
-        &mut self,
-        ui: &mut eframe::egui::Ui,
-        system: Option<&ParticleSystem>,
-        current_time: f32,
-    ) {
         ui.group(|ui| {
-            ui.heading("Particle Preview");
-
             if let Some(system) = system {
                 // Preview controls
                 ui.horizontal(|ui| {
                     ui.label("Camera Distance:");
-                    ui.add(eframe::egui::Slider::new(
-                        &mut self.camera_distance,
-                        1.0..=50.0,
-                    ));
+                    ui.add(egui::Slider::new(&mut self.camera_distance, 1.0..=50.0));
                 });
 
                 ui.horizontal(|ui| {
                     ui.label("Camera Rotation:");
-                    ui.add(
-                        eframe::egui::Slider::new(&mut self.camera_rotation, 0.0..=360.0)
-                            .suffix("°"),
-                    );
+                    ui.add(egui::Slider::new(&mut self.camera_rotation, 0.0..=360.0).suffix("°"));
                 });
 
                 ui.horizontal(|ui| {
@@ -101,193 +64,114 @@ impl ParticlePreview {
 
                 // Preview viewport
                 let preview_size =
-                    eframe::egui::vec2(ui.available_width(), ui.available_height().max(300.0));
+                    egui::vec2(ui.available_width(), ui.available_height().max(300.0));
 
                 let (response, painter) =
-                    ui.allocate_painter(preview_size, eframe::egui::Sense::click_and_drag());
+                    ui.allocate_painter(preview_size, egui::Sense::click_and_drag());
 
                 let rect = response.rect;
+                self.viewport_width = rect.width() as u32;
+                self.viewport_height = rect.height() as u32;
 
                 // Draw viewport background
-                painter.rect_filled(rect, 0.0, eframe::egui::Color32::from_rgb(20, 20, 25));
+                painter.rect_filled(rect, 0.0, egui::Color32::from_rgb(20, 20, 25));
 
-                // Draw grid if enabled
-                if self.show_grid {
-                    self.draw_grid(&painter, rect, ui);
-                }
-
-                // Draw axes if enabled
-                if self.show_axes {
-                    self.draw_axes(&painter, rect, ui);
-                }
-
-                // Draw particles (simplified 2D representation)
-                self.draw_particles(&painter, rect, system, ui);
+                self.draw_scene(&painter, rect, system);
 
                 // Handle camera controls
                 if response.dragged() {
                     let delta = response.drag_delta();
-                    self.camera_rotation += delta.x * 0.5;
-                    self.camera_distance =
-                        (self.camera_distance - delta.y * 0.1).max(1.0).min(50.0);
+                    self.camera_rotation = (self.camera_rotation + delta.x * 0.5).rem_euclid(360.);
+                    self.camera_distance = (self.camera_distance - delta.y * 0.1).clamp(1.0, 50.0);
                 }
 
                 if response.hovered() {
                     ui.ctx().input(|i| {
                         let scroll_delta = i.smooth_scroll_delta;
                         self.camera_distance -= scroll_delta.y * 0.1;
-                        self.camera_distance = self.camera_distance.max(1.0).min(50.0);
+                        self.camera_distance = self.camera_distance.clamp(1.0, 50.0);
                     });
                 }
             } else {
                 ui.label("No particle system loaded");
-                ui.allocate_space(eframe::egui::vec2(ui.available_width(), 300.0));
+                ui.allocate_space(egui::vec2(ui.available_width(), 300.0));
             }
         });
     }
 
-    fn draw_grid(
-        &self,
-        painter: &eframe::egui::Painter,
-        rect: eframe::egui::Rect,
-        _ui: &eframe::egui::Ui,
-    ) {
-        let center = rect.center();
-        let grid_size = 10;
-        let cell_size = 20.0;
+    // Generals uses Z up. Project the grid, axes and particles through one
+    // orthographic camera with a fixed elevation and an adjustable azimuth.
+    fn project(&self, center: Pos2, p: Coord3D) -> Pos2 {
+        let (sin, cos) = self.camera_rotation.to_radians().sin_cos();
+        let across = cos * p.x - sin * p.y;
+        let depth = sin * p.x + cos * p.y;
+        center + egui::vec2(across, depth * 0.5 - p.z * 0.866_025_4) * (100. / self.camera_distance)
+    }
 
-        // Draw grid lines
-        for i in -grid_size..=grid_size {
-            let offset = i as f32 * cell_size;
-
-            // Vertical lines
-            painter.line_segment(
-                [
-                    eframe::egui::pos2(center.x + offset, rect.top()),
-                    eframe::egui::pos2(center.x + offset, rect.bottom()),
-                ],
-                eframe::egui::Stroke::new(0.5, eframe::egui::Color32::from_gray(40)),
-            );
-
-            // Horizontal lines
-            painter.line_segment(
-                [
-                    eframe::egui::pos2(rect.left(), center.y + offset),
-                    eframe::egui::pos2(rect.right(), center.y + offset),
-                ],
-                eframe::egui::Stroke::new(0.5, eframe::egui::Color32::from_gray(40)),
-            );
+    fn draw_scene(&self, painter: &Painter, rect: Rect, system: &ParticleSystem) {
+        let point = |x, y, z| self.project(rect.center(), Coord3D { x, y, z });
+        if self.show_grid {
+            for i in -10..=10 {
+                let d = i as f32 * 2.;
+                let stroke = Stroke::new(0.5, Color32::from_gray(50));
+                painter.line_segment([point(d, -20., 0.), point(d, 20., 0.)], stroke);
+                painter.line_segment([point(-20., d, 0.), point(20., d, 0.)], stroke);
+            }
         }
-
-        // Draw center lines (thicker)
-        painter.line_segment(
-            [
-                eframe::egui::pos2(center.x, rect.top()),
-                eframe::egui::pos2(center.x, rect.bottom()),
-            ],
-            eframe::egui::Stroke::new(1.0, eframe::egui::Color32::from_gray(60)),
-        );
-        painter.line_segment(
-            [
-                eframe::egui::pos2(rect.left(), center.y),
-                eframe::egui::pos2(rect.right(), center.y),
-            ],
-            eframe::egui::Stroke::new(1.0, eframe::egui::Color32::from_gray(60)),
-        );
-    }
-
-    fn draw_axes(
-        &self,
-        painter: &eframe::egui::Painter,
-        rect: eframe::egui::Rect,
-        _ui: &eframe::egui::Ui,
-    ) {
-        let center = rect.center();
-        let axis_length = 50.0;
-
-        // X axis (red)
-        painter.line_segment(
-            [center, eframe::egui::pos2(center.x + axis_length, center.y)],
-            eframe::egui::Stroke::new(2.0, eframe::egui::Color32::RED),
-        );
-        painter.text(
-            eframe::egui::pos2(center.x + axis_length + 5.0, center.y),
-            eframe::egui::Align2::LEFT_CENTER,
-            "X",
-            eframe::egui::FontId::proportional(12.0),
-            eframe::egui::Color32::RED,
-        );
-
-        // Y axis (green)
-        painter.line_segment(
-            [center, eframe::egui::pos2(center.x, center.y - axis_length)],
-            eframe::egui::Stroke::new(2.0, eframe::egui::Color32::GREEN),
-        );
-        painter.text(
-            eframe::egui::pos2(center.x, center.y - axis_length - 5.0),
-            eframe::egui::Align2::CENTER_BOTTOM,
-            "Y",
-            eframe::egui::FontId::proportional(12.0),
-            eframe::egui::Color32::GREEN,
-        );
-
-        // Z axis (blue) - represented as diagonal for 2D view
-        let z_offset_x = axis_length * 0.707;
-        let z_offset_y = axis_length * 0.707;
-        painter.line_segment(
-            [
-                center,
-                eframe::egui::pos2(center.x + z_offset_x, center.y + z_offset_y),
-            ],
-            eframe::egui::Stroke::new(2.0, eframe::egui::Color32::BLUE),
-        );
-        painter.text(
-            eframe::egui::pos2(center.x + z_offset_x + 5.0, center.y + z_offset_y + 5.0),
-            eframe::egui::Align2::LEFT_TOP,
-            "Z",
-            eframe::egui::FontId::proportional(12.0),
-            eframe::egui::Color32::BLUE,
-        );
-    }
-
-    fn draw_particles(
-        &self,
-        painter: &eframe::egui::Painter,
-        rect: eframe::egui::Rect,
-        system: &ParticleSystem,
-        _ui: &eframe::egui::Ui,
-    ) {
-        let center = rect.center();
-        let scale = 20.0 / self.camera_distance;
-
-        // Draw each particle
+        if self.show_axes {
+            for (end, name, color) in [
+                (point(5., 0., 0.), "X", Color32::RED),
+                (point(0., 5., 0.), "Y", Color32::GREEN),
+                (point(0., 0., 5.), "Z", Color32::LIGHT_BLUE),
+            ] {
+                painter.line_segment([rect.center(), end], Stroke::new(2., color));
+                painter.text(
+                    end,
+                    egui::Align2::LEFT_BOTTOM,
+                    name,
+                    egui::FontId::proportional(12.),
+                    color,
+                );
+            }
+        }
         for particle in &system.particles {
-            // Project 3D position to 2D screen space (simple orthographic projection)
-            let screen_x = center.x + particle.info.pos.x * scale;
-            let screen_y = center.y - particle.info.pos.y * scale; // Y is inverted in screen space
-
-            // Particle size
-            let size = particle.info.size * scale;
-
-            // Particle color (simplified - use first color keyframe)
+            let pos = self.project(rect.center(), particle.info.pos);
+            let radius = particle.info.size * 50. / self.camera_distance;
+            if particle.is_culled || !pos.is_finite() || !radius.is_finite() || radius <= 0. {
+                continue;
+            }
             let color = particle.current_color;
-            let alpha = (particle.current_alpha * 255.0) as u8;
-
-            let color32 = eframe::egui::Color32::from_rgba_unmultiplied(
-                (color.red * 255.0) as u8,
-                (color.green * 255.0) as u8,
-                (color.blue * 255.0) as u8,
-                alpha,
-            );
-
-            // Draw particle as a circle
             painter.circle_filled(
-                eframe::egui::pos2(screen_x, screen_y),
-                size.max(1.0),
-                color32,
+                pos,
+                radius.max(1.),
+                Color32::from_rgba_unmultiplied(
+                    (color.red * 255.) as u8,
+                    (color.green * 255.) as u8,
+                    (color.blue * 255.) as u8,
+                    (particle.current_alpha * 255.) as u8,
+                ),
             );
         }
     }
+}
+
+#[test]
+fn presentation_regression_particle_projection_tracks_z_and_camera_rotation() {
+    let mut preview = ParticlePreview::new();
+    let center = Pos2::ZERO;
+    let x = Coord3D {
+        x: 1.,
+        ..Default::default()
+    };
+    let z = Coord3D {
+        z: 1.,
+        ..Default::default()
+    };
+    assert!(preview.project(center, z).y < 0.);
+    assert!(preview.project(center, x).x > 0.);
+    preview.camera_rotation = 90.;
+    assert!(preview.project(center, x).x.abs() < 0.001);
+    assert!(preview.project(center, x).y > 0.);
 }
 
 impl Default for ParticlePreview {

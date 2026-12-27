@@ -219,9 +219,7 @@ impl ParticleEditorTool {
         self.selected_index = Some(index);
         let system = self.systems.get(index);
         self.timeline.set_system(system)?;
-        self.preview.set_system(system)?;
-        self.current_time = 0.0;
-        self.is_playing = false;
+        self.stop_playback();
         Ok(())
     }
 
@@ -294,7 +292,6 @@ impl ParticleEditorTool {
         if self.systems.is_empty() {
             self.selected_index = None;
             self.timeline.set_system(None)?;
-            self.preview.set_system(None)?;
         } else {
             self.select_system(i.min(self.systems.len() - 1))?;
         }
@@ -349,6 +346,7 @@ impl ParticleEditorTool {
     pub fn stop_playback(&mut self) {
         self.is_playing = false;
         self.current_time = 0.0;
+        self.timeline.set_current_time(0.0);
 
         if let Some(system) = self.selected_system_mut() {
             system.reset();
@@ -397,27 +395,19 @@ impl ParticleEditorTool {
     /// Update particle system simulation
     fn update_simulation(&mut self, dt: f32) -> Result<()> {
         if self.is_playing {
-            let step = dt * self.playback_speed;
-            let time = self.current_time + step;
-            self.current_time = time;
             let duration = self.timeline.duration();
-            let looping = self.timeline.is_looping();
-            let reached_end = time >= duration;
-
-            if let Some(system) = self.selected_system_mut() {
-                system.update(step)?;
-                if reached_end && looping {
-                    system.reset();
+            let time = self.current_time + dt * self.playback_speed;
+            if time >= duration && self.timeline.is_looping() {
+                self.seek_to(time.rem_euclid(duration));
+            } else {
+                let target = time.min(duration);
+                let step = (target - self.current_time).max(0.);
+                if let Some(system) = self.selected_system_mut() {
+                    system.update(step)?;
                 }
+                self.current_time = target;
+                self.is_playing = target < duration;
             }
-            if reached_end {
-                if looping {
-                    self.current_time = 0.0;
-                } else {
-                    self.is_playing = false;
-                }
-            }
-
             self.timeline.set_current_time(self.current_time);
         }
 
@@ -466,7 +456,6 @@ impl GameTool for ParticleEditorTool {
 
         // Initialize components
         self.timeline.initialize()?;
-        self.preview.initialize()?;
         self.ui.initialize()?;
         self.exporter.initialize()?;
 
@@ -485,7 +474,7 @@ impl GameTool for ParticleEditorTool {
         self.update_fps();
 
         // Calculate delta time
-        let dt = ctx.input(|i| i.unstable_dt).min(1.0 / 30.0); // Cap at 30fps minimum
+        let dt = ctx.input(|i| i.stable_dt);
 
         // Update simulation
         self.update_simulation(dt)?;
@@ -511,21 +500,12 @@ impl GameTool for ParticleEditorTool {
                 .resizable(true)
                 .default_size(200.0)
                 .show(ui, |ui| {
-                    self.timeline
-                        .show(ui, &mut self.current_time, &mut self.is_playing);
-
-                    ui.separator();
+                    let mut time = self.current_time;
+                    self.timeline.show(ui, &mut time, &mut self.is_playing);
+                    if time != self.current_time {
+                        self.seek_to(time);
+                    }
                     ui.horizontal(|ui| {
-                        if ui.button(if self.is_playing { "⏸" } else { "▶" }).clicked() {
-                            self.toggle_playback();
-                        }
-
-                        if ui.button("⏹").clicked() {
-                            self.stop_playback();
-                        }
-
-                        ui.separator();
-
                         ui.label("Speed:");
                         ui.add(egui::Slider::new(&mut self.playback_speed, 0.1..=5.0));
 
@@ -582,10 +562,6 @@ impl GameTool for ParticleEditorTool {
                     properties_changed = show_properties_panel(ui, selected);
                 });
         }
-        if properties_changed {
-            self.dirty = true;
-        }
-
         let show_preview = self.chrome.show_preview;
         let current_time = self.current_time;
         let mut center_changed = false;
@@ -594,12 +570,16 @@ impl GameTool for ParticleEditorTool {
             center_changed =
                 show_center_panel(ui, selected, &mut self.preview, current_time, show_preview);
         });
-        if center_changed {
+        if properties_changed || center_changed {
             self.dirty = true;
+            self.timeline
+                .set_system(self.selected_index.and_then(|i| self.systems.get(i)))?;
+            self.seek_to(self.current_time.min(self.timeline.duration()));
+            ctx.request_repaint();
         }
-
-        self.timeline.update(dt)?;
-        self.preview.update(dt)?;
+        if self.is_playing {
+            ctx.request_repaint();
+        }
 
         Ok(())
     }

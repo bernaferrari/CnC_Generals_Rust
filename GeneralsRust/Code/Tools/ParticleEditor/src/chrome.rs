@@ -3,7 +3,7 @@
 //! Layout mirrors the C++ DebugWindowDialog workflow:
 //! - File / Edit / View menus
 //! - Left: list of particle systems (`m_listOfParticleSystems` + selection)
-//! - Center: preview placeholder + key params bound to `ParticleSystemInfo`
+//! - Center: particle preview + key params bound to `ParticleSystemInfo`
 //! - Right: property fields written into the same struct `_writeSingleParticleSystem`
 //!   / [`crate::export::ParticleExporter::generate_ini_content`] ships
 //! - Status: system count, selected name, dirty flag
@@ -284,7 +284,7 @@ pub enum SystemListCommand {
     NewFromTemplate(String),
 }
 
-/// Center: preview placeholder + key params bound to the live system.
+/// Center: particle preview + key params bound to the live system.
 /// Returns true if a bound field changed.
 pub fn show_center_panel(
     ui: &mut egui::Ui,
@@ -486,7 +486,7 @@ fn edit_particle_type(ui: &mut egui::Ui, value: &mut ParticleType) -> bool {
     ui.horizontal(|ui| {
         ui.label("Particle Type:");
         egui::ComboBox::from_id_salt("chrome_particle_type")
-            .selected_text(particle_type_label(*value))
+            .selected_text(value.ini_name())
             .show_ui(ui, |ui| {
                 for pt in [
                     ParticleType::Particle,
@@ -496,7 +496,7 @@ fn edit_particle_type(ui: &mut egui::Ui, value: &mut ParticleType) -> bool {
                     ParticleType::Smudge,
                 ] {
                     if ui
-                        .selectable_label(*value == pt, particle_type_label(pt))
+                        .selectable_label(*value == pt, pt.ini_name())
                         .clicked()
                     {
                         *value = pt;
@@ -513,7 +513,7 @@ fn edit_shader_type(ui: &mut egui::Ui, value: &mut ParticleShaderType) -> bool {
     ui.horizontal(|ui| {
         ui.label("Shader:");
         egui::ComboBox::from_id_salt("chrome_shader_type")
-            .selected_text(shader_label(*value))
+            .selected_text(value.ini_name())
             .show_ui(ui, |ui| {
                 for shader in [
                     ParticleShaderType::Additive,
@@ -522,7 +522,7 @@ fn edit_shader_type(ui: &mut egui::Ui, value: &mut ParticleShaderType) -> bool {
                     ParticleShaderType::Multiply,
                 ] {
                     if ui
-                        .selectable_label(*value == shader, shader_label(shader))
+                        .selectable_label(*value == shader, shader.ini_name())
                         .clicked()
                     {
                         *value = shader;
@@ -539,7 +539,7 @@ fn edit_priority(ui: &mut egui::Ui, value: &mut ParticlePriorityType) -> bool {
     ui.horizontal(|ui| {
         ui.label("Priority:");
         egui::ComboBox::from_id_salt("chrome_priority")
-            .selected_text(priority_label(*value))
+            .selected_text(value.ini_name())
             .show_ui(ui, |ui| {
                 for prio in [
                     ParticlePriorityType::WeaponExplosion,
@@ -557,7 +557,7 @@ fn edit_priority(ui: &mut egui::Ui, value: &mut ParticlePriorityType) -> bool {
                     ParticlePriorityType::AlwaysRender,
                 ] {
                     if ui
-                        .selectable_label(*value == prio, priority_label(prio))
+                        .selectable_label(*value == prio, prio.ini_name())
                         .clicked()
                     {
                         *value = prio;
@@ -567,46 +567,6 @@ fn edit_priority(ui: &mut egui::Ui, value: &mut ParticlePriorityType) -> bool {
             });
     });
     changed
-}
-
-fn particle_type_label(pt: ParticleType) -> &'static str {
-    match pt {
-        ParticleType::Invalid => "INVALID",
-        ParticleType::Particle => "PARTICLE",
-        ParticleType::Drawable => "DRAWABLE",
-        ParticleType::Streak => "STREAK",
-        ParticleType::VolumeParticle => "VOLUME_PARTICLE",
-        ParticleType::Smudge => "SMUDGE",
-    }
-}
-
-fn shader_label(shader: ParticleShaderType) -> &'static str {
-    match shader {
-        ParticleShaderType::Invalid => "INVALID",
-        ParticleShaderType::Additive => "ADDITIVE",
-        ParticleShaderType::Alpha => "ALPHA",
-        ParticleShaderType::AlphaTest => "ALPHA_TEST",
-        ParticleShaderType::Multiply => "MULTIPLY",
-    }
-}
-
-fn priority_label(priority: ParticlePriorityType) -> &'static str {
-    match priority {
-        ParticlePriorityType::Invalid => "INVALID",
-        ParticlePriorityType::WeaponExplosion => "WEAPON_EXPLOSION",
-        ParticlePriorityType::ScorchMark => "SCORCHMARK",
-        ParticlePriorityType::DustTrail => "DUST_TRAIL",
-        ParticlePriorityType::Buildup => "BUILDUP",
-        ParticlePriorityType::DebrisTrail => "DEBRIS_TRAIL",
-        ParticlePriorityType::UnitDamageFx => "UNIT_DAMAGE_FX",
-        ParticlePriorityType::DeathExplosion => "DEATH_EXPLOSION",
-        ParticlePriorityType::SemiConstant => "SEMI_CONSTANT",
-        ParticlePriorityType::Constant => "CONSTANT",
-        ParticlePriorityType::WeaponTrail => "WEAPON_TRAIL",
-        ParticlePriorityType::AreaEffect => "AREA_EFFECT",
-        ParticlePriorityType::Critical => "CRITICAL",
-        ParticlePriorityType::AlwaysRender => "ALWAYS_RENDER",
-    }
 }
 
 #[cfg(test)]

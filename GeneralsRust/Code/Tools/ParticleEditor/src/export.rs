@@ -375,7 +375,7 @@ impl ParticleExporter {
         content.push_str(&format!("ParticleSystem {}\n", info.name));
         content.push_str(&format!(
             "  Priority = {}\n",
-            Self::priority_to_string(info.priority)
+            info.priority.ini_name()
         ));
         content.push_str(&format!(
             "  IsOneShot = {}\n",
@@ -383,11 +383,11 @@ impl ParticleExporter {
         ));
         content.push_str(&format!(
             "  Shader = {}\n",
-            Self::shader_to_string(info.shader_type)
+            info.shader_type.ini_name()
         ));
         content.push_str(&format!(
             "  Type = {}\n",
-            Self::particle_type_to_string(info.particle_type)
+            info.particle_type.ini_name()
         ));
         content.push_str(&format!("  ParticleName = {}\n", info.particle_type_name));
 
@@ -709,46 +709,6 @@ impl ParticleExporter {
             format!("{}", var.low)
         } else {
             format!("{} {}", var.low, var.high)
-        }
-    }
-
-    fn priority_to_string(priority: ParticlePriorityType) -> &'static str {
-        match priority {
-            ParticlePriorityType::Invalid => "INVALID",
-            ParticlePriorityType::WeaponExplosion => "WEAPON_EXPLOSION",
-            ParticlePriorityType::ScorchMark => "SCORCHMARK",
-            ParticlePriorityType::DustTrail => "DUST_TRAIL",
-            ParticlePriorityType::Buildup => "BUILDUP",
-            ParticlePriorityType::DebrisTrail => "DEBRIS_TRAIL",
-            ParticlePriorityType::UnitDamageFx => "UNIT_DAMAGE_FX",
-            ParticlePriorityType::DeathExplosion => "DEATH_EXPLOSION",
-            ParticlePriorityType::SemiConstant => "SEMI_CONSTANT",
-            ParticlePriorityType::Constant => "CONSTANT",
-            ParticlePriorityType::WeaponTrail => "WEAPON_TRAIL",
-            ParticlePriorityType::AreaEffect => "AREA_EFFECT",
-            ParticlePriorityType::Critical => "CRITICAL",
-            ParticlePriorityType::AlwaysRender => "ALWAYS_RENDER",
-        }
-    }
-
-    fn shader_to_string(shader: ParticleShaderType) -> &'static str {
-        match shader {
-            ParticleShaderType::Invalid => "INVALID",
-            ParticleShaderType::Additive => "ADDITIVE",
-            ParticleShaderType::Alpha => "ALPHA",
-            ParticleShaderType::AlphaTest => "ALPHA_TEST",
-            ParticleShaderType::Multiply => "MULTIPLY",
-        }
-    }
-
-    fn particle_type_to_string(pt: ParticleType) -> &'static str {
-        match pt {
-            ParticleType::Invalid => "INVALID",
-            ParticleType::Particle => "PARTICLE",
-            ParticleType::Drawable => "DRAWABLE",
-            ParticleType::Streak => "STREAK",
-            ParticleType::VolumeParticle => "VOLUME_PARTICLE",
-            ParticleType::Smudge => "SMUDGE",
         }
     }
 

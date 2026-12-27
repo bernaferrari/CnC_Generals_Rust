@@ -10,8 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT_TARGET_SIZE: u32 = 512;
-const MAX_OUTPUT_FILE_LEN: usize = 128;
-const ILLEGAL_OUTPUT_CHARS: &str = "/\\:*?<>|";
+pub const MAX_OUTPUT_FILE_LEN: usize = 128;
+pub const ILLEGAL_OUTPUT_CHARS: &str = "/\\:*?<>|";
 const MAX_LOGS: usize = 80;
 
 /// One packed page as shown in the Preview pages control.
@@ -427,7 +427,7 @@ impl ImagePackerChrome {
     }
 }
 
-fn sanitize_output_name(input: &str) -> String {
+pub fn sanitize_output_name(input: &str) -> String {
     let mut name = input
         .chars()
         .filter(|ch| !ILLEGAL_OUTPUT_CHARS.contains(*ch) && !ch.is_control())
@@ -436,12 +436,12 @@ fn sanitize_output_name(input: &str) -> String {
         name = "NewImage".to_string();
     }
     if name.len() > MAX_OUTPUT_FILE_LEN {
-        name.truncate(MAX_OUTPUT_FILE_LEN);
+        name.truncate(name.floor_char_boundary(MAX_OUTPUT_FILE_LEN));
     }
     name
 }
 
-fn sanitize_sprite_name(input: &str) -> String {
+pub fn sanitize_sprite_name(input: &str) -> String {
     let mut out = String::new();
     for ch in input.chars() {
         if ch.is_ascii_alphanumeric() || ch == '_' {
@@ -464,6 +464,14 @@ mod tests {
             px.extend_from_slice(&[r, g, b, a]);
         }
         px
+    }
+
+    #[test]
+    fn presentation_regression_packer_names_obey_byte_limit_at_utf8_boundaries() {
+        let prefix = "x".repeat(MAX_OUTPUT_FILE_LEN - 1);
+        assert_eq!(sanitize_output_name(&format!("{prefix}é")), prefix);
+        assert_eq!(sanitize_output_name("/?:*"), "NewImage");
+        assert_eq!(sanitize_sprite_name("ground - dirt!"), "ground_dirt");
     }
 
     #[test]

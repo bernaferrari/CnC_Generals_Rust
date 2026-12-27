@@ -5,6 +5,16 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
+use world_builder::TextureClassEdit;
+
+/// The four indices overwritten by WorldHeightMapEdit::setTileNdx.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TerrainTile {
+    pub base: u16,
+    pub blend: u16,
+    pub extra: u16,
+    pub cliff: u16,
+}
 
 /// Represents a complete game map with terrain, objects, and metadata
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -23,7 +33,10 @@ pub struct Map {
 
     // Terrain data
     heightmap: Vec<Vec<f32>>,
-    texture_indices: Vec<Vec<u8>>,
+    texture_indices: Vec<Vec<u16>>,
+    // Keep the CkMp chunks and texture table that a terrain edit does not own.
+    #[serde(skip)]
+    source: Option<Box<world_builder::MapDocument>>,
 
     // Game objects
     objects: Vec<MapObject>,
@@ -67,6 +80,7 @@ impl Map {
 
             heightmap,
             texture_indices,
+            source: None,
 
             objects: Vec::new(),
             scripts: HashMap::new(),
@@ -94,7 +108,7 @@ impl Map {
         Ok(map)
     }
 
-    /// Save the map to a C++-shaped `.map` (CkMp HeightMapData + ObjectsList).
+    /// Save terrain, tile data and map objects in the CkMp document.
     pub fn save(&mut self, path: &Path) -> Result<()> {
         self.modified_time = chrono::Utc::now();
         self.file_path = Some(path.to_path_buf());
@@ -110,14 +124,28 @@ impl Map {
 
         let w = self.width as i32;
         let h = self.height as i32;
-        let mut height = HeightMapEdit::new(w, h, 0)?;
+        let mut doc = match self.source.as_deref() {
+            Some(source) => source.clone(),
+            None => MapDocument::new(HeightMapEdit::new(w, h, 0)?),
+        };
+        if doc.texture_classes.is_empty() && self.texture_indices.iter().flatten().any(|&v| v != 0)
+        {
+            doc.texture_classes = self.texture_classes();
+            doc.blend_tiles.num_bitmap_tiles = doc.texture_classes.len() as i32;
+        }
+        doc.blend_tiles.tile_ndxes.clear();
         for y in 0..self.height {
             for x in 0..self.width {
-                let sample = self.heightmap[y as usize][x as usize].clamp(0.0, 255.0) as u8;
-                height.set_height(x as i32, y as i32, sample)?;
+                let sample = self.heightmap[y as usize][x as usize]
+                    .clamp(0.0, 255.0)
+                    .round() as u8;
+                doc.heightmap.set_height(x as i32, y as i32, sample)?;
+                doc.blend_tiles
+                    .tile_ndxes
+                    .push(self.texture_indices[y as usize][x as usize]);
             }
         }
-        let mut doc = MapDocument::new(height);
+        doc.objects.clear();
         for object in &self.objects {
             let waypoint_name = object
                 .properties
@@ -142,15 +170,20 @@ impl Map {
                 y: object.position.z,
                 z: object.position.y,
                 angle: object.rotation.to_euler(glam::EulerRot::YXZ).0,
-                flags: 0,
-                properties: game_engine::common::dict::Dict::new(),
+                flags: object.source.as_ref().map_or(0, |obj| obj.flags),
+                properties: object
+                    .source
+                    .as_ref()
+                    .map_or_else(game_engine::common::dict::Dict::new, |obj| {
+                        obj.properties.clone()
+                    }),
                 waypoint_name,
             });
         }
         Ok(doc)
     }
 
-    fn from_map_document(doc: world_builder::MapDocument, path: &Path) -> Result<Self> {
+    fn from_map_document(mut doc: world_builder::MapDocument, path: &Path) -> Result<Self> {
         let mut settings = MapSettings::default();
         settings.width = doc.heightmap.width.max(0) as u32;
         settings.height = doc.heightmap.height.max(0) as u32;
@@ -167,21 +200,34 @@ impl Map {
                 }
             }
         }
-        for obj in doc.objects {
+        for (idx, raw) in doc
+            .blend_tiles
+            .tile_ndxes
+            .iter()
+            .copied()
+            .enumerate()
+            .take(doc.heightmap.data.len())
+        {
+            map.texture_indices[idx / map.width as usize][idx % map.width as usize] = raw;
+        }
+        for obj in std::mem::take(&mut doc.objects) {
             let mut placed = MapObject::new(
                 obj.waypoint_name
                     .clone()
                     .unwrap_or_else(|| obj.name.clone()),
-                obj.name,
+                obj.name.clone(),
                 glam::Vec3::new(obj.x, obj.z, obj.y),
             );
-            if let Some(wp) = obj.waypoint_name {
+            placed.rotation = glam::Quat::from_rotation_y(obj.angle);
+            if let Some(wp) = obj.waypoint_name.clone() {
                 placed
                     .properties
                     .insert("waypointName".into(), serde_json::Value::String(wp));
             }
+            placed.source = Some(obj);
             map.add_object(placed);
         }
+        map.source = Some(Box::new(doc));
         Ok(map)
     }
 
@@ -232,32 +278,61 @@ impl Map {
         }
     }
 
-    /// Get texture indices
-    pub fn texture_indices(&self) -> &Vec<Vec<u8>> {
-        &self.texture_indices
+    pub fn texture_classes(&self) -> Vec<TextureClassEdit> {
+        if let Some(doc) = &self.source
+            && !doc.texture_classes.is_empty()
+        {
+            return doc.texture_classes.clone();
+        }
+        // The original editor's new-map palette. Imported maps retain their
+        // own class names, sheet dimensions and first-tile offsets.
+        ["Grass", "Rock", "Sand"]
+            .into_iter()
+            .enumerate()
+            .map(|(index, name)| TextureClassEdit {
+                name: name.into(),
+                first_tile: index as i32,
+                width: 1,
+                num_tiles: 1,
+            })
+            .collect()
     }
 
-    /// Get mutable texture indices
-    pub fn texture_indices_mut(&mut self) -> &mut Vec<Vec<u8>> {
+    pub fn tile(&self, x: u32, y: u32) -> TerrainTile {
+        let i = y as usize * self.width as usize + x as usize;
+        let mut tile = TerrainTile {
+            base: self.texture_indices[y as usize][x as usize],
+            ..Default::default()
+        };
+        if let Some(doc) = &self.source {
+            let data = &doc.blend_tiles;
+            tile.blend = data.blend_tile_ndxes.get(i).copied().unwrap_or_default();
+            tile.extra = data
+                .extra_blend_tile_ndxes
+                .get(i)
+                .copied()
+                .unwrap_or_default();
+            tile.cliff = data.cliff_info_ndxes.get(i).copied().unwrap_or_default();
+        }
+        tile
+    }
+
+    pub fn set_tile(&mut self, x: u32, y: u32, tile: TerrainTile) {
+        let i = y as usize * self.width as usize + x as usize;
+        self.texture_indices[y as usize][x as usize] = tile.base;
+        if let Some(doc) = &mut self.source {
+            let data = &mut doc.blend_tiles;
+            if let Some(index) = data.blend_tile_ndxes.get_mut(i) {
+                *index = tile.blend;
+            }
+            if let Some(index) = data.extra_blend_tile_ndxes.get_mut(i) {
+                *index = tile.extra;
+            }
+            if let Some(index) = data.cliff_info_ndxes.get_mut(i) {
+                *index = tile.cliff;
+            }
+        }
         self.modified_time = chrono::Utc::now();
-        &mut self.texture_indices
-    }
-
-    /// Get texture index at coordinates
-    pub fn get_texture_index(&self, x: u32, y: u32) -> Option<u8> {
-        if x < self.width && y < self.height {
-            Some(self.texture_indices[y as usize][x as usize])
-        } else {
-            None
-        }
-    }
-
-    /// Set texture index at coordinates
-    pub fn set_texture_index(&mut self, x: u32, y: u32, index: u8) {
-        if x < self.width && y < self.height {
-            self.texture_indices[y as usize][x as usize] = index;
-            self.modified_time = chrono::Utc::now();
-        }
     }
 
     /// Add a map object
@@ -477,6 +552,8 @@ pub enum TimeOfDay {
 /// Object placed on the map
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MapObject {
+    #[serde(skip)]
+    source: Option<world_builder::MapObjectEdit>,
     pub id: Uuid,
     pub name: String,
     pub object_type: String,
@@ -492,6 +569,7 @@ pub struct MapObject {
 impl MapObject {
     pub fn new(name: String, object_type: String, position: glam::Vec3) -> Self {
         Self {
+            source: None,
             id: Uuid::new_v4(),
             name,
             object_type,

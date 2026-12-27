@@ -3,7 +3,7 @@
 use crate::map::{Map, MapSettings};
 use crate::objects::ObjectManager;
 use crate::scripting::ScriptEditor;
-use crate::terrain::TerrainEditor;
+use crate::terrain::{TerrainEditor, TerrainTool};
 use crate::tools::ToolManager;
 use crate::ui::{
     ChromeCommand, EditorChrome, WbToolId, WorldBuilderUI, apply_chrome_view_command, world_to_cell,
@@ -197,7 +197,6 @@ impl WorldBuilderTool {
         if let Some(ref map_arc) = self.current_map {
             // Update map with current editor state
             let mut map_guard = map_arc.write().unwrap_or_else(|e| e.into_inner());
-            self.terrain_editor.save_to_map(&mut *map_guard)?;
             self.object_manager.save_to_map(&mut *map_guard)?;
             self.script_editor.save_to_map(&mut *map_guard)?;
 
@@ -206,6 +205,7 @@ impl WorldBuilderTool {
             drop(map_guard);
 
             self.last_save_path = Some(path.clone());
+            self.terrain_editor.mark_saved();
             self.dirty = false;
 
             log::info!("Saved map to: {}", path.display());
@@ -248,6 +248,16 @@ impl WorldBuilderTool {
 
     /// Handle viewport input and updates
     fn update_viewport(&mut self, ui: &mut egui::Ui) -> Result<()> {
+        if let Some(tool) = self
+            .tool_manager
+            .active_tool_id()
+            .and_then(TerrainTool::for_tool_id)
+        {
+            self.terrain_editor.set_active_tool(tool);
+            return self.terrain_editor.show_map(ui);
+        }
+        self.terrain_editor.finish_stroke();
+
         // Update 3D viewport
         self.viewport.update(ui)?;
 
@@ -305,16 +315,8 @@ impl WorldBuilderTool {
             ChromeCommand::FileExit => {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
-            ChromeCommand::EditUndo => {
-                if let Err(e) = self.terrain_editor.undo() {
-                    log::error!("Undo failed: {}", e);
-                }
-            }
-            ChromeCommand::EditRedo => {
-                if let Err(e) = self.terrain_editor.redo() {
-                    log::error!("Redo failed: {}", e);
-                }
-            }
+            ChromeCommand::EditUndo => self.terrain_editor.undo(),
+            ChromeCommand::EditRedo => self.terrain_editor.redo(),
             ChromeCommand::SelectTool(tool) => {
                 let _ = self.set_current_tool(tool.as_str());
             }
@@ -373,7 +375,6 @@ impl GameTool for WorldBuilderTool {
         log::info!("Initializing World Builder...");
 
         // Initialize components
-        self.terrain_editor.initialize()?;
         self.object_manager.initialize()?;
         self.script_editor.initialize()?;
         self.tool_manager.initialize()?;
@@ -474,7 +475,6 @@ impl GameTool for WorldBuilderTool {
         viewport_result.inner?;
 
         if let Some(ref _map) = self.current_map {
-            self.terrain_editor.update()?;
             self.object_manager.update()?;
             self.script_editor.update()?;
         }
