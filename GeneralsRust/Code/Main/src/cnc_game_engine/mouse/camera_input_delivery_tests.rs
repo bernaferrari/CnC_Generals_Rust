@@ -132,6 +132,42 @@ fn delivered_equal_x_cursor_is_a_setter_while_absent_event_and_idle_keys_are_not
     assert_eq!(peer_client.get_frame(), 900);
 }
 #[test]
+fn focus_loss_cancels_pan_and_rotation_without_a_late_tap_reset() {
+    let mut client = GameClient::new().unwrap();
+    let mut world = owner();
+    let (mut modes, mut rotating, mut anchor) = (LookAtHostModes::default(), false, None);
+    let (mut scrolling, mut pan_anchor) = (true, Some((10., 20.)));
+    modes.mouse_locked = true;
+    modes.scroll_type = LookAtScrollType::Rmb;
+    loan(&mut client, &mut modes, &mut rotating, &mut anchor).begin_mmb((100., 100.), &world);
+    let before = world.capture_camera_continuation().unwrap();
+
+    reset_look_at_translator_fields(
+        &mut modes,
+        &mut rotating,
+        &mut anchor,
+        &mut scrolling,
+        &mut pan_anchor,
+    );
+    assert!(!modes.look_at_host_is_scrolling() && !modes.look_at_host_mouse_locked());
+    assert!(!scrolling && !rotating);
+    assert_eq!((pan_anchor, anchor), (None, None));
+    let mut input = loan(&mut client, &mut modes, &mut rotating, &mut anchor);
+    let mut effects = ScriptPresentationEffects::default();
+    assert!(
+        !input
+            .delivered_cursor(Some((140., 130.)), true, true, &mut world, &mut effects)
+            .unwrap()
+    );
+    assert!(
+        !input
+            .end_mmb((100., 100.), &mut world, &mut effects)
+            .unwrap()
+    );
+    assert_eq!(world.capture_camera_continuation().unwrap(), before);
+}
+
+#[test]
 fn middle_release_reads_receiving_client_wrap_and_rejects_foreign_peer_and_engine_frames() {
     for (start, end, short) in [(u32::MAX - 1, 1, true), (37, 42, false)] {
         let mut client = GameClient::new().unwrap();

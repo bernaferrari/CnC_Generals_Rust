@@ -156,6 +156,36 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "game_client")]
+    fn focus_loss_drops_mouse_capture_without_a_release_or_double_click() {
+        use game_client::input::mouse::{MouseButton as Button, MouseState};
+
+        let mut mouse = MouseState::new();
+        let now = crate::platform::MonotonicInstant::now();
+        let buttons = [Button::Left, Button::Right, Button::Middle];
+        mouse.update_position(40., 90.);
+        mouse.set_captured(true);
+        for button in buttons {
+            mouse.update_button(button, true, now);
+        }
+        mouse.update_position(100., 180.);
+        assert!(mouse.is_dragging());
+        super::cancel_mouse_device_capture(&mut mouse);
+        assert!(!mouse.is_captured());
+        assert!(!mouse.is_dragging());
+        assert_eq!(mouse.position(), (100., 180.));
+        assert_eq!(mouse.raw_delta(), (0., 0.));
+        for button in buttons {
+            assert!(!mouse.is_button_down(button));
+            assert!(!mouse.is_button_just_released(button));
+            assert_eq!(mouse.click_count(button), 0);
+            assert!(!mouse.update_button(button, false, now));
+            assert!(mouse.update_button(button, true, now));
+            assert_eq!(mouse.click_count(button), 1);
+        }
+    }
+
+    #[test]
     fn remapped_keypad_keys_do_not_start_camera_motion() {
         use super::super::hotkeys::{HeldAction, keypad_camera_fallback};
         for (code, action, hold) in [
