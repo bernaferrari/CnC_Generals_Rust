@@ -530,6 +530,10 @@ impl CnCGameEngine {
         });
         // Queued local gestures must not target recycled IDs in the loaded world.
         self.planned_orders = Default::default();
+        #[cfg(gpui_menu_native)]
+        {
+            self.build_plans = Default::default();
+        }
         if let Some(camera) = camera_continuation {
             self.admit_camera_continuation(camera);
             if let Some((owned, timing, registers)) = owned_camera {

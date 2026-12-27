@@ -234,7 +234,7 @@ The credits lead with the 2026 Rust rewrite by Bernardo Ferrari. Original Game C
 
 Restart Mission requires confirmation. A loaded skirmish uses its saved map, player slots, armies, starting positions and rules.
 
-Continue, Load Game and Ctrl+L present the saved battlefield in GPUI before the synchronous restore. Older saves use the map preview when available. The original pump runs its callbacks and audio, then GPUI shows the admitted roster before handing off to the restored world.
+Continue, Load Game and Ctrl+L present the saved battlefield in GPUI before the synchronous restore. If the battlefield preview is unavailable, the menu can show the map preview. The original pump runs its callbacks and audio, then GPUI shows the admitted roster before handing off to the restored world.
 
 Campaign and Challenge loading use the active decoder’s frames, briefing
 text and timed portrait layers. A missing movie keeps the static briefing.

@@ -15,6 +15,16 @@ use std::time::Duration;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct NativeCameraContinuation(CameraState, NativeCameraExtras);
 
+/// A host without the construction planner can load ordinary native saves.
+/// A populated plan must be understood before replacing the current match.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+enum BlueprintContinuation {
+    #[default]
+    Empty,
+    #[cfg(gpui_menu_native)]
+    Plans(super::gpui_single_host::build_plans::SavedBlueprintPlans),
+}
+
 /// Complete view and limiter state captured with native input.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct NativeCameraExtras {
@@ -28,8 +38,8 @@ struct NativeCameraExtras {
     shake_policy: crate::presentation_frame::camera::shake_rules::CameraShakePolicy,
     follow_snap_immediate: bool,
     constraints: crate::presentation_frame::camera::constraints::CameraConstraints,
-    #[serde(default)]
     planned_orders: SavedPlans,
+    blueprints: BlueprintContinuation,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -493,6 +503,13 @@ impl CnCGameEngine {
                 follow_snap_immediate: camera.camera_follow_snap_immediate,
                 constraints: camera.constraints,
                 planned_orders: SavedPlans::capture(&self.planned_orders),
+                #[cfg(gpui_menu_native)]
+                blueprints: self.capture_pending_plans().map_or(
+                    BlueprintContinuation::Empty,
+                    BlueprintContinuation::Plans,
+                ),
+                #[cfg(not(gpui_menu_native))]
+                blueprints: BlueprintContinuation::Empty,
             },
         );
         continuation.validate()?;
@@ -515,6 +532,10 @@ impl CnCGameEngine {
         self.game_logic.session_view.camera.settings = continuation.1.camera_settings;
         self.game_logic.session_view.camera.constraints = continuation.1.constraints;
         self.planned_orders = continuation.1.planned_orders.restore(&self.game_logic);
+        #[cfg(gpui_menu_native)]
+        if let BlueprintContinuation::Plans(plans) = continuation.1.blueprints {
+            self.restore_pending_plans(plans);
+        }
         self.game_logic
             .session_view
             .camera

@@ -19,18 +19,19 @@ fn valid_name(name: &str) -> bool {
     !name.trim().is_empty() && name.len() <= 128 && !name.chars().any(char::is_control)
 }
 
+fn valid_site(site: &Site) -> bool {
+    valid_name(&site.building.template)
+        && site.building.facing.is_finite()
+        && site.position.is_finite()
+        && site.jobs.len() <= 16
+        && site.jobs.iter().all(|j| match j {
+            Job::Unit(n) | Job::Upgrade(n) => valid_name(n),
+        })
+}
+
 fn validate(sites: &[Site]) -> bool {
     (1..=64).contains(&sites.len())
-        && sites.iter().all(|s| {
-            valid_name(&s.building.template)
-                && s.building.facing.is_finite()
-                && s.position.is_finite()
-                && s.position.abs().max_element() <= 8192.
-                && s.jobs.len() <= 16
-                && s.jobs.iter().all(|j| match j {
-                    Job::Unit(n) | Job::Upgrade(n) => valid_name(n),
-                })
-        })
+        && sites.iter().all(|s| valid_site(s) && s.position.abs().max_element() <= 8192.)
 }
 
 fn encode(sites: &[Site]) -> Option<String> {
@@ -267,14 +268,14 @@ mod tests {
     }
 }
 
-#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Default, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Schedule {
     factories: Vec<ProductionPlan>,
     waiting: Vec<(Site, u64)>,
     next_check: u64,
 }
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct ProductionPlan {
     site: Site,
     producer: Option<ObjectId>,
@@ -858,52 +859,45 @@ fn blueprint_groups_repeats_without_reordering_research() {
     );
 }
 
-// The companion owns staged sites and production jobs. Its deferred builds
-// also let older saves, or a site that lost its builder, find a new worker.
-#[derive(serde::Serialize, serde::Deserialize)]
-pub(in crate::cnc_game_engine) struct SavedPlans {
-    save_date: std::time::SystemTime,
-    archive_crc: u32,
+/// Save the planner's own work only. The world and Shift queues already own
+/// dispatched construction, including the builder, facing and exact queue order.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(in crate::cnc_game_engine) struct SavedBlueprintPlans {
     player: u32,
     staged: Vec<Site>,
     schedule: Schedule,
 }
 
-fn archive_crc(path: &std::path::Path) -> std::io::Result<u32> {
-    let mut file = std::fs::File::open(path)?;
-    let mut hash = crc32fast::Hasher::new();
-    let mut buf = [0; 32768];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            return Ok(hash.finalize());
+impl SavedBlueprintPlans {
+    pub(in crate::cnc_game_engine) fn validate(&self) -> Result<(), String> {
+        use crate::save_load::snapshot::command_data::MAX_COMMANDS;
+        let sites = self.staged.iter()
+            .chain(self.schedule.waiting.iter().map(|(site, _)| site))
+            .chain(self.schedule.factories.iter().map(|plan| &plan.site));
+        if self.staged.len() + self.schedule.waiting.len() + self.schedule.factories.len()
+            > MAX_COMMANDS || !sites.into_iter().all(valid_site)
+        {
+            return Err("invalid or oversized construction plan".into());
         }
-        hash.update(&buf[..n]);
-    }
-}
-
-impl SavedPlans {
-    pub(in crate::cnc_game_engine) fn encode_for_archive(mut self, archive: &[u8]) -> std::io::Result<Vec<u8>> {
-        self.archive_crc = crc32fast::hash(archive);
-        Ok(serde_json::to_vec(&self)?)
+        Ok(())
     }
 
-
-    fn read(path: &std::path::Path, date: std::time::SystemTime, player: u32) -> Option<Self> {
-        let companion = path.with_extension("plans.json");
-        if std::fs::metadata(&companion).ok()?.len() > 4 * 1024 * 1024 {
+    fn restore<'a>(
+        mut self,
+        epoch: u64,
+        player: u32,
+        queued: impl Iterator<Item = (&'a str, f32, Vec3)>,
+    ) -> Option<BuildPlans> {
+        if self.player != player {
             return None;
         }
-        let saved: Self = serde_json::from_slice(&std::fs::read(companion).ok()?).ok()?;
-        (saved.save_date == date
-            && saved.player == player
-            && saved.archive_crc == archive_crc(path).ok()?)
-        .then_some(saved)
-    }
-
-    fn defer_construction(&mut self, name: &str, facing: f32, position: Vec3, now: u64) {
-        let site = self.schedule.take_unstarted(name, facing, position);
-        self.schedule.waiting.push((site, now + 30 * 600));
+        self.schedule.resume_queued_builds(queued);
+        Some(BuildPlans {
+            session: Some((epoch, player)),
+            staged: self.staged,
+            schedule: self.schedule,
+            ..Default::default()
+        })
     }
 }
 
@@ -915,7 +909,7 @@ impl Schedule {
     }
 
     /// First clicks are in the world's input queue. Shift follow-ups wait
-    /// in the native plan. Both may carry production jobs in this companion.
+    /// in the native plan. Both may carry blueprint production jobs.
     fn admitted_site<'a>(
         world: &GameLogic,
         command: &'a crate::command_system::GameCommand,
@@ -933,8 +927,8 @@ impl Schedule {
         Some((template_name.as_str(), *orientation, *location))
     }
 
-    /// The original builder already has these orders. Keep only the factory's
-    /// production list. Legacy saves with neither queue keep all deferred sites.
+    /// An explicitly queued build supersedes a matching deferred site.
+    /// Retain its production list without issuing another construction order.
     fn resume_queued_builds<'a>(&mut self, builds: impl Iterator<Item = (&'a str, f32, Vec3)>) {
         if self.waiting.is_empty() {
             return;
@@ -999,97 +993,62 @@ impl CnCGameEngine {
         self.host_push_info_message("Builder lost · Order returned to construction plan");
     }
 
-    pub(in crate::cnc_game_engine) fn save_pending_plans(
-        &self,
-        path: &std::path::Path,
-        save_date: std::time::SystemTime,
-    ) {
-        let companion = path.with_extension("plans.json");
-        let Some(mut saved) = self.capture_pending_plans(save_date) else {
-            let _ = std::fs::remove_file(companion);
-            return;
-        };
-        let mut write = || -> std::io::Result<()> {
-            saved.archive_crc = archive_crc(path)?;
-            crate::save_load::replace_save_file(&companion, &serde_json::to_vec(&saved)?)
-        };
-        if let Err(err) = write() {
-            log::warn!("Could not save pending construction: {err}");
-        }
-    }
-
     fn unstarted_builds(&self) -> impl Iterator<Item = (&str, f32, Vec3)> {
         self.game_logic.command_queue.iter()
             .filter_map(|order| Schedule::admitted_site(&self.game_logic, order, self.current_player_id))
             .chain(self.planned_orders.pending_buildings())
     }
 
-    pub(in crate::cnc_game_engine) fn capture_pending_plans(
-        &self,
-        save_date: std::time::SystemTime,
-    ) -> Option<SavedPlans> {
+    pub(in crate::cnc_game_engine) fn capture_pending_plans(&self) -> Option<SavedBlueprintPlans> {
         let plans = &self.build_plans;
         let player = self.current_player_id;
-        if !self.modern_production_enabled()
-            || (plans.staged.is_empty()
-                && plans.schedule.count() == 0
-                && self.unstarted_builds().next().is_none())
+        if plans.session != Some((self.host_direct_visual_world_epoch, player))
+            || (plans.staged.is_empty() && plans.schedule.count() == 0)
         {
             return None;
         }
-        let mut saved = SavedPlans {
-            save_date,
-            archive_crc: 0,
+        Some(SavedBlueprintPlans {
             player,
             staged: plans.staged.clone(),
             schedule: plans.schedule.clone(),
-        };
-        for (name, facing, position) in self.unstarted_builds() {
-            saved.defer_construction(
-                name,
-                facing,
-                position,
-                self.game_logic.get_current_frame(),
-            );
-        }
-        Some(saved)
+        })
     }
 
-    pub(in crate::cnc_game_engine) fn restore_pending_plans(
-        &mut self,
-        path: &std::path::Path,
-        date: std::time::SystemTime,
-    ) {
-        if !self.modern_production_enabled() {
-            return;
-        }
-        let player = self.current_player_id;
-        let Some(mut saved) = SavedPlans::read(path, date, player) else {
-            return;
+    pub(in crate::cnc_game_engine) fn restore_pending_plans(&mut self, plans: SavedBlueprintPlans) {
+        let restored = plans.restore(
+            self.host_direct_visual_world_epoch,
+            self.current_player_id,
+            self.unstarted_builds(),
+        );
+        self.build_plans = restored.unwrap_or_default();
+    }
+}
+
+#[cfg(test)]
+impl SavedBlueprintPlans {
+    pub(in crate::cnc_game_engine) fn fixture() -> Self {
+        let site = Site {
+            building: Building {
+                template: "Factory".into(),
+                facing: 1.,
+            },
+            position: Vec3::X,
+            jobs: vec![Job::Unit("Worker".into())],
         };
-        saved.schedule.resume_queued_builds(self.unstarted_builds());
-        self.build_plans = BuildPlans {
-            session: Some((self.host_direct_visual_world_epoch, player)),
-            staged: saved.staged,
-            schedule: saved.schedule,
-            ..Default::default()
-        };
+        let mut schedule = Schedule::default();
+        schedule.waiting.push((site.clone(), 18010));
+        schedule.add(&Site { position: Vec3::Z * 99., ..site.clone() }, 10);
+        let staged = vec![Site { position: Vec3::ZERO, jobs: Vec::new(), ..site }];
+        Self { player: 1, staged, schedule }
     }
 }
 
 #[test]
-fn blueprint_save_reunites_queued_factory_and_jobs_and_rejects_overwrites() {
-    let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("a.sav");
-    std::fs::write(&path, b"first").unwrap();
+fn blueprint_save_reunites_queued_factory_and_jobs_and_rejects_other_players() {
     let date = std::time::SystemTime::UNIX_EPOCH;
-    let mut saved = SavedPlans {
-        save_date: date,
-        archive_crc: archive_crc(&path).unwrap(),
-        player: 1,
-        staged: Vec::new(),
-        schedule: Schedule::default(),
-    };
+    let mut saved = SavedBlueprintPlans::fixture();
+    assert!(saved.clone().restore(3, 2, std::iter::empty()).is_none());
+    saved.schedule.factories.clear();
     let site = Site {
         building: Building {
             template: "Factory".into(),
@@ -1098,20 +1057,12 @@ fn blueprint_save_reunites_queued_factory_and_jobs_and_rejects_overwrites() {
         position: Vec3::X,
         jobs: vec![Job::Unit("Worker".into())],
     };
-    saved.schedule.add(&site, 10);
-    saved.defer_construction("Factory", 1., Vec3::X, 10);
-    std::fs::write(
-        path.with_extension("plans.json"),
-        serde_json::to_vec(&saved).unwrap(),
-    )
-    .unwrap();
-    let mut loaded = SavedPlans::read(&path, date, 1).unwrap();
-    loaded.schedule.resume_queued_builds(std::iter::empty());
-    assert!(loaded.schedule.factories.is_empty());
-    assert_eq!(loaded.schedule.waiting[0].0, site);
-    let deadline = loaded.schedule.waiting[0].1;
-    loaded.defer_construction("Power", 0., Vec3::Z, 10);
-    loaded.defer_construction("Factory", 0., Vec3::X * 100., 10);
+    assert_eq!(saved.schedule.waiting[0].0, site);
+    let deadline = saved.schedule.waiting[0].1;
+    for (name, position) in [("Power", Vec3::Z), ("Factory", Vec3::X * 100.)] {
+        let deferred = saved.schedule.take_unstarted(name, 0., position);
+        saved.schedule.waiting.push((deferred, deadline));
+    }
     use crate::game_logic::{Player, Team, ThingTemplate};
     let mut world = GameLogic::new();
     world.add_player(Player::new(1, Team::USA, "Local", true));
@@ -1137,6 +1088,8 @@ fn blueprint_save_reunites_queued_factory_and_jobs_and_rejects_overwrites() {
         assert!(Schedule::admitted_site(&world, &invalid, 1).is_none());
     }
     let queued = [Schedule::admitted_site(&world, &first, 1).unwrap(), ("Power", 0., Vec3::Z)];
+    let mut loaded = saved.restore(7, 1, queued.into_iter()).unwrap();
+    assert_eq!(loaded.session, Some((7, 1)));
     for _ in 0..2 {
         loaded.schedule.resume_queued_builds(queued.into_iter());
         assert_eq!(loaded.schedule.waiting.len(), 1);
@@ -1149,9 +1102,20 @@ fn blueprint_save_reunites_queued_factory_and_jobs_and_rejects_overwrites() {
     // even if the ground under the queued site has moved.
     assert_eq!(loaded.schedule.take_unstarted("Factory", 1., Vec3::X.with_y(4.)), site);
     assert!(loaded.schedule.factories.is_empty());
-    assert!(SavedPlans::read(&path, date, 2).is_none());
-    std::fs::write(&path, b"second").unwrap();
-    assert!(SavedPlans::read(&path, date, 1).is_none());
+}
+
+#[test]
+fn blueprint_rejects_corrupt_staged_deferred_and_factory_sites() {
+    for index in 0..3 {
+        let mut saved = SavedBlueprintPlans::fixture();
+        let site = match index {
+            0 => &mut saved.staged[0],
+            1 => &mut saved.schedule.waiting[0].0,
+            _ => &mut saved.schedule.factories[0].site,
+        };
+        site.position.x = f32::NAN;
+        assert!(saved.validate().is_err());
+    }
 }
 
 pub(super) fn estimate(engine: &CnCGameEngine, sites: &[Site]) -> (String, String) {

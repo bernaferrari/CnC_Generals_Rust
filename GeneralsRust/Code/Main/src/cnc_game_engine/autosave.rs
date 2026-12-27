@@ -244,7 +244,7 @@ mod native {
 
     struct StagedCheckpoint {
         archive: NamedTempFile,
-        companions: Vec<(NamedTempFile, PathBuf)>,
+        preview: Option<NamedTempFile>,
         recovery: Option<(NamedTempFile, RecoveryMarker)>,
     }
 
@@ -253,19 +253,14 @@ mod native {
             path: &Path,
             bytes: &[u8],
             preview: Option<Vec<u8>>,
-            plans: Option<Vec<u8>>,
         ) -> io::Result<Self> {
             let directory = path.parent().unwrap_or_else(|| Path::new("."));
             let archive = stage(directory, bytes)?;
-            let mut companions = Vec::new();
-            for (extension, bytes) in [("preview.json", preview), ("plans.json", plans)] {
-                if let Some(bytes) = bytes {
-                    match stage(directory, &bytes) {
-                        Ok(file) => companions.push((file, path.with_extension(extension))),
-                        Err(error) => log::warn!("Could not stage {extension}: {error}"),
-                    }
-                }
-            }
+            let preview = preview.and_then(|bytes| {
+                stage(directory, &bytes)
+                    .map_err(|error| log::warn!("Could not stage checkpoint preview: {error}"))
+                    .ok()
+            });
             // The atomic rename preserves the staged file's modification time.
             let recovery = archive
                 .as_file()
@@ -276,7 +271,7 @@ mod native {
                 .ok();
             Ok(Self {
                 archive,
-                companions,
+                preview,
                 recovery,
             })
         }
@@ -297,10 +292,10 @@ mod native {
             }
             .map_err(|error| error.error.to_string())?;
             crate::cnc_game_engine::save_preview::remove(path);
-            for (file, destination) in self.companions {
-                if let Err(error) = file.persist(&destination) {
-                    log::warn!("Could not publish {}: {error}", destination.display());
-                }
+            if let Some(preview) = self.preview
+                && let Err(error) = preview.persist(path.with_extension("preview.json"))
+            {
+                log::warn!("Could not publish checkpoint preview: {error}");
             }
             if mark && let Some((file, marker)) = self.recovery {
                 match file.persist(&marker.path) {
@@ -348,8 +343,6 @@ mod native {
             let preview = self.capture_checkpoint_preview(&path, info.save_date);
             #[cfg(not(feature = "game_client"))]
             let preview = None;
-            #[cfg(gpui_menu_native)]
-            let plans = self.capture_pending_plans(info.save_date);
             let writer = std::thread::Builder::new()
                 .name("checkpoint-writer".into())
                 .stack_size(8 * 1024 * 1024)
@@ -357,16 +350,7 @@ mod native {
                     let started = Instant::now();
                     let bytes = save.encode().map_err(|error| error.to_string())?;
                     let encoding = started.elapsed();
-                    #[cfg(gpui_menu_native)]
-                    let plans = plans.and_then(|plans| {
-                        plans
-                            .encode_for_archive(&bytes)
-                            .map_err(|error| log::warn!("Cannot encode checkpoint plans: {error}"))
-                            .ok()
-                    });
-                    #[cfg(not(gpui_menu_native))]
-                    let plans = None;
-                    let staged = StagedCheckpoint::prepare(&save.path, &bytes, preview, plans)
+                    let staged = StagedCheckpoint::prepare(&save.path, &bytes, preview)
                         .map_err(|error| error.to_string())?;
                     log::info!(
                         "Automatic checkpoint encoding={encoding:?} staging={:?} bytes={}",
@@ -432,13 +416,8 @@ mod native {
             let expected = SlotVersion::read(path).unwrap();
             let destination = path.to_owned();
             let writer = std::thread::spawn(move || {
-                StagedCheckpoint::prepare(
-                    &destination,
-                    &bytes,
-                    Some(b"preview".to_vec()),
-                    Some(b"plans".to_vec()),
-                )
-                .map_err(|error| error.to_string())
+                StagedCheckpoint::prepare(&destination, &bytes, Some(b"preview".to_vec()))
+                    .map_err(|error| error.to_string())
             });
             PendingCheckpoint {
                 path: path.to_owned(),
@@ -452,7 +431,7 @@ mod native {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("autosave_01.sav");
             let original = archive(SaveFileType::AutoSave, 1);
-            let staged = StagedCheckpoint::prepare(&path, &original, None, None).unwrap();
+            let staged = StagedCheckpoint::prepare(&path, &original, None).unwrap();
             assert!(!path.exists());
             assert!(!dir.path().join(".generals-recovery").exists());
             let marker = staged.publish(&path, None, true).unwrap().unwrap();
@@ -466,10 +445,6 @@ mod native {
             assert_eq!(
                 std::fs::read(path.with_extension("preview.json")).unwrap(),
                 b"preview"
-            );
-            assert_eq!(
-                std::fs::read(path.with_extension("plans.json")).unwrap(),
-                b"plans"
             );
             assert!(!dir.path().join(".generals-recovery").exists());
         }

@@ -2,6 +2,7 @@
 //! undoing plans never enqueue simulation commands. Only explicit confirmation
 //! goes through the same builder picker and placement checks as ordinary play.
 mod blueprint;
+pub(in crate::cnc_game_engine) use blueprint::SavedBlueprintPlans;
 use super::native_commands::HudTip;
 use super::*;
 use glam::Vec3;

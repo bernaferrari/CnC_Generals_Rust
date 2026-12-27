@@ -12,7 +12,7 @@ Set **Blueprint cash reserve** in Options to protect $500, $1,000, $2,000 or $5,
 - The game checks nearby builders and construction rules. A locked building can wait for a prerequisite. A building order does not invent extra structures, spend promotion points or bypass build restrictions.
 - Production starts after the planned factory exists and finishes construction. Each factory waits for its normal queue to clear. A unit with a NEED_UPGRADE command button waits for the indicated research. Player upgrades can use another eligible building. Object upgrades run on the relevant producer.
 - The plan shows each building and its follow-up orders as icons. Repeated units share a quantity badge. Hover an icon to see what it needs. Clear in the Planned row cancels all unpaid requests. The row sits above the selection panel or beside it on short displays. A blocked site returns to the editable plan. Paid orders stay in their normal queues. Unissued requests expire after ten minutes of simulation time. When a builder is lost the game tries a nearby replacement. If none is available, the site returns to the editable plan. Losing a scheduled factory returns its remaining requests to the plan for manual rebuilding.
-- GPUI saves staged layouts and outstanding orders in a matching `.plans.json` file next to the save. Keep both files together when moving a save. Missing or mismatched plan files are ignored. Paid production remains in the game save.
+- Manual saves and autosaves keep staged buildings, queued construction and factory jobs in the same `.sav` file. You can move the save on its own. A builder that already has an order resumes it once, with the planned factory’s production list attached.
 
 ## GEN1 for website authors
 
