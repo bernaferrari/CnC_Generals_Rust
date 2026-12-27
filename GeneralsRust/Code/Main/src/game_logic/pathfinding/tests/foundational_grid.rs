@@ -725,6 +725,79 @@ fn low_overpass_stamps_ground_bridge_impassable() {
 }
 
 #[test]
+fn long_chassis_reaches_a_low_bridge_from_either_bank_without_clipping_its_rails() {
+    use crate::game_logic::{HostGeometryType, KindOf, LocomotorAppearance, Object, ObjectId, Team, ThingTemplate};
+    use generals_sim::world_rules::MotionRules;
+    let mut grid = open_grid(30, 20);
+    let stamp = |grid: &mut PathfindingGrid, height, destroyed| {
+        grid.stamp_bridge_deck(
+            Vec3::new(100., height, 60.), Vec3::new(100., height, 140.),
+            Vec3::new(200., height, 60.), Vec3::new(200., height, 140.),
+            destroyed, &PathfindingGround::Flat(0.),
+        );
+    };
+    stamp(&mut grid, 3., false);
+    let layer = grid.first_bridge_layer_id().unwrap();
+    let ground = PathfindLayerEnum::Ground as u8;
+    let mut template = ThingTemplate::new("BridgeDozer");
+    template.add_kind_of(KindOf::Vehicle).set_health(100.);
+    template.geometry_info.authored = true;
+    template.geometry_info.geom_type = HostGeometryType::Box;
+    template.geometry_info.major_radius = 17.;
+    template.geometry_info.minor_radius = 10.;
+    let mut mover = Object::new(template, ObjectId(85), Team::USA);
+    mover.loco_appearance = LocomotorAppearance::Treads;
+    mover.pathfind_layer = ground;
+    let march = |grid: &PathfindingGrid, mover: &Object, a, b| {
+        grid.march_contact(mover, a, b, MotionRules::Enhanced)
+    };
+    for (bank, sign) in [(100., 1.), (200., -1.)] {
+        let at = |distance| Vec3::new(bank + sign * distance, 0., 100.);
+        let nose = grid.world_to_grid(at(5.));
+        assert_eq!(grid.cell_type(nose), PathfindCellType::BridgeImpassable);
+        assert_eq!(grid.layer_cell_type(layer, nose), Some(PathfindCellType::Clear));
+        assert_eq!(grid.ground_connect_layer(grid.world_to_grid(at(-5.))), layer);
+        mover.set_position(at(-18.));
+        mover.set_orientation(if sign > 0. { 0. } else { std::f32::consts::PI });
+        mover.movement.path = PathRoute::from_layered(
+            vec![at(-45.), at(-5.), at(25.).with_y(3.)], vec![ground, ground, layer],
+        );
+        mover.movement.path_cursor = mover.movement.path.cursor_at_ordinal(1);
+        // The nose crosses the stamp two units before center admission.
+        assert!(!grid.object_interacts_with_bridge_layer(at(-18.), 10., ground, layer));
+        assert!(march(&grid, &mover, at(-18.), at(-16.)).is_none());
+        assert!(march(&grid, &mover, at(-16.), at(-14.)).is_none());
+        assert!(grid.object_interacts_with_bridge_layer(at(-14.), 10., ground, layer));
+        mover.movement.path_cursor.advance(&mover.movement.path);
+        assert!(march(&grid, &mover, at(-18.), at(-16.)).is_none());
+
+        let mut broken = grid.clone();
+        stamp(&mut broken, 3., true);
+        assert!(march(&broken, &mover, at(-18.), at(-16.)).is_some());
+        let mut blocked = grid.clone();
+        blocked.set_cell_type(nose, PathfindCellType::Obstacle);
+        assert!(march(&blocked, &mover, at(-18.), at(-16.)).is_some());
+        mover.movement.clear_path();
+        assert!(march(&grid, &mover, at(-18.), at(-16.)).is_some());
+    }
+
+    // A route naming a bridge never grants access through its side wall.
+    let from = Vec3::new(150., 0., 32.);
+    let to = from + Vec3::Z * 2.;
+    mover.set_position(from);
+    mover.set_orientation(-std::f32::consts::FRAC_PI_2);
+    mover.movement.path = PathRoute::from_layered(
+        vec![from, Vec3::new(150., 3., 100.)], vec![ground, layer],
+    );
+    mover.movement.path_cursor = mover.movement.path.cursor_at_ordinal(1);
+    assert!(march(&grid, &mover, from, to).is_some());
+    let mut high = open_grid(30, 20);
+    stamp(&mut high, 30., false);
+    mover.movement.clear_path();
+    assert!(march(&high, &mover, from, from + Vec3::Z * 130.).is_none());
+}
+
+#[test]
 fn classified_bridge_layer_hops_across_river() {
     let mut sys = PathfindingSystem::new(120.0, 120.0);
     for y in 0..12 {

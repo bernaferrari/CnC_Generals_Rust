@@ -1665,6 +1665,50 @@ impl PathfindingGrid {
                 && self.obstacle_owner(cell).is_some_and(|(owner, _, _)| owner == id))
     }
 
+    /// A long chassis reaches a low deck before its center can change layers.
+    /// Only the overhang may clear the under-deck stamp, and only while
+    /// approaching a live connector on the route. Railings remain solid.
+    fn overhangs_bridge_entry(&self, obj: &Object, from: Vec3, to: Vec3, cell: GridPos) -> bool {
+        if self.cell_type(cell) != PathfindCellType::BridgeImpassable
+            || obj.pathfind_layer != PathfindLayerEnum::Ground as u8
+            || !obj.road_chassis() || !obj.is_alive()
+        {
+            return false;
+        }
+        // The active point can still be the last ground node at the ramp.
+        let motion = &obj.movement;
+        let Some(layer) = motion.path.iter_from_raw(motion.path_cursor.current()).take(2)
+            .filter_map(|(_, node)| node.layer)
+            .find(|&id| id > PathfindLayerEnum::Ground as u8 && id < LAYER_WALL_ID)
+        else { return false };
+        let Some(span) = self.bridge_layers.iter().find(|b| b.id == layer && !b.destroyed)
+        else { return false };
+        if !matches!(span.cells.get(&(cell.x, cell.y)), Some((PathfindCellType::Clear, _))) {
+            return false;
+        }
+
+        // Project the center's course to the entry line, half a cell
+        // before the bridge end (cell_is_bridge_entry). A side approach
+        // or an approach from the wrong elevation must not board the deck.
+        let a = (span.from_left + span.from_right) * 0.5;
+        let b = (span.to_left + span.to_right) * 0.5;
+        let axis = (b - a).with_y(0.).normalize_or_zero();
+        let step = (to - from).with_y(0.);
+        let along = step.dot(axis);
+        if along.abs() < 1e-6 {
+            return false;
+        }
+        let ahead = if along > 0. { (a - from).dot(axis) } else { (from - b).dot(axis) };
+        if ahead < 0. {
+            return false;
+        }
+        let entry = from + step * ((ahead - 0.5 * self.grid_size).max(0.) / along.abs());
+        let gate = self.world_to_grid(entry);
+        self.ground_connect_layer(gate) == layer
+            && !self.blocks_ground(gate, obj.ground_surfaces(), obj.crusher_level > 0)
+            && self.object_interacts_with_bridge_layer(entry, 0., obj.pathfind_layer, layer)
+    }
+
     /// Side clearance belongs to the hull. Surface permissions belong to
     /// the point of support. A tank can overhang a bank, but cannot drive
     /// down it. A bridge entry uses the next node's layer instead of the
@@ -1704,7 +1748,7 @@ impl PathfindingGrid {
         let radii = glam::Vec2::new(geom.major_radius, geom.minor_radius);
         let end = center.map_or(to, |(point, _)| point);
         self.sweep_chassis(from, end, obj.unit_direction_vector_2d(), radii, true, |cell| {
-            self.blocks_body(cell, crush, site)
+            self.blocks_body(cell, crush, site) && !self.overhangs_bridge_entry(obj, from, end, cell)
         })
         .map(|(stop, axis)| (stop, Vec3::new(-axis.y, 0., axis.x)))
         .or(center)
