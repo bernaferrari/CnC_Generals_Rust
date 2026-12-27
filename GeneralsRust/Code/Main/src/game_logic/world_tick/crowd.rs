@@ -13,7 +13,7 @@ use super::super::*;
 use super::contact_policy::{GroundRole, collidable, walker_radius, wreck_response};
 use game_engine::common::fast_hash::FxHashMap;
 use generals_game_domain::math::PortableMath as _;
-use glam::{Vec2, Vec3Swizzles};
+use glam::{Vec2, Vec3Swizzles, Vec4};
 use std::collections::BTreeMap;
 
 const CELL: f32 = 40.;
@@ -83,23 +83,97 @@ fn facing(o: &Object) -> Vec2 {
     Vec2::new(turn.p_cos(), -turn.p_sin())
 }
 
-/// One number for each direction of the fan.
-type Lanes = [f32; LANES];
+/// Four candidate headings at once. The last group repeats its final lane
+/// for padding. Only the real headings participate in route selection.
+const GROUPS: usize = LANES.div_ceil(4);
 
-/// Time until a disc of `reach` at `p`, closing in with `v`, is touched, kept
-/// where it is the first in its direction. Every direction at once and
-/// without a branch, so that the processor takes several in one stride.
-#[inline]
-fn touch(first: &mut Lanes, px: &Lanes, py: &Lanes, vx: &Lanes, vy: &Lanes, reach: f32) {
-    for i in 0..LANES {
-        let c = px[i] * px[i] + py[i] * py[i] - reach * reach;
-        let b = px[i] * vx[i] + py[i] * vy[i];
-        let a = vx[i] * vx[i] + vy[i] * vy[i];
-        let d = b * b - a * c;
-        let t = if d <= 0. { f32::INFINITY } else { (b - d.max(0.).sqrt()) / a };
-        let t = if c <= 0. { 0. } else { t };
-        let t = if b <= 0. { f32::INFINITY } else { t };
-        first[i] = if t < first[i] { t } else { first[i] };
+#[derive(Clone, Copy)]
+struct Headings {
+    vx: Vec4,
+    vy: Vec4,
+    nose_x: Vec4,
+    nose_y: Vec4,
+}
+
+impl Headings {
+    fn prepare(directions: &[Vec2; LANES], pace: f32, half: f32) -> [Self; GROUPS] {
+        std::array::from_fn(|group| {
+            let axis = |j: usize| Vec4::from_array(std::array::from_fn(|i| {
+                directions[(group * 4 + i).min(LANES - 1)][j]
+            }));
+            let (x, y) = (axis(0), axis(1));
+            Self { vx: x * pace, vy: y * pace, nose_x: x * half, nose_y: y * half }
+        })
+    }
+
+    /// Earliest contact over both ends of both hulls. Pedestrians and
+    /// circular bodies need just one disc. A separating overlap is free.
+    #[inline]
+    fn contact(self, to: Vec2, peer: &Body, reach: f32, two_ends: bool) -> Vec4 {
+        let vx = self.vx - peer.going.x;
+        let vy = self.vy - peer.going.y;
+        let speed2 = vx * vx + vy * vy;
+        let mut first = Vec4::splat(f32::INFINITY);
+        let mut disc = |px: Vec4, py: Vec4| {
+            let gap = px * px + py * py - reach * reach;
+            let closing = px * vx + py * vy;
+            let det = closing * closing - speed2 * gap;
+            let inside = gap.cmple(Vec4::ZERO);
+            let hits = closing.cmpgt(Vec4::ZERO) & (inside | det.cmpgt(Vec4::ZERO));
+            if !hits.any() { return; }
+            let t = (closing - det.max(Vec4::ZERO).sqrt()) / speed2;
+            let t = Vec4::select(inside, Vec4::ZERO, t);
+            first = Vec4::select(hits & t.cmplt(first), t, first);
+        };
+        let mut end = |center: Vec2| {
+            let (x, y) = (Vec4::splat(center.x), Vec4::splat(center.y));
+            disc(x - self.nose_x, y - self.nose_y);
+            if two_ends { disc(x + self.nose_x, y + self.nose_y); }
+        };
+        let offset = peer.axis * peer.half;
+        end(to + offset);
+        if peer.half > 0. { end(to - offset); }
+        first
+    }
+}
+
+#[test]
+fn packed_headings_match_scalar_contacts_including_overlaps_and_equal_speeds() {
+    let directions = steering_fan().map(|(x, y, _)| Vec2::new(x, y));
+    let mut peer = Body {
+        id: ObjectId(1), at: Vec2::ZERO, axis: Vec2::new(0.8, 0.6),
+        going: Vec2::ZERO, half: 0., radius: 2., layer: 0,
+        owner: None, man: false, moving: true, obliging: false,
+    };
+    for half in [0., 3.5] {
+        let groups = Headings::prepare(&directions, 20., half);
+        for length in [0., 6.] {
+            peer.half = length;
+            for velocity in [Vec2::ZERO, Vec2::X * 20., Vec2::new(-14., 3.)] {
+                peer.going = velocity;
+                for to in [Vec2::ZERO, Vec2::X, Vec2::new(10., 4.), Vec2::new(-8., 9.), Vec2::new(14., -3.)] {
+                    for (i, &dir) in directions.iter().enumerate() {
+                        let mut expected = f32::INFINITY;
+                        for theirs in [length, -length] {
+                            for mine in [half, -half] {
+                                let p = to + peer.axis * theirs - dir * mine;
+                                let v = dir * 20. - velocity;
+                                let gap = p.length_squared() - 16.;
+                                let closing = p.dot(v);
+                                let det = closing * closing - v.length_squared() * gap;
+                                if closing <= 0. { continue; }
+                                if gap <= 0. { expected = 0.; }
+                                else if det > 0. {
+                                    expected = expected.min((closing - det.sqrt()) / v.length_squared());
+                                }
+                            }
+                        }
+                        let hit = groups[i / 4].contact(to, &peer, 4., half > 0.)[i % 4];
+                        assert_eq!(hit, expected, "lane {i}, offset {to:?}, velocity {velocity:?}");
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -401,6 +475,159 @@ impl Early {
     }
 }
 
+/// Clearance along each possible heading, measured in world units.
+/// Traffic policy decides how far ahead each peer can influence the mover.
+/// The search only compares contact geometry, then checks terrain in order.
+struct HeadingSearch<'a> {
+    me: &'a Body,
+    pace: f32,
+    look: f32,
+    directions: [Vec2; LANES],
+    headings: [Headings; GROUPS],
+    free: [Vec4; GROUPS],
+    crossing: u32,
+    asked: Vec<(f32, ObjectId, bool)>,
+}
+
+impl<'a> HeadingSearch<'a> {
+    fn new(crowd: &Crowd, me: &'a Body, want: Vec2, pace: f32, look: f32) -> Self {
+        let right = want.perp();
+        let directions = crowd.fan.map(|(cos, sin, _)| want * cos + right * sin);
+        Self {
+            me, pace, look, directions,
+            headings: Headings::prepare(&directions, pace, me.half),
+            free: [Vec4::splat(look); GROUPS],
+            crossing: 0,
+            asked: Vec::new(),
+        }
+    }
+
+    fn observe(&mut self, peer: &Body, to: Vec2, reach: f32, patience: f32, passage_goal: Option<Vec2>) {
+        let (me, pace, look) = (self.me, self.pace, self.look);
+        let soft = me.has_friendly_walker(peer);
+        let crosses = soft && peer.moving && !peer.obliging;
+        // Reject contacts beyond the prediction horizon before sweeping all
+        // fifteen headings. Include both hull ends and the peer's full travel.
+        // Idle peers can receive a step-aside request out to the full look.
+        let travel = if peer.obliging { look.max(patience) } else { patience };
+        let bound = me.half + peer.half + reach + travel * (1. + peer.going.length() / pace);
+        if to.length_squared() > bound * bound { return; }
+        // When parking, clip against actual box corners. Through traffic
+        // uses the rounded prediction and still sweeps the exact hull.
+        let parking = me.man && !peer.man && !peer.moving
+            && !passage_goal.is_some_and(|goal| goal.distance_squared(peer.at) > 90. * 90.);
+        let local = |v: Vec2| Vec2::new(v.dot(peer.axis), v.dot(peer.axis.perp()));
+        for (group, &heading) in self.headings.iter().enumerate() {
+            let first = if parking {
+                let center = local(to);
+                let half = Vec2::new(peer.half + reach, reach);
+                Vec4::from_array(std::array::from_fn(|i| {
+                    let v = Vec2::new(heading.vx[i], heading.vy[i]) - peer.going;
+                    parked_contact(center, half, local(v))
+                }))
+            } else {
+                heading.contact(to, peer, reach, me.half > 0.)
+            };
+            let contact = first * pace;
+            if crosses {
+                self.crossing |= contact.cmplt(Vec4::splat(patience)).bitmask() << (group * 4);
+                continue;
+            }
+            let way = if soft { contact.max(Vec4::splat(0.2 * pace)) } else { contact };
+            let closer = way.cmplt(Vec4::splat(patience)) & way.cmplt(self.free[group]);
+            self.free[group] = Vec4::select(closer, way, self.free[group]);
+            if group == 0 && way.x < look && peer.obliging && peer.owner == me.owner && peer.owner.is_some() {
+                self.asked.push((way.x, peer.id, peer.man));
+            }
+        }
+    }
+
+    fn distances(&self) -> [f32; LANES] {
+        std::array::from_fn(|i| self.free[i / 4][i % 4])
+    }
+
+    fn choose(&self, crowd: &Crowd, grid: &crate::game_logic::PathfindingGrid, o: &Object,
+              free: &[f32; LANES], fed_up: bool) -> usize {
+        let (me, look, directions) = (self.me, self.look, &self.directions);
+        let velocity = o.movement.velocity.xz();
+        let forward = if velocity.length_squared() > 9. { velocity.normalize_or_zero() } else { me.axis };
+        let far = |i: usize| {
+            let (cos, _, turn) = crowd.fan[i];
+            let f = free[i];
+            // What is left to go from the end of the free stretch. A change of
+            // mind costs a little, and all agree to pass on the same side.
+            let swing = 1. - directions[i].dot(forward);
+            (look * look + f * f - 2. * look * f * cos).max(0.).sqrt()
+                + if fed_up { 0.7 * (look - f).max(0.) } else { 0. }
+                + look * (0.07 * swing + if turn < 0. { 0.02 } else { 0. })
+        };
+        let costs: [f32; LANES] = std::array::from_fn(far);
+        let from = o.get_position();
+        // Whoever is wedged is glad of a hull's length to turn in.
+        let (tries, most) = if fed_up { (LANES, 2. * (me.half + me.radius)) } else { (6, look * 0.6) };
+        let clear = |i: usize| {
+            if i == 0 { return true; }
+            let dir = directions[i];
+            let run = free[i].min(most).max(me.half + me.radius);
+            let to = from + Vec3::new(dir.x, 0., dir.y) * run;
+            if me.man { grid.solid_contact(from, to, false).is_none() }
+            else { grid.steering_contact(from, to, dir, Vec2::new(me.half + me.radius, me.radius), o.crusher_level > 0).is_none() }
+        };
+        // Open ground usually accepts the first choice. Only rank the
+        // alternatives when terrain vetoes it. Keep index order for ties.
+        let compare = |&a: &usize, &b: &usize| costs[a].total_cmp(&costs[b]).then(a.cmp(&b));
+        let best = (0..LANES).min_by(compare).unwrap_or(0);
+        if clear(best) { return best; }
+        let mut ranked: [usize; LANES] = std::array::from_fn(|i| i);
+        ranked.sort_unstable_by(compare);
+        ranked.into_iter().take(tries).skip(1).find(|&i| clear(i)).unwrap_or(0)
+    }
+}
+
+impl Body {
+    /// Friendly infantry have time to clear a vehicle's lane.
+    fn has_friendly_walker(&self, peer: &Body) -> bool {
+        !self.man && peer.man && peer.owner == self.owner
+    }
+}
+
+#[test]
+fn neutral_walkers_break_a_deadlock_without_replacing_their_orders() {
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    let mut template = ThingTemplate::new("CrossingWalker");
+    template.add_kind_of(KindOf::Infantry).set_health(100.);
+    for id in 1..=2 {
+        let mut actor = Object::new(template.clone(), ObjectId(id), Team::Neutral);
+        actor.loco_appearance = LocomotorAppearance::LegsTwo;
+        actor.set_position(Vec3::new(100. + id as f32, 0., 100.));
+        actor.movement.max_speed = 8.;
+        actor.movement.velocity = if id == 1 { Vec3::X * 8. } else { -Vec3::X * 8. };
+        actor.movement.target_position = Some(actor.get_position() + actor.movement.velocity * 10.);
+        world.objects.insert(actor.id, actor);
+    }
+    let mut crowd = Crowd::survey(&world);
+    let id = ObjectId(1);
+    let goal = world.objects[&id].movement.target_position;
+    let limit = |w: &GameLogic, crowd: &mut Crowd| {
+        w.find_way(crowd, &w.objects[&id], Vec3::X, 80.).map(|c| c.speed_limit)
+    };
+    assert_eq!(limit(&world, &mut crowd), Some(0.));
+    world.objects.get_mut(&id).unwrap().standstill.1 = Object::IMPATIENT;
+    assert_eq!(limit(&world, &mut crowd), None, "resume the original route");
+    assert_eq!(world.objects[&id].movement.target_position, goal);
+
+    // A parked chassis needs a real sweep even for a stalled pedestrian.
+    // The short probe must never let that unit slip through a traffic hold.
+    let peer = &mut crowd.bodies[crowd.places[&ObjectId(2)] as usize];
+    peer.man = false;
+    peer.moving = false;
+    peer.going = Vec2::ZERO;
+    assert!(limit(&world, &mut crowd).is_some_and(|speed| speed > 0. && speed < 4.));
+    crowd.queue.insert(id, 0.);
+    assert_eq!(limit(&world, &mut crowd), Some(0.));
+}
+
 /// The part of the world that steering reads. Nothing in here can change
 /// while it is borrowed, so any number of movers may look at once.
 struct Sight<'a> {
@@ -414,10 +641,6 @@ struct Sight<'a> {
 }
 
 impl Sight<'_> {
-    fn may_ram(&self, o: &Object, man: &Object, unsure: &mut bool) -> bool {
-        match self.rams { Some(rams) => rams(o, man), None => { *unsure = true; false } }
-    }
-
     /// None if he has to look again when it is his turn.
     fn course(&self, crowd: &Crowd, o: &Object, want: Vec3, left: f32) -> Option<Plan> {
         let me = *crowd.bodies.get(*crowd.places.get(&o.id)? as usize)?;
@@ -441,7 +664,6 @@ impl Sight<'_> {
         }
         let mut left = left;
         let mut plan = Plan::default();
-        let mut unsure = false;
         let waits = crowd.bays.contains_key(&me.id);
         if let Some(bay) = crowd.bays.get(&me.id) {
             let to = *bay - me.at;
@@ -460,25 +682,32 @@ impl Sight<'_> {
         let pace = o.effective_max_speed().min(o.desired_speed.max(1.)).max(4.);
         let look = if me.man { (pace * 1.6).clamp(14., 45.) } else { (pace * 2.2).clamp(45., 120.) };
         let look = look.min(left.max(me.half + me.radius));
-        let right = want.perp();
-        let mut free = [look; LANES];
-        let mut crossing = [false; LANES];
-        let directions = crowd.fan.map(|(cos, sin, _)| want * cos + right * sin);
-        let (dx, dy) = (directions.map(|dir| dir.x), directions.map(|dir| dir.y));
+        let mut search = HeadingSearch::new(crowd, &me, want, pace, look);
+        // A moving friendly pedestrian only slows a chassis at a one-lane
+        // approach. In an open field this pair cannot affect any heading.
+        let mut narrow = None;
         // A man who has been stuck for a while squeezes past his own, or two
         // streams meeting in a narrow place would wait for each other for good.
-        let stalled = self.room.stalled(me.id, self.frame);
+        // Route retries are reserved for player orders. A neutral or
+        // scripted mover can still be wedged and needs the same local
+        // clearance recovery without reissuing its destination.
+        let stalled = o.standstill.1 >= Object::IMPATIENT || self.room.stalled(me.id, self.frame);
         let wedged = me.man && stalled;
         // Nose to nose with nobody giving way, both back out to the same hand
         // and pass as closely as it takes.
         let fed_up = !me.man && !waits && !crowd.queue.contains_key(&me.id) && me.going.length_squared() < 4.
             && stalled;
-        // Friends in the way who would move if asked.
-        let mut asked: Vec<(f32, ObjectId, bool)> = Vec::new();
         let passage_goal = o.requested_destination.filter(|_| me.man && o.ai_state() == AIState::Moving)
             .map(|p| p.xz());
         for peer in crowd.rank_near(&me, look + me.half + me.radius + crowd.widest + 20.) {
             if peer.id == me.id || peer.layer != me.layer { continue; }
+            let soft = me.has_friendly_walker(peer);
+            let crosses = soft && peer.moving && !peer.obliging;
+            if crosses && !*narrow.get_or_insert_with(|| {
+                self.room.gaps.iter().any(|gap| gap.within_approach(at))
+            }) {
+                continue;
+            }
             let to = peer.at - at;
             let ahead = to.dot(want);
             let span = me.half + me.radius + peer.half + peer.radius;
@@ -487,14 +716,14 @@ impl Sight<'_> {
             let reach = me.radius + peer.radius + if fed_up { 0.2 } else if me.man && peer.man { 0.5 } else if peer.moving { 2.5 } else { 1.5 };
             if wedged && peer.man && peer.moving && peer.owner == me.owner { continue; }
             // Colleagues at a dock squeeze by when they cannot get around.
-            if peer.owner == me.owner
+            if me.owner.is_some() && peer.owner == me.owner
                 && (stalled || to.length_squared() < (me.radius + peer.radius).powi(2))
                 && self.objects.get(&peer.id).is_some_and(|other| o.works_beside(other)) { continue; }
             // Nobody drives around men he can run over, or waits for them.
             if !me.man && peer.man && peer.owner != me.owner && o.rams()
-                && self.objects.get(&peer.id).is_some_and(|man| self.may_ram(o, man, &mut unsure)) { continue; }
+                && let Some(man) = self.objects.get(&peer.id)
+                && (self.rams?)(o, man) { continue; }
             let mut patience = look;
-            let soft = !me.man && peer.man && peer.owner == me.owner;
             if soft && peer.obliging {
                 // He will have stepped aside by then.
                 patience = 0.35 * pace;
@@ -513,89 +742,17 @@ impl Sight<'_> {
                     let first = if (mine - theirs).abs() < 0.25 { me.id < peer.id } else { mine < theirs };
                     if first { patience = 0.4 * pace; }
                 }
-            } else if self.objects.get(&peer.id).is_some_and(|other| {
-                wreck_response(o, other).is_some_and(|r| !matches!(r, super::contact_policy::Response::Block))
-                    || (o.can_crush_or_squish(other, false) && self.may_ram(o, other, &mut unsure))
-            }) {
+            } else if let Some(other) = self.objects.get(&peer.id)
+                && (wreck_response(o, other).is_some_and(|r| !matches!(r, super::contact_policy::Response::Block))
+                    || (o.can_crush_or_squish(other, false) && (self.rams?)(o, other)))
+            {
                 continue;
             }
-            // Reject contacts beyond the prediction horizon before sweeping all
-            // fifteen headings. Include both hull ends and the peer's full travel.
-            // Idle peers can receive a step-aside request out to the full look.
-            let travel = if peer.obliging { look.max(patience) } else { patience };
-            let bound = me.half + peer.half + reach + travel * (1. + peer.going.length() / pace);
-            if to.length_squared() > bound * bound { continue; }
-            let vx: Lanes = std::array::from_fn(|i| dx[i] * pace - peer.going.x);
-            let vy: Lanes = std::array::from_fn(|i| dy[i] * pace - peer.going.y);
-            let mut first = [f32::INFINITY; LANES];
-            // Use tight corner clearance when parking among the tanks.
-            // For a column passing through, the rounded prediction leaves
-            // room for the next person to follow. The exact sweep guards
-            // the physical hull in both cases.
-            if me.man && !peer.man && !peer.moving
-                && !passage_goal.is_some_and(|goal| goal.distance_squared(peer.at) > 90. * 90.)
-            {
-                let local = |v: Vec2| Vec2::new(v.dot(peer.axis), v.dot(peer.axis.perp()));
-                let center = local(to);
-                let half = Vec2::new(peer.half + reach, reach);
-                for i in 0..LANES {
-                    first[i] = parked_contact(center, half, local(Vec2::new(vx[i], vy[i])));
-                }
-            } else {
-                for theirs in [peer.half, -peer.half].into_iter().take(if peer.man { 1 } else { 2 }) {
-                    let disc = to + peer.axis * theirs;
-                    for mine in [me.half, -me.half].into_iter().take(if me.man { 1 } else { 2 }) {
-                        let px: Lanes = std::array::from_fn(|i| disc.x - dx[i] * mine);
-                        let py: Lanes = std::array::from_fn(|i| disc.y - dy[i] * mine);
-                        touch(&mut first, &px, &py, &vx, &vy, reach);
-                    }
-                }
-            }
-            for i in 0..LANES {
-                let contact = first[i] * pace;
-                // Slow for a moving soldier without treating him as a wall.
-                // Swerving at the last instant turns a hull across the lane.
-                if soft && peer.moving && !peer.obliging {
-                    crossing[i] |= contact < patience;
-                    continue;
-                }
-                let way = if soft { contact.max(0.2 * pace) } else { contact };
-                if way < patience { free[i] = free[i].min(way); }
-                if i == 0 && way < look && peer.obliging && peer.owner == me.owner && peer.owner.is_some() {
-                    asked.push((way, peer.id, peer.man));
-                }
-            }
+            search.observe(peer, to, reach, patience, passage_goal);
         }
-        if unsure { return None; }
-        let velocity = o.movement.velocity.xz();
-        let forward = if velocity.length_squared() > 9. { velocity.normalize_or_zero() } else { me.axis };
-        let far = |i: usize| {
-            let (cos, _, turn) = crowd.fan[i];
-            let f = free[i];
-            // What is left to go from the end of the free stretch. A change of
-            // mind costs a little, and all agree to pass on the same side.
-            let swing = 1. - directions[i].dot(forward);
-            (look * look + f * f - 2. * look * f * cos).max(0.).sqrt()
-                + if fed_up { 0.7 * (look - f).max(0.) } else { 0. }
-                + look * (0.07 * swing + if turn < 0. { 0.02 } else { 0. })
-        };
-        let mut ranked = [0usize; LANES];
-        for (i, slot) in ranked.iter_mut().enumerate() { *slot = i; }
-        let costs: [f32; LANES] = std::array::from_fn(far);
-        ranked.sort_unstable_by(|&a, &b| costs[a].total_cmp(&costs[b]).then(a.cmp(&b)));
-        let grid = self.grid;
-        let from = o.get_position();
-        // Whoever is wedged is glad of a hull's length to turn in.
-        let (tries, most) = if fed_up { (LANES, 2. * (me.half + me.radius)) } else { (6, look * 0.6) };
-        let best = ranked.into_iter().take(tries).find(|&i| {
-            if i == 0 { return true; }
-            let dir = directions[i];
-            let run = free[i].min(most).max(me.half + me.radius);
-            let to = from + Vec3::new(dir.x, 0., dir.y) * run;
-            if me.man { grid.solid_contact(from, to, false).is_none() }
-            else { grid.steering_contact(from, to, dir, Vec2::new(me.half + me.radius, me.radius), o.crusher_level > 0).is_none() }
-        }).unwrap_or(0);
-        let dir = directions[best];
+        let free = search.distances();
+        let best = search.choose(crowd, self.grid, o, &free, fed_up);
+        let dir = search.directions[best];
         let turn = crowd.fan[best].2;
         // Hulls are asked only when there is no decent way around them.
         let boxed = turn.abs() > 0.7 || free[best] < 0.45 * look;
@@ -603,24 +760,49 @@ impl Sight<'_> {
         // back is done around the others, or it would never end.
         let errand = o.movement_yield.is_moving_away();
         // A man wedged between parked hulls knocks on the armour.
-        for (way, id, man) in asked {
+        for (way, id, man) in search.asked {
             if errand { break; }
             if (man && !me.man && way < pace * 1.5) || (boxed && (me.man == man || wedged) && way < look) {
                 plan.asked.push((id, want));
             }
         }
-        if let Some(room) = crowd.queue.get(&me.id) { free[best] = free[best].min(*room); }
-        // Hemmed in: stand and wait, without looking about for a way.
-        if free[best] < if me.man { 0.8 } else { 2. } {
-            plan.course = Some(Course { heading: Vec3::new(me.axis.x, 0., me.axis.y), speed_limit: 0. });
+        let clearance = crowd.queue.get(&me.id).map_or(free[best], |room| free[best].min(*room));
+        if clearance < if me.man { 0.8 } else { 2. } {
+            // At zero speed the contact pass has no step to slide along
+            // a vehicle. After a real stall try a short, swept step. A
+            // queue or a reserved bay must still be respected.
+            let can_probe = !errand && !waits && led.is_none()
+                && !crowd.queue.contains_key(&me.id);
+            let ahead = Vec3::new(want.x, 0., want.y);
+            let hold = Course { heading: Vec3::new(me.axis.x, 0., me.axis.y), speed_limit: 0. };
+            plan.course = Some(if can_probe && wedged {
+                Course { heading: ahead, speed_limit: pace * 0.4 }
+            } else if can_probe && fed_up && left > 2. * (me.half + me.radius)
+                && o.standstill.1 >= 90
+                && let Some(lane) = crowd.rank_course(o, ahead)
+            {
+                // Several stopped hulls can each predict that every way
+                // out is occupied. Try the formation's passing side at a
+                // crawl. Grid clearance and the swept hull still veto it.
+                let heading = lane.normalize_or_zero();
+                let radii = Vec2::new(me.half + me.radius, me.radius);
+                let end = o.get_position() + heading * radii.x;
+                if self.grid.steering_contact(o.get_position(), end, heading.xz(), radii, o.crusher_level > 0).is_none() {
+                    Course { heading, speed_limit: pace * 0.2 }
+                } else {
+                    hold
+                }
+            } else {
+                hold
+            });
             return Some(plan);
         }
         let headway = if me.man { 0.3 } else { 0.5 };
-        let limit = if free[best] >= look * 0.98 { f32::INFINITY } else { free[best] / headway };
+        let limit = if clearance >= look * 0.98 { f32::INFINITY } else { clearance / headway };
         // Brake for pedestrians in a one-lane approach. In open terrain
         // soldiers already steer around the predicted path of the hull.
         // Braking there lets them catch the vehicle they just avoided.
-        let in_traffic = crossing[best] && self.room.gaps.iter().any(|gap| gap.within_approach(at));
+        let in_traffic = search.crossing & (1 << best) != 0;
         let limit = if in_traffic { limit.min(0.4 * pace) } else { limit };
         plan.course = (best != 0 || limit.is_finite() || waits || led.is_some()).then(|| Course { heading: Vec3::new(dir.x, 0., dir.y), speed_limit: limit });
         Some(plan)

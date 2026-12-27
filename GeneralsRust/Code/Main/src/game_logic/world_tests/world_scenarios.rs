@@ -475,7 +475,8 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     w.initialize_receiving_partition_grid().unwrap();
     w.set_logic_random_seed(7);
 
-    // Two columns of movers that cross the map toward each other.
+    // Reflect a square formation through the map center. A large formation
+    // straddles the center so some orders are shorter than one grid cell.
     let side = (units as f32).sqrt().ceil() as usize;
     let mut movers = Vec::with_capacity(units);
     for i in 0..units {
@@ -540,11 +541,28 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
         build += b;
         observe += o;
     }
-    let moved = movers
-        .iter()
-        .zip(&start)
-        .filter(|((id, _), from)| w.host_object(*id).is_some_and(|o| o.get_position().distance(**from) > 5.))
-        .count();
+    // A unit can move a long way without ever getting closer to its goal.
+    // Keep displacement for comparison with historical timings, and measure
+    // actual progress separately so circling or short orders are visible.
+    let (mut moved, mut closer, mut near_goal) = (0, 0, 0);
+    let (mut progressed, mut stalled) = (0, 0);
+    let trace = std::env::var_os("WORLD_SCENARIO_TRACE").is_some();
+    for (&(id, goal), &from) in movers.iter().zip(&start) {
+        let Some(o) = w.host_object(id) else { continue };
+        let at = o.get_position();
+        let distance = at.distance(goal);
+        moved += usize::from(at.distance(from) > 5.);
+        let gain = from.distance(goal) - distance;
+        closer += usize::from(gain > 0.);
+        progressed += usize::from(gain >= 5. || distance <= 5.);
+        near_goal += usize::from(distance <= 5.);
+        let target = o.movement.target_position;
+        let held = target.is_some() && o.standstill.1 >= 90;
+        stalled += usize::from(held);
+        if trace && ((gain < 5. && distance > 5.) || held) {
+            println!("  route {id:?}: from {from:?} to {goal:?}, now {at:?}, target {target:?} ({:?}), {} ticks within 6 units", o.ai_state(), o.standstill.1);
+        }
+    }
     let burning = fires
         .iter()
         .filter(|id| w.host_object(**id).and_then(|o| o.fire_spread.as_ref()).is_some_and(|f| f.is_aflame()))
@@ -563,12 +581,15 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     let over = timings.iter().filter(|(dt, _)| dt.as_secs_f64() > 1. / 30.).count();
     let percentile = |p: usize| timings[(timings.len() - 1) * p / 100usize].0;
     println!("  initial routes    {planning:?}");
+    println!("  routes            {closer} closer, {progressed} advanced by 5 or near goal, {near_goal} within 5 units of goal, {stalled} stalled for 3 s or more");
     println!("  logic tick        {:.3} ms mean, {:?} p95, {:?} p99, {over} over budget", ms(logic), percentile(95usize), percentile(99));
     println!("  slowest (duration, tick) {:?}", &timings[timings.len().saturating_sub(5)..]);
-    println!(
-        "  logic after 2 s   {:.3} ms mean (route planning settled)",
-        steady.as_secs_f64() * 1000. / ticks.saturating_sub(60).max(1) as f64
-    );
+    if ticks > 60 {
+        println!(
+            "  logic after 2 s   {:.3} ms mean (route planning settled)",
+            steady.as_secs_f64() * 1000. / (ticks - 60) as f64
+        );
+    }
     println!("  observe_travel_tick {:.4} ms mean", ms(travel));
     println!("  frame build       {:.3} ms mean", ms(build));
     println!("  env observe       {:.4} ms mean", ms(observe));
@@ -585,7 +606,12 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
         hasher.finish()
     };
     println!("  state digest      {digest:016x}");
-    assert!(moved > units / 2, "the crowd is actually moving: {moved}/{units}");
+    if ticks >= 60 {
+        assert!(moved > units / 2, "the crowd is actually moving: {moved}/{units}");
+    }
+    if ticks >= 300 && units <= 1024 && w.motion_rules.enhanced() {
+        assert!(progressed * 100 >= units * 95, "too many units failed to approach their goal: {progressed}/{units}");
+    }
 }
 
 #[test]
