@@ -1130,6 +1130,7 @@ pub struct CnCGameEngine {
 
     // Input state
     pub(crate) keys_pressed: HashSet<Key>,
+    pub(super) physical_keys: super::input::PhysicalPresses,
     #[cfg(feature = "game_client")]
     pub(super) pending_bar_inputs: Vec<super::control_bar_bridge::CapturedBarInput>,
     pub(crate) mouse_position: (f32, f32),

@@ -1026,6 +1026,7 @@ impl CnCGameEngine {
             fps_limiter_last_tick: None,
             startup_fps_rollback: None,
             keys_pressed: HashSet::new(),
+            physical_keys: Default::default(),
             #[cfg(feature = "game_client")]
             pending_bar_inputs: Vec::new(),
             mouse_position: (0.0, 0.0),

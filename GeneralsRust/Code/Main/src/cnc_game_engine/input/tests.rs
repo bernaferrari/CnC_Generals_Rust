@@ -157,20 +157,114 @@ mod tests {
 
     #[test]
     fn remapped_keypad_keys_do_not_start_camera_motion() {
-        use super::super::hotkeys::keypad_camera_fallback;
-        for (code, action) in [
-            (KeyCode::Numpad4, "BEGIN_CAMERA_ROTATE_LEFT"),
-            (KeyCode::Numpad6, "BEGIN_CAMERA_ROTATE_RIGHT"),
-            (KeyCode::Numpad8, "BEGIN_CAMERA_ZOOM_IN"),
-            (KeyCode::Numpad2, "BEGIN_CAMERA_ZOOM_OUT"),
+        use super::super::hotkeys::{HeldAction, keypad_camera_fallback};
+        for (code, action, hold) in [
+            (
+                KeyCode::Numpad4,
+                "BEGIN_CAMERA_ROTATE_LEFT",
+                HeldAction::RotateLeft,
+            ),
+            (
+                KeyCode::Numpad6,
+                "BEGIN_CAMERA_ROTATE_RIGHT",
+                HeldAction::RotateRight,
+            ),
+            (KeyCode::Numpad8, "BEGIN_CAMERA_ZOOM_IN", HeldAction::ZoomIn),
+            (
+                KeyCode::Numpad2,
+                "BEGIN_CAMERA_ZOOM_OUT",
+                HeldAction::ZoomOut,
+            ),
         ] {
             let key = PhysicalKey::Code(code);
-            assert_eq!(keypad_camera_fallback(&key, |_| false), Some(code));
+            assert_eq!(keypad_camera_fallback(&key, |_| false), Some(hold));
             assert_eq!(keypad_camera_fallback(&key, |name| name == action), None);
         }
         for code in [KeyCode::Digit4, KeyCode::Numpad5, KeyCode::KeyA] {
-            assert_eq!(keypad_camera_fallback(&PhysicalKey::Code(code), |_| false), None);
+            assert_eq!(
+                keypad_camera_fallback(&PhysicalKey::Code(code), |_| false),
+                None
+            );
         }
+    }
+
+    #[test]
+    fn camera_slot_one_and_chat_bypass_the_global_debug_key() {
+        use crate::ui::{KeyCode as UiKey, Screen, UIManager};
+        let mut ui = UIManager::new(1024, 768);
+        for screen in [Screen::GameHUD, Screen::PauseMenu] {
+            ui.transition_to_screen(screen);
+            assert!(!super::route_host_ui_key(&mut ui, UiKey::F1, false, true));
+        }
+        ui.transition_to_screen(Screen::MainMenu);
+        assert!(!super::route_host_ui_key(&mut ui, UiKey::F1, true, true));
+        assert!(super::route_host_ui_key(&mut ui, UiKey::F1, false, true));
+    }
+
+    #[test]
+    fn physical_release_preserves_other_shift_and_ends_the_original_remapped_hold() {
+        use super::super::hotkeys::HeldAction;
+        use super::{Key, KeyPress, KeyRelease, NamedKey, PhysicalPresses, finish_key_press};
+        let shift = Key::Named(NamedKey::Shift);
+        let letter = Key::Character("A".into());
+        let mut keys = super::HashSet::from([shift.clone(), letter.clone()]);
+        let mut presses = PhysicalPresses::new();
+        let code = PhysicalKey::Code;
+        for side in [KeyCode::ShiftLeft, KeyCode::ShiftRight] {
+            presses.insert(
+                code(side),
+                KeyPress {
+                    logical: Some(shift.clone()),
+                    release: KeyRelease::None,
+                },
+            );
+        }
+        presses.insert(
+            code(KeyCode::KeyA),
+            KeyPress {
+                logical: Some(letter),
+                release: KeyRelease::Hold(HeldAction::ForceMove),
+            },
+        );
+        finish_key_press(&mut presses, &mut keys, &code(KeyCode::ShiftLeft));
+        assert!(keys.contains(&shift));
+        finish_key_press(&mut presses, &mut keys, &code(KeyCode::ShiftRight));
+        assert!(!keys.contains(&shift));
+        // The OS can now report lowercase a, but it is the same key.
+        let press = finish_key_press(&mut presses, &mut keys, &code(KeyCode::KeyA)).unwrap();
+        assert_eq!(press.release, KeyRelease::Hold(HeldAction::ForceMove));
+        assert!(keys.is_empty());
+        assert!(finish_key_press(&mut presses, &mut keys, &code(KeyCode::KeyA)).is_none());
+    }
+
+    #[test]
+    fn captured_and_abandoned_releases_cannot_dispatch_a_hud_or_mapped_order() {
+        use super::{KeyPress, KeyRelease, PhysicalPresses, finish_key_press};
+        let mut keys = super::HashSet::new();
+        let key = PhysicalKey::Code(KeyCode::KeyQ);
+        let mut presses = PhysicalPresses::new();
+        presses.insert(
+            key,
+            KeyPress {
+                logical: None,
+                release: KeyRelease::None,
+            },
+        );
+        assert_eq!(
+            finish_key_press(&mut presses, &mut keys, &key)
+                .unwrap()
+                .release,
+            KeyRelease::None
+        );
+        presses.insert(
+            key,
+            KeyPress {
+                logical: None,
+                release: KeyRelease::Command("OPTIONS".into()),
+            },
+        );
+        presses.clear();
+        assert!(finish_key_press(&mut presses, &mut keys, &key).is_none());
     }
 
     #[test]

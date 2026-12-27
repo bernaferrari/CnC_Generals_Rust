@@ -725,9 +725,7 @@ impl CnCGameEngine {
                 // capture (e.g. Ctrl+S). Their releases belong to the old
                 // session. Only live UI loads discard that keyboard state.
                 if !headless_host {
-                    self.keys_pressed.clear();
-                    #[cfg(feature = "game_client")]
-                    self.game_client.reset_keyboard_keys();
+                    self.release_gameplay_keys();
                 }
                 if self.pending_match_start.is_some() {
                     // Mission save posted MSG_NEW_GAME and parked startNewGame.

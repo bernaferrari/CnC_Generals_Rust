@@ -256,7 +256,7 @@ impl CnCGameEngine {
 
         // Path grid rebuild is owned by GameLogic on map load/reset.
         self.selected_objects.clear();
-        self.keys_pressed.clear();
+        self.release_gameplay_keys();
         self.mouse_position = (0.0, 0.0);
         self.mouse_cursor_seen = false;
 

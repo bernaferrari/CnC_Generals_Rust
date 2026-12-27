@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
+use super::input::KeyRelease;
 
 /// Ground-plane median keeps a distant scout from pulling the camera away
 /// from the squad. Anchor on a real member even when two wings split evenly.
@@ -42,22 +43,59 @@ enum ProductionCancel {
     All,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HeldAction {
+    RotateLeft,
+    RotateRight,
+    ZoomIn,
+    ZoomOut,
+    ForceAttack,
+    ForceMove,
+}
+
+impl HeldAction {
+    fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "CAMERA_ROTATE_LEFT" => Self::RotateLeft,
+            "CAMERA_ROTATE_RIGHT" => Self::RotateRight,
+            "CAMERA_ZOOM_IN" => Self::ZoomIn,
+            "CAMERA_ZOOM_OUT" => Self::ZoomOut,
+            "FORCEATTACK" => Self::ForceAttack,
+            "FORCEMOVE" => Self::ForceMove,
+            _ => return None,
+        })
+    }
+}
+
+impl CnCGameEngine {
+    pub(super) fn set_held_action(&mut self, action: HeldAction, held: bool) {
+        match action {
+            HeldAction::RotateLeft => self.camera_rotate_left_held = held,
+            HeldAction::RotateRight => self.camera_rotate_right_held = held,
+            HeldAction::ZoomIn => self.camera_zoom_in_held = held,
+            HeldAction::ZoomOut => self.camera_zoom_out_held = held,
+            HeldAction::ForceAttack => self.meta_force_attack_held = held,
+            HeldAction::ForceMove => self.meta_force_move_held = held,
+        }
+    }
+}
+
 /// A physical camera key is a fallback only. A custom key-up binding also
 /// owns the press, otherwise the camera would move until that action fired.
 pub(super) fn keypad_camera_fallback(
     key: &winit::keyboard::PhysicalKey,
     bound: impl FnOnce(&str) -> bool,
-) -> Option<winit::keyboard::KeyCode> {
+) -> Option<HeldAction> {
     use winit::keyboard::{KeyCode::*, PhysicalKey};
     let PhysicalKey::Code(code) = *key else { return None };
-    let action = match code {
-        Numpad4 => "BEGIN_CAMERA_ROTATE_LEFT",
-        Numpad6 => "BEGIN_CAMERA_ROTATE_RIGHT",
-        Numpad8 => "BEGIN_CAMERA_ZOOM_IN",
-        Numpad2 => "BEGIN_CAMERA_ZOOM_OUT",
+    let (action, name) = match code {
+        Numpad4 => (HeldAction::RotateLeft, "BEGIN_CAMERA_ROTATE_LEFT"),
+        Numpad6 => (HeldAction::RotateRight, "BEGIN_CAMERA_ROTATE_RIGHT"),
+        Numpad8 => (HeldAction::ZoomIn, "BEGIN_CAMERA_ZOOM_IN"),
+        Numpad2 => (HeldAction::ZoomOut, "BEGIN_CAMERA_ZOOM_OUT"),
         _ => return None,
     };
-    (!bound(action)).then_some(code)
+    (!bound(name)).then_some(action)
 }
 
 /// H and T have both modified and unmodified actions. Resolve their Alt
@@ -206,8 +244,8 @@ impl CnCGameEngine {
     }
 
     /// C++ `getLiveObjects()` last member: `objlist[numObjs-1]->getDrawable()->getPosition()`.
-    /// No `getControllingPlayer()==local` gate — ADD/SELECT double-tap and VIEW_TEAM
-    /// center on the last live squad member even after hijack / snipe / capture.
+    /// The simulation filters group membership before the camera chooses
+    /// the last member with a live position in this presentation.
     fn last_live_control_group_position(&self, stored: &[ObjectId]) -> Option<glam::Vec3> {
         let frame = self.last_presentation_frame.as_ref()?;
         let live = frame.filter_live_squad_ids(stored, false);
@@ -296,7 +334,6 @@ impl CnCGameEngine {
             else { return };
             let current = self.ui_selected_ids(self.current_player_id);
             if let Some(selection) = super::selection::extend_local_selection(frame, current, stored) {
-                // Legacy ADD_TEAM appends duplicate and captured members.
                 // Record the actual edited roster so playback and the next
                 // order see exactly the same units as the selection tray.
                 self.host_set_selection_no_sound(self.current_player_id, selection);
@@ -333,7 +370,7 @@ impl CnCGameEngine {
             .unwrap_or_default();
         let mut selection = self.ui_selected_ids(self.current_player_id);
         let live_ui = if let Some(frame) = self.last_presentation_frame.as_ref() {
-            // C++ ADD_TEAM: all getLiveObjects(), no local-owner gate.
+            // Mirror the filtered squad without appending existing members.
             let live = frame.filter_live_squad_ids(&stored, false);
             for id in live.iter().copied() {
                 if !selection.contains(&id) {
@@ -462,9 +499,27 @@ impl CnCGameEngine {
         physical: Option<winit::keyboard::PhysicalKey>,
         os_repeat: bool,
     ) -> Result<(), String> {
+        if self.chat_panel.is_open() {
+            self.route_key_to_chat_panel(key);
+        } else if !os_repeat {
+            self.route_mapped_press(key, physical)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn route_mapped_press(
+        &mut self,
+        key: &Key,
+        physical: Option<winit::keyboard::PhysicalKey>,
+    ) -> Result<KeyRelease, String> {
         if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            if os_repeat {
-                return Ok(());
+            if let Some(name) = self.lookup_command_map_remap(key, physical.as_ref(), true, true)
+                && self.dispatch_mapped_command(&name)?
+            {
+                return Ok(KeyRelease::None);
+            }
+            if let Some(name) = self.lookup_command_map_remap(key, physical.as_ref(), true, false) {
+                return Ok(KeyRelease::Command(name));
             }
             match key {
                 Key::Character(c) if c == "m" || c == "M" => {
@@ -485,21 +540,7 @@ impl CnCGameEngine {
                 }
                 _ => {}
             }
-            let _ = self.try_dispatch_command_map_remap(key, physical.as_ref(), true, true)?;
-            return Ok(());
-        }
-
-        // An editor that declines a key still owns focus. Never pass an
-        // unsupported character or a full input line through to the army.
-        if self.chat_panel.is_open() {
-            self.route_key_to_chat_panel(key);
-            return Ok(());
-        }
-
-        // C++ MetaEvent eats KEY_STATE_AUTOREPEAT of known CommandMap keys
-        // (no second meta). Chat already had its chance above.
-        if os_repeat {
-            return Ok(());
+            return Ok(KeyRelease::None);
         }
 
         let ctrl_down = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
@@ -514,7 +555,7 @@ impl CnCGameEngine {
             && self.game_client.diplomacy().is_active()
         {
             self.dismiss_communicator();
-            return Ok(());
+            return Ok(KeyRelease::None);
         }
 
         // C++ CommandXlat.cpp:2322-2326 — DISABLE_INPUT destroys gameplay
@@ -530,9 +571,14 @@ impl CnCGameEngine {
                     .is_some_and(|name| disabled_input_command_map_is_system(&name));
             if options_system_input {
                 self.apply_options_system_input()?;
-                return Ok(());
+                return Ok(KeyRelease::None);
             }
 
+            if let Some(name) = self.lookup_command_map_remap(key, physical.as_ref(), false, false)
+                .filter(|name| disabled_input_command_map_is_system(name))
+            {
+                return Ok(KeyRelease::Command(name));
+            }
             let gameplay_key = fallback_gameplay_key(key, physical.as_ref());
             let resume_pause = self.game_paused
                 && matches!(
@@ -549,34 +595,31 @@ impl CnCGameEngine {
                     self.toggle_pause()?;
                 }
             }
-            return Ok(());
+            return Ok(KeyRelease::None);
         }
 
         // C++ MetaEventTranslator walks TheMetaMap so Keyboard Options remaps
         // apply on the next key. Number-row CREATE/SELECT/ADD/VIEW_TEAM stays
         // with FixSelectSquad.
-        if self.try_dispatch_command_map_remap(key, physical.as_ref(), false, true)? {
-            return Ok(());
+        if let Some(name) = self.lookup_command_map_remap(key, physical.as_ref(), false, true) {
+            if let Some(held) = name.to_ascii_uppercase().strip_prefix("BEGIN_").and_then(HeldAction::from_name) {
+                self.set_held_action(held, true);
+                return Ok(KeyRelease::Hold(held));
+            }
+            if self.dispatch_mapped_command(&name)? {
+                return Ok(KeyRelease::None);
+            }
         }
-
-        // Handle physical holds only after the receiving map declined this
-        // press. A remapped keypad key must not also rotate or zoom.
+        // An explicit release binding reserves the key before any fallback.
+        if let Some(name) = self.lookup_command_map_remap(key, physical.as_ref(), false, false) {
+            return Ok(KeyRelease::Command(name));
+        }
         if !ctrl_down && !shift_down && !alt_down
             && let Some(physical) = physical.as_ref()
-            && let Some(code) = keypad_camera_fallback(physical, |action| {
-                self.command_map_binds_host(action)
-                    || self.lookup_command_map_remap(key, Some(physical), false, false).is_some()
-            })
+            && let Some(action) = keypad_camera_fallback(physical, |action| self.command_map_binds_host(action))
         {
-            use winit::keyboard::KeyCode;
-            match code {
-                KeyCode::Numpad4 => self.camera_rotate_left_held = true,
-                KeyCode::Numpad6 => self.camera_rotate_right_held = true,
-                KeyCode::Numpad8 => self.camera_zoom_in_held = true,
-                KeyCode::Numpad2 => self.camera_zoom_out_held = true,
-                _ => unreachable!(),
-            }
-            return Ok(());
+            self.set_held_action(action, true);
+            return Ok(KeyRelease::Hold(action));
         }
 
         // Retail CommandMap CAMERA_RESET KEY_KP5 residual. C++
@@ -595,7 +638,7 @@ impl CnCGameEngine {
             )
         {
             self.reset_camera_view_hotkey();
-            return Ok(());
+            return Ok(KeyRelease::None);
         }
 
         // Chat and configured CommandMap bindings have already seen the
@@ -613,7 +656,7 @@ impl CnCGameEngine {
                     }
                 }
             }
-            return Ok(());
+            return Ok(KeyRelease::None);
         }
         match &gameplay_key {
             Key::Named(NamedKey::Space) => {
@@ -682,7 +725,7 @@ impl CnCGameEngine {
             }
             Key::Named(NamedKey::Delete) => {
                 let cancelled = match delete_shortcut(ctrl_down, shift_down) {
-                    None => return Ok(()),
+                    None => return Ok(KeyRelease::None),
                     Some(ProductionCancel::Head) => self.cancel_selected_production_queue_head(),
                     Some(ProductionCancel::All) => self.cancel_all_selected_production(),
                 };
@@ -1216,10 +1259,11 @@ impl CnCGameEngine {
                     info!("Toggled fullscreen mode: {}", !current_fullscreen);
                 }
             }
+            _ if !ctrl_down && !shift_down && !alt_down => return Ok(KeyRelease::Hud),
             _ => {}
         }
 
-        Ok(())
+        Ok(KeyRelease::None)
     }
 
     /// Retail SAVE_VIEW / VIEW_VIEW (Ctrl+Fn save, Fn recall) residual.
@@ -1423,22 +1467,14 @@ impl CnCGameEngine {
         Ok(false)
     }
 
-    /// Consult Keyboard Options / CommandMap.ini remaps. Returns true when the
-    /// chord was consumed as a remapped meta command.
-    pub(super) fn try_dispatch_command_map_remap(
-        &mut self,
-        key: &Key,
-        physical: Option<&winit::keyboard::PhysicalKey>,
-        shell: bool,
-        key_down: bool,
-    ) -> Result<bool, String> {
+    pub(super) fn dispatch_mapped_command(&mut self, name: &str) -> Result<bool, String> {
         #[cfg(feature = "game_client")]
         {
-            let Some(name) = self.lookup_command_map_remap(key, physical, shell, key_down)
-            else {
-                return Ok(false);
-            };
             let upper = name.to_ascii_uppercase();
+            if let Some(held) = upper.strip_prefix("END_").and_then(HeldAction::from_name) {
+                self.set_held_action(held, false);
+                return Ok(true);
+            }
             if upper.contains("CREATE_TEAM")
                 || upper.contains("SELECT_TEAM")
                 || upper.contains("ADD_TEAM")
@@ -1616,55 +1652,6 @@ impl CnCGameEngine {
                     self.reset_camera_view_hotkey();
                     true
                 }
-                // C++ MetaEvent.cpp CommandMap BEGIN/END camera + force metas.
-                "BEGIN_CAMERA_ROTATE_LEFT" => {
-                    self.camera_rotate_left_held = true;
-                    true
-                }
-                "END_CAMERA_ROTATE_LEFT" => {
-                    self.camera_rotate_left_held = false;
-                    true
-                }
-                "BEGIN_CAMERA_ROTATE_RIGHT" => {
-                    self.camera_rotate_right_held = true;
-                    true
-                }
-                "END_CAMERA_ROTATE_RIGHT" => {
-                    self.camera_rotate_right_held = false;
-                    true
-                }
-                "BEGIN_CAMERA_ZOOM_IN" => {
-                    self.camera_zoom_in_held = true;
-                    true
-                }
-                "END_CAMERA_ZOOM_IN" => {
-                    self.camera_zoom_in_held = false;
-                    true
-                }
-                "BEGIN_CAMERA_ZOOM_OUT" => {
-                    self.camera_zoom_out_held = true;
-                    true
-                }
-                "END_CAMERA_ZOOM_OUT" => {
-                    self.camera_zoom_out_held = false;
-                    true
-                }
-                "BEGIN_FORCEATTACK" => {
-                    self.meta_force_attack_held = true;
-                    true
-                }
-                "END_FORCEATTACK" => {
-                    self.meta_force_attack_held = false;
-                    true
-                }
-                "BEGIN_FORCEMOVE" => {
-                    self.meta_force_move_held = true;
-                    true
-                }
-                "END_FORCEMOVE" => {
-                    self.meta_force_move_held = false;
-                    true
-                }
                 "FOLLOW" => {
                     self.toggle_camera_tracking_drawable_hotkey();
                     true
@@ -1695,7 +1682,7 @@ impl CnCGameEngine {
         }
         #[cfg(not(feature = "game_client"))]
         {
-            let _ = (key, physical, shell, key_down);
+            let _ = name;
             Ok(false)
         }
     }

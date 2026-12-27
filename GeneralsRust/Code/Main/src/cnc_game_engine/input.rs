@@ -26,6 +26,45 @@ fn release_held_keys(keys: &mut HashSet<Key>, held: [&mut bool; 6]) {
     }
 }
 
+/// Keep key-up ownership from the original physical press. The current
+/// layout, modifiers and focused window can all change before release.
+pub(super) type PhysicalPresses = std::collections::HashMap<winit::keyboard::PhysicalKey, KeyPress>;
+
+#[derive(Debug)]
+pub(super) struct KeyPress {
+    logical: Option<Key>,
+    release: KeyRelease,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum KeyRelease {
+    None,
+    Hud,
+    Command(String),
+    Hold(super::hotkeys::HeldAction),
+}
+
+fn finish_key_press(
+    presses: &mut PhysicalPresses,
+    keys: &mut HashSet<Key>,
+    physical: &winit::keyboard::PhysicalKey,
+) -> Option<KeyPress> {
+    let mut press = presses.remove(physical)?;
+    if let Some(logical) = &press.logical
+        && !presses
+            .values()
+            .any(|other| other.logical.as_ref() == Some(logical))
+    {
+        keys.remove(logical);
+    }
+    if let KeyRelease::Hold(_) = press.release
+        && presses.values().any(|other| other.release == press.release)
+    {
+        press.release = KeyRelease::None;
+    }
+    Some(press)
+}
+
 fn allow_gameplay_key(input_enabled: bool, chat_open: bool, repeat: bool) -> bool {
     input_enabled && !chat_open && !repeat
 }
@@ -110,10 +149,10 @@ fn route_host_ui_key_with_terrain_lod(
     terrain_lod: Option<&mut dyn FnMut(TerrainLodEffect)>,
     effects: HostWindowEventEffects<'_, '_>,
 ) -> bool {
-    // The host ChatPanel is not a focused WND. Let the existing mapped-key
-    // handler close it before UIManager's global Escape opens the pause menu.
-    // Keep disabled-input OPTIONS/Escape behavior when chat is closed.
-    if chat_open && key == crate::ui::KeyCode::Escape {
+    // Chat owns every key, including the UI manager's global debug toggle.
+    // In a match F1 and Ctrl+F1 belong to view slot one.
+    if chat_open || (key == crate::ui::KeyCode::F1
+        && matches!(ui.current_screen(), Some(Screen::GameHUD | Screen::PauseMenu))) {
         return false;
     }
     if key == crate::ui::KeyCode::Escape

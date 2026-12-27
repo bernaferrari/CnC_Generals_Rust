@@ -771,9 +771,8 @@ impl GeneralsGpuiHostView {
         if let Some((physical, logical)) = mapped {
             // Enter/Escape can dismiss a menu before the physical key
             // comes up. Only gameplay presses own repeats and releases.
-            // A number-row key can share its logical digit with a held
-            // keypad key. Always let the physical keypad release clear it.
-            if (repeat || (!pressed && keypad.is_none())) && !engine.keys_pressed.contains(&logical) {
+            // The keypad and number row can share a logical digit.
+            if (repeat || !pressed) && !engine.physical_keys.contains_key(&physical) {
                 return;
             }
             // GeneralsExpPoints.cpp consumes Escape. This overlay deliberately

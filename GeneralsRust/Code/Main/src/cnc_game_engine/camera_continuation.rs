@@ -550,6 +550,7 @@ impl CnCGameEngine {
         let (enabled, rate) = continuation.1.fps_limiter;
         self.fps_limiter.restore_continuation(enabled, rate);
 
+        self.physical_keys.clear();
         self.keys_pressed = state.keys_pressed.into_iter().collect();
         self.mouse_position = state.mouse_position;
         self.mouse_cursor_seen = state.mouse_cursor_seen;

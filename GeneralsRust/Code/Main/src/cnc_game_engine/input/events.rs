@@ -143,6 +143,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn release_gameplay_keys(&mut self) {
+        self.physical_keys.clear();
         release_held_keys(&mut self.keys_pressed, [
             &mut self.camera_rotate_left_held,
             &mut self.camera_rotate_right_held,
@@ -266,6 +267,9 @@ impl CnCGameEngine {
         self.enable_browser_audio_from_input(event);
 
         Ok(match event {
+            // winit may replay held keys when focus returns. A replay must
+            // neither issue an order nor re-arm a key cleared by focus loss.
+            WindowEvent::KeyboardInput { is_synthetic: true, .. } => true,
             WindowEvent::KeyboardInput {
                 event:
                     KeyEvent {
@@ -340,201 +344,187 @@ impl CnCGameEngine {
         if self.game_logic.is_simulating() {
             self.sync_sim_worker()?;
         }
-        if pressed && matches!(key, Key::Named(NamedKey::Escape))
+        if pressed
+            && matches!(key, Key::Named(NamedKey::Escape))
             && self.look_at_modes.formation_drag.is_some()
         {
             self.stop_rmb_lookat_scroll();
             self.rmb_scroll_started_physically = false;
             return Ok(());
         }
-        let state = if pressed {
-            ElementState::Pressed
-        } else {
-            ElementState::Released
-        };
-        #[cfg(feature = "game_client")]
-        {
-            self.inject_game_client_key(physical_key, pressed);
+        let repeat = pressed && self.physical_keys.contains_key(physical_key);
+        if pressed && os_repeat && !repeat {
+            return Ok(());
         }
         #[cfg(feature = "game_client")]
+        self.inject_game_client_key(physical_key, pressed);
+        #[cfg(feature = "game_client")]
         if pressed && self.current_state == GameState::Menu && !self.runtime_host_headless {
-            // C++ MainMenuInput GWM_CHAR first-run reveal on first real key.
             let _ = self.with_receiving_menu_effects(|effects| {
                 game_client::gui::reveal_main_menu_first_input_like_cpp(effects)
             });
         }
         let wnd_used = self.dispatch_os_key_to_window_manager(physical_key, pressed)?;
-                #[cfg(feature = "game_client")]
-                let escape_toggles_live_quit_menu = pressed
-                    && matches!(
-                        physical_key,
-                        winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::Escape)
-                    )
-                    && self.game_client.quit_menu_visible();
-                #[cfg(not(feature = "game_client"))]
-                let escape_toggles_live_quit_menu = false;
-                let route_keyboard_to_legacy_ui = !wnd_used
-                    && matches!(
-                        self.current_state,
-                        GameState::InGame | GameState::Paused | GameState::Menu
-                    );
-                let chat_open = self.chat_panel.is_open();
-                let input_enabled = self.lookat_input_enabled();
-                match state {
-                    ElementState::Pressed => {
-                        self.keys_pressed.insert(key.clone());
-                        self.look_at_modes.lookat_note_raw_key_activity();
-                        let mut construction_consumed = false;
-                        if route_keyboard_to_legacy_ui {
-                            if let Some(ui_key) = Self::to_ui_key_code(key) {
-                                if !os_repeat {
-                                    // The UI manager owns the sole gameplay HUD. Keep the
-                                    // legacy global/screen key route, but let WindowXlat's
-                                    // chat editor or disabled input suppress HUD hotkeys.
-                                    #[cfg(feature = "game_client")]
-                                    {
-                                        construction_consumed = self
-                                            .with_receiving_menu_effects_and_ui(
-                                                |ui_manager, terrain_lod, effects| {
-                                                    route_host_ui_key_with_terrain_lod(
-                                                        ui_manager,
-                                                        ui_key,
-                                                        chat_open,
-                                                        input_enabled,
-                                                        Some(terrain_lod),
-                                                        Some(effects),
-                                                    )
-                                                },
-                                            )?;
-                                    }
-                                    #[cfg(not(feature = "game_client"))]
-                                    {
-                                        let mut terrain_lod = |_reduction| {};
-                                        construction_consumed = route_host_ui_key_with_terrain_lod(
-                                            &mut self.ui_manager,
-                                            ui_key,
-                                            chat_open,
-                                            input_enabled,
-                                            Some(&mut terrain_lod),
-                                            None,
-                                        );
-                                    }
-                                }
-                            }
-                        }
-                        match physical_key {
-                            // QuitMenu.wnd deliberately uses GameWinBlockInput
-                            // to wall off world input.  C++ CommandMap's global
-                            // OPTIONS binding still owns Escape, including when
-                            // a QuitMenu child has keyboard focus, so let only
-                            // that key continue to the hotkey router.
-                            _ if wnd_used && !escape_toggles_live_quit_menu => {
-                                // C++ WindowXlat consumed the key (shell or focused gadget).
-                            }
-                            _ if construction_consumed => {
-                                // Construction cameo / Escape placement cancel.
-                            }
-                            _ => {
-                                // CommandMap binds CREATE/SELECT/ADD/VIEW_TEAM to
-                                // the physical number row (`KEY_0`..`KEY_9`).  A
-                                // shifted number row key has a punctuation logical
-                                // character (for example Shift+1 is `!`), so routing
-                                // it through `Key::Character` loses ADD_TEAM.
-                                // Keep keypad keys separate: those are camera keys,
-                                // not control-group aliases in the retail map.
-                                if os_repeat {
-                                    self.handle_mapped_key_press(key, Some(*physical_key), true)?;
-                                } else if let Some(group) =
-                                    Self::control_group_from_physical_number_row(physical_key)
-                                        .filter(|_| !chat_open)
-                                {
-                                    // C++ CommandXlat.cpp:2322-2326 DESTROY_MESSAGE
-                                    // for CREATE/SELECT/ADD/VIEW_TEAM while
-                                    // DISABLE_INPUT. Do not fall through.
-                                    if input_enabled {
-                                        self.handle_control_group_hotkey(group);
-                                    }
-                                } else {
-                                    // F1-F8 SAVE_VIEW / VIEW_VIEW go through
-                                    // CommandMap remaps in handle_mapped_key_press
-                                    // (LookAtXlat.cpp:550-587). Do not steal
-                                    // Ctrl+F1..F4 for debug overlays.
-                                    self.handle_mapped_key_press(key, Some(*physical_key), false)?;
-                                }
-                            }
-                        }
-                    }
-                    ElementState::Released => {
-                        self.keys_pressed.remove(key);
-                        match physical_key {
-                            winit::keyboard::PhysicalKey::Code(
-                                winit::keyboard::KeyCode::Numpad4,
-                            ) => {
-                                self.camera_rotate_left_held = false;
-                            }
-                            winit::keyboard::PhysicalKey::Code(
-                                winit::keyboard::KeyCode::Numpad6,
-                            ) => {
-                                self.camera_rotate_right_held = false;
-                            }
-                            winit::keyboard::PhysicalKey::Code(
-                                winit::keyboard::KeyCode::Numpad8,
-                            ) => {
-                                self.camera_zoom_in_held = false;
-                            }
-                            winit::keyboard::PhysicalKey::Code(
-                                winit::keyboard::KeyCode::Numpad2,
-                            ) => {
-                                self.camera_zoom_out_held = false;
-                            }
-                            _ => {}
-                        }
-                        // C++ MetaEvent still walks KEY_UP. CommandXlat destroys
-                        // END_* gameplay metas while input is disabled, but an
-                        // UP-transition OPTIONS/CLEAR_GAME_DATA remap remains
-                        // session-control input.
-                        let shell = matches!(self.current_state, GameState::Menu);
-                        let disabled_system_remap = !input_enabled
-                            && self
-                                .lookup_command_map_remap(key, Some(physical_key), shell, false)
-                                .is_some_and(|name| {
-                                    super::hotkeys::disabled_input_command_map_is_system(&name)
-                                });
-                        let remapped = !os_repeat
-                            && !chat_open
-                            && (input_enabled || disabled_system_remap)
-                            && matches!(
-                                self.current_state,
-                                GameState::InGame | GameState::Paused | GameState::Menu
-                            )
-                            && self.try_dispatch_command_map_remap(
-                                key,
-                                Some(physical_key),
-                                shell,
-                                false,
-                            )?;
-                        // One KEY_UP has one owner. A remap can coincide with
-                        // a HUD letter, but must never also train or sell.
-                        // C++ HotKeyTranslator: RAW_KEY_UP, no Ctrl/Shift/Alt.
-                        let mods_down = self.keys_pressed.contains(&Key::Named(NamedKey::Control))
-                            || self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
-                            || self.keys_pressed.contains(&Key::Named(NamedKey::Alt));
-                        if !remapped
-                            && !mods_down
-                            && allow_gameplay_key(input_enabled, chat_open, os_repeat)
-                            && route_keyboard_to_legacy_ui
-                            && matches!(self.current_state, GameState::InGame | GameState::Paused)
-                        {
-                            if let Some(ui_key) = Self::to_ui_key_code(key) {
-                                self.ui_manager.handle_hud_letter_hotkey(ui_key);
-                                for sound in self.ui_manager.drain_hud_gui_sounds() {
-                                    self.play_receiving_ui_cue(sound, None);
-                                }
-                            }
-                        }
+        let chat_open = self.chat_panel.is_open();
+        let input_enabled = self.lookat_input_enabled();
+        if !pressed {
+            if let Some(ui_key) = Self::to_ui_key_code(key) {
+                self.ui_manager.handle_key_release(ui_key);
+            }
+            let Some(press) = finish_key_press(
+                &mut self.physical_keys,
+                &mut self.keys_pressed,
+                physical_key,
+            ) else {
+                return Ok(());
+            };
+            // End the original hold even if a menu opened or the chord
+            // changed. Only an active owner may start an action on release.
+            if let KeyRelease::Hold(action) = press.release {
+                self.set_held_action(action, false);
+                return Ok(());
+            }
+            if wnd_used || chat_open || os_repeat {
+                return Ok(());
+            }
+            match press.release {
+                KeyRelease::Command(name)
+                    if input_enabled
+                        || super::hotkeys::disabled_input_command_map_is_system(&name) =>
+                {
+                    self.dispatch_mapped_command(&name)?;
+                }
+                KeyRelease::Hud
+                    if allow_gameplay_key(input_enabled, chat_open, os_repeat)
+                        && matches!(self.current_state, GameState::InGame | GameState::Paused)
+                        && ![NamedKey::Control, NamedKey::Shift, NamedKey::Alt]
+                            .iter()
+                            .any(|k| self.keys_pressed.contains(&Key::Named(*k))) =>
+                {
+                    let Some(ui_key) = press.logical.as_ref().and_then(Self::to_ui_key_code) else {
+                        return Ok(());
+                    };
+                    self.ui_manager.handle_hud_letter_hotkey(ui_key);
+                    for sound in self.ui_manager.drain_hud_gui_sounds() {
+                        self.play_receiving_ui_cue(sound, None);
                     }
                 }
+                _ => {}
+            }
+            return Ok(());
+        }
+        self.look_at_modes.lookat_note_raw_key_activity();
+        if repeat {
+            if chat_open && !wnd_used {
+                self.route_key_to_chat_panel(key);
+            }
+            return Ok(());
+        }
+        // Track captured keys too so their repeats and key-up can reach the
+        // original widget without making them visible to camera polling.
+        self.physical_keys.insert(
+            *physical_key,
+            KeyPress {
+                logical: None,
+                release: KeyRelease::None,
+            },
+        );
+        #[cfg(feature = "game_client")]
+        let quit_escape = matches!(
+            physical_key,
+            winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::Escape)
+        ) && self.game_client.quit_menu_visible();
+        #[cfg(not(feature = "game_client"))]
+        let quit_escape = false;
+        if wnd_used && !quit_escape {
+            return Ok(());
+        }
+        if chat_open {
+            self.route_key_to_chat_panel(key);
+            return Ok(());
+        }
+        if !wnd_used
+            && matches!(
+                self.current_state,
+                GameState::InGame | GameState::Paused | GameState::Menu
+            )
+            && let Some(ui_key) = Self::to_ui_key_code(key)
+            && self.host_ui_owns_press(ui_key, input_enabled)?
+        {
+            return Ok(());
+        }
+
+        let modifier = matches!(
+            key,
+            Key::Named(NamedKey::Control | NamedKey::Alt | NamedKey::Shift)
+        );
+        if modifier {
+            self.keys_pressed.insert(key.clone());
+        }
+        // Shift+1 can produce "!" and NumLock can produce "1". Only the
+        // physical number row selects a control group.
+        if let Some(group) = Self::control_group_from_physical_number_row(physical_key) {
+            if input_enabled && matches!(self.current_state, GameState::InGame | GameState::Paused)
+            {
+                self.handle_control_group_hotkey(group);
+            }
+            return Ok(());
+        }
+        let release = self.route_mapped_press(key, Some(*physical_key))?;
+        // Opening chat or changing sessions can clear the press mid-dispatch.
+        if let Some(press) = self.physical_keys.get_mut(physical_key) {
+            // The camera polls logical arrows. NumLock-off keypad keys and
+            // remapped arrows must not pan in addition to their command.
+            let arrow = matches!(
+                key,
+                Key::Named(
+                    NamedKey::ArrowUp
+                        | NamedKey::ArrowDown
+                        | NamedKey::ArrowLeft
+                        | NamedKey::ArrowRight
+                )
+            );
+            if modifier || (input_enabled && (!arrow || matches!(release, KeyRelease::Hud))) {
+                if !modifier {
+                    self.keys_pressed.insert(key.clone());
+                }
+                press.logical = Some(key.clone());
+            }
+            press.release = release;
+        }
         Ok(())
+    }
+
+    fn host_ui_owns_press(
+        &mut self,
+        key: crate::ui::KeyCode,
+        input_enabled: bool,
+    ) -> Result<bool, String> {
+        #[cfg(feature = "game_client")]
+        {
+            self.with_receiving_menu_effects_and_ui(|ui, terrain_lod, effects| {
+                route_host_ui_key_with_terrain_lod(
+                    ui,
+                    key,
+                    false,
+                    input_enabled,
+                    Some(terrain_lod),
+                    Some(effects),
+                )
+            })
+        }
+        #[cfg(not(feature = "game_client"))]
+        {
+            let mut terrain_lod = |_reduction| {};
+            Ok(route_host_ui_key_with_terrain_lod(
+                &mut self.ui_manager,
+                key,
+                false,
+                input_enabled,
+                Some(&mut terrain_lod),
+                None,
+            ))
+        }
     }
 
     /// Return a retail control-group slot only for the physical number row.
