@@ -1035,8 +1035,8 @@ impl GameLogic {
             && GroundRole::active(a).is_some() && GroundRole::active(b).is_some()
     }
 
-    /// A bend in the road is no place to be reached: once the way beyond it
-    /// is clear, it is left aside. Otherwise all would queue for one spot.
+    /// Skip clear routing bends so units don't all queue for the same spot.
+    /// A waypoint chosen by the player still has to be reached.
     pub(super) fn cut_corners(&mut self, ids: &[ObjectId]) {
         for id in ids {
             let Some(o) = self.objects.get(id).filter(|o| o.movement.has_next_path_node() && GroundRole::active(o).is_some()
@@ -1051,17 +1051,28 @@ impl GameLogic {
             let man = o.is_kind_of(KindOf::Infantry);
             let at = o.get_position();
             let m = &o.movement;
-            let (Some(node), Some(next)) = (m.current_path_position(), {
-                let mut ahead = m.path_cursor;
-                ahead.advance(&m.path);
-                ahead.current().and_then(|i| m.path.node(i))
-            }) else { continue };
+            let Some(current) = m.path_cursor.current().and_then(|i| m.path.node(i)) else { continue };
+            let Some(next) = current.next_optimized.and_then(|i| m.path.node(i)) else { continue };
+            let node = current.position;
+            let distance_sq = node.xz().distance_squared(at.xz());
+            let reach = if man { 40. } else { 60. };
+            if distance_sq > reach * reach { continue; }
+            let grid = &self.pathfinding_system.grid;
+            let cell_sq = grid.grid_size().powi(2);
+            // The pathfinder can leave a cell center just before the exact
+            // click. Skipping that center projects the mover past the short
+            // return leg, losing the waypoint as well. Rank routes contain
+            // generated lane points and use their own progress rules.
+            let before_waypoint = !next.can_optimize && next.next_optimized.is_some()
+                && node.xz().distance_squared(next.position.xz()) <= cell_sq;
+            if distance_sq > cell_sq && (!current.can_optimize || before_waypoint)
+                && !self.fieldcraft.room.marching(o)
+            {
+                continue;
+            }
             // Bends on and before a bridge lead onto it.
             if m.path.nodes().iter().any(|n| n.layer.is_some_and(|l| l != o.pathfind_layer)) { continue; }
-            let near = node.xz().distance(at.xz());
-            if near > if man { 40. } else { 60. } { continue; }
             let next = next.position;
-            let grid = &self.pathfinding_system.grid;
             // Whoever is still in the yard of his factory leaves by the door.
             if grid.is_static_blocked(grid.world_to_grid(at)) { continue; }
             if !grid.ground_leg_clear(at, next, o.ground_surfaces(), o.crusher_level > 0) { continue; }
@@ -1225,6 +1236,8 @@ fn corner_cutting_keeps_special_routes_banks_and_fire_detours() {
     };
     assert_eq!(advance(&mut world), Some(bend));
     world.objects.get_mut(&id).unwrap().is_exact_path = false;
+    assert_eq!(advance(&mut world), Some(bend), "keep the explicit waypoint");
+    world.objects.get_mut(&id).unwrap().movement.path.set_node_can_optimize(1, true);
     let bank = start + Vec3::X * 30.;
     let cell = world.pathfinding_system.grid.world_to_grid(bank);
     world.pathfinding_system.grid.set_cell_type(cell, PathfindCellType::Water);

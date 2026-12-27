@@ -592,6 +592,11 @@ impl GameLogic {
         });
 
         let mut appended = current_path;
+        // Appending makes the previous destination an intermediate stop.
+        // An exact cell-center click may still carry A*'s optimizable flag.
+        if self.motion_rules.enhanced() && !appended.is_empty() {
+            appended.set_node_can_optimize(appended.nodes().len() - 1, false);
+        }
         match segment {
             Some(mut segment_path) => {
                 if !segment_path.is_empty() {
