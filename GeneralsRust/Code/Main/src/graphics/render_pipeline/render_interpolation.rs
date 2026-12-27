@@ -434,7 +434,7 @@ impl RenderInterpolation {
         }
         for item in items {
             // The remains solver has taken ownership of the final pose.
-            if item.is_relic() || item.ruin.is_some() { continue; }
+            if item.is_relic() || item.ruin.is_some() || item.shadow_only { continue; }
             let key = match item.owner {
                 RenderItemOwner::Object(id) => InterpKey::Object(id),
                 RenderItemOwner::PresentationProjectile(id) => InterpKey::Projectile(id),

@@ -170,12 +170,13 @@ impl GunfireTracker {
             if beam.path.last().is_none_or(|(_, when)| *when < now) { beam.path.push((at, now)); }
         }
         self.beams.retain(|(_, beam)| !beam.path.is_empty());
-        for row in frame.objects.iter().filter(|row| row.under_construction && !row.destroyed && seen(row.position)) {
+        for row in frame.objects.iter().filter(|row| (row.under_construction || row.sold) && !row.destroyed && seen(row.position)) {
             let (seed, done) = (row.id.0.wrapping_mul(0x9E37_79B9), row.construction_percent);
             let old = before.iter().find(|s| s.seed == seed);
             // An untouched site is silent.
             let busy = match old {
-                Some(old) if done <= old.done => old.busy,
+                // Taking down is work as well.
+                Some(old) if done == old.done || done < old.done && !row.sold => old.busy,
                 Some(_) => world.frame,
                 None => 0,
             };
@@ -188,7 +189,7 @@ impl GunfireTracker {
         for site in before {
             let age = match site.finished {
                 Some(age) => age + generals_sim::time::LOGIC_FRAME_TIMESTEP,
-                None if site.done > 0.9 && !self.sites.iter().any(|s| s.seed == site.seed)
+                None if site.done > 0.9 && site.busy > 0 && !self.sites.iter().any(|s| s.seed == site.seed)
                     && frame.objects.iter().any(|o| o.id.0.wrapping_mul(0x9E37_79B9) == site.seed && !o.destroyed) => 0.,
                 None => continue,
             };
@@ -227,10 +228,12 @@ impl GunfireTracker {
         }));
         // Fires left in the rubble burn down slowly, each at its own pace.
         for fall in world.falls.iter().rev().take(12).filter(|f| found(f.at)) {
-            for spot in 0..3u32 {
+            // Bullets set nothing alight. What they bring down only smokes a little.
+            let gentle = fall.cause == crate::game_logic::hit_cause::Cause::Bullet;
+            for spot in 0..if gentle { 1 } else { 3u32 } {
                 let r = |lane| noise(fall.id.0 as u32 ^ (spot * 977), lane);
                 let age = world.frame.wrapping_sub(fall.tick) as f32 / gunnery::SMOULDER as f32;
-                let loss = (1. - age / (0.35 + 0.65 * r(1))).clamp(0., 1.);
+                let loss = (1. - age / (0.35 + 0.65 * r(1))).clamp(0., 1.) * if gentle { 0.3 } else { 1. };
                 if age < 0.02 || loss <= 0. { continue; }
                 let away = glam::Vec3::new(r(2) - 0.5, 0., r(3) - 0.5) * (0.9 * fall.radius);
                 self.hulls.push(SmokingHull {
@@ -243,6 +246,23 @@ impl GunfireTracker {
             if self.hulls.len() >= MOST_HULLS { break; }
             if row.destroyed || row.health_max <= 0. || row.health_current <= 0. || row.health_current >= HURT * row.health_max { continue; }
             let Some(o) = world.host_object(row.id) else { continue };
+            if o.is_kind_of(KindOf::Structure) && !row.under_construction && !row.sold && seen(row.position) {
+                // The worse it is off, the more places smoke. None starts at once.
+                let hurt = 1. - row.health_current / (HURT * row.health_max);
+                let shape = o.geometry_info();
+                for spot in 0..3u32 {
+                    let loss = (1.3 * hurt - 0.3 * spot as f32).clamp(0., 1.);
+                    if loss <= 0. { break; }
+                    let r = |lane| noise(row.id.0 ^ (spot * 641), lane);
+                    let away = glam::Vec2::from_angle(r(6) * std::f32::consts::TAU) * (0.55 * r(7).sqrt() * shape.major_radius.min(60.));
+                    self.hulls.push(SmokingHull {
+                        at: (row.position + glam::Vec3::new(away.x, (0.45 + 0.3 * r(8)) * shape.height.min(60.), away.y)).xzy(),
+                        velocity: glam::Vec3::ZERO, size: 9. + 7. * r(9), loss: 0.8 * loss, column: 0.6,
+                        seed: row.id.0.wrapping_mul(0x9E37_79B9) ^ spot,
+                    });
+                }
+                continue;
+            }
             if !(o.is_kind_of(KindOf::Vehicle) || o.is_kind_of(KindOf::Aircraft)) || o.contained_by.is_some() || !seen(row.position) { continue; }
             let shape = o.geometry_info();
             let size = shape.major_radius.clamp(5., 24.);

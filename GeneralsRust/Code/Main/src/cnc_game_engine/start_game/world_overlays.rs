@@ -240,11 +240,10 @@ impl CnCGameEngine {
         // Everything waiting for a builder already stands there as a plan.
         #[cfg(all(feature = "game_client", gpui_menu_native))]
         {
-            let sites: Vec<_> = self.planned_orders.sites().take(48)
-                .map(|(name, at, facing)| (name.to_owned(), at, facing)).collect();
+            let sites = self.unbegun_sites();
             for (index, (name, at, facing)) in sites.into_iter().enumerate() {
                 let (major, minor, _) = self.game_logic.structure_place_footprint(&name);
-                self.submit_building_ghost(1 + index as u32, &name, at, facing, major.max(minor), 0.3, None);
+                self.submit_building_ghost(1 + index as u32, &name, at, facing, major.max(minor), crate::presentation_frame::building_life::PLAN_OPACITY, None);
             }
         }
         let placement = self.game_hud().construction_panel.placement_preview();
@@ -270,6 +269,30 @@ impl CnCGameEngine {
         }
 
         self.sync_structure_placement_faction_bibs(Some((world_x, world_z, facing, half, illegal)));
+    }
+
+    /// Every building of the player that is ordered and not begun: queued
+    /// behind other work, on its way to the builder this very moment, or handed
+    /// back because the builder died. All look alike until the simulation puts
+    /// the site itself there, which goes on looking the same.
+    #[cfg(all(feature = "game_client", gpui_menu_native))]
+    fn unbegun_sites(&self) -> Vec<(String, Vec3, f32)> {
+        use crate::command_system::CommandType;
+        let mut sites: Vec<(String, Vec3, f32)> = self.planned_orders.sites().map(|(name, at, facing)| (name.to_owned(), at, facing)).collect();
+        sites.extend(self.game_logic.command_queue.iter().filter(|c| c.player_id == self.current_player_id).filter_map(|c| match &c.command_type {
+            CommandType::DozerConstruct { template_name, location, orientation } => Some((template_name.clone(), *location, *orientation)),
+            _ => None,
+        }));
+        sites.extend(self.build_plans.waiting());
+        // The same place twice would only shimmer.
+        let mut seen: Vec<Vec3> = Vec::new();
+        sites.retain(|s| {
+            let new = !seen.iter().any(|at| at.with_y(0.).distance_squared(s.1.with_y(0.)) < 4.);
+            if new { seen.push(s.1); }
+            new
+        });
+        sites.truncate(64);
+        sites
     }
 
     /// A see-through building that is not there yet.

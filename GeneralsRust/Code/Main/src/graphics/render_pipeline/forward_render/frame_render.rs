@@ -328,6 +328,12 @@ impl ForwardPass {
                     continue;
                 }
                 let casts_shadow = super::super::ruins::casts_volume_shadow(item);
+                if item.shadow_only {
+                    if casts_shadow && let Ok(Some(mesh)) = self.prepare_mesh_instance(graphics_system, item, lighting) {
+                        renderer.queue_shadow_caster(mesh);
+                    }
+                    continue;
+                }
                 if has_sprite_stack_handled && sprite_stack_handled[idx] {
                     if !is_ghost
                         && item.presentation_opacity > 0.01

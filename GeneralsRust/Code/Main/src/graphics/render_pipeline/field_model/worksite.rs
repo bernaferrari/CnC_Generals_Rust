@@ -1,29 +1,44 @@
-//! Everything around a building that goes up: scaffolding that stands until
-//! the work is done, the people on it, and drones that bring in loads. Each
-//! faction builds its own way. The scaffolding follows the progress of the
-//! building; people and drones run on a clock that stops with the builder.
+//! What a building site is made of: fence, scaffolding, stairs, people and
+//! drones. Each faction builds its own way. `site` puts it all in place.
 //! Y up, X along the wall, Z away from it, one unit is one world unit.
-use super::crane::{self, Plot, Stand, bar, block, ease, quad};
-use super::{W3DMesh, W3DVertex};
+use super::crane::{Plot, bar, block, quad};
+use super::W3DMesh;
 use crate::game_logic::gunnery::noise;
 use glam::{Mat4, Quat, Vec3};
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::PI;
 
 pub(in crate::graphics::render_pipeline) const MODEL: &str = "@worksite";
-const BAY: f32 = 12.;
-const STOREY: f32 = 11.;
-const DEPTH: f32 = 5.;
-/// Air between the wall and the scaffolding.
-const OFF: f32 = 2.5;
+pub(super) const BAY: f32 = 12.;
+pub(super) const STOREY: f32 = 11.;
+pub(super) const DEPTH: f32 = 5.;
+/// Most bays of one run.
+pub(super) const LONGEST: usize = 14;
+/// Both ends of a flight of stairs along the first bay, and how far out it is.
+pub(super) const STAIRS: [f32; 2] = [1.6, 10.4];
+pub(super) const STAIRS_OUT: f32 = DEPTH + 1.7;
+/// One panel of the fence.
+pub(super) const PANEL_LONG: f32 = 10.;
+pub(super) const PANEL_HIGH: f32 = 6.6;
 
-const BODY: usize = 0;
-const LEG: usize = 1;
-const ARM: usize = 2;
-const DRONE: usize = 3;
-const ROTOR: usize = 4;
-/// Scaffolding runs follow, `bays * 8 + storeys`, in two patterns.
-const RUNS: usize = 128;
-const STYLE: usize = 512;
+pub(super) const BODY: usize = 0;
+pub(super) const LEG: usize = 1;
+pub(super) const ARM: usize = 2;
+pub(super) const DRONE: usize = 3;
+pub(super) const ROTOR: usize = 4;
+pub(super) const PLANK: usize = 5;
+pub(super) const HATCH: usize = 6;
+pub(super) const PANEL: usize = 8;
+pub(super) const PANELS: usize = 4;
+/// Two flights, there and back.
+pub(super) const STAIR: usize = 16;
+/// Poles of one storey, by the number of bays.
+pub(super) const FRAME: usize = 32;
+/// The planks laid on it from the first bay on, `16 * pattern + bays`, and
+/// every bay of them alone.
+pub(super) const DECKS: usize = 64;
+pub(super) const LAID: usize = 128;
+pub(super) const PATTERNS: usize = 4;
+pub(super) const STYLE: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::graphics::render_pipeline) enum Style { Steel, Bamboo, Timber }
@@ -35,7 +50,7 @@ impl Style {
 }
 
 const TUBE: usize = 0;
-const DECK: usize = 1;
+const WOOD: usize = 1;
 const CLOTH: usize = 2;
 const SECOND: usize = 3;
 const VEST: usize = 4;
@@ -53,52 +68,125 @@ const PALETTE: [[[u8; 4]; 10]; 3] = [
      [142, 122, 92, 255], [96, 84, 66, 255], [150, 106, 76, 255], [206, 194, 168, 255], [104, 80, 52, 255], [156, 124, 82, 255]],
 ];
 
-fn run(m: &mut W3DMesh, style: usize, bays: usize, storeys: usize, pattern: u32) {
+const THICK: [f32; 3] = [0.26, 0.36, 0.42];
+
+fn frame(m: &mut W3DMesh, style: usize, bays: usize) {
     let v = Vec3::new;
-    let left = -0.5 * BAY * bays as f32;
-    let top = STOREY * storeys as f32;
-    let thick = [0.26, 0.36, 0.42][style];
+    let thick = THICK[style];
     // Hand-cut poles are never quite straight, and stick out at the top.
-    let crook = |k: usize, lane: u32| if style == 0 { 0. } else { (noise(k as u32 ^ pattern << 8, lane) - 0.5) * 1.1 };
+    let crook = |k: usize, lane: u32| if style == 0 { 0. } else { (noise(k as u32, lane) - 0.5) * 0.9 };
+    let long = BAY * bays as f32;
     for i in 0..=bays {
-        let x = left + BAY * i as f32;
+        let x = BAY * i as f32;
         for (z, lane) in [(0., 1), (DEPTH, 2)] {
-            bar(m, v(x, -3., z), v(x + crook(i, lane), top + 1.2 + crook(i, lane + 4).abs() * 3., z), thick, TUBE);
+            bar(m, v(x, -2.5, z), v(x + crook(i, lane), STOREY + 1.1 + crook(i, lane + 4).abs() * 2.5, z), thick, TUBE);
         }
-        for s in 1..=storeys { bar(m, v(x, STOREY * s as f32 - 0.5, -0.6), v(x, STOREY * s as f32 - 0.5, DEPTH + 0.6), thick * 0.8, TUBE); }
+        bar(m, v(x, STOREY - 0.5, -0.6), v(x, STOREY - 0.5, DEPTH + 0.6), thick * 0.8, TUBE);
+        if i < bays && i % 2 == 1 { bar(m, v(x, 0., DEPTH), v(x + BAY, STOREY, DEPTH), thick * 0.7, TUBE); }
     }
-    for s in 1..=storeys {
-        let y = STOREY * s as f32;
-        for i in 0..bays {
-            // Loose planks, no two bays laid alike.
-            for lane in 0..3usize {
-                let r = |k: u32| noise((i * 31 + s * 7 + lane * 3) as u32 ^ pattern << 6, 60 + k);
-                if lane == 1 && r(0) < 0.12 { continue; }
-                let (x, z) = (left + BAY * i as f32 + (r(1) - 0.5) * 1.2, 0.45 + 1.42 * lane as f32);
-                let paint = if r(2) < 0.35 { WORN } else if r(2) > 0.75 { BARE } else { DECK };
-                block(m, v(x - 0.2, y - 0.35 + 0.12 * r(3), z), v(x + BAY + 0.2, y + 0.12 * r(3), z + 1.2), paint);
+    for z in [0., DEPTH] { bar(m, v(0., STOREY - 0.6, z), v(long, STOREY - 0.6, z), thick * 0.75, TUBE); }
+}
+
+/// Planks, rails and netting of one bay. Nobody lays two of them alike.
+fn deck(m: &mut W3DMesh, style: usize, i: usize, pattern: u32) {
+    let v = Vec3::new;
+    let r = |lane: u32| noise((i * 31) as u32 ^ pattern << 6, lane);
+    let (a, b, y) = (BAY * i as f32, BAY * (i + 1) as f32, STOREY);
+    for lane in 0..3usize {
+        let r = |k: u32| noise((i * 31 + lane * 3) as u32 ^ pattern << 6, 60 + k);
+        let (x, z) = (a + (r(1) - 0.5) * 1.2, 0.45 + 1.42 * lane as f32);
+        let paint = if r(2) < 0.35 { WORN } else if r(2) > 0.75 { BARE } else { WOOD };
+        block(m, v(x - 0.2, y - 0.35 + 0.08 * r(3), z), v(x + BAY + 0.2, y + 0.08 * r(3), z + 1.2), paint);
+    }
+    // The stairs come up along the first bay.
+    if i == 0 { return; }
+    for up in [3.2, 5.6] { bar(m, v(a, y + up, DEPTH), v(b, y + up, DEPTH), THICK[style] * 0.7, TUBE); }
+    for x in [a, b] { bar(m, v(x, y, DEPTH), v(x, y + 5.8, DEPTH), THICK[style] * 0.8, TUBE); }
+    if r(3) < [0.40, 0.46, 0.42][style] {
+        // Netting and tarpaulins, sagging between their ties.
+        let paint = if r(4) < 0.6 { CLOTH } else { SECOND };
+        let (low, high) = if style == 0 { (y + 0.4, y + 3.2) } else { (y - STOREY * (0.55 + 0.35 * r(5)), y - 0.4) };
+        let z = DEPTH + 0.35;
+        let sag = if style == 0 { 0.1 } else { 0.9 };
+        let rows = [(low, 0.), ((low + high) * 0.5, sag), (high, 0.)];
+        for pair in rows.windows(2) {
+            let c = [v(a, pair[0].0, z + pair[0].1), v(b, pair[0].0, z + pair[0].1), v(b, pair[1].0, z + pair[1].1), v(a, pair[1].0, z + pair[1].1)];
+            quad(m, c, paint);
+            quad(m, [c[3], c[2], c[1], c[0]], paint);
+        }
+    }
+}
+
+fn stairs(m: &mut W3DMesh, style: usize, back: bool) {
+    let v = Vec3::new;
+    let [from, to] = if back { [STAIRS[1], STAIRS[0]] } else { STAIRS };
+    let (near, far) = (DEPTH + 0.5, DEPTH + 2.9);
+    let thick = THICK[style];
+    for z in [near, far] { bar(m, v(from, 0., z), v(to, STOREY, z), thick * 0.8, WOOD); }
+    let steps = 9;
+    for i in 1..steps {
+        let t = i as f32 / steps as f32;
+        let (x, y) = (from + (to - from) * t, STOREY * t);
+        block(m, v(x - 0.55, y - 0.12, near), v(x + 0.55, y + 0.1, far), if style == 0 { TUBE } else if i % 3 == 0 { BARE } else { WOOD });
+    }
+    bar(m, v(from, 3.4, far), v(to, STOREY + 3.4, far), thick * 0.6, if style == 0 { SECOND } else { TUBE });
+    for t in [0.02, 0.5, 0.98] {
+        let (x, y) = (from + (to - from) * t, STOREY * t);
+        bar(m, v(x, y, far), v(x, y + 3.4, far), thick * 0.6, TUBE);
+    }
+    // The landing, and what it stands on.
+    let (a, b) = (to.min(to + (to - from).signum() * 2.4), to.max(to + (to - from).signum() * 2.4));
+    block(m, v(a - 0.2, STOREY - 0.3, DEPTH - 0.4), v(b + 0.2, STOREY + 0.04, far + 0.2), WOOD);
+    for x in [a, b] { bar(m, v(x, -2.5, far), v(x, STOREY + 3.4, far), thick * 0.8, TUBE); }
+}
+
+/// One panel of the fence, from its post along X. The outside looks along +Z.
+fn panel(m: &mut W3DMesh, style: usize, kind: u32) {
+    let v = Vec3::new;
+    let long = PANEL_LONG;
+    let r = |lane: u32| noise(kind * 97 + style as u32 * 7, lane);
+    match style {
+        // Sheet steel in frames on concrete feet, with a stripe that shows
+        // from afar.
+        0 => {
+            for x in [0.25, long - 0.25] { bar(m, v(x, -1.5, 0.), v(x, PANEL_HIGH, 0.), 0.2, TUBE); }
+            for y in [0.5, PANEL_HIGH - 0.1] { bar(m, v(0.2, y, 0.), v(long - 0.2, y, 0.), 0.16, TUBE); }
+            block(m, v(-0.5, -0.5, -1.), v(0.9, 0.55, 1.), WORN);
+            block(m, v(0.4, 0.7, -0.07), v(long - 0.4, 4.5, 0.07), HAT);
+            for i in 0..5 {
+                let x = 0.4 + (long - 0.8) * i as f32 / 5.;
+                block(m, v(x, 4.5, -0.07), v(x + (long - 0.8) / 5., PANEL_HIGH - 0.3, 0.07), if i % 2 == 0 { CLOTH } else { HAT });
             }
+            if kind == 1 { block(m, v(3.4, 1.7, -0.16), v(6.6, 3.9, 0.16), SECOND); }
+            if kind == 2 { block(m, v(1.6, 2., -0.14), v(8.4, 2.9, 0.14), TROUSERS); }
         }
-        for (z, up) in [(0., -0.6), (DEPTH, -0.6), (DEPTH, 3.2), (DEPTH, 5.6)] {
-            if up > 0. && s == storeys && style != 0 && up > 5. { continue; }
-            bar(m, v(left, y - STOREY + up + if up < 0. { STOREY } else { 0. }, z), v(-left, y - STOREY + up + if up < 0. { STOREY } else { 0. }, z), thick * 0.75, TUBE);
+        // Blue corrugated sheet between bamboo posts.
+        1 => {
+            for x in [0.2, long - 0.2] { bar(m, v(x, -1.5, -0.25), v(x, PANEL_HIGH + 0.9 * r(1), -0.25), 0.3, TUBE); }
+            for y in [1.2, 5.2] { bar(m, v(0., y, -0.3), v(long, y, -0.3), 0.18, TUBE); }
+            let ribs = 13;
+            for i in 0..ribs {
+                let (x, wide) = (long * i as f32 / ribs as f32, long / ribs as f32);
+                let z = if i % 2 == 0 { 0.16 } else { 0. };
+                block(m, v(x, 0.1, z), v(x + wide, PANEL_HIGH - 0.4, z + 0.12), VEST);
+            }
+            block(m, v(0., PANEL_HIGH - 0.45, -0.05), v(long, PANEL_HIGH - 0.05, 0.34), HAT);
+            if kind == 1 { block(m, v(2., 2.2, 0.2), v(8., 4.2, 0.4), CLOTH); }
         }
-        for i in 0..bays {
-            let (a, b) = (left + BAY * i as f32, left + BAY * (i + 1) as f32);
-            let r = |lane| noise((i * 31 + s * 7) as u32 ^ pattern << 6, lane);
-            if (i + s) % 2 == 0 { bar(m, v(a, y - STOREY, DEPTH), v(b, y, DEPTH), thick * 0.7, TUBE); }
-            if r(3) < [0.34, 0.40, 0.36][style] {
-                // Netting and tarpaulins, sagging between their ties.
-                let paint = if r(4) < 0.6 { CLOTH } else { SECOND };
-                let (low, high) = if style == 0 { (y - STOREY + 0.4, y - STOREY + 3.2) } else { (y - STOREY * (0.55 + 0.45 * r(5)), y - 0.4) };
-                let z = DEPTH + 0.35;
-                let sag = if style == 0 { 0.1 } else { 0.9 };
-                let rows = [(low, 0.), ((low + high) * 0.5, sag), (high, 0.)];
-                for pair in rows.windows(2) {
-                    let c = [v(a, pair[0].0, z + pair[0].1), v(b, pair[0].0, z + pair[0].1), v(b, pair[1].0, z + pair[1].1), v(a, pair[1].0, z + pair[1].1)];
-                    quad(m, c, paint);
-                    quad(m, [c[3], c[2], c[1], c[0]], paint);
-                }
+        // Whatever was found lying about.
+        _ => {
+            for y in [1.3, 4.6] { bar(m, v(-0.2, y, -0.25), v(long + 0.2, y + r(2) - 0.5, -0.25), 0.24, TUBE); }
+            bar(m, v(0.2, -1.5, -0.3), v(0.4, PANEL_HIGH + 0.8, -0.3), 0.36, TUBE);
+            let mut x = 0.;
+            let mut i = 0;
+            while x < long - 0.3 {
+                let r = |lane: u32| noise(kind * 97 + i * 13, lane);
+                let sheet = r(3) < 0.22;
+                let wide = (if sheet { 2.6 } else { 0.9 + 0.7 * r(4) }).min(long - x);
+                let paint = if sheet { if r(5) < 0.5 { SECOND } else { CLOTH } } else { [WOOD, WORN, BARE, WOOD][(r(6) * 3.99) as usize] };
+                block(m, v(x + 0.05, -0.4, -0.05), v(x + wide - 0.06, PANEL_HIGH - 2.2 * r(7).powi(2) - 0.2, 0.18), paint);
+                x += wide;
+                i += 1;
             }
         }
     }
@@ -113,11 +201,10 @@ pub(in crate::graphics::render_pipeline) fn build(index: usize) -> (W3DMesh, Vec
     match part {
         BODY => {
             block(m, v(-0.7, 3.9, -1.15), v(0.7, 7., 1.15), VEST);
-            block(m, v(-0.76, 5.2, -1.2), v(0.76, 5.6, 1.2), if style == 2 { DECK } else { HAT });
+            block(m, v(-0.76, 5.2, -1.2), v(0.76, 5.6, 1.2), if style == 2 { WOOD } else { HAT });
             block(m, v(-0.55, 7.1, -0.55), v(0.55, 8.4, 0.55), SKIN);
             block(m, v(-0.75, 8.1, -0.75), v(0.75, 8.9, 0.75), HAT);
             if style != 2 { block(m, v(0.7, 8.1, -0.7), v(1.2, 8.25, 0.7), HAT); }
-            bar(m, v(0., 6.6, -1.45), v(0.5, 4., -1.55), 0.36, VEST);
         }
         LEG => {
             bar(m, v(0., 0., 0.), v(0., -3.6, 0.), 0.48, TROUSERS);
@@ -125,7 +212,7 @@ pub(in crate::graphics::render_pipeline) fn build(index: usize) -> (W3DMesh, Vec
         }
         ARM => {
             bar(m, v(0., 0.2, 0.), v(0., -2.7, 0.), 0.36, VEST);
-            bar(m, v(-0.2, -2.6, 0.), v(1.9, -2.6, 0.), 0.14, DECK);
+            bar(m, v(-0.2, -2.6, 0.), v(1.9, -2.6, 0.), 0.14, WOOD);
             block(m, v(1.6, -3.2, -0.3), v(2.2, -2., 0.3), TUBE);
         }
         DRONE => {
@@ -141,10 +228,24 @@ pub(in crate::graphics::render_pipeline) fn build(index: usize) -> (W3DMesh, Vec
             let arm = Quat::from_rotation_y(turn as f32 * PI * 0.5) * Vec3::X * 3.4;
             bar(m, -arm, arm, 0.16, TROUSERS);
         },
-        _ => {
-            let k = part - RUNS;
-            run(m, style, k % RUNS / 8, k % 8, (k / RUNS) as u32);
+        PLANK => {
+            block(m, v(-4.2, 7.1, 1.), v(4.6, 7.4, 1.9), WOOD);
+            block(m, v(-3.8, 7.42, 1.1), v(5., 7.7, 1.8), BARE);
         }
+        // Sandbags around the mouth of a tunnel.
+        HATCH => {
+            for i in 0..9 {
+                let turn = Quat::from_rotation_y(i as f32 / 9. * std::f32::consts::TAU);
+                let (a, b) = (turn * v(3., 0.5, -1.2), turn * v(3., 0.5, 1.2));
+                bar(m, a, b, 0.62, if i % 2 == 0 { WORN } else { BARE });
+            }
+            block(m, v(-2.7, -0.4, -2.7), v(2.7, 0.12, 2.7), TROUSERS);
+        }
+        PANEL..STAIR => panel(m, style, (part - PANEL) as u32),
+        STAIR..FRAME => stairs(m, style, part > STAIR),
+        FRAME..DECKS => frame(m, style, part - FRAME),
+        DECKS..LAID => for i in 0..(part - DECKS) % 16 { deck(m, style, i, ((part - DECKS) / 16) as u32); },
+        _ => deck(m, style, (part - LAID) % 16, ((part - LAID) / 16) as u32),
     }
     // The builders below lay colours out for a palette of eight.
     for v in &mut mesh.vertices { v.uv[0] *= 8. / PALETTE[style].len() as f32; }
@@ -207,198 +308,33 @@ pub(in crate::graphics::render_pipeline) fn trace<'a>(site: &Plot, meshes: impl 
     blocks
 }
 
-/// One mesh to draw: which model, which part of it, where and how solid.
-pub(in crate::graphics::render_pipeline) struct Prop {
-    pub model: &'static str,
-    pub part: usize,
-    pub at: Mat4,
-    pub solid: f32,
-}
-
-/// What a building site remembers from one frame to the next.
-#[derive(Default)]
-pub(in crate::graphics::render_pipeline) struct Crew {
-    pub spot: Option<Option<Stand>>,
-    pub blocks: Option<Vec<Plot>>,
-    done: f32,
-    grew: f64,
-    seen: f64,
-    clock: f32,
-}
-
-impl Crew {
-    /// Time goes on only while the building grows.
-    pub(in crate::graphics::render_pipeline) fn work(&mut self, done: f32, tick: f64) {
-        if self.seen == 0. { self.seen = tick; }
-        if done > self.done { self.grew = tick; }
-        self.done = done;
-        if tick - self.grew < 12. {
-            self.clock += ((tick - self.seen) / 30.).clamp(0., 0.2) as f32;
-        }
-        self.seen = tick;
-    }
-
-    pub(in crate::graphics::render_pipeline) fn props(
-        &self, site: &Plot, style: Style, seed: u32, others: &[Plot], ground: impl Fn(Vec3) -> Option<f32>,
-    ) -> Vec<Prop> {
-        let mut props = Vec::new();
-        self.scaffold(site, style, seed, others, &ground, &mut props);
-        let stand = self.spot.flatten();
-        let big = site.half.length() > 24.;
-        if style == Style::Steel && big && (stand.is_none() || noise(seed, 31) < 0.4) {
-            self.drones(site, seed, &mut props);
-        } else if style != Style::Timber && let Some(stand) = stand {
-            let (parts, solid) = crane::pose(site, &stand, self.done, seed);
-            props.extend(parts.into_iter().map(|(part, at)| Prop { model: crane::MODEL, part, at, solid }));
-        }
-        props
-    }
-
-    fn scaffold(
-        &self, site: &Plot, style: Style, seed: u32, others: &[Plot], ground: &impl Fn(Vec3) -> Option<f32>, props: &mut Vec<Prop>,
-    ) {
-        let Some(blocks) = &self.blocks else { return };
-        let base = style as usize * STYLE;
-        let people = match style { Style::Timber => 6., _ => 3. } + site.half.element_sum() / 22.;
-        let mut sides = Vec::new();
-        for (index, side) in (0..blocks.len()).flat_map(|b| (0..4).map(move |s| (b, s))) {
-            let site = &blocks[index];
-            let spin = Quat::from_rotation_y(site.yaw);
-            let storeys = (site.height * 0.9 / STOREY).ceil().clamp(1., 6.);
-            let next_door = || others.iter().chain(blocks[..index].iter().chain(&blocks[index + 1..]));
-            let (near, wide) = if side % 2 == 0 { (site.half.y, site.half.x + OFF + DEPTH) } else { (site.half.x, site.half.y + OFF) };
-            // Side 0 looks along +Z, the next ones follow round the building.
-            let turn = spin * Quat::from_rotation_y(side as f32 * PI * 0.5);
-            let foot = site.at + turn * Vec3::Z * (near + OFF);
-            // No room next to a neighbour, and none on a slope.
-            let mut low = f32::INFINITY;
-            let fits = [-1., -0.5, 0., 0.5, 1.].iter().all(|t| {
-                let p = foot + turn * Vec3::new(t * wide, 0., DEPTH);
-                let Some(y) = ground(p) else { return false };
-                low = low.min(y);
-                (y - site.at.y).abs() < 4. && next_door().all(|o| o.gap(p) > 1.)
-            });
-            if !fits { continue; }
-            let late = 0.02 * ((side + (noise(seed ^ index as u32, 32) * 4.) as usize) % 4) as f32;
-            // Up before the walls are, down once they are painted.
-            let level = storeys * (ease(0., 0.11, self.done - late) * (1. - ease(0.90 + late * 0.3, 0.985, self.done)));
-            let foot = foot.with_y(low);
-            let bays = (2. * wide / BAY).round().clamp(1., 14.);
-            let stretch = Vec3::new(2. * wide / (bays * BAY), 1., 1.);
-            let pattern = ((seed >> 3) as usize + side) % 2;
-            let part = |n: usize| base + RUNS + pattern * RUNS + bays as usize * 8 + n;
-            let (whole, rest) = (level.floor(), level.fract());
-            let place = |y: f32| Mat4::from_scale_rotation_translation(stretch, turn, foot + Vec3::Y * y);
-            if whole >= 1. { props.push(Prop { model: MODEL, part: part(whole as usize), at: place(0.), solid: 1. }); }
-            if rest > 0.02 {
-                props.push(Prop { model: MODEL, part: part(1), at: place(whole * STOREY + 9. * (1. - rest).powi(2)), solid: (rest * 1.6).min(1.) });
-            }
-            if whole >= 1. || self.done < 0.1 { sides.push((foot, turn, wide - 3., whole as usize)); }
-        }
-        if sides.is_empty() { return; }
-        for i in 0..people as u32 {
-            let who = seed ^ i.wrapping_mul(0x51ED_270B);
-            let (foot, turn, wide, decks) = sides[(noise(who, 40) * sides.len() as f32) as usize % sides.len()];
-            let deck = (noise(who, 41) * (decks as f32 + 1.)) as usize;
-            worker(who, self.clock, wide, base, foot + Vec3::Y * (deck as f32 * STOREY), turn, props);
-        }
-    }
-
-    fn drones(&self, site: &Plot, seed: u32, props: &mut Vec<Prop>) {
-        let base = Style::Steel as usize * STYLE;
-        let spin = Quat::from_rotation_y(site.yaw);
-        for i in 0..if site.half.length() > 60. { 3 } else { 2 } {
-            let who = seed ^ (i as u32).wrapping_mul(0x9E37_79B1);
-            let clock = self.clock / 6.5 + 0.37 * i as f32;
-            let (turn, u) = (clock as u32, clock.fract());
-            let r = |lane| noise(who ^ turn.wrapping_mul(0x9E37), lane);
-            let goal = site.at + spin * Vec3::new((r(1) - 0.5) * 1.3 * site.half.x, 0., (r(2) - 0.5) * 1.3 * site.half.y);
-            let out = Quat::from_rotation_y(TAU * r(3)) * Vec3::X;
-            let over = goal.with_y(site.at.y + site.height + 26. + 9. * i as f32);
-            // Swoop in with a load, let it down, and climb away without it.
-            let (come, go) = (ease(0., 0.34, u), ease(0.62, 1., u));
-            let far = out * 170. + Vec3::Y * 60.;
-            let onward = Quat::from_rotation_y(2.2 + 1.6 * r(4)) * out * 170. + Vec3::Y * 80.;
-            let bob = Vec3::new((self.clock * 1.7 + i as f32).sin(), (self.clock * 2.3).sin(), (self.clock * 1.3).cos()) * 0.7;
-            let at = over + far * (1. - come) + onward * go + bob;
-            let solid = ease(0., 0.1, u) * (1. - ease(0.9, 1., u)) * ease(0.1, 0.16, self.done) * (1. - ease(0.86, 0.92, self.done));
-            if solid < 0.03 { continue; }
-            // Lean into the way it speeds up.
-            let push = (come * (1. - come) * if u < 0.17 { -1. } else { 1. }) * far.normalize() + go * (1. - go) * onward.normalize();
-            let lean = Quat::from_rotation_arc(Vec3::Y, (Vec3::Y + push.with_y(0.) * 1.5).normalize());
-            let turned = lean * Quat::from_rotation_y(TAU * r(5));
-            let mut put = |model, part, at| props.push(Prop { model, part, at, solid });
-            put(MODEL, base + DRONE, Mat4::from_rotation_translation(turned, at));
-            for (k, (x, z)) in [(-4.6, -4.6), (4.6, -4.6), (4.6, 4.6), (-4.6, 4.6)].into_iter().enumerate() {
-                let blade = turned * Quat::from_rotation_y(self.clock * 41. * if k % 2 == 0 { 1. } else { -1. });
-                put(MODEL, base + ROTOR, Mat4::from_rotation_translation(blade, at + turned * Vec3::new(x, 1.3, z)));
-            }
-            let work = site.at.y + site.height * self.done + 6.;
-            let drop = ease(0.34, 0.54, u) * (1. - ease(0.56, 0.66, u));
-            let hook = at.with_y(at.y - 7. - (at.y - 7. - work).max(0.) * drop) - push * 5.;
-            crane::sling(at, hook, turned, if u < 0.55 { Some(turn) } else { None }, |part, at| put(crane::MODEL, part, at));
-        }
-    }
-}
-
-/// Walk a stretch, hammer for a while, walk on.
-fn worker(who: u32, clock: f32, wide: f32, base: usize, foot: Vec3, wall: Quat, props: &mut Vec<Prop>) {
-    let clock = clock / 5.5 + noise(who, 50);
-    let (turn, u) = (clock as u32, clock.fract());
-    let stop = |k: u32| {
-        // Never further than legs carry in half a turn.
-        let mut x = (noise(who, 51) - 0.5) * 2. * wide;
-        for lane in 0..2 { x += (noise(who ^ k.wrapping_mul(0x2F0B), 52 + lane) - 0.5) * 16.; }
-        x.clamp(-wide, wide)
-    };
-    let (a, b) = (stop(turn), stop(turn + 1));
-    let walk = (u / ((b - a).abs() / 55.).clamp(0.05, 0.6)).min(1.);
-    let going = walk < 1.;
-    let x = a + (b - a) * walk;
-    let facing = if going { if b > a { 0. } else { PI } } else { PI * 0.5 };
-    let body = Mat4::from_rotation_translation(wall * Quat::from_rotation_y(facing), foot + wall * Vec3::new(x, 0., DEPTH * 0.5));
-    let step = if going { (x * 0.75).sin() * 0.6 } else { 0. };
-    let swing = if going { -step } else { 1.5 + 0.7 * (clock * 5.5 * 9.).sin() };
-    let joint = |at: Vec3, bend: f32| body * Mat4::from_rotation_translation(Quat::from_rotation_z(bend), at);
-    for (part, at) in [
-        (BODY, body),
-        (LEG, joint(Vec3::new(0., 4.1, 0.55), step)),
-        (LEG, joint(Vec3::new(0., 4.1, -0.55), -step)),
-        (ARM, joint(Vec3::new(0., 6.6, 1.45), swing)),
-    ] {
-        props.push(Prop { model: MODEL, part: base + part, at, solid: 1. });
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::Vec2;
-
-    const SITE: Plot = Plot { at: Vec3::ZERO, yaw: 0.4, half: Vec2::new(36., 28.), height: 30. };
-
-    fn at(done: f32, others: &[Plot]) -> Vec<Prop> {
-        let crew = Crew { done, clock: 3., blocks: Some(vec![SITE]), ..Default::default() };
-        crew.props(&SITE, Style::Bamboo, 7, others, |_| Some(0.))
-    }
 
     #[test]
-    fn scaffolding_stands_through_the_work_and_is_gone_at_the_end() {
-        let runs = |props: Vec<Prop>| props.iter().filter(|p| p.part % STYLE >= RUNS).count();
-        assert_eq!(runs(at(0., &[])), 0);
-        for done in [0.2, 0.5, 0.88] { assert_eq!(runs(at(done, &[])), 4); }
-        assert_eq!(runs(at(0.99, &[])), 0);
-        let wall = Plot { at: Quat::from_rotation_y(0.4) * Vec3::Z * 62., ..SITE };
-        assert_eq!(runs(at(0.5, &[wall])), 3);
-    }
-
-    #[test]
-    fn every_mesh_fits_its_index_buffer() {
+    fn every_mesh_fits_its_index_buffer_and_nothing_is_missing() {
         for style in 0..3 {
-            for part in [BODY, LEG, ARM, DRONE, ROTOR, RUNS + 8 * 14 + 6, 2 * RUNS + 9] {
+            for part in [BODY, LEG, ARM, DRONE, ROTOR, PLANK, HATCH, PANEL, PANEL + 3, STAIR, STAIR + 1, FRAME + 1, FRAME + LONGEST, DECKS + 1, DECKS + 48 + LONGEST, LAID, LAID + 48 + 13] {
                 let (mesh, pixels) = build(style * STYLE + part);
-                assert!(!mesh.indices.is_empty() && mesh.vertices.len() < 65_000 && pixels.len() == 40);
+                assert!(!mesh.indices.is_empty() && mesh.vertices.len() < 65_000 && pixels.len() == 40, "{style} {part}");
             }
+            // A deck is what its bays are together.
+            let count = |part| build(style * STYLE + part).0.vertices.len();
+            assert_eq!(count(DECKS + 16 + 5), (0..5).map(|i| count(LAID + 16 + i)).sum::<usize>());
+        }
+    }
+
+    #[test]
+    fn a_flight_ends_where_the_next_one_starts() {
+        for style in 0..3 {
+            let low = |part| {
+                let mesh = build(style * STYLE + part).0;
+                let (mut at, mut most) = (0., f32::INFINITY);
+                for v in &mesh.vertices { if v.position[1] < most && v.position[1] > -0.5 && v.position[0] > 0.2 && v.position[0] < 11.8 { (most, at) = (v.position[1], v.position[0]); } }
+                at
+            };
+            assert!(low(STAIR) < 4. && low(STAIR + 1) > 8.);
         }
     }
 }

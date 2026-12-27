@@ -2,14 +2,14 @@
 //! stands in until every part is small enough to be one piece, and its walls
 //! are clipped along those cuts, so nothing shows until the pieces move.
 //! Each piece is one bone of an ordinary skinned mesh.
-use crate::assets::models::{W3DMesh, W3DVertex};
+use crate::assets::models::{BlendMode, W3DMesh, W3DVertex};
 use crate::game_logic::gunnery::noise;
 use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles};
 use ww3d_core::w3d_format::{W3dRGBAStruct, W3dVertInfStruct};
 
 pub(in crate::graphics::render_pipeline) const MODEL: &str = "@ruin:";
 const WALL: f32 = 1.3;
-const MOST: usize = 190;
+const MOST: usize = 260;
 /// Loose crumbs of concrete that cover the floor.
 const CRUMBS: usize = 96;
 /// Colours of the insides: three of concrete with steel, then boards, tiles,
@@ -28,6 +28,8 @@ pub(super) struct Piece {
     /// Centre and half size in the model's own space, Y up.
     pub at: Vec3,
     pub half: Vec3,
+    /// How that box is turned. A slab is thin along the face it was cut from.
+    pub frame: Quat,
     /// Bare concrete behind the cladding.
     pub solid: bool,
     /// Loose filling, unseen until its wall breaks.
@@ -103,6 +105,82 @@ fn split(panels: Vec<Panel>, size: f32, seed: u32, depth: u32, out: &mut Vec<Vec
     let [a, b] = sides;
     split(a, size, seed.wrapping_mul(0x9E37_79B1).wrapping_add(1), depth + 1, out);
     split(b, size, seed.wrapping_mul(0x85EB_CA77).wrapping_add(2), depth + 1, out);
+}
+
+fn facing(panel: &Panel) -> Vec3 {
+    let c = &panel.corners;
+    (1..c.len() - 1).map(|k| (c[k].at - c[0].at).cross(c[k + 1].at - c[0].at)).sum()
+}
+
+/// Sort what a model is made of into solids. Small things and posts stay in
+/// one piece. A long wall is sorted by the way it faces, so that it breaks
+/// into slabs and never into a corner of two walls that holds itself up.
+fn solids(walls: Vec<Panel>, size: f32) -> Vec<Vec<Panel>> {
+    // Whatever shares a corner belongs together.
+    let mut owner: Vec<usize> = (0..walls.len()).collect();
+    fn root(owner: &mut [usize], mut i: usize) -> usize {
+        while owner[i] != i { owner[i] = owner[owner[i]]; i = owner[i]; }
+        i
+    }
+    let mut corners = game_engine::common::fast_hash::FxHashMap::default();
+    for (i, panel) in walls.iter().enumerate() {
+        for c in &panel.corners {
+            let near = (c.at * 12.).round().as_ivec3();
+            let other = *corners.entry((near.x, near.y, near.z)).or_insert(i);
+            let (a, b) = (root(&mut owner, i), root(&mut owner, other));
+            owner[a.max(b)] = a.min(b);
+        }
+    }
+    let mut bodies: std::collections::BTreeMap<usize, Vec<Panel>> = Default::default();
+    for (i, panel) in walls.into_iter().enumerate() { bodies.entry(root(&mut owner, i)).or_default().push(panel); }
+    let (mut out, mut small) = (Vec::new(), Vec::new());
+    for body in bodies.into_values() {
+        let (low, high) = bounds(&body);
+        let mut span = (high - low).to_array();
+        span.sort_by(f32::total_cmp);
+        if span[2] < 0.7 * size { small.extend(body); continue; }
+        if span[2] < 1.2 * size || span[1] < 4.5 { out.push(body); continue; }
+        let mut faces: [Vec<Panel>; 5] = Default::default();
+        for panel in body {
+            let n = facing(&panel).normalize_or_zero();
+            let side = if n.y.abs() > 0.8 { 4 } else { (n.z.atan2(n.x).rem_euclid(std::f32::consts::PI) / std::f32::consts::FRAC_PI_4).round() as usize % 4 };
+            faces[side].push(panel);
+        }
+        out.extend(faces.into_iter().filter(|f| !f.is_empty()));
+    }
+    if !small.is_empty() { out.push(small); }
+    out
+}
+
+/// Two walls that face the same way and are not the same wall.
+fn layers(part: Vec<Panel>, out: &mut Vec<Vec<Panel>>) {
+    let way = main_face(&part);
+    let depth = |p: &Panel| p.corners.iter().map(|c| way.dot(c.at)).sum::<f32>() / p.corners.len() as f32;
+    let flat: f32 = part.iter().map(|p| facing(p).dot(way).abs()).sum::<f32>() / part.iter().map(|p| facing(p).length()).sum::<f32>().max(1e-3);
+    if flat < 0.85 { out.push(part); return; }
+    let mut part: Vec<(f32, Panel)> = part.into_iter().map(|p| (depth(&p), p)).collect();
+    part.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut now = Vec::new();
+    let mut last = f32::NEG_INFINITY;
+    for (at, panel) in part {
+        if at - last > 3.2 && !now.is_empty() { out.push(std::mem::take(&mut now)); }
+        last = at;
+        now.push(panel);
+    }
+    out.push(now);
+}
+
+/// The way most of a part faces, whichever side of the wall it is on.
+fn main_face(part: &[Panel]) -> Vec3 {
+    let widest = part.iter().map(facing).max_by(|a, b| a.length_squared().total_cmp(&b.length_squared())).unwrap_or(Vec3::X);
+    part.iter().map(facing).map(|n| if n.dot(widest) < 0. { -n } else { n }).sum::<Vec3>().normalize_or(Vec3::X)
+}
+
+/// Turn of a box whose first side is the way a part faces.
+fn frame(way: Vec3) -> Quat {
+    if way.abs().max_element() > 0.985 { return Quat::IDENTITY; }
+    let along = way.cross(Vec3::Y).normalize_or(Vec3::Z);
+    Quat::from_mat3(&glam::Mat3::from_cols(way, along.cross(way), along))
 }
 
 /// Rebuild one mesh from its cut panels. Every attribute is interpolated from
@@ -200,10 +278,10 @@ fn face<const N: usize>(mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, b
 /// A rough lump of concrete, `fill` as big as its piece.
 fn block(mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, piece: &Piece, fill: f32, bone: u16, seed: u32) {
     let r = |lane: u32| noise(seed ^ (bone as u32).wrapping_mul(0x9E37), lane);
-    let half = (piece.half * fill).min(Vec3::new(9., 7., 9.));
+    let half = (piece.half * fill).min(Vec3::splat(9.));
     // An uneven fracture edge with two off-centre tips. The same eight
     // triangles cover a chip on the ground or the exposed core of a wall.
-    let point = |x, y, z| piece.at + half * Vec3::new(x, y, z);
+    let point = |x, y, z| piece.at + piece.frame * (half * Vec3::new(x, y, z));
     let phase = r(20) * std::f32::consts::TAU;
     let rim: [Vec3; 4] = std::array::from_fn(|i| {
         let j = i as u32;
@@ -227,10 +305,10 @@ fn lump(mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, piece: &Piece, bo
     let half = piece.half * 0.86;
     // Steel that tore out of the break.
     for i in 0..(r(31) * 3.4) as u32 {
-        let mut at = piece.at + half * Vec3::new(r(40 + i) - 0.5, r(50 + i) - 0.5, r(60 + i) - 0.5);
+        let mut at = piece.at + piece.frame * (half * Vec3::new(r(40 + i) - 0.5, 1.6 * r(50 + i) - 0.8, 1.6 * r(60 + i) - 0.8));
         let mut way = (Vec3::new(r(70 + i) - 0.5, 0.7 * r(80 + i), r(90 + i) - 0.5)).normalize_or(Vec3::Y);
         for part in 0..3 {
-            let to = at + way * half.max_element() * 0.62;
+            let to = at + way * half.max_element() * 0.42;
             let (u, v) = way.any_orthonormal_pair();
             let (u, v) = (u * 0.17, v * 0.17);
             for (a, b) in [(u, v), (v, -u), (-u, -v), (-v, u)] { face(mesh, bones, bone, [at + a, at + b, to + b, to + a], 2); }
@@ -282,7 +360,7 @@ fn mound(mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, bone: u16, span:
         let size = 0.8 + 3.4 * r(72).powi(2);
         let half = Vec3::new(size * (0.7 + 0.9 * r(73)), size * (0.3 + 0.5 * r(74)), size * (0.6 + 0.6 * r(75)));
         let first = mesh.vertices.len();
-        block(mesh, bones, &Piece { at: Vec3::ZERO, half, solid: false, crumb: true, floor: false, room: false }, 1., bone, seed ^ i.wrapping_mul(0x85EB_CA6B));
+        block(mesh, bones, &Piece { at: Vec3::ZERO, half, frame: Quat::IDENTITY, solid: false, crumb: true, floor: false, room: false }, 1., bone, seed ^ i.wrapping_mul(0x85EB_CA6B));
         let lie = Quat::from_euler(glam::EulerRot::YXZ, r(76) * 6.28, 1.1 * (r(77) - 0.5), 1.1 * (r(78) - 0.5));
         for v in &mut mesh.vertices[first..] {
             v.position = (spot + lie * Vec3::from(v.position)).to_array();
@@ -367,13 +445,41 @@ fn furnish(walls: &[Panel], low: Vec3, high: Vec3, seed: u32, mesh: &mut W3DMesh
                 }
             }
             let half = Vec3::new(room.x * 0.5, tall * 0.2, room.y * 0.5);
-            pieces.push(Piece { at: Vec3::new((from.x + to.x) * 0.5, base + half.y - 1.1, (from.z + to.z) * 0.5), half, solid: false, crumb: false, floor: false, room: true });
+            pieces.push(Piece { at: Vec3::new((from.x + to.x) * 0.5, base + half.y - 1.1, (from.z + to.z) * 0.5), half, frame: Quat::IDENTITY, solid: false, crumb: false, floor: false, room: true });
             made += 1;
         }
     }
 }
 
 pub(in crate::graphics::render_pipeline) fn colors() -> Vec<u8> { COLORS.concat() }
+
+/// Room behind each face before the next one, up to twice the wall. A pole or
+/// a plank must not grow a body thicker than itself.
+fn behind(walls: &[Panel]) -> Vec<f32> {
+    let boxes: Vec<_> = walls.iter().map(|w| bounds(std::slice::from_ref(w))).collect();
+    walls.iter().map(|w| {
+        let Some(way) = facing(w).try_normalize().map(|n| -n) else { return 0. };
+        let from = w.corners.iter().map(|c| c.at).sum::<Vec3>() / w.corners.len() as f32;
+        let (near, far) = (from.min(from + way * 2. * WALL) - 0.05, from.max(from + way * 2. * WALL) + 0.05);
+        let mut room = 2. * WALL;
+        for (o, (low, high)) in walls.iter().zip(&boxes) {
+            if std::ptr::eq(o, w) || low.cmpgt(far).any() || high.cmplt(near).any() { continue; }
+            let n = facing(o);
+            let slope = n.dot(way);
+            // Only the far side of the same thing, not a wall that joins it.
+            if slope < 0.25 * n.length() { continue; }
+            let t = n.dot(o.corners[0].at - from) / slope;
+            if !(-0.01..room).contains(&t) { continue; }
+            let p = from + way * t;
+            let inside = (0..o.corners.len()).all(|i| {
+                let (a, b) = (o.corners[i].at, o.corners[(i + 1) % o.corners.len()].at);
+                (b - a).cross(p - a).dot(n) >= -1e-3 * n.length()
+            });
+            if inside { room = t.max(0.); }
+        }
+        room
+    }).collect()
+}
 
 /// `meshes` are those of every model the building is made of, and `pose` gives
 /// each one its place in the standing building.
@@ -401,7 +507,9 @@ pub(super) fn shatter(name: &str, meshes: &[&W3DMesh], axis: Mat4, pose: impl Fn
     let span = high - low;
     if span.max_element() > 900. || span.max_element() < 6. { return None; }
     let seed = crc32fast::hash(name.as_bytes());
-    let mut size = (span.x * span.y.max(8.) * span.z / 150.).cbrt().clamp(6.5, 30.) * 1.35;
+    let bodies: std::collections::HashMap<(usize, usize), f32> = walls.iter().zip(behind(&walls))
+        .map(|(w, room)| ((w.mesh, w.face), (room * 0.48).min(WALL))).collect();
+    let mut size = (span.x * span.y.max(8.) * span.z / 150.).cbrt().clamp(6.5, 26.) * 1.05;
     let mut parts = Vec::new();
     // Roofs come in slabs of their own, small enough to go where their wall went.
     let (lids, sides): (Vec<Panel>, Vec<Panel>) = walls.iter().cloned().partition(|p| {
@@ -409,8 +517,10 @@ pub(super) fn shatter(name: &str, meshes: &[&W3DMesh], axis: Mat4, pose: impl Fn
         (c[1].at - c[0].at).cross(c[2].at - c[0].at).normalize_or_zero().y.abs() > 0.8
     });
     loop {
-        split(sides.clone(), size, seed, 0, &mut parts);
-        if !lids.is_empty() { split(lids.clone(), size * 0.8, seed ^ 3, 0, &mut parts); }
+        let mut cut = Vec::new();
+        for solid in solids(sides.clone(), size) { split(solid, size, seed, 0, &mut cut); }
+        if !lids.is_empty() { split(lids.clone(), size * 0.9, seed ^ 3, 0, &mut cut); }
+        for part in cut { layers(part, &mut parts); }
         if parts.len() <= MOST { break; }
         size *= 1.2;
         parts.clear();
@@ -419,14 +529,13 @@ pub(super) fn shatter(name: &str, meshes: &[&W3DMesh], axis: Mat4, pose: impl Fn
     let first_tile = parts.len();
     split(slab, size * 1.25, seed ^ 5, 0, &mut parts);
     // Bone 0 never moves. It carries nothing.
-    let mut pieces = vec![Piece { at: Vec3::ZERO, half: Vec3::ONE, solid: false, crumb: false, floor: false, room: false }];
+    let mut pieces = vec![Piece { at: Vec3::ZERO, half: Vec3::ONE, frame: Quat::IDENTITY, solid: false, crumb: false, floor: false, room: false }];
     let mut core = W3DMesh::new("RUIN".into());
     core.vertices_in_render_space = true;
     let mut bones = Vec::new();
     let mut skins: Vec<Option<Skin>> = meshes.iter().map(|_| None).collect();
     for (index, part) in parts.iter().enumerate() {
         let floor = index >= first_tile;
-        let (low, high) = bounds(part);
         let bone = pieces.len() as u16;
         let mut area = 0.;
         for panel in part {
@@ -439,7 +548,12 @@ pub(super) fn shatter(name: &str, meshes: &[&W3DMesh], axis: Mat4, pose: impl Fn
             skin.polygon(panel.face, c, None, |n| turn.transform_vector3(n), bone);
             // Give the skin a body: an inside and broken edges.
             if cross.length() < 5. { continue; }
-            let inner: Vec<Corner> = c.iter().map(|c| Corner { at: c.at - normal * WALL, ..*c }).collect();
+            // Wire and glass have no inside, and neither has what is drawn
+            // from both sides.
+            let cover = &meshes[panel.mesh].material;
+            let wall = bodies.get(&(panel.mesh, panel.face)).copied().unwrap_or(WALL);
+            if cover.alpha_test_enabled || !matches!(cover.blend_mode, BlendMode::Opaque) || wall < 0.05 { continue; }
+            let inner: Vec<Corner> = c.iter().map(|c| Corner { at: c.at - normal * wall, ..*c }).collect();
             let back: Vec<Corner> = inner.iter().rev().copied().collect();
             skin.polygon(panel.face, &back, Some(-normal), |n| n, bone);
             for i in 0..c.len() {
@@ -449,8 +563,15 @@ pub(super) fn shatter(name: &str, meshes: &[&W3DMesh], axis: Mat4, pose: impl Fn
                 skin.polygon(panel.face, &[c[i], inner[i], inner[j], c[j]], Some(out), |n| n, bone);
             }
         }
+        // The box around it, with the thickness the wall was given.
+        let frame = if floor { Quat::IDENTITY } else { frame(main_face(part)) };
+        let back = frame.conjugate();
+        let (low, high) = part.iter().flat_map(|p| {
+            let inward = facing(p).normalize_or_zero() * WALL;
+            p.corners.iter().flat_map(move |c| [c.at, c.at - inward])
+        }).map(|p| back * p).fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)));
         let half = ((high - low) * 0.5).max(Vec3::splat(0.4));
-        let piece = Piece { at: (low + high) * 0.5, half, solid: !floor && area > 60. && half.min_element() > 0.9, crumb: false, floor, room: false };
+        let piece = Piece { at: frame * ((low + high) * 0.5), half, frame, solid: !floor && area > 60., crumb: false, floor, room: false };
         if piece.solid { lump(&mut core, &mut bones, &piece, bone, seed); }
         pieces.push(piece);
     }
@@ -460,9 +581,9 @@ pub(super) fn shatter(name: &str, meshes: &[&W3DMesh], axis: Mat4, pose: impl Fn
     for i in 0..if solid.is_empty() { 0 } else { CRUMBS.min(solid.len() * 2) } {
         let from = &solid[i % solid.len()];
         let size = 0.36 + 1.28 * r(i, 1).powi(3);
-        let at = from.at + from.half * Vec3::new(r(i, 2) - 0.5, r(i, 3) - 0.5, r(i, 4) - 0.5) * 1.6;
+        let at = from.at + from.frame * (from.half * Vec3::new(r(i, 2) - 0.5, r(i, 3) - 0.5, r(i, 4) - 0.5) * 1.6);
         let half = Vec3::new(size * (0.7 + 0.8 * r(i, 5)), size * (0.5 + 0.4 * r(i, 6)), size * (0.7 + 0.8 * r(i, 7)));
-        let piece = Piece { at, half, solid: false, crumb: true, floor: false, room: false };
+        let piece = Piece { at, half, frame: Quat::IDENTITY, solid: false, crumb: true, floor: false, room: false };
         block(&mut core, &mut bones, &piece, 1., pieces.len() as u16, seed);
         pieces.push(piece);
     }
@@ -505,6 +626,43 @@ mod tests {
         assert!(house.iter().any(|r| r.at.y > 10.));
         walls.truncate(1);
         assert!(rooms(&walls).is_empty());
+    }
+
+    #[test]
+    fn a_pole_gets_no_body_thicker_than_itself() {
+        let quad = |c: [Vec3; 4]| Panel { mesh: 0, face: 0, corners: c.map(|at| Corner { at, mix: Vec3::X }).to_vec() };
+        let sheet = |x: f32, out: f32| {
+            let mut c = [Vec3::new(x, 0., 0.), Vec3::new(x, 9., 0.), Vec3::new(x, 9., 1.), Vec3::new(x, 0., 1.)];
+            if (c[1] - c[0]).cross(c[2] - c[0]).x * out < 0. { c.reverse(); }
+            quad(c)
+        };
+        // Both sides of a pole, a sheet drawn from both sides, and a wall.
+        let room = behind(&[sheet(0., -1.), sheet(1., 1.), sheet(20., -1.), sheet(20., 1.), sheet(40., 1.)]);
+        assert!((room[0] - 1.).abs() < 0.01 && (room[1] - 1.).abs() < 0.01, "{room:?}");
+        assert!(room[2] < 0.05 && room[3] < 0.05 && room[4] >= 2. * WALL, "{room:?}");
+    }
+
+    #[test]
+    fn a_hall_breaks_into_flat_slabs_and_a_post_stays_whole() {
+        let boxed = |low: Vec3, high: Vec3| {
+            let p = |x: f32, y: f32, z: f32| low + (high - low) * Vec3::new(x, y, z);
+            [[p(0., 0., 0.), p(1., 0., 0.), p(1., 1., 0.), p(0., 1., 0.)], [p(0., 0., 1.), p(1., 0., 1.), p(1., 1., 1.), p(0., 1., 1.)],
+                [p(0., 0., 0.), p(0., 0., 1.), p(0., 1., 1.), p(0., 1., 0.)], [p(1., 0., 0.), p(1., 0., 1.), p(1., 1., 1.), p(1., 1., 0.)]]
+                .map(|c| Panel { mesh: 0, face: 0, corners: c.map(|at| Corner { at, mix: Vec3::X }).to_vec() })
+        };
+        let mut walls = boxed(Vec3::ZERO, Vec3::new(40., 20., 6.)).to_vec();
+        walls.extend(boxed(Vec3::new(60., 0., 0.), Vec3::new(62., 20., 2.)));
+        let mut parts = Vec::new();
+        for solid in solids(walls, 12.) {
+            let mut cut = Vec::new();
+            split(solid, 12., 5, 0, &mut cut);
+            for part in cut { layers(part, &mut parts); }
+        }
+        for part in &parts {
+            let (low, high) = bounds(part);
+            if low.x > 50. { assert_eq!(part.len() % 4, 0); continue; }
+            assert!((high - low).min_element() < 0.01, "{low} {high}");
+        }
     }
 
     #[test]

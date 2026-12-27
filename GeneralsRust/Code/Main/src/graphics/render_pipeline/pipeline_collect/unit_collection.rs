@@ -1,6 +1,7 @@
 use super::super::*;
+use crate::presentation_frame::building_life::{Stage, PLAN_OPACITY};
 use super::{
-    real_w3d_name_resolved, selected_draw_models_for_collection, stamp_skinned_hierarchy_bind_pose,
+    only_for_construction, real_w3d_name_resolved, selected_draw_models_for_collection, stamp_skinned_hierarchy_bind_pose,
 };
 
 /// Where and how a tree object stands, from the matrix its model would use.
@@ -312,15 +313,7 @@ impl RenderPipeline {
         // C++ constructor-prepended Drawable visitation; render depth sorting
         // remains a later stage and never chooses callback execution priority.
         let enhanced = presentation.as_deref().is_some_and(|f| f.host_physics_visuals.enhanced);
-        // Ground taken by buildings, for the machines that need some of it.
-        let plots: Vec<_> = presentation.as_deref()
-            .filter(|f| enhanced && f.objects.iter().any(|o| o.under_construction && !o.destroyed))
-            .map(|f| f.objects.iter().filter(|o| (o.is_structure || o.is_mobile) && !o.destroyed).map(|o| {
-                let half = o.pick_box_half_extents.map_or(glam::Vec2::splat(o.selection_radius * 0.8), Into::into);
-                (o.id, field_model::crane::Plot { at: o.position, yaw: o.orientation, half, height: o.max_height_above_position }, o.is_structure)
-            }).collect())
-            .unwrap_or_default();
-        self.crews.retain(|id, _| plots.iter().any(|p| p.0 == *id));
+        self.hear_sites(presentation.as_deref());
         let mut taking: Option<(ObjectID, usize, super::super::ruins::remains::Kind, usize)> = None;
         for candidate in candidates {
             if let Some(dead) = taking.take() { self.take_remains(dead, &unit_inputs); }
@@ -502,10 +495,15 @@ impl RenderPipeline {
             // BURNED / AFLAME / SPECIAL_CHEERING / CARRYING bits included in stamp helper.
             // JAMMED / DYING / RELOADING / PACKING / UNPACKING bits included in stamp helper.
             // RAISING_FLAG (surrendered) bit included in stamp helper.
+            let site = self.sites.look(object_id).filter(|_| u.enhanced_models && self.native_terrain.as_ref().is_some());
             // Until the first spade goes in there is only the plan: the same
-            // see-through building the player put down.
+            // see-through building the player put down, for nobody else to see.
             let planned = u.under_construction && u.enhanced_models && u.construction_percent <= 0.;
-            if planned { u.presentation_opacity *= 0.42; }
+            if planned {
+                if !bypass_fow && !presentation.as_deref().is_none_or(|f| f.objects.by_id(object_id).is_none_or(|o| f.is_owned_by_local(o))) { continue; }
+                u.presentation_opacity *= PLAN_OPACITY;
+            }
+            let sold = site.is_some_and(|s| s.0 == Stage::Selling);
             let u = &*u;
             let template_name = u.template_name.as_str();
             let selection_radius = u.selection_radius;
@@ -519,6 +517,9 @@ impl RenderPipeline {
             // one module. Keep the same compatibility at this boundary for
             // direct test/boot inputs which still provide only `model_key`.
             let mut draw_models = selected_draw_models_for_collection(&u.draw_models, &u.model_key);
+            // It is taken down as it stood.
+            let whole = if sold { self.ruins.standing.get(&object_id).map(|s| s.draws.clone()) } else { None };
+            if let Some(whole) = whole.filter(|w| !w.is_empty()) { draw_models = std::borrow::Cow::Owned(whole); }
             #[cfg(feature = "game_client")]
             if draw_models.is_empty() {
                 if let Some(spec) = specialized_draw {
@@ -570,7 +571,7 @@ impl RenderPipeline {
             };
 
             let mut expected_ghost_models = 0;
-            let mut crane = false;
+            let site_from = self.render_items.len();
             let mut ghost_render_objects = Vec::new();
             for draw_model in draw_models.iter() {
                 let draw_module_index = draw_model.module_index;
@@ -585,9 +586,9 @@ impl RenderPipeline {
                     continue;
                 }
                 // Our own frame and cladding stand in for the authored scaffolds.
-                let framed = u.under_construction && u.enhanced_models
-                    && self.native_terrain.as_ref().is_some();
-                if framed && !draw_model.rises_with_construction() { continue; }
+                let framed = !planned && site.is_some_and(|s| matches!(s.0, Stage::Building | Stage::Selling));
+                if u.is_structure && u.enhanced_models && self.native_terrain.as_ref().is_some()
+                    && only_for_construction(u, draw_module_index) { continue; }
                 expected_ghost_models += 1;
                 // A queued v4 visual record is a one-shot candidate. Remove
                 // it before culling/model resolution so an unavailable mesh
@@ -605,30 +606,15 @@ impl RenderPipeline {
                 }
                 // Follow the existing synchronized construction fraction, even
                 // while the model itself rises out of the ground.
-                let construction_front = (u.under_construction
-                    && !planned
-                    && (0.0..1.0).contains(&u.construction_percent)
-                    && u.max_height_above_position > 0.0)
-                    .then(|| {
-                        gameplay_to_render_transform(drawable_world_matrix)
-                            .w_axis
-                            .y
-                            + if framed {
-                                // Walls follow once the scaffolding stands, and are
-                                // painted by the time it comes down.
-                                ((u.construction_percent - 0.12) / 0.76).clamp(0., 1.) * (u.max_height_above_position + 37.) - 9.
-                            } else {
-                                u.construction_percent * u.max_height_above_position
-                            }
-                    })
-                    // The upper bits tell sites apart: build order, panels, steel.
-                    .map(|front| (front, if framed {
-                        let steel = (u.construction_percent / 0.3).min(1.) * (u.max_height_above_position + 6.);
-                        1 | (steel.clamp(0., 255.) as u32) << 8 | (object_id.0.wrapping_mul(0x9E37_79B9) >> 16) << 16
-                    } else { 0 }))
+                let construction_front = site.filter(|_| framed)
+                    .map(|s| super::super::building_sites::front(u.position.y, u.max_height_above_position, &s.1, object_id))
+                    .or_else(|| (u.under_construction && !planned && (0.0..1.0).contains(&u.construction_percent) && u.max_height_above_position > 0.0)
+                        .then(|| (gameplay_to_render_transform(drawable_world_matrix).w_axis.y + u.construction_percent * u.max_height_above_position, 0)))
+                    .or_else(|| site.and_then(|s| s.1.gleam).map(|share| super::super::building_sites::gleam(u.position.y, u.max_height_above_position, share)))
                     .or_else(|| (u.ash > 0. && u.object_type == crate::presentation_frame::PresentationObjectType::Infantry)
                         .then_some((u.ash, 3)))
-                    .or(planned.then_some((0., 4)));
+                    .or(planned.then_some((0., 4)))
+                    .or_else(|| u.is_structure.then(|| self.ruins.marked(u.id)).flatten());
                 if construction_front.is_some_and(|(ash, mode)| mode == 3 && ash > 0.85) { continue; }
                 let mut draw_world_matrix = drawable_world_matrix;
                 if !framed {
@@ -1218,44 +1204,14 @@ impl RenderPipeline {
 
                                 render_item.apply_status_tint(death_tint);
                                 render_item.construction_front = construction_front;
-                                if framed && !planned && !std::mem::replace(&mut crane, true)
-                                    && let Some(plot) = plots.iter().find(|p| p.0 == object_id).map(|p| p.1)
-                                {
-                                    let near = |solid: bool| plots.iter().filter(|p| p.0 != object_id && (p.2 || !solid)
-                                        && p.1.at.distance_squared(plot.at) < 260. * 260.).map(|p| p.1).collect::<Vec<_>>();
-                                    let seed = object_id.0.wrapping_mul(0x9E37_79B9);
-                                    let buildings = near(true);
-                                    let ground = |at: Vec3| self.native_terrain.as_ref().and_then(|t| t.rendered_ground_height(at.x, at.z, None));
-                                    let crew = self.crews.entry(object_id).or_default();
-                                    // A machine keeps its spot unless someone builds there.
-                                    if crew.spot.is_none_or(|spot| spot.is_some_and(|s| s.blocked(&buildings))) {
-                                        crew.spot = Some(field_model::crane::stand(&plot, seed, &near(false), ground));
-                                    }
-                                    if crew.blocks.is_none() {
-                                        crew.blocks = Some(field_model::worksite::trace(&plot, w3d_model.meshes.iter().enumerate()
-                                            .filter(|(_, m)| !m.material.alpha_test_enabled && matches!(m.material.blend_mode, crate::assets::models::BlendMode::Opaque))
-                                            .filter_map(|(i, m)| {
-                                                let (pose, true) = mesh_pose(i)? else { return None };
-                                                let axis = if m.vertices_in_render_space { Mat4::IDENTITY } else { crate::graphics::render_pipeline::gameplay_to_render_axis_matrix() };
-                                                Some((m, world_matrix * pose * axis))
-                                            })));
-                                    }
-                                    crew.work(u.construction_percent, self.interpolation.shown_tick(u.logic_frame));
-                                    let style = field_model::worksite::Style::of(template_name);
-                                    for prop in crew.props(&plot, style, seed, &buildings, ground) {
-                                        let mut item = render_item.clone();
-                                        item.model_name = prop.model.into();
-                                        item.mesh_index = prop.part;
-                                        item.material = Default::default();
-                                        item.material_key = prop.model.into();
-                                        item.field_skin = true;
-                                        item.construction_front = None;
-                                        item.world_matrix = prop.at;
-                                        item.world_position = prop.at.w_axis.truncate();
-                                        item.set_mesh_local_transform(Mat4::IDENTITY);
-                                        item.set_presentation_opacity(prop.solid);
-                                        self.render_items.push(item);
-                                    }
+                                if (framed || planned) && self.sites.wants(object_id) {
+                                    self.sites.trace(object_id, &render_item, |plot| field_model::worksite::trace(plot, w3d_model.meshes.iter().enumerate()
+                                        .filter(|(_, m)| !m.material.alpha_test_enabled && matches!(m.material.blend_mode, crate::assets::models::BlendMode::Opaque))
+                                        .filter_map(|(i, m)| {
+                                            let (pose, true) = mesh_pose(i)? else { return None };
+                                            let axis = if m.vertices_in_render_space { Mat4::IDENTITY } else { crate::graphics::render_pipeline::gameplay_to_render_axis_matrix() };
+                                            Some((m, world_matrix * pose * axis))
+                                        })));
                                 }
                                 render_item.scene_light_tint = scene_light_tint;
                                 render_item.set_presentation_opacity(u.presentation_opacity);
@@ -1304,17 +1260,19 @@ impl RenderPipeline {
                                     self.render_items.push(render_item);
                                     break;
                                 }
-                                if framed && !planned {
-                                    // The fence goes up first, as on any site.
-                                    if mesh.material.alpha_test_enabled || matches!(mesh.material.blend_mode, crate::assets::models::BlendMode::Alpha) {
-                                        render_item.construction_front = None;
-                                        render_item.set_presentation_opacity(u.presentation_opacity * (0.42 + u.construction_percent * 15.).min(1.));
-                                    } else if u.construction_percent < 0.2 {
+                                if framed && let Some((_, look)) = site {
+                                    if look.plan > 0.01 {
                                         // The plan fades while the frame takes its place.
                                         let mut plan = render_item.clone();
                                         plan.construction_front = Some((0., 4));
-                                        plan.set_presentation_opacity(u.presentation_opacity * 0.42 * (1. - u.construction_percent / 0.2));
+                                        plan.set_presentation_opacity(u.presentation_opacity * PLAN_OPACITY * look.plan);
                                         self.render_items.push(plan);
+                                    }
+                                    // Its own yard fences and gratings are fitted last.
+                                    if mesh.material.alpha_test_enabled || matches!(mesh.material.blend_mode, crate::assets::models::BlendMode::Alpha) {
+                                        if look.trim < 0.01 { continue; }
+                                        render_item.construction_front = None;
+                                        render_item.set_presentation_opacity(u.presentation_opacity * look.trim);
                                     }
                                 }
                                 self.render_items.push(render_item);
@@ -1555,6 +1513,8 @@ impl RenderPipeline {
                 }
                 if let Some(start) = render_item_build_started { render_item_build_elapsed += start.elapsed(); }
             }
+            // Called off, its walls come down again although it is gone.
+            if site.is_some_and(|s| s.0 == Stage::Building) { self.sites.keep(object_id, &self.render_items[site_from..]); }
             if chart_only
                 || native_ghost_scales.is_some()
                     && matches!(
@@ -1584,6 +1544,7 @@ impl RenderPipeline {
         #[cfg(feature = "game_client")]
         self.sinking_hulls.finish_draw(self.native_terrain.as_mut());
 
+        self.collect_sites(presentation.as_deref(), &frustum_planes, camera_position, bypass_fow);
         self.collect_ruins(graphics_system, presentation.as_deref(), &unit_inputs, &frustum_planes, camera_position, bypass_fow,
             #[cfg(feature = "game_client")]
             crate::presentation_frame::relief_grounding::drawn_relief(

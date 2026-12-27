@@ -18,6 +18,13 @@ pub(crate) use model_loading::FailedModelResolutions;
 pub(super) use model_loading::stamp_skinned_hierarchy_bind_pose;
 use model_loading::{object_definition_is_audio_only, real_w3d_name_resolved};
 
+/// The fence or the scaffolding that came with the old game. Ours stands in
+/// for it, so nothing of the old one may show: not during the work, and not in
+/// the act that folds it up when the building is done.
+fn only_for_construction(unit: &crate::presentation_frame::UnitRenderInput, module: u32) -> bool {
+    unit.receiving_draw_models.as_deref().is_some_and(|m| m.only_for_construction(module))
+}
+
 /// Borrow the selected source modules, creating an owned row only for the
 /// legacy model-key fallback.
 fn selected_draw_models_for_collection<'a>(

@@ -145,6 +145,33 @@ fn raise_building(p: vec3f, n: vec3f, reached: f32, source: vec3f) -> Raised {
     return out;
 }
 
+/// Bullet holes and cracks on the sides that were shot at, soot where it burned.
+fn wall_marks(position: vec3f, normal: vec3f, uv: vec2f, soot: f32, source: vec3f) -> vec3f {
+    let sides = unpack4x8unorm(model.texture_stage_uv_map.y);
+    let n = normal;
+    let shot = max(n.x, 0.) * sides.x + max(-n.x, 0.) * sides.y + max(n.z, 0.) * sides.z + max(-n.z, 0.) * sides.w
+        + 0.2 * abs(n.y) * max(max(sides.x, sides.y), max(sides.z, sides.w));
+    var paint = source;
+    // Bursts sit in clusters.
+    let burst = shot * smoothstep(-0.45, 0.35, stone_grain(uv * 0.09 + 4.7) + 0.5 * shot);
+    for (var k = 0; k < 2; k++) {
+        let q = uv * (0.40 + 0.31 * f32(k)) + 17.3 * f32(k);
+        let cell = floor(q);
+        let h = fract(sin(vec3f(dot(cell, vec2f(127.1, 311.7)), dot(cell, vec2f(269.5, 183.3)), dot(cell, vec2f(419.2, 371.9)))) * 43758.5453);
+        let far = distance(fract(q), 0.28 + 0.44 * h.xy) / (0.09 + 0.12 * h.z);
+        let there = step(fract(h.z * 7.31), burst * 0.95);
+        let hole = 1. - smoothstep(0.55, 1., far);
+        let chipped = 1. - smoothstep(1., 1.9, far);
+        paint = mix(paint, vec3f(0.60, 0.56, 0.49), 0.55 * chipped * there);
+        paint = mix(paint, source * 0.16, hole * there);
+    }
+    let vein = abs(stone_grain(uv * 0.17 + 3.1) + 0.30 * stone_grain(uv * 0.83));
+    paint *= 1. - 0.62 * smoothstep(0.30, 0.85, shot) * (1. - smoothstep(0.006, 0.030, vein));
+    // Smoke draws up the wall in streaks.
+    let streak = smoothstep(0.55, -0.35, stone_grain(vec2f(uv.x * 0.21, uv.y * 0.045)) + 0.25 * stone_grain(uv * 0.5) + 0.75 - 1.5 * soot);
+    return paint * (1. - 0.80 * streak * smoothstep(0., 0.25, soot));
+}
+
 fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
                  layers: MaterialLayers, shadow: f32, emissive_scale: f32) -> vec3f {
     let enhanced = enhanced_surface();
@@ -291,10 +318,12 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         paint = raised.paint;
         emissive = emissive * 0.2 + raised.glow;
     }
-    if !FIELD_SKIN && (model.texture_stage_uv_map.z & 255u) == 3u {
+    let marked = !FIELD_SKIN && (model.texture_stage_uv_map.z & 255u) == 8u;
+    if !FIELD_SKIN && ((model.texture_stage_uv_map.z & 255u) == 3u || marked) {
+        let whole = paint;
         // Rubble: plaster dust on what faces up, soot in patches, and embers
         // in the deepest of them that cool as the walls settle.
-        let heat = bitcast<f32>(model.texture_stage_uv_map.y);
+        let heat = select(bitcast<f32>(model.texture_stage_uv_map.y), 0., marked);
         // Lay the pattern flat on each face, never dragged down its side.
         let facing = abs(normal);
         var uv = position.xz;
@@ -323,7 +352,13 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         let foot = 1. - smoothstep(0.6, 5.5, position.y - model.model[3].y + 2.4 * fine);
         paint = mix(paint, vec3f(0.215, 0.175, 0.115) * (0.9 + 0.5 * grit), 0.72 * foot * smoothstep(-0.2, 0.6, normal.y + 0.5 * grit));
         let ember = smoothstep(0.26, 0.48, broad + 0.3 * fine) * smoothstep(-0.1, 0.4, fine);
-        emissive = emissive * 0.1 + ember * heat * heat * vec3f(2.3, 0.62, 0.11);
+        if marked {
+            // It still stands: its own paint, as far as the hits have left it.
+            let worn = f32((model.texture_stage_uv_map.z >> 16u) & 255u) / 255.;
+            paint = wall_marks(position, normal, uv, f32((model.texture_stage_uv_map.z >> 8u) & 255u) / 255., mix(whole, paint, worn));
+        } else {
+            emissive = emissive * 0.1 + ember * heat * heat * vec3f(2.3, 0.62, 0.11);
+        }
     }
     // Weathered debris loses its paint, then breaks up in contiguous
     // patches, high edges first. Anchor the grain to the model so the
@@ -358,12 +393,26 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
     }
     if !FIELD_SKIN && (model.texture_stage_uv_map.z & 255u) == 5u {
         // A plan, not a building: no team colours, so that red always and
-        // only means that nothing can stand here.
+        // only means that nothing can stand here. Light of its own, so that it
+        // reads the same on snow, on sand and at night.
         let blocked = bitcast<f32>(model.texture_stage_uv_map.y);
-        let shade = 0.30 + 0.95 * max(paint.r, max(paint.g, paint.b));
-        let line = 1. - smoothstep(0.10, 0.24, abs(fract(position.y / 5.) - 0.5) );
-        paint = mix(vec3f(0.46, 0.66, 0.78), vec3f(0.95, 0.16, 0.11), blocked) * shade;
-        emissive = paint * (0.16 + 0.16 * line);
+        let shade = 0.34 + 0.80 * max(paint.r, max(paint.g, paint.b));
+        // A drawing on squared paper, with the edges inked in.
+        let cells = abs(fract(vec3f(position.x, position.y - model.model[3].y, position.z) / 6.) - 0.5);
+        let ruled = 1. - smoothstep(0.035, 0.085, 0.5 - max(cells.x * step(abs(normal.x), 0.7), max(cells.y * step(abs(normal.y), 0.7), cells.z * step(abs(normal.z), 0.7))));
+        let facing_us = abs(dot(normal, view_dir));
+        let inked = smoothstep(0.55, 0.05, facing_us);
+        let tint = mix(vec3f(0.18, 0.60, 0.95), vec3f(0.98, 0.17, 0.10), blocked);
+        let light = mix(vec3f(0.55, 0.88, 1.), vec3f(1., 0.50, 0.38), blocked);
+        paint = tint * shade;
+        emissive = tint * 0.34 * shade + light * (0.34 * ruled + 0.55 * inked);
+    }
+    if !FIELD_SKIN && (model.texture_stage_uv_map.z & 255u) == 7u {
+        // Finished: a gleam runs up the fresh walls once.
+        let above = position.y - bitcast<f32>(model.texture_stage_uv_map.y);
+        let strength = f32((model.texture_stage_uv_map.z >> 8u) & 255u) / 255.;
+        let band = exp(-above * above * 0.05) + 0.35 * exp(-max(-above, 0.) * 0.10) * step(above, 0.);
+        emissive += vec3f(1.0, 0.86, 0.58) * (band * strength * (0.30 + 0.70 * layers.diffuse));
     }
     if !FIELD_SKIN && camera.eye_position.w > 1.5 && (model.texture_stage_mask.w & (1u << 13u)) != 0u {
         paint = stone_finish(position, normal, paint);

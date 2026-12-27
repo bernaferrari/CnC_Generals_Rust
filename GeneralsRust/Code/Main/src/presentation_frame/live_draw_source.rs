@@ -20,6 +20,15 @@ pub(super) fn moving_for_draw(obj: &crate::game_logic::Object, frame: u32, brace
     !braced && obj.visually_moving() && !infantry_shot(obj, frame)
 }
 
+/// The bank that picks the drawn model. See `DrawConditionFacts::whole`.
+pub(super) fn drawn_condition_bits(logic: &GameLogic, obj: &crate::game_logic::Object) -> u128 {
+    let bits = current_base_condition_bits(logic, obj);
+    let whole = logic.motion_rules.enhanced() && obj.is_kind_of(KindOf::Structure)
+        && !obj.status.destroyed && obj.health.current > 0.01;
+    if !whole { return bits; }
+    generals_sim::object::body::apply_body_damage_model_bits(bits, generals_sim::object::BodyDamageType::Pristine)
+}
+
 /// Same initial condition bank used by the frozen Drawable producer.
 pub(super) fn current_base_condition_bits(
     logic: &GameLogic,
@@ -296,6 +305,7 @@ pub(super) fn object_condition_facts(
         ),
         topple_lean_radians: obj.presentation_topple_lean_radians(),
         under_construction: under_construction,
+        whole: false,
         user_1: obj.model_condition_bits
             & (1u128 << crate::game_logic::host_enum_table_residual::user_1_model_bit())
             != 0,

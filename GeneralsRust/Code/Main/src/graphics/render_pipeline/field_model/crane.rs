@@ -1,8 +1,8 @@
 //! The machines beside a building that goes up. A tall one gets a tower
 //! crane, a middling one a crawler that drives in and leaves again, a small
 //! one none. They only stand on open, level ground and swing over the
-//! neighbours, never through them. Progress of the building is the only
-//! clock, so everything stops when the builder does.
+//! neighbours, never through them. The loads follow the progress of the
+//! building, so they stop when the builder does.
 //! Y up, X along the jib, one unit is one world unit.
 use super::{W3DMesh, W3DVertex};
 use crate::game_logic::gunnery::noise;
@@ -229,9 +229,10 @@ pub(in crate::graphics::render_pipeline) struct Stand {
     clear: f32,
 }
 
-/// Find room for a machine, or none. `ground` is the drawn terrain.
+/// Find room for a machine outside the fence at `fence`, or none. `ground` is
+/// the drawn terrain.
 pub(in crate::graphics::render_pipeline) fn stand(
-    site: &Plot, seed: u32, others: &[Plot], ground: impl Fn(Vec3) -> Option<f32>,
+    site: &Plot, fence: Vec2, seed: u32, others: &[Plot], ground: impl Fn(Vec3) -> Option<f32>,
 ) -> Option<Stand> {
     let reach = site.half.length();
     if reach < 24. || site.height < 10. { return None; }
@@ -250,8 +251,7 @@ pub(in crate::graphics::render_pipeline) fn stand(
             let slot = if noise(seed, 4) < 0.5 { first + k } else { first + 8 - k } % 8;
             let way = Quat::from_rotation_y(slot as f32 * std::f32::consts::FRAC_PI_4) * Vec3::X;
             let dir = Vec2::new(way.x, way.z);
-            // Outside the scaffolding.
-            let edge = site.half + Vec2::splat(8. + room * scale * 0.8);
+            let edge = fence + Vec2::splat(room * scale * 0.8);
             let snap = |v: f32| if v.abs() < 0.3 { 0. } else { v.signum() };
             let local = Vec3::new(snap(dir.x) * edge.x, 0., snap(dir.y) * edge.y);
             let out = spin * local.normalize_or(Vec3::X);
@@ -281,10 +281,10 @@ pub(in crate::graphics::render_pipeline) fn stand(
 }
 
 impl Stand {
-    /// Someone has since built where it stands.
-    pub(in crate::graphics::render_pipeline) fn blocked(&self, others: &[Plot]) -> bool {
-        others.iter().any(|o| o.gap(self.base) < 3.)
-    }
+    /// It stands where someone has built.
+    pub(super) fn on(&self, other: &Plot) -> bool { other.gap(self.base) < 3. }
+
+    pub(super) fn foot(&self) -> Vec3 { self.base }
 }
 
 pub(super) fn ease(a: f32, b: f32, x: f32) -> f32 {
@@ -302,12 +302,11 @@ pub(super) fn sling(from: Vec3, hook: Vec3, turned: Quat, load: Option<u32>, mut
 }
 
 /// Mesh index and world transform of every visible part, and how solid the
-/// machine is while it comes and goes.
-pub(in crate::graphics::render_pipeline) fn pose(site: &Plot, stand: &Stand, done: f32, seed: u32) -> (Vec<(usize, Mat4)>, f32) {
+/// machine is while it comes and goes. `up` is how far it is set up.
+pub(in crate::graphics::render_pipeline) fn pose(site: &Plot, stand: &Stand, done: f32, up: f32, seed: u32) -> (Vec<(usize, Mat4)>, f32) {
     let Stand { machine, base, yard, away, scale, clear } = *stand;
     let tower = machine == Machine::Tower;
-    let up = if tower { ease(0., 0.12, done) * (1. - ease(0.93, 1., done)) } else { ease(0., 0.13, done) * (1. - ease(0.9, 1., done)) };
-    if done <= 0.002 || (tower && up <= 0.02) { return (Vec::new(), 0.); }
+    if up <= 0.02 { return (Vec::new(), 0.); }
     let spin = Quat::from_rotation_y(site.yaw);
     let livery = (noise(seed, 6) * LIVERIES.len() as f32) as usize % LIVERIES.len() * PARTS;
 
@@ -366,7 +365,7 @@ pub(in crate::graphics::render_pipeline) fn pose(site: &Plot, stand: &Stand, don
             hook(&mut parts, tip, top.y - 5. * scale);
         }
     } else {
-        solid = ease(0., 0.05, done) * (1. - ease(0.96, 1., done));
+        solid = ease(0.02, 0.2, up);
         let spot = base + away * (1. - up);
         let heading = (-away.z).atan2(away.x);
         parts.push((TRACKS, whole(spot, heading)));
@@ -394,6 +393,7 @@ mod tests {
     use super::*;
 
     const SITE: Plot = Plot { at: Vec3::ZERO, yaw: 0.3, half: Vec2::new(30., 30.), height: 30. };
+    const FENCE: Vec2 = Vec2::new(40., 40.);
 
     #[test]
     fn faces_point_outward_and_work_stops_with_the_builder() {
@@ -405,9 +405,9 @@ mod tests {
                 assert!((b - a).cross(c - a).dot(Vec3::from(mesh.vertices[tri[0] as usize].normal)) > 0.);
             }
         }
-        let stand = stand(&SITE, 9, &[], |_| Some(0.)).unwrap();
-        let at = |done| pose(&SITE, &stand, done, 9).0;
-        assert!(at(0.).is_empty());
+        let stand = stand(&SITE, FENCE, 9, &[], |_| Some(0.)).unwrap();
+        let at = |done| pose(&SITE, &stand, done, 1., 9).0;
+        assert!(pose(&SITE, &stand, 0.1, 0., 9).0.is_empty());
         assert_eq!(at(0.4), at(0.4));
         assert_ne!(at(0.4), at(0.42));
     }
@@ -415,16 +415,16 @@ mod tests {
     #[test]
     fn machines_only_stand_on_free_level_ground() {
         for seed in 0..64 {
-            let other = Plot { at: Vec3::new(75., 0., 0.), ..SITE };
-            let found = stand(&SITE, seed, &[other], |_| Some(0.)).unwrap();
+            let other = Plot { at: Vec3::new(88., 0., 0.), ..SITE };
+            let found = stand(&SITE, FENCE, seed, &[other], |_| Some(0.)).unwrap();
             assert!(other.gap(found.base) > 8. && other.gap(found.yard) > 5. && SITE.gap(found.base) > 5.);
             // Walled in, on a cliff or too small: work goes on without one.
             let wall: Vec<_> = (0..8).map(|i| Plot {
-                at: Quat::from_rotation_y(i as f32 * std::f32::consts::FRAC_PI_4) * Vec3::X * 62., ..SITE
+                at: Quat::from_rotation_y(i as f32 * std::f32::consts::FRAC_PI_4) * Vec3::X * 72., ..SITE
             }).collect();
-            assert!(stand(&SITE, seed, &wall, |_| Some(0.)).is_none());
-            assert!(stand(&SITE, seed, &[], |_| Some(20.)).is_none());
-            assert!(stand(&Plot { half: Vec2::splat(10.), ..SITE }, seed, &[], |_| Some(0.)).is_none());
+            assert!(stand(&SITE, FENCE, seed, &wall, |_| Some(0.)).is_none());
+            assert!(stand(&SITE, FENCE, seed, &[], |_| Some(20.)).is_none());
+            assert!(stand(&Plot { half: Vec2::splat(10.), ..SITE }, FENCE, seed, &[], |_| Some(0.)).is_none());
         }
     }
 }

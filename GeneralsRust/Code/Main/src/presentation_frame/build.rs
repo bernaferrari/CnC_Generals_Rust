@@ -1008,7 +1008,7 @@ impl PresentationFrame {
                 state as u8
             };
             let model_condition_bits =
-                super::live_draw_source::current_base_condition_bits(logic, obj);
+                super::live_draw_source::drawn_condition_bits(logic, obj);
             let draw_models = template
                 .authored_draw_models_for_conditions(model_condition_bits)
                 .unwrap_or_else(|| {

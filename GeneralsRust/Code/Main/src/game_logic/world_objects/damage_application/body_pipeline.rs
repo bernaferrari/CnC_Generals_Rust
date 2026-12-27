@@ -160,7 +160,7 @@ impl GameLogic {
                     .map(|o| o.get_position())
             })
         {
-            self.note_section_damage(victim_id, from, hp_lost);
+            self.note_section_damage(victim_id, from, hp_lost, crate::game_logic::hit_cause::Cause::of(damage_type));
         }
         self.admit_object_drawable_deselection(victim_id);
         self.admit_host_radar_disabled_edges(victim_id);

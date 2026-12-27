@@ -5,6 +5,7 @@ use crate::assets::models::{ModelSource, W3DMesh, W3DVertex};
 use serde_json::Value;
 pub(super) mod cargo;
 pub(super) mod crane;
+pub(super) mod site;
 pub(super) mod worksite;
 pub(super) mod missile;
 use super::soldier::kit::{is_body, Outfit, SHADES};
