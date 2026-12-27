@@ -33,7 +33,9 @@ fn superweapon_grid_uses_source_ceil_and_receiving_logic_random() {
 
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
     let position = ai.compute_superweapon_target(&world, 2, 50.0, true).unwrap();
-    assert!((position.x - 83.333_336).abs() < 0.001, "{position:?}");
+    // From the coarse winner at 83.33, one 5-unit step in X alone
+    // gets closer to the target at 80 without moving away in Z.
+    assert!((position.x - 78.333_336).abs() < 0.001, "{position:?}");
     assert!((position.z - 20.0).abs() < 0.001, "{position:?}");
     assert_eq!(world.logic_random.script_remaining(), 0, "one receiving-world draw");
     assert_eq!(world.logic_random.seed_words(), untouched);

@@ -1,6 +1,26 @@
 use super::*;
 use generals_sim::ai_economy;
 
+/// Resolve visibility and cost once per strike, before sampling its aim grid.
+struct StrikeTarget {
+    position: Vec3,
+    value: f32,
+}
+
+fn strike_value(targets: &[StrikeTarget], center: Vec3, radius: f32) -> i32 {
+    let radius = radius.max(4.0 * crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL);
+    let mut cash = 0_f32;
+    for target in targets {
+        let dx = center.x - target.position.x;
+        let dz = center.z - target.position.z;
+        let squared = dx * dx + dz * dz;
+        if squared < radius * radius {
+            cash += (1. - squared.sqrt() / (2. * radius)) * target.value;
+        }
+    }
+    cash as i32
+}
+
 impl AIPlayer {
     /// Minimum seconds between host AI **attack re-evaluations**.
     ///
@@ -186,7 +206,9 @@ impl AIPlayer {
         attack_units: &[ObjectId],
         current_time: f32,
     ) {
-        if attack_units.is_empty() {
+        if attack_units.is_empty()
+            || self.enemy_player_id.is_some_and(|enemy| !self.may_keep_enemy(game_logic, enemy))
+        {
             return;
         }
         let enemy_base = if let Some(enemy_id) = self.enemy_player_id {
@@ -202,18 +224,19 @@ impl AIPlayer {
             .enemy_player_id
             .filter(|eid| game_logic.get_player(*eid).is_some());
         let focus_enemy = enemy_player.and_then(|enemy_id| {
-            game_logic
+            let view = AiWorldView::new(game_logic);
+            view
                 .host_objects()
                 .registered()
                 .filter(|(_, o)| {
-                    game_logic.object_owned_by_player(o, enemy_id)
-                        && o.is_alive()
+                    view.object_owned_by_player(o, enemy_id)
                         && o.is_kind_of(crate::game_logic::KindOf::Attackable)
+                        && view.can_see_enemy(self.player_id, o)
                 })
-                .min_by(|(_, a), (_, b)| {
-                    let da = a.get_position().distance(enemy_base);
-                    let db = b.get_position().distance(enemy_base);
-                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                .min_by(|(id_a, a), (id_b, b)| {
+                    let da = a.get_position().distance_squared(enemy_base);
+                    let db = b.get_position().distance_squared(enemy_base);
+                    da.total_cmp(&db).then(id_a.cmp(id_b))
                 })
                 .map(|(id, _)| *id)
         });
@@ -327,9 +350,10 @@ impl AIPlayer {
         let Some(enemy_id) = self.enemy_player_id else {
             return;
         };
-        let Some(enemy_player_id) = game_logic.get_player(enemy_id).map(|p| p.id) else {
+        if !self.may_keep_enemy(game_logic, enemy_id) {
             return;
-        };
+        }
+        let enemy_player_id = enemy_id;
 
         // C++ ScriptActions::doSkirmishFireSpecialPowerAtMostCost
         // (ScriptActions.cpp:4164-4211) loops player team prototypes → team
@@ -506,6 +530,10 @@ impl AIPlayer {
         target_military_units: bool,
     ) -> Option<Vec3> {
         let game_logic = &AiWorldView::new(world);
+        let targets = self.strike_targets(game_logic, enemy_player_id, target_military_units);
+        if targets.is_empty() {
+            return None;
+        }
         let radius = weapon_radius.max(1.0);
         let (mut min_x, mut min_z, mut max_x, mut max_z) =
             self.player_structure_bounds(game_logic, enemy_player_id);
@@ -566,13 +594,7 @@ impl AIPlayer {
                     0.0,
                     min_z + (height * z_index as f32) / z_count as f32,
                 );
-                let value = self.player_superweapon_value(
-                    game_logic,
-                    enemy_player_id,
-                    pos,
-                    2.0 * radius,
-                    target_military_units,
-                );
+                let value = strike_value(&targets, pos, 2.0 * radius);
                 if value > best_cash {
                     best_cash = value;
                     best_pos = pos;
@@ -582,21 +604,15 @@ impl AIPlayer {
             x_index += x_delta;
         }
 
-        // Fine tune: C++ uses (x-5) for BOTH axes (legacy bug — keep for parity).
+        // Search the whole footprint around the coarse winner on the XZ plane.
         let mut fine_best = best_pos;
         let mut fine_cash: i32 = -1;
         let mut fine_count = 0_i32;
-        for x in 0..11 {
-            for _y in 0..11 {
-                let offset = (x - 5) as f32 * (radius / 10.0);
-                let pos = Vec3::new(best_pos.x + offset, 0.0, best_pos.z + offset);
-                let value = self.player_superweapon_value(
-                    game_logic,
-                    enemy_player_id,
-                    pos,
-                    radius,
-                    target_military_units,
-                );
+        let spacing = radius / 10.0;
+        for x in -5..=5 {
+            for z in -5..=5 {
+                let pos = best_pos + Vec3::new(x as f32 * spacing, 0.0, z as f32 * spacing);
+                let value = strike_value(&targets, pos, radius);
                 if value > fine_cash {
                     fine_cash = value;
                     fine_best = pos;
@@ -936,11 +952,9 @@ impl AIPlayer {
         let mut max_x = 0.0;
         let mut max_z = 0.0;
         for object in game_logic.host_objects().registered_values() {
-            // C++ AIPlayer::getPlayerStructureBounds walks the player's team
-            // members without a liveness test (AIPlayer.cpp:3761-3830).
             if !game_logic.object_owned_by_player(object, enemy_player_id)
-                || object.status.destroyed
                 || !object.is_kind_of(KindOf::Structure)
+                || !game_logic.can_see_enemy(self.player_id, object)
             {
                 continue;
             }
@@ -965,7 +979,7 @@ impl AIPlayer {
         }
     }
 
-    /// Host residual of C++ `AIPlayer::getPlayerSuperweaponValue`.
+    #[cfg(test)]
     pub(super) fn player_superweapon_value(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
@@ -974,12 +988,22 @@ impl AIPlayer {
         radius: f32,
         include_military_units: bool,
     ) -> i32 {
-        let game_logic = &AiWorldView::new(game_logic);
-        let radius = radius.max(4.0 * crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL);
-        let rad_sqr = radius * radius;
-        let mut cash = 0.0_f32;
+        let targets = self.strike_targets(&AiWorldView::new(game_logic), enemy_player_id, include_military_units);
+        strike_value(&targets, center, radius)
+    }
+
+    fn strike_targets(
+        &self,
+        game_logic: &AiWorldView<'_>,
+        enemy_player_id: u32,
+        include_military_units: bool,
+    ) -> Vec<StrikeTarget> {
+        let mut targets = Vec::new();
         for object in game_logic.host_objects().registered_values() {
-            if !game_logic.object_owned_by_player(object, enemy_player_id) || !object.is_alive() {
+            if !game_logic.object_owned_by_player(object, enemy_player_id)
+                || object.is_kind_of(KindOf::Projectile)
+                || !game_logic.can_see_enemy(self.player_id, object)
+            {
                 continue;
             }
             let mut apply_neg = false;
@@ -999,15 +1023,6 @@ impl AIPlayer {
             {
                 continue;
             }
-            let pos = object.get_position();
-            let dx = center.x - pos.x;
-            let dz = center.z - pos.z;
-            let dist_sqr = dx * dx + dz * dz;
-            if dist_sqr >= rad_sqr {
-                continue;
-            }
-            let dist = dist_sqr.sqrt();
-            let factor = 1.0 - (dist / (2.0 * radius));
             let mut value = game_logic.modified_build_cost_supplies(
                 enemy_player_id,
                 &object.thing().template.name,
@@ -1021,16 +1036,16 @@ impl AIPlayer {
                     value *= 5.0;
                 }
             }
-            if apply_neg {
-                cash -= factor * value * 5.0;
-            } else {
-                cash += factor * value;
-            }
+            targets.push(StrikeTarget {
+                position: object.get_position(),
+                value: if apply_neg { -5. * value } else { value },
+            });
         }
-        cash as i32
+        targets
     }
 
-    /// Find center of enemy base
+    /// Scout a known start or the opposite part of the playable map when
+    /// nothing is visible. Never aim a march at an unseen expansion.
     pub(super) fn find_enemy_base_center(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
@@ -1039,25 +1054,45 @@ impl AIPlayer {
         let game_logic = &AiWorldView::new(game_logic);
         let mut center = Vec3::ZERO;
         let mut count = 0;
-
-        // Find enemy command center or other key buildings
+        let mut closest = None;
+        let mut distance = (f32::INFINITY, u32::MAX);
         for object in game_logic.host_objects().registered_values() {
-            if game_logic.object_owned_by_player(object, enemy_player_id)
-                && object.is_alive()
-                && (object.is_kind_of(KindOf::CommandCenter)
-                    || object.is_kind_of(KindOf::Structure))
+            let building = object.is_kind_of(KindOf::CommandCenter) || object.is_kind_of(KindOf::Structure);
+            if !(building || object.is_mobile())
+                || object.is_kind_of(KindOf::Projectile)
+                || !game_logic.object_owned_by_player(object, enemy_player_id)
+                || !game_logic.can_see_enemy(self.player_id, object)
             {
+                continue;
+            }
+            if building {
                 center += object.get_position();
                 count += 1;
+            } else {
+                let delta = object.get_position() - self.base_center;
+                let d = (delta.x * delta.x + delta.z * delta.z, object.id.0);
+                if d < distance {
+                    distance = d;
+                    closest = Some(object.get_position());
+                }
             }
         }
-
         if count > 0 {
-            center / count as f32
-        } else {
-            // Default to opposite corner if no buildings found
-            -self.base_center
+            return center / count as f32;
         }
+        if let Some(point) = closest.or_else(|| game_logic.player_start(enemy_player_id)) {
+            return point;
+        }
+        let (lo, hi) = game_logic.world_bounds();
+        let middle = (lo + hi) * 0.5;
+        let far = |v, low, high, mid| if v <= mid { high } else { low };
+        let corner = Vec3::new(
+            far(self.base_center.x, lo.x, hi.x, middle.x),
+            0.,
+            far(self.base_center.z, lo.z, hi.z, middle.z),
+        );
+        let point = middle.lerp(corner, 0.75);
+        point.with_y(game_logic.terrain_ground_height(point))
     }
 
     /// Update strategic phase based on game state

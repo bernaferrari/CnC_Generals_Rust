@@ -129,6 +129,31 @@ impl<'a> AiWorldView<'a> {
     pub(super) fn object_owned_by_player(&self, object: &Object, player_id: u32) -> bool {
         self.world.object_owned_by_player(object, player_id)
     }
+
+    /// Strategic decisions use the observing player's revealed ground, never
+    /// the local human's shroud or a faction match. An explored cell alone
+    /// does not disclose the current location of a previously seen unit.
+    pub(super) fn can_see_enemy(&self, viewer: u32, object: &Object) -> bool {
+        object.is_alive()
+            && !object.is_contained()
+            && !object.status.sold
+            && !object.status.masked
+            && !object.is_effectively_stealthed()
+            && object.get_position().is_finite()
+            && self.world.is_build_location_shroud_clear(viewer, object.get_position())
+    }
+
+    /// Map start slots are zero based. Authored waypoint labels start at one.
+    pub(super) fn player_start(&self, player_id: u32) -> Option<Vec3> {
+        let slot = u32::try_from(self.get_player(player_id)?.start_position).ok()?;
+        let name = format!("Player_{}_Start", slot + 1);
+        self.world.named_waypoint_host_pos(&name).or_else(|| {
+            let metadata = self.world.last_parsed_map_settings_ref()?;
+            let (_, point) = metadata.start_waypoints.iter()
+                .find(|(label, _)| label.trim().eq_ignore_ascii_case(&name))?;
+            Some(Vec3::new(point.x, point.z, point.y))
+        }).filter(|point| point.is_finite())
+    }
     pub(super) fn build_facility_template_names(&self) -> std::sync::Arc<std::collections::HashSet<String>> {
         self.world.build_facility_template_names()
     }

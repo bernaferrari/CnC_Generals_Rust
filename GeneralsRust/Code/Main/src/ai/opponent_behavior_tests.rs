@@ -76,6 +76,85 @@ fn queue(world: &GameLogic, factory: ObjectId) -> Vec<String> {
 }
 
 #[test]
+fn a_same_faction_enemy_is_scouted_without_reading_its_hidden_base() {
+    use game_engine::common::game_common::Relationship;
+    use game_engine::map_data::{MapData, MapWaypoint};
+
+    let mut world = GameLogic::new();
+    for (id, other) in [(AI, ENEMY), (ENEMY, AI)] {
+        let mut player = Player::new(id, Team::USA, &format!("Side{id}"), false);
+        player.set_map_relationship(other, Relationship::Enemies);
+        world.add_player(player);
+    }
+    let mut building = ThingTemplate::new("HiddenBase");
+    building.set_health(500.).add_kind_of(KindOf::Structure).add_kind_of(KindOf::Attackable);
+    building.set_cost(1000, 0);
+    world.templates.insert(building.name.clone(), building);
+    let mut unit = ThingTemplate::new("Scout");
+    unit.set_health(100.).add_kind_of(KindOf::Infantry);
+    world.templates.insert(unit.name.clone(), unit);
+    let scout = world.create_object_for_player("Scout", AI, Vec3::new(40., 0., 40.)).unwrap();
+    let base = world.create_object_for_player("HiddenBase", ENEMY, Vec3::new(280., 0., 300.)).unwrap();
+    let shroud = std::sync::Arc::clone(world.world_services.shroud());
+    shroud.lock().unwrap().init_shroud_grid(640., 640.);
+    let mut ai = opponent(&world);
+    ai.enemy_player_id = None;
+    ai.update_enemy_assessment(&mut world, 0.);
+    assert_eq!(ai.enemy_player_id, Some(ENEMY));
+    let probe = ai.find_enemy_base_center(&world, ENEMY);
+    assert!(probe.is_finite() && probe != ai.base_center);
+    let actual = Vec3::new(180., 0., 120.);
+    world.set_fixture_object_position(base, actual);
+    assert_eq!(ai.find_enemy_base_center(&world, ENEMY), probe);
+
+    let mut map = MapData::new();
+    map.width = 64;
+    map.height = 64;
+    map.heightmap = vec![0; 64 * 64];
+    map.waypoints.push(MapWaypoint {
+        id: 71,
+        name: "Player_2_Start".into(),
+        location: Vec3::new(350., 90., 0.),
+        path_label1: String::new(),
+        path_label2: String::new(),
+        path_label3: String::new(),
+        bi_directional: false,
+    });
+    world.world_services.terrain().write().unwrap().load_map_data(map);
+    world.get_player_mut(ENEMY).unwrap().start_position = 1;
+    let start = Vec3::new(350., 0., 90.);
+    let cell = Vec3::new(actual.x, actual.z, 0.);
+    shroud.lock().unwrap().do_shroud_reveal(&cell, 60., 1 << ENEMY);
+    assert_eq!(ai.find_enemy_base_center(&world, ENEMY), start);
+    assert_eq!(ai.player_structure_bounds(&world, ENEMY), (0., 0., 0., 0.));
+    assert_eq!(ai.compute_superweapon_target(&world, ENEMY, 50., true), None);
+    ai.attack_move_units(&mut world, &[scout], 1.);
+    let unit = world.host_object(scout).unwrap();
+    assert_eq!(unit.requested_destination, Some(start));
+    assert_eq!(unit.target, None, "an unseen building is not a live target");
+
+    shroud.lock().unwrap().do_shroud_reveal(&cell, 60., 1 << AI);
+    world.host_object_mut(base).unwrap().status.stealthed = true;
+    assert_eq!(ai.find_enemy_base_center(&world, ENEMY), start);
+    world.host_object_mut(base).unwrap().status.detected = true;
+    assert_eq!(ai.find_enemy_base_center(&world, ENEMY), actual);
+    assert!(ai.compute_superweapon_target(&world, ENEMY, 50., true).is_some());
+    shroud.lock().unwrap().undo_shroud_reveal(&cell, 60., 1 << AI);
+    assert_eq!(ai.compute_superweapon_target(&world, ENEMY, 50., true), None);
+}
+
+#[test]
+fn strike_aim_refines_both_ground_axes_independently() {
+    let (mut world, _) = world(0);
+    // The only structure fixes the coarse sample at (400, 400). The valuable
+    // target is off the diagonal through that sample in both directions.
+    let point = Vec3::new(420., 0., 385.);
+    riflemen(&mut world, ENEMY, 1, point);
+    let target = opponent(&world).compute_superweapon_target(&world, ENEMY, 50., true).unwrap();
+    assert_eq!((target.x, target.z), (point.x, point.z));
+}
+
+#[test]
 fn spare_money_buys_fighters_but_the_reserve_stays() {
     let (mut rich, barracks) = world(5_000);
     on_review_frame(&mut rich);
@@ -130,6 +209,67 @@ fn a_full_wave_marches_and_leaves_a_home_guard() {
     assert_eq!(ai.general.force().len(), 8);
     assert!(!ai.general.force().contains(men.last().unwrap()));
     assert!(!ai.attack_in_progress, "scripted teams keep their own raid clock");
+}
+
+#[test]
+fn a_departing_wave_does_not_request_a_rally_path_first() {
+    let (mut world, _) = world(0);
+    let home = Vec3::new(60., 0., 80.);
+    let forward = riflemen(&mut world, AI, 8, Vec3::new(580., 0., 580.));
+    riflemen(&mut world, AI, 4, home);
+    let mut ai = opponent(&world);
+    ai.base_center = home;
+    ai.base_radius = 120.;
+    on_his_turn(&mut world, 0);
+    ai.lead_free_army(&mut world);
+    assert_eq!(ai.general.force().iter().copied().collect::<Vec<_>>(), forward);
+    assert_eq!(ai.activity_count, 1, "only the march needs a path");
+}
+
+#[test]
+fn a_base_raid_reserves_the_nearest_defenders_until_the_threat_passes() {
+    let (mut world, _) = world(0);
+    let home = Vec3::new(60., 0., 80.);
+    let raid = Vec3::new(60., 0., 200.);
+    let men = riflemen(&mut world, AI, 12, home);
+    let attacker = riflemen(&mut world, ENEMY, 1, raid)[0];
+    let mut ai = opponent(&world);
+    ai.base_center = home;
+    ai.base_radius = 120.;
+
+    // Twelve are enough to launch a wave until two have to defend the base.
+    // The next review sees their orders before they have reached the raider.
+    for review in 0..2 {
+        on_his_turn(&mut world, review);
+        ai.lead_free_army(&mut world);
+        assert!(ai.general.force().is_empty());
+        assert_eq!(ai.activity_count, 1, "do not keep dispatching reserve troops");
+        for &id in &men[..2] {
+            let unit = world.host_object(id).unwrap();
+            assert_eq!(unit.ai_state(), AIState::AttackMoving);
+            assert!(unit.requested_destination.is_some_and(|p| p.distance(raid) < 40.));
+        }
+        assert!(men[2..].iter().all(|&id| world.host_object(id).unwrap().ai_state() == AIState::Idle));
+    }
+    world.host_object_mut(attacker).unwrap().status.destroyed = true;
+    on_his_turn(&mut world, 2);
+    ai.lead_free_army(&mut world);
+    assert_eq!(ai.general.force().len(), 8, "the reserve can rejoin a wave after the raid");
+}
+
+#[test]
+fn a_small_raid_does_not_pin_an_entire_army() {
+    let (mut world, _) = world(0);
+    let home = Vec3::new(60., 0., 80.);
+    let men = riflemen(&mut world, AI, 14, home);
+    riflemen(&mut world, ENEMY, 1, Vec3::new(60., 0., 200.));
+    let mut ai = opponent(&world);
+    ai.base_center = home;
+    ai.base_radius = 120.;
+    on_his_turn(&mut world, 0);
+    ai.lead_free_army(&mut world);
+    let wave: Vec<_> = ai.general.force().iter().copied().collect();
+    assert_eq!(wave, men[2..10], "two defend, eight advance, four remain in reserve");
 }
 
 #[test]

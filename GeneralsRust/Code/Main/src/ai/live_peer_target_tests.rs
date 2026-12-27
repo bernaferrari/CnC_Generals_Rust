@@ -126,22 +126,22 @@ fn existing_self_target_participates_when_both_enemies_are_crippled() {
 #[test]
 fn peer_subtraction_clamps_before_later_slot_penalty() {
     let center = Vec3::new(-200.0, 0.0, -200.0);
+    let distant = Vec3::new(200.0, 0.0, 200.0);
     let mut world = world_with_enemy_objects(&[
-        (1, Team::China, center, true),
+        (1, Team::China, distant, true),
         (2, Team::China, center, true),
         (3, Team::China, center, true),
         (4, Team::USA, center, true),
         (5, Team::GLA, Vec3::new(200.0, 0.0, 101.0), true),
     ]);
-    // The three China slots share a lobby team; USA and GLA are their enemies.
-    for id in [1, 2, 3] {
+    // Slot 1 is a same-faction opponent targeting 2. Its own base is too
+    // far away (distance squared 320000) to beat candidates 4 and 5.
+    for id in [2, 3] {
         world.get_player_mut(id).unwrap().alliance_team = 10;
     }
-    for id in [3, 2, 1] {
-        add_assessing_ai(&mut world, id, center);
-    }
-    // Retained peer targets are legal inputs even after relationships change.
-    // Healthy retained targets remain unchanged when their owners are queried.
+    add_assessing_ai(&mut world, 3, center);
+    add_assessing_ai(&mut world, 2, center);
+    add_assessing_ai(&mut world, 1, distant);
     let low = world.ai_manager.ai_players.get_mut(&1).unwrap();
     low.enemy_player_id = Some(2);
     low.is_active = false;
@@ -151,10 +151,26 @@ fn peer_subtraction_clamps_before_later_slot_penalty() {
     world.query_owned_ai_enemy(2);
     // Candidate4: max(0 - 625, 0) + 250000 = 250000.
     // Candidate5: 400^2 + 301^2 - 625 = 249976.
-    // Reversing the peer slots would score candidate4 at249375 and select it.
+    // Reversing the peer slots would score candidate 4 at 249375 and select it.
     assert_eq!(world.ai_manager.ai_players[&2].enemy_player_id, Some(5));
     assert_eq!(world.ai_manager.ai_players[&1].enemy_player_id, Some(2));
     assert_eq!(world.ai_manager.ai_players[&3].enemy_player_id, Some(4));
+}
+
+#[test]
+fn cached_enemy_is_rechecked_when_a_player_becomes_allied_or_defeated() {
+    let mut world = world_with_enemy_objects(&[
+        (1, Team::China, Vec3::ZERO, true),
+        (2, Team::China, Vec3::X * 40., true),
+        (3, Team::USA, Vec3::X * 100., true),
+    ]);
+    add_assessing_ai(&mut world, 1, Vec3::ZERO);
+    assert_eq!(world.query_owned_ai_enemy(1), Some(2));
+    // The five-second assessment interval must not keep an invalid target alive.
+    world.get_player_mut(2).unwrap().alliance_team = 1;
+    assert_eq!(world.query_owned_ai_enemy(1), Some(3));
+    world.get_player_mut(3).unwrap().is_alive = false;
+    assert_eq!(world.query_owned_ai_enemy(1), None);
 }
 
 #[test]

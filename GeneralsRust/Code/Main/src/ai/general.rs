@@ -230,12 +230,12 @@ impl AIPlayer {
         self.general.force.retain(|id| fighter(&army, *id).is_some());
         self.general.halted.retain(|id| fighter(&army, *id).is_some());
         self.general.posted.retain(|id| fighter(&army, *id).is_some_and(|f| f.free));
-        let enemy_lives = self.enemy_player_id
-            .is_some_and(|enemy| world.get_player(enemy).is_some_and(|player| player.is_alive));
-        if !enemy_lives { return; }
+        if !self.enemy_player_id.is_some_and(|enemy| self.may_keep_enemy(world, enemy)) { return; }
+        // Reserve defenders before assigning fresh scouts, crate escorts or waves.
+        // The muster still describes the start of this review after an order.
+        self.defend(world, &mut army, &homes);
         self.contest_drop(world, &mut army, &skill);
         if skill.scouts { self.send_scout(world, &army); }
-        self.defend(world, &army, &homes);
         self.advance(world, &army, &skill);
         self.comb_the_map(world, &army);
         self.fly(world, &army, &skill);
@@ -292,9 +292,8 @@ impl AIPlayer {
             }
             let stands = o.is_kind_of(KindOf::Structure);
             if !(stands || o.is_mobile()) || !self.host_object_is_enemy(&view, o) { continue; }
-            if o.status.stealthed && !o.status.detected && !o.status.disguised { continue; }
+            if !view.can_see_enemy(self.player_id, o) { continue; }
             let at = o.get_position();
-            if !world.is_build_location_shroud_clear(self.player_id, at) { continue; }
             self.general.sightings.insert(id, Sighting { at, seen: now, power: power(o), value: if stands { value(o) } else { 0. }, stands,
                 arm: super::strategy::arm(|kind| o.is_kind_of(kind)) });
         }
@@ -348,25 +347,57 @@ impl AIPlayer {
         }
     }
 
-    /// Whoever comes too close to our buildings is met by all who wait there.
-    fn defend(&mut self, world: &mut GameLogic, army: &[Fighter], homes: &[Vec3]) {
+    /// Send the nearest reserves. A lone raider should not pull the entire
+    /// army back or draw another response every second while help is coming.
+    fn defend(&mut self, world: &mut GameLogic, army: &mut [Fighter], homes: &[Vec3]) {
         let now = world.frame;
-        let Some((at, strength)) = self.general.sightings.values()
+        let Some(at) = self.general.sightings.values()
             .filter(|s| s.seen == now && s.power > 0. && !s.stands && homes.iter().any(|&home| flat(home, s.at) < 260.))
             .max_by(|a, b| a.power.total_cmp(&b.power))
-            .map(|s| (s.at, s.power)) else { return };
-        let threat = self.general.in_sight(at, FIGHT, now).0.max(strength);
-        let waiting: Vec<_> = army.iter().filter(|f| f.idle && f.free && !f.flies && !self.general.force.contains(&f.id)
-            && self.general.scout.is_none_or(|s| s.0 != f.id)).collect();
-        let ready: f32 = waiting.iter().map(|f| f.power).sum();
-        let ids: Vec<_> = waiting.iter().map(|f| f.id).collect();
-        for id in &ids { self.general.posted.remove(id); }
+            .map(|s| s.at) else { return };
+        let threat = self.general.in_sight(at, FIGHT, now).0;
+        let mut ready = 0.;
+        let mut reserves = Vec::new();
+        for (i, f) in army.iter_mut().enumerate() {
+            if self.general.marches_on(f.id) || self.general.scouts(f.id)
+                || self.general.party.has(f.id) || !f.can_depart(world)
+            {
+                continue;
+            }
+            let distance = flat(f.at, at);
+            if f.idle || (!f.fighting && self.general.posted.contains(&f.id)) {
+                reserves.push((distance, i));
+            } else if (f.fighting && distance < FIGHT)
+                || world.host_object(f.id).is_some_and(|o| {
+                    o.ai_state() == AIState::AttackMoving
+                        && o.requested_destination.is_some_and(|goal| flat(goal, at) < FIGHT)
+                })
+            {
+                ready += f.power;
+                f.free = false;
+            }
+        }
+        // Muster order breaks ties by object ID. Only the current review
+        // needs these reservations; the next one observes the actual orders.
+        reserves.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut ids = Vec::new();
+        for (_, i) in reserves {
+            if ready >= 1.5 * threat { break; }
+            let f = &mut army[i];
+            ready += f.power;
+            f.free = false;
+            self.general.posted.remove(&f.id);
+            ids.push(f.id);
+        }
         self.order_attack_move(world, &ids, at);
         // Too much for them alone, and the army is not yet in a fight: turn round.
         let away = matches!(self.general.plan, Plan::March { .. });
         let busy = army.iter().any(|f| f.fighting && self.general.force.contains(&f.id));
         if away && !busy && threat > 1.5 * ready + 500. {
             let force: Vec<_> = self.general.force.iter().copied().collect();
+            for f in army.iter_mut().filter(|f| self.general.marches_on(f.id)) {
+                f.free = false;
+            }
             self.order_attack_move(world, &force, at);
             self.general.plan = Plan::FallBack { since: now };
         }
@@ -385,25 +416,30 @@ impl AIPlayer {
                     && self.general.scout.is_none_or(|s| s.0 != f.id)
                     && (f.idle || (at_home(f) && !(f.fighting && self.general.in_sight(f.at, FIGHT, now).0 > 0.))))
                     .copied().collect();
-                let late: Vec<_> = waiting.iter().filter(|f| flat(f.at, area) > 200. && !self.general.posted.contains(&f.id)).map(|f| f.id).take(12).collect();
-                self.general.posted.extend(late.iter().copied());
-                self.order_attack_move(world, &late, area);
                 let mut wave = (skill.first_wave + 2 * self.general.marches as usize).min(skill.last_wave);
                 // A beaten enemy is finished off with what is there.
                 let ready: f32 = waiting.iter().map(|f| f.power).sum();
                 if now > 10 * 60 * 30 && ready > 3. * self.general.feared + 1_500. { wave = wave.min(6); }
-                if waiting.len() < wave + HOME_GUARD { return; }
-                // The oldest go first; the newest hold the base.
-                let force = &waiting[..waiting.len() - HOME_GUARD];
-                let strength: f32 = force.iter().map(|f| f.power).sum();
-                let (to, target) = self.choose_target(world, area, strength);
-                // Nor does he walk into an army he knows to be the stronger one:
-                // at home the guns, the garrison and the next tanks fight along.
-                let needed = self.general.threat(to, FIGHT, now).max(0.7 * self.general.feared);
-                if strength < skill.odds * needed && waiting.len() < RESTLESS.max(wave + HOME_GUARD) { return; }
-                self.general.force = force.iter().map(|f| f.id).collect();
-                self.general.marches += 1;
-                self.march(world, to, target);
+                let mut reserve = waiting.as_slice();
+                if waiting.len() >= wave + HOME_GUARD {
+                    // The oldest go first; the newest hold the base.
+                    let (force, guard) = waiting.split_at(waiting.len() - HOME_GUARD);
+                    let strength: f32 = force.iter().map(|f| f.power).sum();
+                    let (to, target) = self.choose_target(world, area, strength);
+                    let needed = self.general.threat(to, FIGHT, now).max(0.7 * self.general.feared);
+                    if strength >= skill.odds * needed || waiting.len() >= RESTLESS {
+                        self.general.force = force.iter().map(|f| f.id).collect();
+                        self.general.marches += 1;
+                        self.march(world, to, target);
+                        reserve = guard;
+                    }
+                }
+                // A departing wave must not first request paths back to base.
+                let late: Vec<_> = reserve.iter()
+                    .filter(|f| flat(f.at, area) > 200. && !self.general.posted.contains(&f.id))
+                    .map(|f| f.id).take(12).collect();
+                self.general.posted.extend(late.iter().copied());
+                self.order_attack_move(world, &late, area);
             }
             Plan::March { to, target, since } => {
                 if force.len() < 3 { return self.disband(); }
@@ -566,7 +602,9 @@ impl AIPlayer {
         if wing.len() < skill.wing { return; }
         let base = self.base_center;
         let target = self.general.sightings.iter()
-            .filter(|(id, s)| (s.stands || s.seen == now) && world.host_object(**id).is_some())
+            // A remembered building is a ground destination, not a live lock
+            // for aircraft. Its destruction under fog is unknown to us.
+            .filter(|(_, s)| s.seen == now)
             .map(|(&id, s)| {
                 let worth = if s.stands { s.value } else { s.power / 900. };
                 // Close to our own base every target is urgent.

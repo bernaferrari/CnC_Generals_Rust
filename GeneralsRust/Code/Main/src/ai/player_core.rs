@@ -1368,6 +1368,15 @@ impl AIPlayer {
         self.next_team_time = self.last_update_time + self.team_seconds;
     }
 
+    /// A scripted opponent may have no explicit map relation. It cannot be
+    /// ourselves, a new ally, an observer or a defeated player.
+    pub(super) fn may_keep_enemy(&self, world: &GameLogic, enemy: u32) -> bool {
+        enemy != self.player_id
+            && world.get_player(enemy).is_some_and(|p| p.is_alive && !p.is_observer)
+            && AiWorldView::new(world).player_relationship_to_default_team(self.player_id, enemy)
+                != game_engine::common::game_common::Relationship::Allies
+    }
+
     /// C++ `AISkirmishPlayer::acquireEnemy` (`AISkirmishPlayer.cpp:461-522`).
     pub(super) fn update_enemy_assessment(
         &mut self,
@@ -1377,7 +1386,9 @@ impl AIPlayer {
         // C++ `getAiEnemy`: `frame >= m_frameToCheckEnemy` (initially 0, so the first
         // check is immediate), then the deadline advances 5 seconds of logic frames.
         let frame = game_logic.get_frame();
-        if frame < self.frame_to_check_enemy {
+        if frame < self.frame_to_check_enemy
+            && self.enemy_player_id.is_none_or(|enemy| self.may_keep_enemy(game_logic, enemy))
+        {
             return;
         }
         self.frame_to_check_enemy = frame.wrapping_add(5 * LOGIC_FRAMES_PER_SECOND as u32);
@@ -1392,17 +1403,18 @@ impl AIPlayer {
     ) {
 
         let build_facilities = AiWorldView::new(game_logic).build_facility_template_names();
-        // C++ keeps the current enemy unless it is in bad shape; liveness and
-        // relationship are not re-tested here.
-        if let Some(enemy_id) = self.enemy_player_id {
-            if let Some(enemy) = game_logic.get_player(enemy_id) {
-                if !self.player_in_bad_shape(game_logic, enemy, &build_facilities) {
-                    return;
-                }
-            }
+        self.enemy_player_id = self.enemy_player_id.filter(|&id| self.may_keep_enemy(game_logic, id));
+        if let Some((_, target)) = active.last_mut() {
+            *target = self.enemy_player_id;
+        }
+        if let Some(enemy) = self.enemy_player_id.and_then(|id| game_logic.get_player(id))
+            && !self.player_in_bad_shape(game_logic, enemy, &build_facilities)
+        {
+            return;
         }
 
         let mut best_enemy: Option<u32> = None;
+        let mut unexplored_enemy = None;
         let mut best_distance_sqr = HUGE_DIST * HUGE_DIST;
 
         // C++ scans numeric player slots; strict distance comparison keeps the
@@ -1416,10 +1428,15 @@ impl AIPlayer {
             let Some(player) = game_logic.get_player(player_id) else {
                 continue;
             };
-            if !self.player_is_enemy(game_logic, player) {
+            if !player.is_alive || player.is_observer || !self.player_is_enemy(game_logic, player) {
                 continue;
             }
             if !self.player_has_any_objects(game_logic, player_id) {
+                // The lobby roster is public. Keep scouting a living opponent
+                // when all its forces are hidden, without reading its roster.
+                if unexplored_enemy.is_none() || self.enemy_player_id == Some(player_id) {
+                    unexplored_enemy = Some(player_id);
+                }
                 continue;
             }
 
@@ -1461,8 +1478,7 @@ impl AIPlayer {
             }
         }
 
-        // C++ only replaces when bestEnemy != NULL && bestEnemy != m_currentEnemy.
-        let Some(best) = best_enemy else {
+        let Some(best) = best_enemy.or(unexplored_enemy) else {
             return;
         };
         if self.enemy_player_id == Some(best) {
@@ -1487,7 +1503,9 @@ impl AIPlayer {
         }
         let frame = game_logic.get_frame();
         let cached = game_logic.ai_manager.ai_players.get(&player_id)?;
-        if frame < cached.frame_to_check_enemy {
+        if frame < cached.frame_to_check_enemy
+            && cached.enemy_player_id.is_none_or(|enemy| cached.may_keep_enemy(game_logic, enemy))
+        {
             return cached.enemy_player_id;
         }
         let mut peer = game_logic.ai_manager.ai_players.remove(&player_id)?;
@@ -1524,10 +1542,10 @@ impl AIPlayer {
         let game_logic = &AiWorldView::new(game_logic);
         game_logic.host_objects().registered_values().any(|object| {
             game_logic.object_owned_by_player(object, player_id)
-                && !Self::object_dead_or_destroyed(object)
                 && !object.is_kind_of(KindOf::Projectile)
                 && !object.is_kind_of(KindOf::Inert)
                 && !object.is_kind_of(KindOf::Mine)
+                && game_logic.can_see_enemy(self.player_id, object)
         })
     }
 
@@ -1541,10 +1559,10 @@ impl AIPlayer {
         let game_logic = &AiWorldView::new(game_logic);
         game_logic.host_objects().registered_values().any(|object| {
             game_logic.object_owned_by_player(object, player_id)
-                && !Self::object_dead_or_destroyed(object)
                 && !object.is_kind_of(KindOf::Structure)
                 && !object.is_kind_of(KindOf::Projectile)
                 && !object.is_kind_of(KindOf::Mine)
+                && game_logic.can_see_enemy(self.player_id, object)
         })
     }
 
@@ -1560,7 +1578,7 @@ impl AIPlayer {
         let game_logic = &AiWorldView::new(game_logic);
         game_logic.host_objects().registered_values().any(|object| {
             game_logic.object_owned_by_player(object, player_id)
-                && !object.status.destroyed
+                && game_logic.can_see_enemy(self.player_id, object)
                 && build_facilities.contains(&object.template_name.to_ascii_lowercase())
         })
     }
@@ -1578,9 +1596,6 @@ impl AIPlayer {
             || !self.player_has_any_build_facility(game_logic, player.id, build_facilities)
     }
 
-    fn object_dead_or_destroyed(object: &crate::game_logic::Object) -> bool {
-        !object.is_alive() || object.status.effectively_dead || object.status.destroyed
-    }
 }
 
 #[cfg(test)]
