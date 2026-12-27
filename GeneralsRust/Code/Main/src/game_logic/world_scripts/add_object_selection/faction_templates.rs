@@ -2,6 +2,8 @@
 use super::*;
 use crate::game_logic::{locomotor_bootstrap, weapon_bootstrap};
 
+const CHINA_DOZER_LOCOMOTOR: &str = "ChinaVehicleDozerLocomotor";
+
 /// Legacy map aliases and their retail names share gameplay values. Weapon
 /// and locomotor lookups still use the individual name when we build a unit.
 struct Starter {
@@ -11,6 +13,8 @@ struct Starter {
     cost: u32,
     vision: f32,
     production_seconds: f32,
+    shroud_clearing_range: f32,
+    locomotor: Option<&'static str>,
 }
 
 const fn starter(
@@ -27,12 +31,21 @@ const fn starter(
         cost,
         vision,
         production_seconds: 0.05,
+        shroud_clearing_range: -1.0, // Inherit VisionRange unless the unit clears farther.
+        locomotor: None,
     }
 }
 
 impl Starter {
     const fn build_time(mut self, seconds: f32) -> Self {
         self.production_seconds = seconds;
+        self
+    }
+
+    const fn builder(mut self, seconds: f32, shroud: f32, locomotor: &'static str) -> Self {
+        self.production_seconds = seconds;
+        self.shroud_clearing_range = shroud;
+        self.locomotor = Some(locomotor);
         self
     }
 
@@ -50,7 +63,11 @@ impl Starter {
         }
     }
 
-    fn template(&self, name: &str) -> ThingTemplate {
+    fn template(
+        &self,
+        name: &str,
+        locomotors: &locomotor_bootstrap::ReceivingLocomotors,
+    ) -> ThingTemplate {
         let mut t = ThingTemplate::new(name);
         t.set_health(self.health);
         t.set_cost(self.cost, 0);
@@ -65,8 +82,8 @@ impl Starter {
             return t;
         }
 
-        // Units inherit VisionRange. Collectors and dozers have no combat bindings.
-        t.shroud_clearing_range = -1.0;
+        // Collectors and dozers have no combat bindings.
+        t.shroud_clearing_range = self.shroud_clearing_range;
         if !self.kinds.contains(&KindOf::Harvester) && !self.kinds.contains(&KindOf::Dozer) {
             if let Some(weapon) = weapon_bootstrap::primary_weapon_name_for_unit(name) {
                 t.set_primary_weapon_name(weapon);
@@ -80,7 +97,22 @@ impl Starter {
             t.primary_weapon_name = None;
             t.secondary_weapon_name = None;
         }
-        if let Some(locomotor) = locomotor_bootstrap::locomotor_name_for_unit(name) {
+        let locomotor = match self.locomotor {
+            // Without archive data the fallback store only seeds the US dozer.
+            // Both dozers share speed, acceleration and turn rate.
+            Some(CHINA_DOZER_LOCOMOTOR)
+                if !locomotors.is_admitted()
+                    && locomotors
+                        .store()
+                        .find_template(CHINA_DOZER_LOCOMOTOR)
+                        .is_none() =>
+            {
+                Some(locomotor_bootstrap::AMERICA_DOZER_LOCOMOTOR)
+            }
+            Some(binding) => Some(binding),
+            None => locomotor_bootstrap::locomotor_name_for_unit(name),
+        };
+        if let Some(locomotor) = locomotor {
             t.set_locomotor_name(locomotor);
         }
         let sets = locomotor_bootstrap::locomotor_set_names_for_unit(name);
@@ -106,6 +138,7 @@ fn starters(team: Team) -> &'static [Starter] {
     const FACTORY: &[KindOf] = &[Structure, FSWarFactory, Selectable, Attackable];
     const SOLDIER: &[KindOf] = &[Infantry, Selectable, Attackable];
     const CAR: &[KindOf] = &[Vehicle, Selectable, Attackable];
+    const DOZER: &[KindOf] = &[Vehicle, Worker, Dozer, Selectable];
 
     const USA: &[Starter] = &[
         starter(
@@ -167,7 +200,7 @@ fn starters(team: Team) -> &'static [Starter] {
         .build_time(10.),
         starter(
             &["USA_Dozer", "AmericaVehicleDozer"],
-            &[Vehicle, Worker, Dozer, Selectable],
+            DOZER,
             300.,
             1000,
             200.,
@@ -224,6 +257,14 @@ fn starters(team: Team) -> &'static [Starter] {
             150.,
         )
         .build_time(10.),
+        starter(
+            &["China_Dozer", "ChinaVehicleDozer"],
+            DOZER,
+            250.,
+            1000,
+            150.,
+        )
+        .builder(5., 300., CHINA_DOZER_LOCOMOTOR),
     ];
     const GLA: &[Starter] = &[
         starter(
@@ -255,15 +296,21 @@ fn starters(team: Team) -> &'static [Starter] {
             80,
             150.,
         ),
-        starter(&["GLA_Technical"], CAR, 250., 300, 150.),
         starter(
-            &["GLAInfantryWorker"],
+            &["GLA_Technical", "GLAVehicleTechnical"],
+            CAR,
+            250.,
+            300,
+            150.,
+        ),
+        starter(
+            &["GLA_Worker", "GLAInfantryWorker"],
             &[Infantry, Worker, Dozer, Harvester, Selectable],
             100.,
             200,
             100.,
         )
-        .build_time(3.),
+        .builder(3., 200., "FastHumanLocomotor"),
     ];
 
     match team {
@@ -286,7 +333,8 @@ impl GameLogic {
                 if let Some(template) = self.templates.get_mut(name) {
                     starter.fill_missing_vision(template);
                 } else {
-                    self.templates.insert(name.into(), starter.template(name));
+                    let template = starter.template(name, &self.locomotor_definitions);
+                    self.templates.insert(name.into(), template);
                 }
             }
         }
