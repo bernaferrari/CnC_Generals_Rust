@@ -53,15 +53,9 @@ fn same_id_worlds_begin_collapse_from_their_own_admitted_ini() {
         .as_ref()
         .unwrap();
     assert_eq!(first_data.min_burst_delay, 66);
-    assert_eq!(
-        first_data.fx_initial.as_deref(),
-        Some("FX_FirstCollapseInitial")
-    );
+    assert_eq!(first_data.fx.initial, ["FX_FirstCollapseInitial"]);
     assert_eq!(second_data.min_burst_delay, 132);
-    assert_eq!(
-        second_data.fx_initial.as_deref(),
-        Some("FX_SecondCollapseInitial")
-    );
+    assert_eq!(second_data.fx.initial, ["FX_SecondCollapseInitial"]);
 
     first
         .host_object_mut(first_id)
@@ -115,7 +109,7 @@ fn real_death_and_snapshot_continuation_keep_each_worlds_collapse_definition() {
             .expect("real lethal damage begins the authored collapse update");
         assert!(collapse.is_active());
         assert_eq!(collapse.min_burst_delay, delay);
-        assert_eq!(collapse.fx_initial.as_deref(), Some(fx));
+        assert_eq!(collapse.fx.initial, [fx]);
         assert!(collapse.initial_played);
     }
 
@@ -168,10 +162,7 @@ fn real_death_and_snapshot_continuation_keep_each_worlds_collapse_definition() {
     assert!(restored_object.status.destroyed);
     assert_eq!(restored_collapse.min_burst_delay, 66);
     assert_eq!(restored_collapse.burst_frame, first_collapse.burst_frame);
-    assert_eq!(
-        restored_collapse.fx_initial.as_deref(),
-        Some("FX_FirstCollapseInitial")
-    );
+    assert_eq!(restored_collapse.fx.initial, ["FX_FirstCollapseInitial"]);
     assert!(restored_collapse.start_burst_played);
 
     // Restoring the first owner's continuation does not replace the peer's
@@ -201,7 +192,7 @@ fn real_death_and_snapshot_continuation_keep_each_worlds_collapse_definition() {
         let collapse = object.structure_collapse_data.as_ref().unwrap();
         assert_eq!(collapse.state as u8, 3, "collapse reaches DONE");
         assert_eq!(collapse.min_burst_delay, delay);
-        assert_eq!(collapse.fx_initial.as_deref(), Some(fx));
+        assert_eq!(collapse.fx.initial, [fx]);
         assert!(collapse.initial_played);
         assert!(collapse.final_played);
         assert_eq!(object.health.current, 0.0);

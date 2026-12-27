@@ -83,9 +83,9 @@ fn same_id_worlds_begin_collapse_from_their_admitted_definitions() {
         .unwrap();
     // C++ INI::parseDurationUnsignedInt: ceil(msec * 30 / 1000) frames.
     assert_eq!(first_data.min_burst_delay, 2);
-    assert_eq!(first_data.fx_initial.as_deref(), Some("FX_FirstInitial"));
+    assert_eq!(first_data.fx.initial, ["FX_FirstInitial"]);
     assert_eq!(second_data.min_burst_delay, 4);
-    assert_eq!(second_data.fx_initial.as_deref(), Some("FX_SecondInitial"));
+    assert_eq!(second_data.fx.initial, ["FX_SecondInitial"]);
 
     // Interleaving the independent owners leaves both runtime residuals stable.
     let first_rng = first.logic_random.clone();
@@ -379,11 +379,11 @@ fn collapse_phase_ocls_emit_staged_building_debris() {
     assert!(data.initial_played && data.start_burst_played && data.final_played);
     assert!(data.pending_phase_ocl.is_empty());
     assert!(
-        data.ocl_initial_names
+        data.ocl.initial
             == vec!["OCL_CollapseInitial".to_string()]
-            && data.ocl_burst_names == vec!["OCL_CollapseBurst".to_string()]
-            && data.ocl_delay_names == vec!["OCL_CollapseDelay".to_string()]
-            && data.ocl_final_names == vec!["OCL_CollapseFinal".to_string()],
+            && data.ocl.burst == vec!["OCL_CollapseBurst".to_string()]
+            && data.ocl.delay == vec!["OCL_CollapseDelay".to_string()]
+            && data.ocl.final_phase == vec!["OCL_CollapseFinal".to_string()],
         "the object's own admitted StructureCollapse module must retain every phase OCL"
     );
 }
@@ -519,27 +519,27 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
             "retail GeometryHeight=81 drives the completion height"
         );
         assert_eq!(
-            data.ocl_initial_names,
+            data.ocl.initial,
             vec!["OCL_StructureCollapseInitial".to_string()]
         );
         assert_eq!(
-            data.ocl_delay_names,
+            data.ocl.delay,
             vec!["OCL_StructureCollapseDelay".to_string()]
         );
         assert!(
-            data.ocl_burst_names.is_empty(),
+            data.ocl.burst.is_empty(),
             "retail authors no BURST OCL; only FX"
         );
         assert_eq!(
-            data.ocl_final_names,
+            data.ocl.final_phase,
             vec!["OCL_StructureCollapseFinal".to_string()]
         );
         assert_eq!(
-            data.fx_initial_names,
+            data.fx.initial,
             vec!["FX_StructureCollapseInitial".to_string()]
         );
         assert_eq!(
-            data.fx_final_names,
+            data.fx.final_phase,
             vec!["FX_StructureCollapseFinal".to_string()]
         );
     }
@@ -1231,7 +1231,7 @@ fn save_restore_mid_collapse_continues_phase_ocl_debris() {
         .and_then(|object| object.structure_collapse_data.as_ref())
         .expect("restored collapse runtime");
     assert_eq!(
-        saved_collapse.ocl_final_names,
+        saved_collapse.ocl.final_phase,
         vec!["OCL_CollapseFinal".to_string()]
     );
     assert!(saved_collapse.pending_phase_ocl.is_empty());
