@@ -765,11 +765,32 @@ struct Sight<'a> {
     rams: Option<&'a dyn Fn(&Object, &Object) -> bool>,
 }
 
+/// The effective goal after doorway guidance. A bay can shorten the
+/// approach, a lead can redirect it, and a queue caps the final clearance.
+struct SteeringGoal {
+    want: Vec2,
+    left: f32,
+    doorway_guided: bool,
+    queue: Option<f32>,
+    stalled: bool,
+    close_pass: bool,
+}
+
+impl SteeringGoal {
+    fn stalled_walker(&self, me: &Body) -> bool { me.man && self.stalled }
+}
+
+impl Course {
+    fn hold(me: &Body) -> Self {
+        Self { heading: Vec3::new(me.axis.x, 0., me.axis.y), speed_limit: 0. }
+    }
+}
+
 impl Sight<'_> {
     /// None if he has to look again when it is his turn.
     fn course(&self, crowd: &Crowd, o: &Object, want: Vec3, left: f32) -> Option<Plan> {
-        let me = *crowd.bodies.get(*crowd.places.get(&o.id)? as usize)?;
-        let mut want = want.xz().try_normalize()?;
+        let me = crowd.bodies.get(*crowd.places.get(&o.id)? as usize)?;
+        let want = want.xz().try_normalize()?;
         // In a mass infantry battle the pressure field already accounts
         // for crossing and opposing streams. A separate fifteen-heading
         // search per soldier is only useful near hulls, gaps and goals.
@@ -779,7 +800,7 @@ impl Sight<'_> {
             && !crowd.queue.contains_key(&me.id)
             && (crowd.bodies.len() >= 512 || (left > 28. && o.ai_state() == AIState::AttackMoving
                 && crowd.cells.get(cell(me.at)).len() >= 8))
-            && let Some(v) = crowd.foot_course(&me, want)
+            && let Some(v) = crowd.foot_course(me, want)
         {
             let v = Vec3::new(v.x, 0., v.y);
             return Some(Plan { course: Some(Course {
@@ -787,44 +808,66 @@ impl Sight<'_> {
                 speed_limit: o.effective_max_speed() * v.length(),
             }), ..Plan::default() });
         }
-        let mut left = left;
         let mut plan = Plan::default();
-        let waits = crowd.bays.contains_key(&me.id);
-        if let Some(bay) = crowd.bays.get(&me.id) {
-            let to = *bay - me.at;
-            left = to.length();
-            if left < 8. { plan.course = Some(Course { heading: Vec3::new(me.axis.x, 0., me.axis.y), speed_limit: 0. });
-            return Some(plan); }
-            want = to / left;
-        }
-        let led = crowd.leads.get(&me.id).and_then(|p| (*p - me.at).try_normalize());
-        if let Some(way) = led { want = way; }
-        let at = o.get_position().xz();
-        if !me.man && left < 0.35 * (me.half + me.radius) && want.dot(me.axis) < 0.7 && !o.movement.has_next_path_node()
-            && o.requested_destination.is_some_and(|to| self.room.bound_for(me.id, to.xz())) {
-            plan.content = true;
-        }
+        let Some(goal) = self.steering_goal(crowd, me, o, want, left) else {
+            plan.course = Some(Course::hold(me));
+            return Some(plan);
+        };
+        plan.content = !me.man && goal.left < 0.35 * (me.half + me.radius)
+            && goal.want.dot(me.axis) < 0.7 && !o.movement.has_next_path_node()
+            && o.requested_destination.is_some_and(|to| self.room.bound_for(me.id, to.xz()));
         let pace = o.effective_max_speed().min(o.desired_speed.max(1.)).max(4.);
         let look = if me.man { (pace * 1.6).clamp(14., 45.) } else { (pace * 2.2).clamp(45., 120.) };
-        let look = look.min(left.max(me.half + me.radius));
-        let mut search = HeadingSearch::new(crowd, &me, want, pace, look);
+        let look = look.min(goal.left.max(me.half + me.radius));
+        let mut search = HeadingSearch::new(crowd, me, goal.want, pace, look);
+        self.observe_neighbours(crowd, o, &goal, &mut search)?;
+        search.finish_plan(crowd, self.grid, o, &goal, &mut plan);
+        Some(plan)
+    }
+
+    /// A driver already in the waiting bay must hold before any lead
+    /// or alternative heading can redirect the ordered route.
+    fn steering_goal(&self, crowd: &Crowd, me: &Body, o: &Object, mut want: Vec2, mut left: f32) -> Option<SteeringGoal> {
+        let bay = crowd.bays.get(&me.id);
+        if let Some(bay) = bay {
+            let to = *bay - me.at;
+            left = to.length();
+            if left < 8. { return None; }
+            want = to / left;
+        }
+        let lead = crowd.leads.get(&me.id).and_then(|p| (*p - me.at).try_normalize());
+        // Scripted movers also need clearance recovery, even without
+        // a player order eligible for a route retry.
+        let stalled = o.standstill.1 >= Object::IMPATIENT || self.room.stalled(me.id, self.frame);
+        let queue = crowd.queue.get(&me.id).copied();
+        // A stopped driver can look for a tighter turn while lining up
+        // for an entrance. A probe still requires an unreserved route.
+        let close_pass = !me.man && bay.is_none() && queue.is_none()
+            && me.going.length_squared() < 4. && stalled;
+        Some(SteeringGoal {
+            want: lead.unwrap_or(want),
+            left,
+            doorway_guided: bay.is_some() || lead.is_some(),
+            queue,
+            stalled,
+            close_pass,
+        })
+    }
+
+    /// A missing ram decision defers the entire plan to the serial pass.
+    /// No requests or orders are published while observing neighbours.
+    fn observe_neighbours(&self, crowd: &Crowd, o: &Object, goal: &SteeringGoal,
+                          search: &mut HeadingSearch<'_>) -> Option<()> {
+        let (me, pace, look, want) = (search.me, search.pace, search.look, goal.want);
+        let at = o.get_position().xz();
+        let wedged = goal.stalled_walker(me);
+        let fed_up = goal.close_pass;
         // A moving friendly pedestrian only slows a chassis at a one-lane
         // approach. In an open field this pair cannot affect any heading.
         let mut narrow = None;
-        // A man who has been stuck for a while squeezes past his own, or two
-        // streams meeting in a narrow place would wait for each other for good.
-        // Route retries are reserved for player orders. A neutral or
-        // scripted mover can still be wedged and needs the same local
-        // clearance recovery without reissuing its destination.
-        let stalled = o.standstill.1 >= Object::IMPATIENT || self.room.stalled(me.id, self.frame);
-        let wedged = me.man && stalled;
-        // Nose to nose with nobody giving way, both back out to the same hand
-        // and pass as closely as it takes.
-        let fed_up = !me.man && !waits && !crowd.queue.contains_key(&me.id) && me.going.length_squared() < 4.
-            && stalled;
         let passage_goal = o.requested_destination.filter(|_| me.man && o.ai_state() == AIState::Moving)
             .map(|p| p.xz());
-        for peer in crowd.rank_near(&me, look + me.half + me.radius + crowd.widest + 20.) {
+        for peer in crowd.rank_near(me, look + me.half + me.radius + crowd.widest + 20.) {
             if peer.id == me.id || peer.layer != me.layer { continue; }
             let soft = me.has_friendly_walker(peer);
             let crosses = soft && peer.moving && !peer.obliging;
@@ -846,7 +889,7 @@ impl Sight<'_> {
             }
             // Colleagues at a dock squeeze by when they cannot get around.
             if me.owner.is_some() && peer.owner == me.owner
-                && (stalled || to.length_squared() < (me.radius + peer.radius).powi(2))
+                && (goal.stalled || to.length_squared() < (me.radius + peer.radius).powi(2))
                 && self.objects.get(&peer.id).is_some_and(|other| o.works_beside(other)) { continue; }
             // Nobody drives around men he can run over, or waits for them.
             if !me.man && peer.man && peer.owner != me.owner && o.rams()
@@ -878,73 +921,87 @@ impl Sight<'_> {
             }
             search.observe(peer, to, reach, patience, passage_goal);
         }
-        let free = search.distances();
-        let best = search.choose(crowd, self.grid, o, &free, fed_up);
+        Some(())
+    }
+}
+
+impl HeadingSearch<'_> {
+    fn finish_plan(&self, crowd: &Crowd, grid: &PathfindingGrid, o: &Object,
+                   goal: &SteeringGoal, plan: &mut Plan) {
+        let (me, pace, look) = (self.me, self.pace, self.look);
+        let free = self.distances();
+        let best = self.choose(crowd, grid, o, &free, goal.close_pass);
         let errand = o.movement_yield.is_moving_away();
-        let can_probe = !errand && !waits && led.is_none() && !crowd.queue.contains_key(&me.id);
-        // A working lane may look tight between parked rows. Taking a
-        // two-corner detour too early makes walkers circle their goal.
-        if can_probe && wedged && !o.is_exact_path && left.is_finite()
-            && let Some((_, blocker)) = search.parked_ahead
-            && let Some(heading) = crowd.around_parked(&me, blocker, want * left, self.grid, o)
+        let can_probe = !errand && !goal.doorway_guided && goal.queue.is_none();
+        // Prefer a real detour between parked rows to asking others to
+        // move. Taking it before a stall makes walkers circle their goal.
+        if can_probe && goal.stalled_walker(me) && !o.is_exact_path && goal.left.is_finite()
+            && let Some((_, blocker)) = self.parked_ahead
+            && let Some(heading) = crowd.around_parked(me, blocker, goal.want * goal.left, grid, o)
         {
             plan.course = Some(Course {
                 heading: Vec3::new(heading.x, 0., heading.y),
                 speed_limit: 0.75 * pace,
             });
-            return Some(plan);
+            return;
         }
-        let dir = search.directions[best];
-        let turn = crowd.fan[best].2;
-        // Hulls are asked only when there is no decent way around them.
-        let boxed = turn.abs() > 0.7 || free[best] < 0.45 * look;
-        // Only those with somewhere to go may ask. Stepping aside and going
-        // back is done around the others, or it would never end.
-        // A man wedged between parked hulls knocks on the armour.
-        for (way, id, man) in search.asked {
-            if errand { break; }
-            if (man && !me.man && way < pace * 1.5) || (boxed && (me.man == man || wedged) && way < look) {
-                plan.asked.push((id, want));
+
+        // Requests depend on the best unqueued route. Joining a queue
+        // must not cause a vehicle to ask everyone ahead to step aside.
+        if !errand {
+            let boxed = crowd.fan[best].2.abs() > 0.7 || free[best] < 0.45 * look;
+            for &(way, id, man) in &self.asked {
+                if (man && !me.man && way < pace * 1.5)
+                    || (boxed && (me.man == man || goal.stalled_walker(me)) && way < look)
+                {
+                    plan.asked.push((id, goal.want));
+                }
             }
         }
-        let clearance = crowd.queue.get(&me.id).map_or(free[best], |room| free[best].min(*room));
+
+        let clearance = goal.queue.map_or(free[best], |room| free[best].min(room));
         if clearance < if me.man { 0.8 } else { 2. } {
-            // At zero speed the contact pass has no step to slide along
-            // a vehicle. After a real stall try a short, swept step. A
-            // queue or a reserved bay must still be respected.
-            let ahead = Vec3::new(want.x, 0., want.y);
-            let hold = Course { heading: Vec3::new(me.axis.x, 0., me.axis.y), speed_limit: 0. };
-            plan.course = Some(if can_probe && wedged {
-                Course { heading: ahead, speed_limit: pace * 0.4 }
-            } else if can_probe && fed_up && left > 2. * (me.half + me.radius)
-                && o.standstill.1 >= 90
-                && let Some(lane) = crowd.rank_course(o, ahead)
-            {
-                // Several stopped hulls can each predict that every way
-                // out is occupied. Try the formation's passing side at a
-                // crawl. Grid clearance and the swept hull still veto it.
-                let heading = lane.normalize_or_zero();
-                let radii = Vec2::new(me.half + me.radius, me.radius);
-                let end = o.get_position() + heading * radii.x;
-                if self.grid.steering_contact(o.get_position(), end, heading.xz(), radii, o.crusher_level > 0).is_none() {
-                    Course { heading, speed_limit: pace * 0.2 }
-                } else {
-                    hold
-                }
+            plan.course = Some(if can_probe {
+                self.probe_or_hold(crowd, grid, o, goal)
             } else {
-                hold
+                Course::hold(me)
             });
-            return Some(plan);
+            return;
         }
         let headway = if me.man { 0.3 } else { 0.5 };
         let limit = if clearance >= look * 0.98 { f32::INFINITY } else { clearance / headway };
         // Brake for pedestrians in a one-lane approach. In open terrain
         // soldiers already steer around the predicted path of the hull.
-        // Braking there lets them catch the vehicle they just avoided.
-        let in_traffic = search.crossing & (1 << best) != 0;
+        let in_traffic = self.crossing & (1 << best) != 0;
         let limit = if in_traffic { limit.min(0.4 * pace) } else { limit };
-        plan.course = (best != 0 || limit.is_finite() || waits || led.is_some()).then(|| Course { heading: Vec3::new(dir.x, 0., dir.y), speed_limit: limit });
-        Some(plan)
+        let dir = self.directions[best];
+        if best != 0 || limit.is_finite() || goal.doorway_guided {
+            plan.course = Some(Course { heading: Vec3::new(dir.x, 0., dir.y), speed_limit: limit });
+        }
+    }
+
+    /// At zero speed there is no step for the contact pass to slide along
+    /// an obstacle. Only an unreserved mover may attempt a short swept step.
+    fn probe_or_hold(&self, crowd: &Crowd, grid: &PathfindingGrid, o: &Object, goal: &SteeringGoal) -> Course {
+        let me = self.me;
+        let ahead = Vec3::new(goal.want.x, 0., goal.want.y);
+        if goal.stalled_walker(me) {
+            return Course { heading: ahead, speed_limit: self.pace * 0.4 };
+        }
+        if goal.close_pass && goal.left > 2. * (me.half + me.radius)
+            && o.standstill.1 >= 90
+            && let Some(lane) = crowd.rank_course(o, ahead)
+        {
+            // Stopped hulls can each predict every exit is occupied. Try
+            // the formation's passing side at a crawl if the terrain fits.
+            let heading = lane.normalize_or_zero();
+            let radii = Vec2::new(me.half + me.radius, me.radius);
+            let end = o.get_position() + heading * radii.x;
+            if grid.steering_contact(o.get_position(), end, heading.xz(), radii, o.crusher_level > 0).is_none() {
+                return Course { heading, speed_limit: self.pace * 0.2 };
+            }
+        }
+        Course::hold(me)
     }
 }
 
