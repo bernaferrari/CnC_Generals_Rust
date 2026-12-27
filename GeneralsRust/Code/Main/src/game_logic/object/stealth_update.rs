@@ -219,10 +219,13 @@ impl Object {
         if flags.intersects(C::RIDERS_ATTACKING) && facts.riders_attacking {
             return false;
         }
-        // PhysicsBehavior::getVelocityMagnitude.
-        if flags.intersects(C::MOVING) && self.movement.velocity.length() > data.move_threshold_speed
-        {
-            return false;
+        if flags.intersects(C::MOVING) {
+            // INI and saved module data store distance per tick. Compare
+            // against world speed, including vertical motion and sliding.
+            let limit = data.move_threshold_speed * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
+            if self.physical_velocity().length() > limit {
+                return false;
+            }
         }
         !self.core.script_unstealthed
     }

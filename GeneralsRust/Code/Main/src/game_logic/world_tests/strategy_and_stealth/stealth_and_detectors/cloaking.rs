@@ -1,11 +1,11 @@
 use super::*;
 
-/// Authored Pathfinder StealthUpdate: Forbidden MOVING, MoveThresholdSpeed 3.
+/// Pathfinder breaks stealth above an authored speed of three units per second.
 fn pathfinder_stealth_update() -> crate::game_logic::object::StealthUpdateData {
     crate::game_logic::object::StealthUpdateData {
         stealth_delay_frames: 0,
         forbidden_conditions: crate::game_logic::object::StealthForbiddenConditions::MOVING,
-        move_threshold_speed: 3.0,
+        move_threshold_speed: 3.0 / generals_sim::time::LOGIC_FRAMES_PER_SECOND,
         ..Default::default()
     }
 }
@@ -36,15 +36,13 @@ fn pathfinder_grant_does_not_recloak_while_moving() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        // Leftover destalths only when leftover velocity > leftover MoveThresholdSpeed.
-        o.movement.velocity = Vec3::new(4.0, 0.0, 0.0);
-        o.invalidate_velocity_magnitude();
+        o.set_physical_velocity(Vec3::X * 4.);
     }
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         !logic.host_object(pf).unwrap().status.stealthed,
-        "Pathfinder leftover velocity destalth must not be undone by grant recloak"
+        "a stealth grant must not recloak a Pathfinder above the speed limit"
     );
 }
 
@@ -74,14 +72,13 @@ fn pathfinder_move_order_below_threshold_stays_stealthed() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        o.movement.velocity = Vec3::new(2.0, 0.0, 0.0);
-        o.invalidate_velocity_magnitude();
+        o.set_physical_velocity(Vec3::X * 2.);
     }
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         logic.host_object(pf).unwrap().status.stealthed,
-        "Pathfinder stays cloaked while leftover velocity is below leftover MoveThresholdSpeed"
+        "a move order below the speed limit preserves stealth"
     );
 }
 
@@ -111,15 +108,14 @@ fn pathfinder_sliding_stop_above_threshold_destalths() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        // Sliding stop: leftover destalths while leftover velocity still exceeds 3.
-        o.movement.velocity = Vec3::new(4.0, 0.0, 0.0);
-        o.invalidate_velocity_magnitude();
+        // A completed order can leave the unit sliding above the threshold.
+        o.set_physical_velocity(Vec3::X * 4.);
     }
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         !logic.host_object(pf).unwrap().status.stealthed,
-        "Pathfinder destalths on leftover velocity above MoveThresholdSpeed even when idle"
+        "a Pathfinder still sliding above the speed limit must reveal even when idle"
     );
 }
 
