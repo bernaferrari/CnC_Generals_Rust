@@ -162,6 +162,9 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
         }
     }
     // The quiet quarter says what the work costs, whatever else the machine does.
+    let mut spikes: Vec<_> = busy.iter().copied().enumerate().collect();
+    spikes.sort_by(|a, b| b.1.total_cmp(&a.1));
+    eprintln!("longest: {}", spikes.iter().take(14).map(|(tick, ms)| format!("{tick}={ms:.0}")).collect::<Vec<_>>().join(" "));
     busy.sort_by(f64::total_cmp);
     let report = format!("{} | quarter {:.2} median {:.2} p99 {:.2} | waited for a route {:.2}s each, last at {:.1}s",
         score(scene, &actors, cost / f64::from(scene.ticks), worst), busy[busy.len() / 4], busy[busy.len() / 2], busy[busy.len() * 99 / 100],

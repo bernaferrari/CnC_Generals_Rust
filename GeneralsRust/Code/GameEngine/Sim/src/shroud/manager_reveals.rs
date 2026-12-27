@@ -29,8 +29,8 @@ impl ShroudManager {
         });
     }
 
-    /// Two positions in the same partition cell cast identical rounded rays
-    /// unless the observer's altitude changes. Keep the current receipt in
+    /// Two positions in the same partition cell cast nearly identical rays
+    /// unless the observer's altitude really changes. Keep the current receipt in
     /// that case, without stacking a second looker and a delayed removal.
     pub fn same_sight_origin(&self, a: &Coord3D, b: &Coord3D) -> bool {
         let Some(grid) = &self.shroud_grid else { return false };
@@ -43,7 +43,9 @@ impl ShroudManager {
         }
         grid.sight_terrain.as_ref().is_none_or(|terrain| {
             let ground = terrain.samples[y as usize * grid.width + x as usize].0;
-            a.z.max(ground) == b.z.max(ground)
+            // Walking up a slope lifts the eye a little every step. That is
+            // not a new view until it amounts to a man's height.
+            (a.z.max(ground) - b.z.max(ground)).abs() < 4.
         })
     }
 

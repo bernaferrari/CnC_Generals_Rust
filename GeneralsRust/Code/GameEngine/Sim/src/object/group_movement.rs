@@ -324,15 +324,24 @@ pub fn plan_own_ground(
     places.sort_by(|a, b| a.0.x.total_cmp(&b.0.x).then(a.2.id.0.cmp(&b.2.id.0)));
     let widest = places.iter().map(|p| p.1).fold(0., f32::max);
     let minds = |m: &GroupMovementFacts, b: &Bystander| m.infantry || !b.infantry;
-    for round in 0..90 {
+    // Who might touch whom, by the patch of ground they stand on. A little
+    // more than the widest pair, as they are pushed about during a round.
+    let mut patches = Patches::new(widest * 2.4, places.len());
+    let mut standing = Patches::new(widest + bystanders.iter().map(|b| b.radius).fold(0., f32::max), bystanders.len());
+    for b in bystanders { standing.push(b.at); }
+    // What a big crowd has not sorted out by then, the search below does.
+    for round in 0..if places.len() > 200 { 50 } else { 90 } {
         // Closing up, then only making room.
         let pull = if round < 30 { 0.04 } else { 0. };
         // Men slip between the hulls: drawn in like them they would all end
         // up in the middle, with the others in their way.
         for p in &mut places { if !p.2.infantry || p.0.distance(goal) > snug { p.0 += (goal - p.0) * pull; } }
         let mut worst = 0f32;
+        patches.clear();
+        for p in &places { patches.push(p.0); }
         for i in 0..places.len() {
-            for b in bystanders {
+            for n in standing.near(places[i].0) {
+                let b = &bystanders[n];
                 let apart = places[i].0 - b.at;
                 if apart.length_squared() >= (places[i].1 + b.radius).powi(2) { continue; }
                 let room = places[i].1 + b.radius - apart.length();
@@ -341,10 +350,8 @@ pub fn plan_own_ground(
                     worst = worst.max(room);
                 }
             }
-            for j in i + 1..places.len() {
+            for j in patches.beside(i).filter(|&j| j > i) {
                 let apart = places[i].0 - places[j].0;
-                // Pushed about since they were sorted, hence the margin.
-                if -apart.x > 3. * widest { break; }
                 let both = places[i].1 + places[j].1;
                 // Nearly all pairs end here, before the square root.
                 if apart.length_squared() >= both * both { continue; }
@@ -360,42 +367,39 @@ pub fn plan_own_ground(
         }
         for p in &mut places { p.0 = settle(p.0, !p.2.infantry); }
         if round >= 30 && worst < 0.5 { break; }
-        places.sort_by(|a, b| a.0.x.total_cmp(&b.0.x).then(a.2.id.0.cmp(&b.2.id.0)));
     }
     // Hulls first, from the middle outwards: a man finds a gap anywhere.
     places.sort_by(|a, b| a.2.infantry.cmp(&b.2.infantry)
         .then(a.0.distance_squared(goal).total_cmp(&b.0.distance_squared(goal))).then(a.2.id.0.cmp(&b.2.id.0)));
     // Places given away, by the patch of ground they are on: whatever is in the
     // way of a new one is on the same patch or on one next to it.
-    let patch = widest * 2. * 0.88 + 1.;
-    let far = 40. * widest + places.iter().map(|p| p.0.distance(goal)).fold(0., f32::max);
-    let wide = (2. * far / patch).ceil() as i32 + 3;
-    let on = |at: Vec2| {
-        let c = ((at - goal + far) / patch).floor();
-        (c.x as i32 + 1).clamp(1, wide - 2) + (c.y as i32 + 1).clamp(1, wide - 2) * wide
-    };
-    let mut taken: Vec<Vec<(Vec2, f32)>> = vec![Vec::new(); (wide * wide) as usize];
-    // The likeliest first: his own patch, then those beside it.
-    let around_it = [0, -1, 1, -wide, wide, -wide - 1, -wide + 1, wide - 1, wide + 1];
-    let free = |taken: &[Vec<(Vec2, f32)>], at: Vec2, size: f32| {
-        let here = on(at);
-        around_it.iter().flat_map(|step| &taken[(here + step) as usize])
-            .all(|&(other, r)| at.distance_squared(other) > ((r + size) * 0.88).powi(2))
-    };
+    // Hulls and men apart, or a man would go through every other man on ground
+    // the size of a tank. Hulls come first, so they have only hulls to mind.
+    let mut hulls = Taken::new(widest * 2., places.len());
+    let mut men = Taken::new(MAN_ROOM, places.len());
     let spiral: Vec<Vec2> = (0..1200).map(|i| Vec2::from_angle(i as f32 * 2.4) * (i as f32).sqrt()).collect();
+    // Ground near the click once given away stays so. Whoever comes later with
+    // the same needs goes on searching where the last one stopped.
+    let mut full: Vec<(f32, usize)> = Vec::new();
     let mut own: Vec<(ObjectId, Vec3)> = places.iter().map(|&(mark, size, m)| {
+        let kind = full.iter().position(|f| f.0 == size).unwrap_or_else(|| { full.push((size, 0)); full.len() - 1 });
         let around = |from: Vec2, step: f32, tries: usize| spiral[..tries].iter().map(move |way| from + *way * step);
         // His mark, close by it, half way back to the click, anywhere near it.
+        let free = |at: Vec2| hulls.leaves(at, size) && (!m.infantry || men.leaves(at, size));
+        let fits = |at: Vec2| standing.near(at).map(|n| &bystanders[n])
+            .all(|b| !minds(m, b) || at.distance(b.at) > (b.radius + size) * 0.88)
+            && clear(m.id, at, !m.infantry);
         let at = around(mark, size * 0.7, if m.infantry { 200 } else { 40 })
             .chain(around(mark.lerp(goal, 0.5), size * 0.9, 80))
-            .chain(around(goal, size * 0.9, 1200))
-            .find(|&at| {
-                free(&taken, at, size)
-                    && bystanders.iter().all(|b| !minds(m, b) || at.distance(b.at) > (b.radius + size) * 0.88)
-                    && clear(m.id, at, !m.infantry)
+            .find(|&at| free(at) && fits(at))
+            .or_else(|| {
+                let step = size * 0.9;
+                let gone = &mut full[kind].1;
+                while spiral.get(*gone).is_some_and(|way| !free(goal + *way * step)) { *gone += 1; }
+                spiral[*gone..].iter().map(|way| goal + *way * step).find(|&at| free(at) && fits(at))
             })
             .unwrap_or(mark);
-        taken[on(at) as usize].push((at, size));
+        if m.infantry { men.give(at, size); } else { hulls.give(at, size); }
         (m.id, Vec3::new(at.x, destination.y, at.y))
     }).collect();
     // Who goes where among equals: so that nobody has to cross another's way
@@ -418,6 +422,74 @@ pub fn plan_own_ground(
         if !better { break; }
     }
     own
+}
+
+/// Members of a crowd by the patch of ground they stand on. Patches far apart
+/// may share a list. That costs a look, no more.
+struct Patches {
+    side: f32,
+    wide: i32,
+    patch: Vec<i32>,
+    first: Vec<u32>,
+    next: Vec<u32>,
+}
+
+impl Patches {
+    const NOBODY: u32 = u32::MAX;
+
+    fn new(side: f32, count: usize) -> Self {
+        let wide = ((count as f32).sqrt() as i32 * 2 + 4).min(160);
+        Self { side: side.max(1.), wide, patch: Vec::with_capacity(count), first: vec![Self::NOBODY; (wide * wide) as usize], next: Vec::with_capacity(count) }
+    }
+
+    fn clear(&mut self) {
+        self.first.fill(Self::NOBODY);
+        self.patch.clear();
+        self.next.clear();
+    }
+
+    fn on(&self, at: Vec2) -> i32 {
+        let c = (at / self.side).floor();
+        (c.y as i32).rem_euclid(self.wide) * self.wide + (c.x as i32).rem_euclid(self.wide)
+    }
+
+    fn push(&mut self, at: Vec2) {
+        let patch = self.on(at);
+        let first = &mut self.first[patch as usize];
+        self.next.push(*first);
+        *first = self.patch.len() as u32;
+        self.patch.push(patch);
+    }
+
+    /// Everyone on this patch or next to it, his own patch first.
+    fn around(&self, patch: i32) -> impl Iterator<Item = usize> + '_ {
+        let (x, y) = (patch % self.wide, patch / self.wide);
+        [0, -1, 1].into_iter().flat_map(move |dy| [0, -1, 1].into_iter().map(move |dx| (dx, dy))).flat_map(move |(dx, dy)| {
+            let at = (y + dy).rem_euclid(self.wide) * self.wide + (x + dx).rem_euclid(self.wide);
+            let on = |n: u32| (n != Self::NOBODY).then_some(n);
+            std::iter::successors(on(self.first[at as usize]), move |&n| on(self.next[n as usize]))
+        }).map(|n| n as usize)
+    }
+
+    fn near(&self, at: Vec2) -> impl Iterator<Item = usize> + '_ { self.around(self.on(at)) }
+
+    fn beside(&self, member: usize) -> impl Iterator<Item = usize> + '_ { self.around(self.patch[member]) }
+}
+
+/// Places given away.
+struct Taken { patches: Patches, places: Vec<(Vec2, f32)> }
+
+impl Taken {
+    fn new(side: f32, count: usize) -> Self { Self { patches: Patches::new(side, count), places: Vec::with_capacity(count) } }
+
+    fn give(&mut self, at: Vec2, size: f32) {
+        self.patches.push(at);
+        self.places.push((at, size));
+    }
+
+    fn leaves(&self, at: Vec2, size: f32) -> bool {
+        self.patches.near(at).map(|n| self.places[n]).all(|(other, r)| at.distance_squared(other) > ((r + size) * 0.88).powi(2))
+    }
 }
 
 /// Free-move ordering and relative-position preservation from the
