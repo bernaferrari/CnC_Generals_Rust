@@ -50,15 +50,40 @@ fn open_to_hulls(grid: &PathfindingGrid, p: Vec2) -> bool {
 /// The narrowest way across `p` if there is no room for two of `need`.
 fn narrows(grid: &PathfindingGrid, p: Vec2, dir: Vec2, need: f32) -> Option<(Vec2, f32, f32)> {
     const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
-    if !open_to_hulls(grid, p) { return None; }
-    [Vec2::X, Vec2::Y, Vec2::new(D, D), Vec2::new(D, -D)].into_iter()
-        .filter(|across| across.dot(dir).abs() < 0.8)
-        .filter_map(|across| {
-            let reach = |side: f32| (1..=(need / 4.) as i32).take_while(|&k| open_to_hulls(grid, p + across * side * k as f32 * 4.)).count() as f32 * 4.;
-            let (a, b) = (reach(1.), reach(-1.));
-            (a + b + 4. < need).then_some((across, a + b + 4., (a - b) / 2.))
-        })
-        .min_by(|a, b| a.1.total_cmp(&b.1))
+    const SAMPLE: f32 = 4.;
+    let cell_at = |p: Vec2| grid.world_to_grid(Vec3::new(p.x, 0., p.y));
+    let open = |cell| grid.is_valid_pos(cell) && grid.cell_passable_for(cell, SURFACE_GROUND, false);
+    let center = cell_at(p);
+    if !(need > SAMPLE) || !open(center) { return None; }
+    let mut best = None;
+    let mut limit = need;
+    'axis: for across in [Vec2::X, Vec2::Y, Vec2::new(D, D), Vec2::new(D, -D)] {
+        if !(across.dot(dir).abs() < 0.8) { continue; }
+        let mut reach = [0., 0.];
+        for (i, side) in [1.0_f32, -1.].into_iter().enumerate() {
+            let mut previous = center;
+            let ray = across * side;
+            let other = reach[0];
+            for k in 1..=(limit / SAMPLE) as i32 {
+                // Retain the original sample positions, including rounding at
+                // cell boundaries. Consecutive samples often share one cell.
+                let cell = cell_at(p + ray * k as f32 * SAMPLE);
+                if cell != previous {
+                    if !open(cell) { break; }
+                    previous = cell;
+                }
+                let distance = k as f32 * SAMPLE;
+                // Width only grows. A tie belongs to the earlier axis.
+                if other + distance + SAMPLE >= limit { continue 'axis; }
+                reach[i] = distance;
+            }
+        }
+        let [a, b] = reach;
+        limit = a + b + SAMPLE;
+        best = Some((across, limit, (a - b) / 2.));
+        if limit == SAMPLE { break; }
+    }
+    best
 }
 
 /// The first gap on his way, how far it is, and which way he goes through.
@@ -310,6 +335,51 @@ impl GameLogic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn doorway_probes_match_full_rays_across_widths_angles_and_cell_edges() {
+        use crate::game_logic::pathfinding::GridPos;
+        use generals_sim::pathfinding::PathfindCellType;
+
+        // The original rule samples both full rays before selecting an axis.
+        fn full_rays(grid: &PathfindingGrid, p: Vec2, dir: Vec2, need: f32) -> Option<(Vec2, f32, f32)> {
+            const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
+            if !open_to_hulls(grid, p) { return None; }
+            [Vec2::X, Vec2::Y, Vec2::new(D, D), Vec2::new(D, -D)].into_iter()
+                .filter(|across| across.dot(dir).abs() < 0.8)
+                .filter_map(|across| {
+                    let reach = |side: f32| (1..=(need / 4.) as i32)
+                        .take_while(|&k| open_to_hulls(grid, p + across * side * k as f32 * 4.))
+                        .count() as f32 * 4.;
+                    let (a, b) = (reach(1.), reach(-1.));
+                    (a + b + 4. < need).then_some((across, a + b + 4., (a - b) / 2.))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+        }
+
+        for size in [3.5, 10., 17.] {
+            let mut grid = PathfindingGrid::new(32. * size, 32. * size, size);
+            for i in 2..30 {
+                grid.set_cell_type(GridPos::new(i, 10), PathfindCellType::Impassable);
+                grid.set_cell_type(GridPos::new(i, 14), PathfindCellType::Water);
+                grid.set_cell_type(GridPos::new(19, i), PathfindCellType::Obstacle);
+            }
+            for x in [-1.5, 0., 5.5, 17., 18.999, 19., 31.75] {
+                for y in [0., 7.5, 10., 11., 12.5, 13.999, 15., 31.5] {
+                    let p = Vec2::new(x, y) * size;
+                    for dir in [
+                        Vec2::X, -Vec2::Y, Vec2::ONE.normalize(), Vec2::new(-1., 1.).normalize(),
+                        Vec2::new(0.8, 0.6), Vec2::new(0.6, -0.8), Vec2::new(-0.28, 0.96),
+                    ] {
+                        for need in [0., 4., 4.01, 8., 12., 15.99, 16., 16.01, 25., 40., 60., 96.] {
+                            assert_eq!(narrows(&grid, p, dir, need), full_rays(&grid, p, dir, need),
+                                "cell size {size}, p {p:?}, dir {dir:?}, need {need}");
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_tank_centering_at_the_mouth_never_aims_back_at_the_queue() {

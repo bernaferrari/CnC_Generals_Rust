@@ -9,6 +9,8 @@
 //!
 //! Enhanced rules only. The notes live for one tick; the errands of those
 //! stepping aside are passing state and never saved.
+mod bins;
+
 use super::super::*;
 use super::contact_policy::{GroundRole, collidable, walker_radius, wreck_response};
 use game_engine::common::fast_hash::FxHashMap;
@@ -38,6 +40,8 @@ pub(super) struct Body {
     pub(super) at: Vec2,
     pub(super) axis: Vec2,
     pub(super) going: Vec2,
+    speed: f32,
+    course: Vec2,
     pub(super) half: f32,
     pub(super) radius: f32,
     pub(super) layer: u8,
@@ -52,7 +56,7 @@ pub(super) struct Body {
 pub(super) struct Crowd {
     fan: [(f32, f32, f32); LANES],
     pub(super) bodies: Vec<Body>,
-    cells: FxHashMap<(i32, i32), Vec<u32>>,
+    cells: bins::Bins,
     pub(super) places: FxHashMap<ObjectId, u32>,
     widest: f32,
     // One moment per small infantry bin. Work per pedestrian stays
@@ -142,7 +146,7 @@ fn packed_headings_match_scalar_contacts_including_overlaps_and_equal_speeds() {
     let directions = steering_fan().map(|(x, y, _)| Vec2::new(x, y));
     let mut peer = Body {
         id: ObjectId(1), at: Vec2::ZERO, axis: Vec2::new(0.8, 0.6),
-        going: Vec2::ZERO, half: 0., radius: 2., layer: 0,
+        going: Vec2::ZERO, speed: 0., course: Vec2::X, half: 0., radius: 2., layer: 0,
         owner: None, man: false, moving: true, obliging: false,
     };
     for half in [0., 3.5] {
@@ -245,22 +249,25 @@ impl Crowd {
             let radius = if man { walker_radius(o) } else { shape.minor_radius.min(shape.major_radius).max(2.) };
             let radius = if prize { crate::game_logic::air_drops::PRIZE_ROOM } else { radius };
             let half = if man || prize { 0. } else { (shape.major_radius.max(shape.minor_radius) - radius).max(0.) };
-            let going = o.movement.velocity.xz();
+            let going = o.physical_velocity().xz();
             let sent = matches!(o.ai_state(), AIState::Moving | AIState::AttackMoving)
                 || crate::game_logic::elbow_room::hauling(o)
                 || (o.movement_yield.is_moving_away() && o.movement.target_position.is_some());
             let index = crowd.bodies.len() as u32;
+            let speed = going.length();
+            let axis = facing(o);
             let body = Body {
-                id: o.id, at: o.get_position().xz(), axis: facing(o), going, half, radius,
+                id: o.id, at: o.get_position().xz(), axis, going, half, radius, speed,
+                course: if speed > 1. { going / speed } else { axis },
                 layer: o.pathfind_layer, owner: o.owner_player_id, man,
                 moving: !wreck && (sent || going.length_squared() > 4.),
                 obliging: !wreck && !sent && o.ai_state() == AIState::Idle && o.can_move() && !o.is_disabled() && !o.status.using_ability,
             };
             crowd.widest = crowd.widest.max(half + radius);
-            crowd.cells.entry(cell(body.at)).or_default().push(index);
             crowd.places.insert(o.id, index);
             crowd.bodies.push(body);
         }
+        crowd.cells = bins::Bins::build(&crowd.bodies);
         if crowd.bodies.len() >= generals_sim::object::group_movement::MASS_ORDER {
             for b in &crowd.bodies {
                 if b.man {
@@ -321,25 +328,12 @@ impl Crowd {
 
     pub(super) fn near(&self, at: Vec2, reach: f32) -> impl Iterator<Item = &Body> {
         let (lo, hi) = (cell(at - reach), cell(at + reach));
-        (lo.1..=hi.1).flat_map(move |y| (lo.0..=hi.0).map(move |x| (x, y)))
-            .filter_map(|key| self.cells.get(&key)).flat_map(|bin| bin.iter().take(64))
-            .map(|&i| &self.bodies[i as usize])
+        self.cells.nearby(lo, hi, 0).map(|i| &self.bodies[i])
     }
 
-    // Bound steering work even for an impossible spawn with hundreds
-    // of bodies at one point. Keep exact collision and terrain queries
-    // separate. Cycle the window by mover so one rank cannot dominate it.
     pub(super) fn rank_near(&self, me: &Body, reach: f32) -> impl Iterator<Item = &Body> {
-        const WINDOW: usize = 64;
         let (lo, hi) = (cell(me.at - reach), cell(me.at + reach));
-        let seed = me.id.0 as usize;
-        (lo.1..=hi.1).flat_map(move |y| (lo.0..=hi.0).map(move |x| (x, y)))
-            .filter_map(|key| self.cells.get(&key))
-            .flat_map(move |rows| {
-                let start = if rows.len() > WINDOW { seed % rows.len() } else { 0 };
-                rows[start..].iter().chain(&rows[..start]).take(WINDOW)
-            })
-            .map(|&i| &self.bodies[i as usize])
+        self.cells.nearby(lo, hi, me.id.0 as usize).map(|i| &self.bodies[i])
     }
 
     /// The steering radius stays local even at high speed. Neighbours
@@ -455,6 +449,73 @@ impl Crowd {
     }
 
     /// Standing vehicles and men here, but for one.
+    /// Near a parking space a greedy search can prefer the blocked direct
+    /// route forever. Try both shoulders of the column as two-corner paths.
+    /// The nearest face defines the axes even when the goal is off to a side.
+    /// Recompute from this tick's stationary hulls. No temporary order, save
+    /// state or destination reservation can outlive a departing vehicle.
+    fn around_parked(&self, me: &Body, blocker: Body, goal: Vec2,
+        grid: &crate::game_logic::PathfindingGrid, unit: &Object) -> Option<Vec2> {
+        let relative = blocker.at - me.at;
+        let major = relative.dot(blocker.axis);
+        let minor = relative.dot(blocker.axis.perp());
+        let (front, depth, width) = if major.abs() - blocker.half >= minor.abs() {
+            (blocker.axis * major.signum(), blocker.half + blocker.radius, blocker.radius)
+        } else {
+            (blocker.axis.perp() * minor.signum(), blocker.radius, blocker.half + blocker.radius)
+        };
+        let side = front.perp();
+        let face = relative.dot(front) - depth;
+        if face < me.radius - 0.1 || goal.dot(front) <= face { return None; }
+        let inset = me.radius + 1.;
+        let near = face - inset;
+        let far = face + 2. * (depth + inset);
+        let offset = relative.dot(side);
+        let mut edges = [offset + width + inset, offset - width - inset];
+        // Merge neighboring shoulders in the same row. Limit the horizon
+        // and the work. The real sweep remains authoritative outside it.
+        let range = (depth + width + 24.).min(56.);
+        let mut spans = [(0., 0.); 16];
+        let mut count = 0;
+        for peer in self.near(blocker.at, range + self.widest) {
+            if peer.man || peer.moving || peer.layer != me.layer || peer.id == blocker.id { continue; }
+            let delta = peer.at - me.at;
+            let span = |n: Vec2| peer.radius + inset + peer.half * n.dot(peer.axis).abs();
+            let x = delta.dot(front);
+            if x + span(front) <= near || x - span(front) >= far { continue; }
+            let y = delta.dot(side);
+            spans[count] = (y - span(side), y + span(side));
+            count += 1;
+            if count == spans.len() { break; }
+        }
+        let spans = &spans[..count];
+        for _ in 0..spans.len() {
+            let before = edges;
+            for &(lo, hi) in spans {
+                if lo < edges[0] && hi > edges[1] {
+                    edges = [edges[0].max(hi), edges[1].min(lo)];
+                }
+            }
+            if edges == before { break; }
+        }
+        let from = unit.get_position();
+        let world = |delta: Vec2| from + Vec3::new(delta.x, 0., delta.y);
+        let clear = |a, b| grid.ground_leg_clear(a, b, unit.ground_surfaces(), false);
+        let mut best = None;
+        for edge in edges {
+            if edge.abs() > range { continue; }
+            let a = front * near + side * edge;
+            let b = front * far + side * edge;
+            let next = if a.length_squared() < 1. { b } else { a };
+            let cost = a.length() + b.distance(a) + goal.distance(b);
+            if best.is_some_and(|(old, _)| cost >= old) { continue; }
+            if clear(from, world(next)) && clear(world(a), world(b)) {
+                best = Some((cost, next));
+            }
+        }
+        best.and_then(|(_, next)| next.try_normalize())
+    }
+
     fn standing(&self, at: Vec2, radius: f32, but: ObjectId) -> bool {
         self.near(at, radius + self.widest).any(|b| b.id != but && !b.moving && !b.man
             && [b.half, -b.half].iter().any(|h| (b.at + b.axis * *h).distance(at) < b.radius + radius))
@@ -475,6 +536,44 @@ impl Early {
     }
 }
 
+/// Can any heading at this pace reach the peer before the horizon?
+/// In the travel time t the reachable disc expands by pace*t. For a
+/// slower peer containment is monotone, so only the endpoint matters.
+/// For a faster peer the minimum of the squared gap is a quadratic.
+#[inline]
+fn can_intercept(to: Vec2, velocity: Vec2, speed: f32, pace: f32, travel: f32, radius: f32) -> bool {
+    let horizon = travel / pace;
+    // The margin admits numerical ties at tangency. The exact lane
+    // comparisons below still decide the outcome at those boundaries.
+    let radius = radius + 0.01;
+    let t = if speed <= pace {
+        horizon
+    } else {
+        let slope = radius * pace - to.dot(velocity);
+        (slope / (speed * speed - pace * pace)).clamp(0., horizon)
+    };
+    let reach = radius + t * pace;
+    (to + velocity * t).length_squared() <= reach * reach
+}
+
+#[test]
+fn intercept_filter_retains_hits_at_both_ends_and_mid_crossing() {
+    let check = |to: Vec2, v: Vec2| can_intercept(to, v, v.length(), 10., 20., 2.);
+    assert!(check(Vec2::X, Vec2::X * 24.));
+    assert!(check(Vec2::X * 22., Vec2::ZERO));
+    assert!(check(Vec2::new(20., 10.), Vec2::X * -20.));
+    assert!(!check(Vec2::X * 3., Vec2::X * 10.));
+    for v in [Vec2::ZERO, Vec2::X * 10., Vec2::new(12., -3.), Vec2::new(-35., 50.)] {
+        for step in 0..=20 {
+            let t = step as f32 * 0.1;
+            for (x, z, _) in steering_fan() {
+                let contact = Vec2::new(x, z) * (10. * t + 2.) - v * t;
+                assert!(check(contact, v), "lost {contact:?} with {v:?} at {t}");
+            }
+        }
+    }
+}
+
 /// Clearance along each possible heading, measured in world units.
 /// Traffic policy decides how far ahead each peer can influence the mover.
 /// The search only compares contact geometry, then checks terrain in order.
@@ -486,6 +585,7 @@ struct HeadingSearch<'a> {
     headings: [Headings; GROUPS],
     free: [Vec4; GROUPS],
     crossing: u32,
+    parked_ahead: Option<(f32, Body)>,
     asked: Vec<(f32, ObjectId, bool)>,
 }
 
@@ -498,6 +598,7 @@ impl<'a> HeadingSearch<'a> {
             headings: Headings::prepare(&directions, pace, me.half),
             free: [Vec4::splat(look); GROUPS],
             crossing: 0,
+            parked_ahead: None,
             asked: Vec::new(),
         }
     }
@@ -510,12 +611,18 @@ impl<'a> HeadingSearch<'a> {
         // fifteen headings. Include both hull ends and the peer's full travel.
         // Idle peers can receive a step-aside request out to the full look.
         let travel = if peer.obliging { look.max(patience) } else { patience };
-        let bound = me.half + peer.half + reach + travel * (1. + peer.going.length() / pace);
-        if to.length_squared() > bound * bound { return; }
-        // When parking, clip against actual box corners. Through traffic
-        // uses the rounded prediction and still sweeps the exact hull.
+        // Parking uses an expanded box, including its corners. Through
+        // traffic uses two round ends and a final exact hull sweep.
         let parking = me.man && !peer.man && !peer.moving
             && !passage_goal.is_some_and(|goal| goal.distance_squared(peer.at) > 90. * 90.);
+        let radius = if parking {
+            Vec2::new(peer.half + reach, reach).length()
+        } else {
+            me.half + peer.half + reach
+        };
+        if !can_intercept(to, peer.going, peer.speed, pace, travel, radius) {
+            return;
+        }
         let local = |v: Vec2| Vec2::new(v.dot(peer.axis), v.dot(peer.axis.perp()));
         for (group, &heading) in self.headings.iter().enumerate() {
             let first = if parking {
@@ -529,6 +636,11 @@ impl<'a> HeadingSearch<'a> {
                 heading.contact(to, peer, reach, me.half > 0.)
             };
             let contact = first * pace;
+            if parking && group == 0 && contact.x < look
+                && self.parked_ahead.is_none_or(|(old, _)| contact.x < old)
+            {
+                self.parked_ahead = Some((contact.x, *peer));
+            }
             if crosses {
                 self.crossing |= contact.cmplt(Vec4::splat(patience)).bitmask() << (group * 4);
                 continue;
@@ -565,13 +677,24 @@ impl<'a> HeadingSearch<'a> {
         let from = o.get_position();
         // Whoever is wedged is glad of a hull's length to turn in.
         let (tries, most) = if fed_up { (LANES, 2. * (me.half + me.radius)) } else { (6, look * 0.6) };
+        // Near a corner the projected route may fit once the chassis
+        // has turned, while the current nose catches on the very first
+        // step. Only widen the search after a third of a second without
+        // progress. A builder or factory exit keeps its dedicated route.
+        let turning_room = !me.man && o.standstill.1 >= 10 && o.ignored_obstacle_id.is_none();
+        let tries = if turning_room { LANES } else { tries };
         let clear = |i: usize| {
-            if i == 0 { return true; }
+            if i == 0 && !turning_room { return true; }
             let dir = directions[i];
             let run = free[i].min(most).max(me.half + me.radius);
-            let to = from + Vec3::new(dir.x, 0., dir.y) * run;
-            if me.man { grid.solid_contact(from, to, false).is_none() }
-            else { grid.steering_contact(from, to, dir, Vec2::new(me.half + me.radius, me.radius), o.crusher_level > 0).is_none() }
+            let heading = Vec3::new(dir.x, 0., dir.y);
+            if turning_room && !grid.ground_step_clear(o, from, from + heading * run.min(me.radius)) {
+                return false;
+            }
+            let to = from + heading * run;
+            let crush = o.crusher_level > 0;
+            grid.ground_leg_clear(from, to, o.ground_surfaces(), crush)
+                && (me.man || grid.steering_contact(from, to, dir, Vec2::new(me.half + me.radius, me.radius), crush).is_none())
         };
         // Open ground usually accepts the first choice. Only rank the
         // alternatives when terrain vetoes it. Keep index order for ties.
@@ -623,6 +746,8 @@ fn neutral_walkers_break_a_deadlock_without_replacing_their_orders() {
     peer.man = false;
     peer.moving = false;
     peer.going = Vec2::ZERO;
+    peer.speed = 0.;
+    peer.course = peer.axis;
     assert!(limit(&world, &mut crowd).is_some_and(|speed| speed > 0. && speed < 4.));
     crowd.queue.insert(id, 0.);
     assert_eq!(limit(&world, &mut crowd), Some(0.));
@@ -653,7 +778,7 @@ impl Sight<'_> {
             && !crowd.bays.contains_key(&me.id) && !crowd.leads.contains_key(&me.id)
             && !crowd.queue.contains_key(&me.id)
             && (crowd.bodies.len() >= 512 || (left > 28. && o.ai_state() == AIState::AttackMoving
-                && crowd.cells.get(&cell(me.at)).is_some_and(|ids| ids.len() >= 8)))
+                && crowd.cells.get(cell(me.at)).len() >= 8))
             && let Some(v) = crowd.foot_course(&me, want)
         {
             let v = Vec3::new(v.x, 0., v.y);
@@ -714,7 +839,11 @@ impl Sight<'_> {
             if ahead < -0.3 * me.half || to.length_squared() > (look + span + 20.).powi(2) { continue; }
             // Men walk between their own. Nobody needs a wide berth.
             let reach = me.radius + peer.radius + if fed_up { 0.2 } else if me.man && peer.man { 0.5 } else if peer.moving { 2.5 } else { 1.5 };
-            if wedged && peer.man && peer.moving && peer.owner == me.owner { continue; }
+            if wedged && peer.man && peer.owner == me.owner
+                && (peer.moving || self.objects.get(&peer.id).is_some_and(|other| o.slips_past(other)))
+            {
+                continue;
+            }
             // Colleagues at a dock squeeze by when they cannot get around.
             if me.owner.is_some() && peer.owner == me.owner
                 && (stalled || to.length_squared() < (me.radius + peer.radius).powi(2))
@@ -728,8 +857,7 @@ impl Sight<'_> {
                 // He will have stepped aside by then.
                 patience = 0.35 * pace;
             } else if peer.moving {
-                let speed = peer.going.length();
-                let course = if speed > 1. { peer.going / speed } else { peer.axis };
+                let (speed, course) = (peer.speed, peer.course);
                 let along = if speed > 1. || !crowd.bays.contains_key(&peer.id) { course.dot(want) } else { 1. };
                 if !me.man && peer.man { patience = 0.12 * pace; }
                 else if me.man == peer.man && along.abs() < 0.8 {
@@ -737,7 +865,7 @@ impl Sight<'_> {
                     // to the same answer, also when it is a tie, or they would
                     // swerve the same way and lock together.
                     let across = want.perp_dot(course);
-                    let mine = to.perp_dot(course) / across / me.going.length().max(8.);
+                    let mine = to.perp_dot(course) / across / me.speed.max(8.);
                     let theirs = to.perp_dot(want) / across / speed.max(8.);
                     let first = if (mine - theirs).abs() < 0.25 { me.id < peer.id } else { mine < theirs };
                     if first { patience = 0.4 * pace; }
@@ -752,13 +880,26 @@ impl Sight<'_> {
         }
         let free = search.distances();
         let best = search.choose(crowd, self.grid, o, &free, fed_up);
+        let errand = o.movement_yield.is_moving_away();
+        let can_probe = !errand && !waits && led.is_none() && !crowd.queue.contains_key(&me.id);
+        // A working lane may look tight between parked rows. Taking a
+        // two-corner detour too early makes walkers circle their goal.
+        if can_probe && wedged && !o.is_exact_path && left.is_finite()
+            && let Some((_, blocker)) = search.parked_ahead
+            && let Some(heading) = crowd.around_parked(&me, blocker, want * left, self.grid, o)
+        {
+            plan.course = Some(Course {
+                heading: Vec3::new(heading.x, 0., heading.y),
+                speed_limit: 0.75 * pace,
+            });
+            return Some(plan);
+        }
         let dir = search.directions[best];
         let turn = crowd.fan[best].2;
         // Hulls are asked only when there is no decent way around them.
         let boxed = turn.abs() > 0.7 || free[best] < 0.45 * look;
         // Only those with somewhere to go may ask. Stepping aside and going
         // back is done around the others, or it would never end.
-        let errand = o.movement_yield.is_moving_away();
         // A man wedged between parked hulls knocks on the armour.
         for (way, id, man) in search.asked {
             if errand { break; }
@@ -771,8 +912,6 @@ impl Sight<'_> {
             // At zero speed the contact pass has no step to slide along
             // a vehicle. After a real stall try a short, swept step. A
             // queue or a reserved bay must still be respected.
-            let can_probe = !errand && !waits && led.is_none()
-                && !crowd.queue.contains_key(&me.id);
             let ahead = Vec3::new(want.x, 0., want.y);
             let hold = Course { heading: Vec3::new(me.axis.x, 0., me.axis.y), speed_limit: 0. };
             plan.course = Some(if can_probe && wedged {
@@ -824,7 +963,11 @@ impl GameLogic {
                 && o.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8) else { continue };
             // A retry may have deliberately routed around parked armor.
             // Preserve its bends until the unit is moving freely again.
-            if self.fieldcraft.room.stalled(*id, self.frame) { continue; }
+            if o.is_exact_path || o.is_safe_path || o.is_approach_path || o.is_attack_path
+                || self.fieldcraft.room.stalled(*id, self.frame)
+            {
+                continue;
+            }
             let man = o.is_kind_of(KindOf::Infantry);
             let at = o.get_position();
             let m = &o.movement;
@@ -841,12 +984,21 @@ impl GameLogic {
             let grid = &self.pathfinding_system.grid;
             // Whoever is still in the yard of his factory leaves by the door.
             if grid.is_static_blocked(grid.world_to_grid(at)) { continue; }
-            let clear = if man { grid.solid_contact(at, next, false).is_none() } else {
+            if !grid.ground_leg_clear(at, next, o.ground_surfaces(), o.crusher_level > 0) { continue; }
+            // Never immediately undo a route around a burning road.
+            if grid.has_hazards() && grid.segment_risk(at, next, man)
+                > grid.segment_risk(at, node, man) + grid.segment_risk(node, next, man)
+            {
+                continue;
+            }
+            if !man {
                 let shape = o.geometry_info();
                 let Some(way) = (next - at).xz().try_normalize() else { continue };
-                grid.steering_contact(at, next, way, Vec2::new(shape.major_radius, shape.minor_radius), o.crusher_level > 0).is_none()
-            };
-            if !clear { continue; }
+                let radii = Vec2::new(shape.major_radius, shape.minor_radius);
+                if grid.steering_contact(at, next, way, radii, o.crusher_level > 0).is_some() {
+                    continue;
+                }
+            }
             let Some(o) = self.objects.get_mut(id) else { continue };
             o.movement.path_cursor.advance(&o.movement.path);
             o.refresh_follow_path_extra_distance();
@@ -913,7 +1065,7 @@ impl GameLogic {
             let side = if off >= 0. { -1. } else { 1. };
             let Some(o) = self.objects.get(&id) else { continue };
             let height = o.get_position().y;
-            let surfaces = if o.locomotor_surfaces == 0 { generals_sim::pathfinding::SURFACE_GROUND } else { o.locomotor_surfaces };
+            let surfaces = o.ground_surfaces();
             let grid = &self.pathfinding_system.grid;
             let reach = 2. * off.abs() + need;
             // Infantry can filter through the column, while one parked
@@ -927,9 +1079,7 @@ impl GameLogic {
                         return false;
                     }
                     let at = Vec3::new(p.x, height, p.y);
-                    let cell = grid.world_to_grid(at);
-                    grid.is_valid_pos(cell) && grid.cell_passable_for(cell, surfaces, false)
-                        && grid.solid_contact(Vec3::new(body.at.x, height, body.at.y), at, false).is_none()
+                    grid.ground_leg_clear(o.get_position(), at, surfaces, false)
                         // His nose has to fit as well.
                         && (body.man || [1., -1.].iter().all(|side| {
                             let edge = p + want.perp() * *side * (body.half + body.radius);
@@ -938,8 +1088,8 @@ impl GameLogic {
                         && !crowd.standing(p, body.radius, id)
                 });
             let Some(spot) = spot else { continue };
+            if !self.stroll(id, from, spot) { continue; }
             self.fieldcraft.room.ask(id, post.unwrap_or(body.at), now);
-            self.stroll(id, from, spot);
             // He is under way now: the next one asking sees him go.
             crowd.bodies[i as usize].at = spot;
         }
@@ -949,6 +1099,12 @@ impl GameLogic {
     pub(in crate::game_logic) fn stroll(&mut self, id: ObjectId, by: ObjectId, to: Vec2) -> bool {
         let Some(from) = self.objects.get(&id).map(|o| o.get_position()) else { return false };
         let to = Vec3::new(to.x, from.y, to.y);
+        let o = &self.objects[&id];
+        if o.checks_ground_path(self.frame)
+            && !self.pathfinding_system.grid.ground_leg_clear(from, to, o.ground_surfaces(), o.crusher_level > 0)
+        {
+            return false;
+        }
         let to = to.with_y(self.terrain_ground_height_at(to).unwrap_or(from.y));
         let path = crate::game_logic::pathfinding::PathRoute::from_coords(vec![from, to]);
         let frame = self.frame;
@@ -961,4 +1117,78 @@ impl GameLogic {
             true
         })
     }
+}
+
+#[cfg(test)]
+#[test]
+fn corner_cutting_keeps_special_routes_banks_and_fire_detours() {
+    use generals_sim::pathfinding::PathfindCellType;
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.pathfinding_system.grid = crate::game_logic::PathfindingGrid::new(400., 400., 10.);
+    let mut template = ThingTemplate::new("ShortcutWalker");
+    template.add_kind_of(KindOf::Infantry).set_health(100.);
+    let id = ObjectId(1);
+    let mut unit = Object::new(template, id, Team::Neutral);
+    let start = Vec3::new(105., 0., 105.);
+    let bend = start + Vec3::Z * 36.;
+    let goal = start + Vec3::X * 70.;
+    unit.loco_appearance = LocomotorAppearance::LegsTwo;
+    unit.set_position(start);
+    unit.movement.set_path_coords(vec![start, bend, goal]);
+    unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
+    unit.is_exact_path = true;
+    world.objects.insert(id, unit);
+    let advance = |world: &mut GameLogic| {
+        world.cut_corners(&[id]);
+        world.objects[&id].movement.current_path_position()
+    };
+    assert_eq!(advance(&mut world), Some(bend));
+    world.objects.get_mut(&id).unwrap().is_exact_path = false;
+    let bank = start + Vec3::X * 30.;
+    let cell = world.pathfinding_system.grid.world_to_grid(bank);
+    world.pathfinding_system.grid.set_cell_type(cell, PathfindCellType::Water);
+    assert_eq!(advance(&mut world), Some(bend));
+    world.pathfinding_system.grid.set_cell_type(cell, PathfindCellType::Clear);
+    let mut ground = generals_sim::environment::landscape::Ground::default();
+    ground.burn(bank.xz(), 2.);
+    world.pathfinding_system.grid.refresh_landscape(&mut ground);
+    assert_eq!(advance(&mut world), Some(bend));
+    world.pathfinding_system.grid.refresh_landscape(&mut Default::default());
+    assert_eq!(advance(&mut world), Some(goal));
+}
+
+#[cfg(test)]
+#[test]
+fn a_stalled_driver_checks_the_nose_before_committing_to_a_turn() {
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    let mut grid = crate::game_logic::PathfindingGrid::new(200., 200., 10.);
+    grid.set_cell_obstacle(grid.world_to_grid(Vec3::new(55., 0., 55.)), false, false);
+    let mut template = ThingTemplate::new("TurningTank");
+    template.add_kind_of(KindOf::Vehicle).set_health(100.);
+    let id = ObjectId(54);
+    let mut actor = Object::new(template, id, Team::Neutral);
+    actor.loco_appearance = LocomotorAppearance::Treads;
+    let mut shape = *actor.geometry_info();
+    shape.authored = true;
+    shape.geom_type = crate::game_logic::HostGeometryType::Box;
+    shape.major_radius = 8.;
+    shape.minor_radius = 5.;
+    actor.set_geometry_shape(shape);
+    let from = Vec3::new(41.9, 0., 46.);
+    actor.set_orientation(0.);
+    actor.set_position(from);
+    actor.standstill.1 = 15;
+    world.objects.insert(id, actor);
+    let crowd = Crowd::survey(&world);
+    let actor = &world.objects[&id];
+    let me = &crowd.bodies[crowd.places[&id] as usize];
+    let want = Vec2::new(0.8, -0.6);
+    let search = HeadingSearch::new(&crowd, me, want, 30., 45.);
+    let probe = |v: Vec2| from + Vec3::new(v.x, 0., v.y) * me.radius;
+    assert!(grid.steering_contact(from, probe(want), want, Vec2::new(8., 5.), false).is_none());
+    assert!(!grid.ground_step_clear(actor, from, probe(want)));
+    let lane = search.choose(&crowd, &grid, actor, &search.distances(), false);
+    assert!(grid.ground_step_clear(actor, from, probe(search.directions[lane])));
 }

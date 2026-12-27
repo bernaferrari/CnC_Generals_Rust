@@ -699,3 +699,41 @@ fn infantry_traffic_stops_short_of_parked_chassis_without_detouring() {
     assert!(end.distance(goal) < 6., "stalled at {end:?}");
 }
 
+
+#[test]
+fn unowned_walker_goes_around_a_parked_column_without_a_fresh_order() {
+    let mut world = street(Street::Open, "TREADS");
+    let start = Vec3::new(175., 0., 200.);
+    let goal = Vec3::new(212., 0., 200.);
+    let walker = world.create_object("StreetWalker", Team::Neutral, start).unwrap();
+    world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+    world.move_object_with_pathfinding_for_test(walker, goal, None);
+    let column = [188., 200., 212.].map(|z| {
+        let center = Vec3::new(195., 0., z);
+        (world.create_object("StreetVehicle", Team::Neutral, center).unwrap(), center)
+    });
+    world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+    for _ in 0..3 { world.update(); }
+    for (tank, center) in column {
+        world.set_fixture_object_position(tank, center);
+    }
+    world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+    for _ in 0..420 {
+        world.update();
+        let p = world.host_object(walker).unwrap().get_position();
+        for (tank, center) in column {
+            let parked = world.host_object(tank).unwrap();
+            let hull = Hull::of(parked);
+            let delta = p - parked.get_position();
+            let clearance = hull.disc_contact(delta).1;
+            assert!(delta.y.abs() < 0.1 && clearance >= 1.95,
+                "walker {p:?}, tank {:?}, yaw {}, clearance {clearance}, post {center:?}",
+                parked.get_position(), parked.get_orientation());
+        }
+        if p.distance(goal) < 4. {
+            return;
+        }
+    }
+    let unit = world.host_object(walker).unwrap();
+    panic!("walker stuck at {:?}, heading for {:?}", unit.get_position(), unit.movement.target_position);
+}
