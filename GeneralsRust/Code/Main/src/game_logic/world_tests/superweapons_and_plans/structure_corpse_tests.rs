@@ -1542,7 +1542,7 @@ fn enhanced_collapse_opens_the_footprint_as_rubble_while_classic_waits_for_remov
             let cell = grid.world_to_grid(world.host_object(id).unwrap().get_position());
             assert_eq!(
                 grid.cell_type(cell),
-                generals_sim::pathfinding::PathfindCellType::Rubble,
+                generals_sim::pathfinding::PathfindCellType::Clear,
                 "routes may cross the falling building's rubble"
             );
         }

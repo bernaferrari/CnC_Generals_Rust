@@ -122,6 +122,8 @@ End
     )])
     .unwrap();
     let mut world = GameLogic::new();
+    // The original crush modules. Enhanced has run_over.rs instead.
+    world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     world.add_player(Player::new(0, Team::Neutral, "Neutral", false));
     for (id, team) in [(1, Team::USA), (2, Team::China)] {
         let mut player = Player::new(id, team, "CrushPhase", id == 1);

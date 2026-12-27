@@ -145,6 +145,7 @@ mod tests {
             o.loco_appearance = LocomotorAppearance::LegsTwo;
             id
         }).collect();
+        world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
         (world, house, men)
     }
 

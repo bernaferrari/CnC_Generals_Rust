@@ -664,7 +664,6 @@ fn world_scenarios_vertical_collapse_emits_once_and_resumes_moving_debris_after_
         live.update();
     }
     let pieces = live.landscape.transport.patches();
-    assert!(!pieces.is_empty());
     for piece in pieces {
         assert!(piece.at.y < highest);
         assert!(

@@ -2,6 +2,7 @@
 #![allow(unused_imports, non_snake_case)]
 use generals_game_domain::math::PortableMath as _;
 use super::super::super::*;
+use super::super::mood::MoodScanSnapshot;
 use super::{
     HostTurretExtra, HostTurretTargetKind, TURRET_REL_THRESH_RAD, host_template_is_bridge,
     nearer_bridge_attack_point, seed_host_turret_extra,
@@ -21,16 +22,18 @@ impl GameLogic {
             current_time,
             logic_frame,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
+            &mut None,
         )
         .expect("valid explicit standalone turret fixture")
     }
 
-    pub(crate) fn tick_turret_state_machine_with_effects(
+    fn tick_turret_state_machine_with_effects(
         &mut self,
         unit_id: ObjectId,
         current_time: f32,
         logic_frame: u32,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        scan: &mut Option<MoodScanSnapshot>,
     ) -> generals_sim::GameLogicResult<AttackAimResult> {
         Ok({
             use crate::game_logic::object::TurretSubState;
@@ -109,7 +112,7 @@ impl GameLogic {
                     // Strategy Center idle-scan is owned by
                     // `tick_strategy_center_turret_idle_scan` (Bombardment ACTIVE).
                     // Do not double-step the generic SM.
-                    self.turret_check_for_idle_mood_target(unit_id, current_time);
+                    self.turret_check_for_idle_mood_target(unit_id, current_time, scan);
                     if self
                         .objects
                         .get(&unit_id)
@@ -383,7 +386,7 @@ impl GameLogic {
                     }
                 }
                 TurretSubState::Hold => {
-                    self.turret_check_for_idle_mood_target(unit_id, current_time);
+                    self.turret_check_for_idle_mood_target(unit_id, current_time, scan);
                     if self
                         .objects
                         .get(&unit_id)
@@ -460,13 +463,14 @@ impl GameLogic {
     /// C++ TurretAI::updateTurretAI for one turret index (0=TURRET_MAIN,
     /// 1=TURRET_ALT); AIUpdate.cpp AIUpdateInterface::update ticks each
     /// m_turretAI[i] independently.
-    pub(crate) fn tick_turret_state_machine_for_index_with_effects(
+    fn tick_turret_state_machine_for_index_with_effects(
         &mut self,
         unit_id: ObjectId,
         turret_index: usize,
         current_time: f32,
         logic_frame: u32,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        scan: &mut Option<MoodScanSnapshot>,
     ) -> generals_sim::GameLogicResult<AttackAimResult> {
         if turret_index == 0 {
             return self.tick_turret_state_machine_with_effects(
@@ -474,6 +478,7 @@ impl GameLogic {
                 current_time,
                 logic_frame,
                 presentation_effects,
+                scan,
             );
         }
         if turret_index != 1 || !self.swap_alt_turret_slot(unit_id) {
@@ -484,6 +489,7 @@ impl GameLogic {
             current_time,
             logic_frame,
             presentation_effects,
+            scan,
         );
         self.swap_alt_turret_slot(unit_id);
         result
@@ -515,6 +521,10 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::object::TurretSubState;
         use super::super::contact_policy::GroundRole;
+        // The turret pass runs after locomotion. Target selection and
+        // aiming do not translate candidates. Only build a roster if a
+        // turret actually wants one, and discard it after this pass.
+        let mut scan = None;
         for &id in object_ids {
             // AIUpdate.cpp: for each m_turretAI[i] (MAIN, then ALT) updateTurretAI.
             // Check both turret slots in a single roster lookup so non-turret
@@ -582,6 +592,7 @@ impl GameLogic {
                     current_time,
                     logic_frame,
                     presentation_effects,
+                    &mut scan,
                 )?;
             }
             if check_alt {
@@ -606,6 +617,7 @@ impl GameLogic {
                         current_time,
                         logic_frame,
                         presentation_effects,
+                        &mut scan,
                     )?;
                 }
             }

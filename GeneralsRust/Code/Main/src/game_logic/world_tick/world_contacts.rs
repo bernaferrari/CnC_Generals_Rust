@@ -1,6 +1,7 @@
 //! Passive responses for contacts admitted by the world partition.
 //! Accumulate before committing so crowded objects never move once per neighbor.
 use super::super::*;
+use super::motion_sweep::WalkerCells;
 use super::contact_geometry::{Hull, TrafficShape};
 use super::contact_policy::{GroundRole, collidable, pair_allowed, separate_traffic};
 use super::movement_support::valid_movement_terrain_at;
@@ -305,13 +306,22 @@ impl WorldContacts {
         world.max_gun_reach = max_reach;
         let margin = world.partition_manager.sweep_cell_margin()
             + max_reach.max(TrafficShape::EXTRA_REACH);
+        // Skip a whole field of friendly ranks when no foreign hull or
+        // structure can touch the gun. A mixed cell always falls through.
+        let mut cells = WalkerCells::default();
         for a in active {
             let ranks = world.fieldcraft.room.in_rank(a);
             let shape = TrafficShape::new(Hull::of(a), a);
             let extent = shape.extent();
             let radius = extent + Vec3::splat(margin);
             let pos = a.get_position();
-            world.partition_manager.visit_distinct_sweep_candidates(pos - radius, pos + radius, |id| {
+            let partition = &world.partition_manager;
+            let [x0,z0,x1,z1] = partition.cell_box_for_xz(pos - radius, pos + radius);
+            if ranks && x1.saturating_sub(x0) < 16 && z1.saturating_sub(z0) < 16
+                && (z0..=z1).all(|z| (x0..=x1).all(|x| partition.cell_slice(x,z)
+                    .is_none_or(|rows| rows.is_empty() || cells.ranks_only(world, a, (x,z), rows))))
+            { continue; }
+            partition.visit_distinct_sweep_candidates(pos - radius, pos + radius, |id| {
                 if id == a.id.0 {
                     return;
                 }
@@ -363,7 +373,7 @@ impl WorldContacts {
         let distance = push.length().min(LIMIT);
         let axis = push.normalize();
         let available = |o: &Object, direction: Vec3| {
-            let end = world.correction_endpoint(o, direction * distance, false);
+            let end = world.correction_endpoint(o, direction * distance, false, &mut WalkerCells::default());
             (end - o.get_position()).dot(direction).clamp(0., distance)
         };
         let share = generals_sim::material::mobile_yield_share(a.physics_get_mass(), b.physics_get_mass());
@@ -387,8 +397,9 @@ impl WorldContacts {
         world: &mut GameLogic,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
+        let mut cells = WalkerCells::default();
         for (id, change) in self.changes {
-            world.apply_contact_correction(ObjectId(id), change, effects);
+            world.apply_contact_correction(ObjectId(id), change, effects, &mut cells);
         }
         // Recheck after all translations. A tank in a jam may have several
         // neighbors, but it cannot spend its turn rate once per contact.
@@ -461,7 +472,7 @@ impl GameLogic {
         };
         o.movement.velocity = Vec3::ZERO;
         o.invalidate_velocity_magnitude();
-        self.apply_contact_correction(id, Correction { actor, start, push, limit: 2., rolling: true }, effects);
+        self.apply_contact_correction(id, Correction { actor, start, push, limit: 2., rolling: true }, effects, &mut WalkerCells::default());
     }
 
     // Scenery has no roof support. A falling body brushing its side
@@ -494,13 +505,9 @@ impl GameLogic {
 
     // Use the same wall sweep and receiving terrain for all passive corrections.
     // Publish the real pose so the partition, model, and shadow move together.
-    fn correction_endpoint(&self, o: &Object, correction: Vec3, flying: bool) -> Vec3 {
+    fn correction_endpoint(&self, o: &Object, correction: Vec3, flying: bool, cells: &mut WalkerCells) -> Vec3 {
         let p = o.get_position();
-        let end = if GroundRole::of(o) == Some(GroundRole::Vehicle) {
-            self.sweep_shove(o, p + correction)
-        } else {
-            self.sweep_travel(o, p + correction, Vec3::ZERO)
-        }.end;
+        let end = self.sweep_correction(o, p + correction, cells).end;
         if !flying && o.pathfind_layer == PathfindLayerEnum::Ground as u8 {
             let grid = &self.pathfinding_system.grid;
             if let Some((stop, _)) = grid.ground_contact(o, p, end, true) {
@@ -518,6 +525,7 @@ impl GameLogic {
         id: ObjectId,
         change: Correction,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        cells: &mut WalkerCells,
     ) {
         let p = change.start;
         let mut correction = change.push.clamp_length_max(change.limit);
@@ -546,7 +554,7 @@ impl GameLogic {
             }
         }
         let grid = &self.pathfinding_system.grid;
-        let mut to = self.correction_endpoint(o, correction, matches!(body, Body::Flying));
+        let mut to = self.correction_endpoint(o, correction, matches!(body, Body::Flying), cells);
         let ground = if matches!(body, Body::Flying) {
             if !grid.is_valid_pos(grid.world_to_grid(to))
                 || !self.can_divert(o)

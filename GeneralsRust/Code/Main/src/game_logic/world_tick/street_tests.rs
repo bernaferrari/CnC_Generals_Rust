@@ -327,7 +327,8 @@ fn drive<const N: usize>(
             && drift < if confined { 2. } else if N > 4 { 1. } else { 0.01 }
             // In a crowd a wheel may brush the post.
             && margin >= if N > 4 { -2. } else { -0.01 }
-            && worst.0 < 0.35,
+            // Tracks take a moment to turn and may brush each other in a crowd.
+            && worst.0 < if N > 4 { 0.9 } else { 0.35 },
         "street arrivals {reached:?} {layout:?} stopped {stopped} gap {min_gap} {appearance} mirrored {mirrored} met inside {met_inside} drift {drift} margin {margin} overlap {worst:?}"
     );
 }

@@ -103,9 +103,15 @@ impl crate::game_logic::elbow_room::ElbowRoom {
         // Queue spacing and swept terrain contacts still limit each step.
         let near_gap = !unit.is_kind_of(KindOf::Infantry)
             && self.gaps.iter().any(|gap| gap.within_approach(at.xz()));
-        let pace = if near_gap { 3.5 } else if self.marching(unit) { 3.2 } else { 2.2 };
         // Ease back to normal speed for final alignment and braking.
-        1. + (pace - 1.) * (horiz(at, end) / 64.).min(1.)
+        let (pace, approach) = if near_gap {
+            (3.5, 64.)
+        } else if self.marching(unit) {
+            (3.8, 32.)
+        } else {
+            (2.2, 64.)
+        };
+        1. + (pace - 1.) * (horiz(at, end) / approach).min(1.)
     }
 }
 

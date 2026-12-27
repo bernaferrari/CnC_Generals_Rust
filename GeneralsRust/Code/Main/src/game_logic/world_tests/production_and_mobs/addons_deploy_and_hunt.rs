@@ -677,6 +677,8 @@ fn construction_complete_end_dock_uses_stored_action() {
     };
     use crate::game_logic::host_repair::dozer_complete_end_dock;
     let mut logic = GameLogic::new();
+    // Enhanced dozers move about while they build, see site_work.rs.
+    logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     logic.frame = 10;
     admit_retail_production_energy_rules(&mut logic);
     ensure_admitted_dozer_content(&mut logic).expect("authored dozer content admits");

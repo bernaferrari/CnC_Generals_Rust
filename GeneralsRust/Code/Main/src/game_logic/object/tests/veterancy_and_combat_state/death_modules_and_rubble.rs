@@ -158,6 +158,8 @@ fn squish_requires_velocity_toward_victim() {
         inf.set_position(glam::Vec3::new(1.0, 0.0, 0.0));
 
         let mut logic = crate::game_logic::GameLogic::new();
+        // The original crush modules. Enhanced has run_over.rs instead.
+        logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
         logic.objects.insert(ObjectId(101), tank);
         logic.objects.insert(ObjectId(102), inf);
         logic

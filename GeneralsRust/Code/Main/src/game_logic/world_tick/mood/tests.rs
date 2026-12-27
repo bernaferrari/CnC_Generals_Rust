@@ -1975,6 +1975,18 @@ mod snapshot_parity {
             Some(2),
         );
 
+        // Exercise the shared spatial index against the independent flat
+        // scan, including friendly-only bins, negative cells and range ties.
+        for i in 0..160 {
+            insert_unit(
+                &mut logic,
+                armed_infantry("SnapReserve"),
+                1000 + i,
+                Team::USA,
+                glam::Vec3::new((i % 16) as f32 * 60. - 480., 0., (i / 16) as f32 * 60. - 300.),
+                Some(1),
+            );
+        }
         let snapshot = super::enemy_scan::MoodScanSnapshot::build(&logic);
         for flags in [
             0u32,

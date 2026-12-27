@@ -10,6 +10,7 @@
 use crate::command_executor::CommandExecutor;
 use crate::game_logic::{AIState, GameLogic, KindOf, ObjectId};
 use glam::{Vec2, Vec3, Vec3Swizzles};
+use game_engine::common::fast_hash::FxHashMap;
 use std::time::Instant;
 
 const MAP: &str = "Maps/TournamentA/TournamentA.map";
@@ -215,7 +216,8 @@ fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), Strin
     spikes.sort_by(|a, b| b.1.total_cmp(&a.1));
     eprintln!("longest: {}", spikes.iter().take(14).map(|(tick, ms)| format!("{tick}={ms:.0}")).collect::<Vec<_>>().join(" "));
     busy.sort_by(f64::total_cmp);
-    let (report, passed) = score(scene, &actors, cost / f64::from(scene.ticks), worst);
+    let goals = FormationGoals::new(&actors);
+    let (report, passed) = score(scene, &actors, &goals, cost / f64::from(scene.ticks), worst);
     let moving = actors.iter().filter(|a| a.track.last().is_some_and(|t| t.2)).count();
     let at_twenty = scene.orders[0].0 as usize + 20 * 30 - 1;
     let moving_at_twenty = actors.iter().filter(|a| a.track.get(at_twenty).is_some_and(|t| t.2)).count();
@@ -236,7 +238,7 @@ fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), Strin
         for a in &actors {
             let (Some(&(rest, ..)), Some(o)) = (a.track.last(), world.host_object(a.id)) else { continue };
             let last = a.track.iter().rposition(|t| t.0.distance(rest) > 2.).unwrap_or(0);
-            let off = distance_to_formation(a, &actors);
+            let off = goals.distance(a);
             eprintln!("{:?} squad {} settled {last} off {off:.0} at {rest:.0} state {:?} goal {:?} away {}", a.id, a.squad, o.ai_state(), o.requested_destination, o.movement_yield.is_moving_away());
         }
     }
@@ -251,15 +253,98 @@ fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), Strin
 
 // Members may trade places, but a spot in the opposing column or in a
 // superseded order does not count as arriving at this squad's destination.
-fn distance_to_formation(actor: &Actor, actors: &[Actor]) -> f32 {
-    let (Some((at, ..)), Some(_)) = (actor.track.last(), actor.goal) else {
-        return f32::INFINITY;
-    };
-    actors.iter().filter(|a| a.squad == actor.squad)
-        .filter_map(|a| a.goal).map(|goal| goal.distance(*at)).fold(f32::INFINITY, f32::min)
+struct FormationGoals(crate::game_logic::fieldcraft::PositionIndex);
+
+impl FormationGoals {
+    fn new(actors: &[Actor]) -> Self {
+        Self(actors.iter().filter_map(|a| {
+            let p = a.goal?;
+            Some((a.squad as u32, a.id, Vec3::new(p.x, 0., p.y)))
+        }).collect::<Vec<_>>().into())
+    }
+
+    fn distance(&self, actor: &Actor) -> f32 {
+        let (Some(&(at, ..)), Some(_)) = (actor.track.last(), actor.goal) else {
+            return f32::INFINITY;
+        };
+        self.0.nearest(actor.squad as u32, at, f32::INFINITY).map_or(f32::INFINITY, |b| b.2)
+    }
 }
 
-fn score(scene: &Scene, actors: &[Actor], cost: f64, worst: f64) -> (String, bool) {
+fn overlaps(actors: &[Actor], ticks: usize) -> ([usize; 2], [usize; 2]) {
+    let mut clash = [0usize; 2];
+    let mut rest = [0usize; 2];
+    // Every counted pair contains a vehicle. Insert men first, then
+    // query each hull against prior arrivals only. Use the original
+    // 50-unit broad phase in both dimensions, including cell boundaries.
+    let mut cells = FxHashMap::<(i32, i32), Vec<&Actor>>::default();
+    let order: Vec<_> = actors.iter().filter(|a| a.man)
+        .chain(actors.iter().filter(|a| !a.man)).collect();
+    for t in (0..ticks).step_by(3) {
+        for bucket in cells.values_mut() { bucket.clear(); }
+        for &a in &order {
+            let p = a.track[t];
+            let v = (p.0 / 50.).floor();
+            let (x, y) = (v.x as i32, v.y as i32);
+            if !a.man {
+                for j in y-1..=y+1 {
+                    for i in x-1..=x+1 {
+                        let Some(near) = cells.get(&(i, j)) else { continue };
+                        for b in near {
+                            let q = b.track[t];
+                            if p.0.distance_squared(q.0) > 2500. { continue; }
+                            if sunk((p.0, p.1, a.half), (q.0, q.1, b.half)) > 1.5 {
+                                clash[usize::from(b.man)] += 3;
+                                if t + 3 >= ticks { rest[usize::from(b.man)] += 1; }
+                            }
+                        }
+                    }
+                }
+            }
+            cells.entry((x, y)).or_default().push(a);
+        }
+    }
+    (clash, rest)
+}
+
+#[cfg(test)]
+#[test]
+fn spatial_scoring_matches_exhaustive_measurements() {
+    // Include a long vertical queue, negative cells, missing orders, and
+    // posts belonging to different squads.
+    let actors: Vec<_> = (0..160).map(|i| {
+        let at = Vec2::new(if i < 75 { -50. } else { (i * 41 % 137) as f32 - 95. },
+            (i * 21 % 301) as f32 - 150.);
+        let man = i % 3 == 0;
+        Actor {
+            id: ObjectId(i), man, squad: (i % 4) as usize,
+            goal: (i % 11 != 0).then_some(at + Vec2::new(26., 17.)),
+            half: if man { Vec2::splat(2.5) } else { Vec2::new(17., 7.) },
+            track: (0..7).map(|t| (at + Vec2::X * (t * (i % 7)) as f32, i as f32, true)).collect(),
+        }
+    }).collect();
+    let goals = FormationGoals::new(&actors);
+    let (mut clash, mut rest) = ([0; 2], [0; 2]);
+    for (i, a) in actors.iter().enumerate() {
+        let expected = actors.iter().filter(|b| a.goal.is_some() && b.squad == a.squad)
+            .filter_map(|b| b.goal).map(|p| p.distance(a.track[6].0)).fold(f32::INFINITY, f32::min);
+        assert_eq!(goals.distance(a), expected);
+        for b in &actors[..i] {
+            if a.man && b.man { continue; }
+            for t in [0, 3, 6] {
+                let (p, q) = (a.track[t], b.track[t]);
+                if p.0.distance_squared(q.0) <= 2500.
+                    && sunk((p.0, p.1, a.half), (q.0, q.1, b.half)) > 1.5 {
+                    clash[usize::from(a.man || b.man)] += 3;
+                    if t == 6 { rest[usize::from(a.man || b.man)] += 1; }
+                }
+            }
+        }
+    }
+    assert_eq!(overlaps(&actors, 7), (clash, rest));
+}
+
+fn score(scene: &Scene, actors: &[Actor], goals: &FormationGoals, cost: f64, worst: f64) -> (String, bool) {
     let first = scene.orders[0].0 as usize;
     let mut settled = Vec::new();
     let (mut jam, mut detour, mut ways, mut shoved) = (0usize, 0f32, 0f32, 0f32);
@@ -280,28 +365,12 @@ fn score(scene: &Scene, actors: &[Actor], cost: f64, worst: f64) -> (String, boo
     settled.sort_by(f32::total_cmp);
     let missed = actors.iter().filter(|a| {
         scene.orders.iter().any(|o| o.1.contains(&a.squad))
-            && (a.track.len() != scene.ticks as usize || distance_to_formation(a, actors) >= 2. * a.half.length() + 6.)
+            && (a.track.len() != scene.ticks as usize || goals.distance(a) >= 2. * a.half.length() + 6.)
     }).count();
     let at = |part: f32| settled[((settled.len() - 1) as f32 * part) as usize];
     let ticks = actors.iter().map(|a| a.track.len()).min().unwrap_or(0);
-    let mut clash = [0usize; 2];
-    let mut rest = [0usize; 2];
     let mut turned = 0f32;
-    let mut sorted: Vec<_> = actors.iter().collect();
-    for t in (0..ticks).step_by(3) {
-        sorted.sort_unstable_by(|a, b| a.track[t].0.x.total_cmp(&b.track[t].0.x));
-        for (i, a) in sorted.iter().enumerate() {
-            for b in &sorted[i + 1..] {
-                if b.track[t].0.x - a.track[t].0.x > 50. { break; }
-                let (p, q) = (a.track[t], b.track[t]);
-                if (a.man && b.man) || p.0.distance_squared(q.0) > 2500. { continue; }
-                if sunk((p.0, p.1, a.half), (q.0, q.1, b.half)) > 1.5 {
-                    clash[usize::from(a.man || b.man)] += 3;
-                    if t + 3 >= ticks { rest[usize::from(a.man || b.man)] += 1; }
-                }
-            }
-        }
-    }
+    let (clash, rest) = overlaps(actors, ticks);
     for a in actors {
         turned += a.track.windows(2).map(|w| { let d = (w[1].1 - w[0].1).abs() % std::f32::consts::TAU; d.min(std::f32::consts::TAU - d) }).sum::<f32>();
     }

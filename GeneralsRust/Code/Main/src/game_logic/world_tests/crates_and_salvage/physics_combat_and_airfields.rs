@@ -335,6 +335,8 @@ fn tick_physics_collisions_all_crushes_nearby() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     use glam::Vec3;
     let mut logic = GameLogic::new();
+    // The original crush modules. Enhanced has run_over.rs instead.
+    logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     let mut vt = ThingTemplate::new("DispTank");
     vt.add_kind_of(KindOf::Vehicle);
     vt.set_health(100.0);
@@ -512,6 +514,8 @@ fn higher_id_crusher_still_squishes() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     use glam::Vec3;
     let mut logic = GameLogic::new();
+    // The original crush modules. Enhanced has run_over.rs instead.
+    logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     let mut it = ThingTemplate::new("FirstInf");
     it.add_kind_of(KindOf::Infantry);
     it.set_health(100.0);

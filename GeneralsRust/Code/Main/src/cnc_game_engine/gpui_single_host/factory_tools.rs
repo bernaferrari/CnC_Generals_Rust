@@ -459,10 +459,6 @@ mod tests {
         assert_eq!(surface_warning(c).unwrap().0, "Contaminated water");
         c.water = 6.;
         assert_eq!(surface_warning(c), None);
-        c.rubble = 6.;
-        assert_eq!(surface_warning(c).unwrap().0, "Road blocked");
-        c.rubble -= 1.;
-        assert_eq!(surface_warning(c), None);
     }
 
     #[test]

@@ -55,6 +55,9 @@ pub(crate) struct ElbowRoom {
     /// Only in a save: how long everybody has been held up, see `Object::standstill`.
     #[serde(default)]
     held_up: Vec<(ObjectId, Vec3, u16)>,
+    /// Only in a save: how fast hulls are turning, see `Object::spin`.
+    #[serde(default)]
+    spins: Vec<(ObjectId, u32, f32)>,
     berths: BTreeMap<ObjectId, Berth>,
     orders: u32,
     shuffles: BTreeMap<ObjectId, Shuffle>,
@@ -126,6 +129,13 @@ impl ElbowRoom {
 
     pub(super) fn errand(&self, id: ObjectId) -> Option<Errand> { self.errands.get(&id).copied() }
 
+    /// Only an assigned parking space constrains courtesy steps. Unposted
+    /// bystanders may need to clear the full width of a passing column.
+    pub(super) fn yield_post(&self, id: ObjectId, at: Vec2) -> Option<Vec2> {
+        self.berths.get(&id).map(|b| b.at)
+            .filter(|post| post.distance_squared(at) <= 48. * 48.)
+    }
+
     /// Remember the place he leaves, unless he is away from it already.
     pub(super) fn ask(&mut self, id: ObjectId, from: Vec2, now: u32) {
         let errand = self.errands.entry(id).or_insert(Errand { post: from, since: now, back: false, tries: 0 });
@@ -140,6 +150,41 @@ pub(super) fn hauling(o: &Object) -> bool {
 
 fn surfaces(o: &Object) -> u32 {
     if o.locomotor_surfaces == 0 { generals_sim::pathfinding::SURFACE_GROUND } else { o.locomotor_surfaces }
+}
+
+// A cell spans the largest possible separation. Link each arrival to
+// earlier neighbours only, so no pair is resolved twice in a round.
+// In a pileup the solver gets another neighbourhood after each push.
+// Limit work even if thousands spawn at precisely the same position.
+#[derive(Default)]
+struct ParkingGrid {
+    heads: game_engine::common::fast_hash::FxHashMap<(i32, i32), usize>,
+    previous: Vec<usize>,
+}
+
+impl ParkingGrid {
+    const WINDOW: usize = 16;
+
+    fn reset(&mut self, n: usize) {
+        self.heads.clear();
+        self.previous.resize(n, usize::MAX);
+    }
+
+    fn visit(&mut self, i: usize, scaled: Vec2, mut pair: impl FnMut(usize)) {
+        let (x, y) = (scaled.x.floor() as i32, scaled.y.floor() as i32);
+        for row in y.saturating_sub(1)..=y.saturating_add(1) {
+            for col in x.saturating_sub(1)..=x.saturating_add(1) {
+                let Some(&head) = self.heads.get(&(col, row)) else { continue };
+                let mut j = head;
+                for _ in 0..Self::WINDOW {
+                    pair(j);
+                    j = self.previous[j];
+                    if j == usize::MAX { break; }
+                }
+            }
+        }
+        self.previous[i] = self.heads.insert((x, y), i).unwrap_or(usize::MAX);
+    }
 }
 
 impl GameLogic {
@@ -193,29 +238,33 @@ impl GameLogic {
             let parked = o.ai_state() == AIState::Idle && !self.fieldcraft.room.errands.contains_key(&o.id) && !o.status.using_ability && o.movement.velocity.xz().length_squared() < 1.;
             (parked || bound.is_some()).then(|| Hull {
                 id: o.id, at: bound.unwrap_or(from), from, radius: o.geometry_info().bounding_circle_radius(),
-                fixed: shuffle.is_some_and(|s| s.to.is_some() || now < s.since + (450 << s.tries.min(6))) || !o.can_move() || o.works_on().is_some(),
+                fixed: self.fieldcraft.room.in_rank(o) || shuffle.is_some_and(|s| s.to.is_some() || now < s.since + (450 << s.tries.min(6))) || !o.can_move() || o.works_on().is_some(),
             })
         }).collect();
+        if hulls.iter().all(|h| h.fixed) {
+            self.fieldcraft.room.shuffles = shuffles;
+            return;
+        }
         let reach = 2. * hulls.iter().map(|h| h.radius).fold(0., f32::max) + 6.;
+        let mut parking = ParkingGrid::default();
         for round in 0..60 {
-            hulls.sort_unstable_by(|a, b| a.at.x.total_cmp(&b.at.x).then(a.id.0.cmp(&b.id.0)));
+            parking.reset(hulls.len());
             let mut worst = 0f32;
-            for i in 0..hulls.len() {
-                for j in i + 1..hulls.len() {
+            for n in 0..hulls.len() {
+                let i = (n + round * ParkingGrid::WINDOW) % hulls.len();
+                parking.visit(i, hulls[i].at / reach, |j| {
                     let (a, b) = (&hulls[i], &hulls[j]);
                     let apart = a.at - b.at;
-                    // Pushed along since the sort, hence the margin.
-                    if -apart.x > 1.5 * reach { break; }
-                    if a.fixed && b.fixed { continue; }
+                    if a.fixed && b.fixed { return; }
                     let room = 0.8 * (a.radius + b.radius) - apart.length();
                     worst = worst.max(room);
                     // Once anyone moves, everyone in the crowd leaves a gap.
-                    if room + 5. <= 0. { continue; }
+                    if room + 5. <= 0. { return; }
                     let push = apart.try_normalize().unwrap_or_else(|| Vec2::from_angle(a.id.0 as f32 * 2.4)) * (room + 5.);
                     let (mine, theirs) = match (a.fixed, b.fixed) { (true, _) => (0., 1.), (_, true) => (1., 0.), _ => (0.5, 0.5) };
                     hulls[i].at += push * mine;
                     hulls[j].at -= push * theirs;
-                }
+                });
             }
             if worst <= 1. {
                 if round == 0 { hulls.clear(); }
@@ -284,6 +333,7 @@ impl GameLogic {
             let size = if man { 5. } else { o.geometry_info().bounding_circle_radius() };
             let parked = match o.ai_state() {
                 AIState::Moving if o.movement_yield.is_moving_away() => return true,
+                AIState::Idle if !man && o.movement_yield.is_moving_away() => return true,
                 AIState::Moving if o.requested_destination.is_some_and(|to| to.xz().distance(berth.at) < 2.) => false,
                 AIState::Idle if at.distance(berth.at) < 2.5 * size => true,
                 _ => return false,
@@ -296,17 +346,22 @@ impl GameLogic {
             mates.push(Mate { id, at, berth: *berth, size, man, parked });
             true
         });
-        mates.sort_unstable_by(|a, b| a.at.x.total_cmp(&b.at.x).then(a.id.0.cmp(&b.id.0)));
+        // Only small orders trade. Keep unrelated orders out of each
+        // other’s search even when they form one long vertical queue.
+        mates.sort_unstable_by(|a, b| a.berth.order.cmp(&b.berth.order)
+            .then_with(|| a.at.x.total_cmp(&b.at.x)).then(a.id.0.cmp(&b.id.0)));
         let mut moves = Vec::new();
         for i in 0..mates.len() {
             if mates[i].parked || moves.len() >= 24 { continue; }
             let me = &mates[i];
             let left = me.at.distance(me.berth.at);
             let reach = 3.2 * me.size;
-            let lo = mates.partition_point(|m| m.at.x < me.at.x - reach);
-            let best = (lo..mates.len()).take_while(|&k| mates[k].at.x <= me.at.x + reach).filter(|&k| {
+            let lo = mates.partition_point(|m| m.berth.order < me.berth.order
+                || (m.berth.order == me.berth.order && m.at.x < me.at.x - reach));
+            let best = (lo..mates.len()).take_while(|&k| mates[k].berth.order == me.berth.order
+                && mates[k].at.x <= me.at.x + reach).filter(|&k| {
                 let you = &mates[k];
-                k != i && you.berth.order == me.berth.order && you.man == me.man
+                k != i && you.man == me.man
                     && (you.size - me.size).abs() < 0.05 * me.size && you.at.distance(me.at) < reach
                     // Preserve the line assigned to each unit type. Similar
                     // footprints alone let a light vehicle trade into the tank line.
@@ -385,11 +440,16 @@ impl GameLogic {
     pub(crate) fn note_held_up(&self, room: &mut ElbowRoom) {
         room.held_up = self.objects.registered().filter(|(_, o)| o.standstill.1 > 0).map(|(&id, o)| (id, o.standstill.0, o.standstill.1)).collect();
         room.held_up.sort_unstable_by_key(|h| h.0);
+        room.spins = self.objects.registered().filter(|(_, o)| o.spin.1 != 0. && o.spin.0 + 1 >= self.frame).map(|(&id, o)| (id, o.spin.0, o.spin.1)).collect();
+        room.spins.sort_unstable_by_key(|s| s.0);
     }
 
     pub(crate) fn restore_held_up(&mut self) {
         for (id, at, ticks) in std::mem::take(&mut self.fieldcraft.room.held_up) {
             if let Some(o) = self.objects.get_mut(&id) { o.standstill = (at, ticks); }
+        }
+        for (id, frame, rate) in std::mem::take(&mut self.fieldcraft.room.spins) {
+            if let Some(o) = self.objects.get_mut(&id) { o.spin = (frame, rate); }
         }
     }
 
@@ -461,6 +521,43 @@ mod tests {
         assert!(!restored.berths[&ObjectId(55)].mass);
         assert!(restored.berths[&ObjectId(56)].mass);
         assert!(restored.bound_for(ObjectId(55), Vec2::Y));
+    }
+
+    #[test]
+    fn repeated_courtesy_steps_keep_the_assigned_origin_until_a_new_order() {
+        let mut room = ElbowRoom::default();
+        let id = ObjectId(11);
+        room.ask(id, Vec2::ZERO, 0);
+        assert_eq!(room.yield_post(id, Vec2::X), None, "an unassigned bystander may clear the lane");
+        room.assign([(id, Vec2::ZERO)].into_iter());
+        room.ask(id, Vec2::X * 2., 1);
+        room.ask(id, Vec2::X * 15., 20);
+        assert_eq!(room.yield_post(id, Vec2::X * 20.), Some(Vec2::ZERO));
+        room.assign([(id, Vec2::X * 300.)].into_iter());
+        assert_eq!(room.yield_post(id, Vec2::X * 20.), None);
+        assert!(room.errand(id).is_none());
+    }
+
+    #[test]
+    fn parking_looks_across_cell_edges_and_bounds_work_in_a_pileup() {
+        let mut grid = ParkingGrid::default();
+        grid.reset(3);
+        let mut seen = Vec::new();
+        for (i, x) in [-0.1, 0.1, 1.01].into_iter().enumerate() {
+            grid.visit(i, Vec2::splat(x), |j| seen.push((i, j)));
+        }
+        assert_eq!(seen, [(1, 0), (2, 1)]);
+        for n in [1000, 1200, 2000] {
+            grid.reset(n);
+            let mut work = 0;
+            for i in 0..n {
+                grid.visit(i, Vec2::ZERO, |j| {
+                    assert!(j < i);
+                    work += 1;
+                });
+            }
+            assert_eq!(work, (0..n).map(|i| i.min(ParkingGrid::WINDOW)).sum::<usize>());
+        }
     }
 
     #[test]

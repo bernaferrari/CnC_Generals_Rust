@@ -396,6 +396,7 @@ mod tests {
         o.dozer_tasks.build_sub_task = DozerBuildSubTask::DoBuildAtDock;
         o.dozer_tasks.primary.actions[0].state = ActionState::DoAction { enter_frame: 0 };
         o.dozer_tasks.primary.actions[0].control.goal_object = house.0;
+        world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
         (world, id, house)
     }
 

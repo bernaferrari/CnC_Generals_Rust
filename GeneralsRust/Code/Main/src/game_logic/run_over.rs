@@ -282,6 +282,7 @@ mod tests {
             world.objects.get_mut(&id).unwrap().has_squish_collide = true;
             id
         }).collect();
+        world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
         (world, driver, men)
     }
 
