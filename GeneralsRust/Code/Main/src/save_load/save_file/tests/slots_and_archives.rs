@@ -110,6 +110,44 @@ fn save_slot_path_uses_the_saved_games_directory_and_extension() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+fn profile_slot_operations_cannot_target_an_external_archive() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut manager = SaveFileManager::with_save_directory(directory.path().join("profile"));
+    manager.init().unwrap();
+    let external = directory.path().join("outside.sav");
+    let info = fixture_save_info();
+    let original = encode_snapshot_archive(&WorldSnapshot::default(), &info);
+    std::fs::write(&external, &original).unwrap();
+    let world = GameLogic::new();
+    let absolute = directory.path().join("outside");
+    for name in ["../outside", r"..\outside", absolute.to_str().unwrap()] {
+        assert!(!manager.save_exists(name));
+        assert!(matches!(
+            manager.save_game(name, &world, &info),
+            Err(SaveLoadError::InvalidFormat)
+        ));
+        assert!(matches!(
+            manager.load_game_snapshot(name),
+            Err(SaveLoadError::InvalidFormat)
+        ));
+        assert!(matches!(
+            manager.get_save_info(name),
+            Err(SaveLoadError::InvalidFormat)
+        ));
+        assert!(matches!(
+            manager.read_campaign_state(name),
+            Err(SaveLoadError::InvalidFormat)
+        ));
+        assert!(manager.rename_save(name, "outside").is_err());
+        assert!(manager.delete_save(name).is_err());
+    }
+    assert_eq!(std::fs::read(&external).unwrap(), original);
+    let imported = SaveFileManager::get_save_info_from_path(&external).unwrap();
+    assert_eq!(imported.description, info.description);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
 fn rename_updates_both_save_labels_and_keeps_the_slot_time_and_preview() {
     let directory = tempfile::tempdir().unwrap();
     let manager = SaveFileManager::with_save_directory(directory.path());
@@ -246,11 +284,54 @@ fn extensionless_map_source_round_trips_with_a_valid_scratch_name() {
 
     let decoded = manager.load_game_snapshot("candidate").unwrap();
 
-    let scratch = save_dir.join("embedded.map");
-    assert_eq!(Path::new(&decoded.save_info.map_name), scratch);
+    let scratch = Path::new(&decoded.save_info.map_name);
+    assert!(scratch.starts_with(save_dir.join(".maps")));
+    assert_eq!(scratch.file_name().unwrap(), "embedded.map");
     assert_eq!(std::fs::read(scratch).unwrap(), b"map fixture");
-    assert!(!stale_scratch.exists());
+    assert_eq!(
+        std::fs::read(stale_scratch).unwrap(),
+        b"previous map fixture"
+    );
     assert_eq!(std::fs::read(slot).unwrap(), original_slot);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn concurrent_map_extraction_publishes_complete_bytes_and_repairs_stale_cache() {
+    let directory = tempfile::tempdir().unwrap();
+    let map = SaveMapArchive {
+        save_game_map: "Save\\Same.map".into(),
+        portable_pristine_map_name: "Maps\\Same\\Same.map".into(),
+        game_mode: SAVED_GAME_MODE_SINGLE_PLAYER,
+        map_bytes: (0..=255).cycle().take(128 * 1024 + 17).collect(),
+        source_game_info: None,
+    };
+    let ready = std::sync::Barrier::new(4);
+    let paths = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..4)
+            .map(|_| {
+                scope.spawn(|| {
+                    ready.wait();
+                    let (path, _) = extract_archived_map(&map, directory.path(), "")
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(std::fs::read(&path).unwrap(), map.map_bytes);
+                    path
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .map(|w| w.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    assert!(paths.iter().all(|path| path == &paths[0]));
+    std::fs::write(&paths[0], vec![0; map.map_bytes.len()]).unwrap();
+    let (repaired, _) = extract_archived_map(&map, directory.path(), "")
+        .unwrap()
+        .unwrap();
+    assert_eq!(repaired, paths[0]);
+    assert_eq!(std::fs::read(repaired).unwrap(), map.map_bytes);
 }
 
 #[test]

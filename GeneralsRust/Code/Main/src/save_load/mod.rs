@@ -110,6 +110,12 @@ pub use generals_save::FORMAT_VERSION as SAVE_FILE_VERSION;
 pub const SAVE_EXTENSION: &str = "sav";
 pub const REPLAY_EXTENSION: &str = "rep";
 
+// A slot is a single profile-local stem on every supported platform.
+// Explicit file APIs, such as metadata import, take a Path instead.
+fn is_save_slot_name(name: &str) -> bool {
+    !name.trim().is_empty() && !matches!(name, "." | "..") && !name.contains(['/', '\\', ':', '\0'])
+}
+
 /// Save file metadata
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveGameInfo {
@@ -411,7 +417,7 @@ impl SaveLoadManager {
 
     /// Check if save file exists
     pub fn save_exists(&self, filename: &str) -> bool {
-        self.get_save_path(filename).exists()
+        is_save_slot_name(filename) && self.get_save_path(filename).exists()
     }
 
     /// Get full path for save file

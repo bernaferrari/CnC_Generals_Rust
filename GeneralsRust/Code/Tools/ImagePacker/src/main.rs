@@ -45,11 +45,11 @@ mod window_proc;
 use atlas::AtlasResult;
 use formats::{FormatHandler, OutputFormat};
 use ::image_packer::ImagePackerChrome;
+use ::image_packer::chrome::{
+    DEFAULT_TARGET_SIZE, ILLEGAL_OUTPUT_CHARS, MAX_OUTPUT_FILE_LEN, sanitize_output_name,
+    sanitize_sprite_name,
+};
 use uuid::Uuid;
-
-const DEFAULT_TARGET_SIZE: u32 = 512;
-const MAX_OUTPUT_FILE_LEN: usize = 128;
-const ILLEGAL_OUTPUT_CHARS: &str = "/\\:*?<>|";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum TargetSizeMode {
@@ -1120,32 +1120,6 @@ fn modern_rgba_to_compat(image: RgbaImage) -> Result<ImageBuffer<Rgba<u8>, Vec<u
     ImageBuffer::from_raw(width, height, image.into_raw()).ok_or_else(|| {
         anyhow::anyhow!("failed converting RGBA image to texture_packer-compatible buffer")
     })
-}
-
-fn sanitize_output_name(input: &str) -> String {
-    let mut name = input
-        .chars()
-        .filter(|ch| !ILLEGAL_OUTPUT_CHARS.contains(*ch) && !ch.is_control())
-        .collect::<String>();
-    if name.is_empty() {
-        name = "NewImage".to_string();
-    }
-    if name.len() > MAX_OUTPUT_FILE_LEN {
-        name.truncate(MAX_OUTPUT_FILE_LEN);
-    }
-    name
-}
-
-fn sanitize_sprite_name(input: &str) -> String {
-    let mut out = String::new();
-    for ch in input.chars() {
-        if ch.is_ascii_alphanumeric() || ch == '_' {
-            out.push(ch);
-        } else if !out.ends_with('_') {
-            out.push('_');
-        }
-    }
-    out.trim_matches('_').to_string()
 }
 
 fn metric_box(label: impl Into<SharedString>, value: impl Into<SharedString>) -> impl IntoElement {

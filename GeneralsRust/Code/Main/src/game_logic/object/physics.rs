@@ -225,7 +225,7 @@ impl Object {
             id: self.id,
             position: self.get_position(),
             orientation: self.get_orientation(),
-            velocity: self.movement.velocity,
+            velocity: self.physical_velocity(),
             pathfind_goal_cell: self.pathfind_goal_cell,
             path_last: self.movement.path.last().copied(),
             path_goal_position: self.path_goal_position,
@@ -885,7 +885,7 @@ impl Object {
     pub fn is_effectively_moving(&self) -> bool {
         self.waiting_for_path
             || self.movement.target_position.is_some()
-            || self.movement.velocity.length_squared() > 0.01
+            || self.physical_velocity().length_squared() > 0.01
     }
 
     /// C++ Locomotor::calcMinTurnRadius (Locomotor.cpp:1567–1589).
@@ -947,7 +947,7 @@ impl Object {
         } else {
             (0.0, 0.0)
         };
-        let v = self.movement.velocity;
+        let v = self.physical_velocity();
         let dot = v.x * nx + v.z * nz;
         if dot > 0.25 {
             return false;
@@ -1073,7 +1073,7 @@ impl Object {
         let p = self.get_position();
         let feet = glam::Vec2::new(p.x, p.z);
         let max = self.movement.max_speed.max(0.);
-        let velocity = self.movement.velocity;
+        let velocity = self.physical_velocity();
         let measured = self.gait_sample.map_or_else(
             || glam::Vec2::new(velocity.x, velocity.z).length(),
             |last| feet.distance(last.feet) * LOGIC_HZ as f32,
@@ -1232,7 +1232,7 @@ impl Object {
 
     /// Signed speed along the hull. Sideways slip never advances the throttle.
     pub fn forward_speed_2d(&self) -> f32 {
-        let v = self.movement.velocity;
+        let v = self.physical_velocity();
         glam::Vec2::new(v.x, v.z).dot(self.unit_direction_vector_2d())
     }
 
@@ -1293,7 +1293,7 @@ impl Object {
             self.shock
                 .apply_ypr_damping(1.0 - DEFAULT_LATERAL_FRICTION_RESIDUAL);
 
-            let v = self.movement.velocity;
+            let v = self.physical_velocity();
             // The skid controller already charged surface drag for this
             // tick. Applying the old aircraft friction too would brake twice.
             if self.crash_skid.as_ref().is_some_and(|skid| skid.is_sliding()) {
@@ -1307,13 +1307,16 @@ impl Object {
                 let lat_z = lateral_dot * dir.x;
                 let tracked = self.loco_appearance == LocomotorAppearance::Treads;
                 let bite = crate::game_logic::ground_surface::sliding_bite(grip, lateral_dot, tracked);
-                let lf = mass * self.get_lateral_friction() * bite * drag;
+                // Terrain can more than double the authored damping. Limit the
+                // combined force on each axis so drag cannot reverse a slide.
+                let max_damping = mass * generals_sim::physics_motion::MAX_FRICTION;
+                let lf = (mass * self.get_lateral_friction() * bite * drag).clamp(0., max_damping);
                 let mut accel = glam::Vec3::new(-(lf * lat_x), 0.0, -(lf * lat_z));
                 if !self.is_motive(frame) {
                     let forward_dot = v.x * dir.x + v.z * dir.y;
                     let fwd_x = forward_dot * dir.x;
                     let fwd_z = forward_dot * dir.y;
-                    let ff = mass * self.get_forward_friction() * drag;
+                    let ff = (mass * self.get_forward_friction() * drag).clamp(0., max_damping);
                     accel.x += -(ff * fwd_x);
                     accel.z += -(ff * fwd_z);
                 }
@@ -1321,7 +1324,7 @@ impl Object {
             }
         } else {
             let aero = -self.get_aerodynamic_friction();
-            let v = self.movement.velocity;
+            let v = self.physical_velocity();
             self.queue_velocity_change(v * aero);
             let d = 1.0 + aero;
             self.shock.apply_ypr_damping(d);

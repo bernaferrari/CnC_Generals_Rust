@@ -15,7 +15,6 @@ configparser = {workspace = true}
 log = {workspace = true}
 binrw = {workspace = true}
 thiserror = {workspace = true}
-bytemuck = {workspace = true, features = ["derive"]}
 wgpu = { workspace = true, optional = true }
 
 [features]

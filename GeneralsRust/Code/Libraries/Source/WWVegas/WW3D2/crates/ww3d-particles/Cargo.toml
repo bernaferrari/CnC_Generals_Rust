@@ -8,7 +8,6 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-ww3d-assets = { path = "../ww3d-assets" }
 ww3d-collision = { path = "../ww3d-collision" }
 glam = {workspace = true, features = ["bytemuck"]}
 wgpu = {workspace = true}

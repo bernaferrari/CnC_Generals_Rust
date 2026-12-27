@@ -262,7 +262,7 @@ RUST_DRIVER = r'''#[path = r#"__RUST_MODULE__"#]
 mod production;
 
 use production::{
-    mask_from_bits, Dict, Handicap, HandicapType, KindOfType, ThingTemplate, ThingType,
+    template_from_bits, Dict, Handicap, HandicapType, KindOfType, ThingType,
     NAME_KEY_GENERATOR,
 };
 use std::io::{self, Read};
@@ -319,8 +319,7 @@ fn main() {
             let mask_hi: u64 = next_token(&mut tokens).parse().unwrap();
             let mask_lo: u64 = next_token(&mut tokens).parse().unwrap();
             let raw_bits = ((mask_hi as u128) << 64) | (mask_lo as u128);
-            let mask = mask_from_bits(raw_bits);
-            let tmpl = ThingTemplate::with_kindof(mask);
+            let tmpl = template_from_bits(raw_bits);
             let value = match mode.as_str() {
                 "production" => handicap.get_handicap(ht, &tmpl),
                 "wrong-kindof-32-33-34" => {
@@ -564,8 +563,8 @@ def main() -> int:
         rust_module = work / "handicap_module.rs"
         rust_module.write_text(
             rust_source.read_text()
-            + "\npub fn mask_from_bits(bits: u128) -> KindOfMask {\n"
-            + "    KindOfMask { bits }\n"
+            + "\npub fn template_from_bits(bits: u128) -> ThingTemplate {\n"
+            + "    ThingTemplate { kindof_mask: KindOfMask { bits } }\n"
             + "}\n"
         )
         rust_driver = work / "driver.rs"

@@ -213,7 +213,6 @@ smallvec = { version = "1.16.1", features = ["serde"] }
 slotmap = "1.1.1"
 regex = "1.13.1"
 num_enum = "0.7.6"
-rhai = { version = "1.26.1", features = ["sync"] }
 
 # CLI / tools / extra UI
 clap = { version = "4.6.6", features = ["derive"] }

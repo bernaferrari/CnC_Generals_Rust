@@ -19,3 +19,5 @@ fn dispatch_test_command(
         modifier_keys: crate::command_system::ModifierKeys::default(),
     }
 }
+
+mod power_recipients;

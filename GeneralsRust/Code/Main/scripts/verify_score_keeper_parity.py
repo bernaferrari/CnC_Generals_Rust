@@ -12,9 +12,7 @@ For each scenario case, compare counters, calculateScore, and
 getTotalUnitsBuilt(validMask, invalidMask) / get_total_units_built_filtered
 across built/removed/captured/destroyed/lost objects, under-construction flags,
 money earned/spent, scoring-enabled toggling, and reset(playerIdx).
-`getTotalObjectsBuilt` is intentionally omitted here because production
-`score_keeper.rs` currently sums counts instead of matching C++'s distinct
-map-entry increment (`++count`).
+The distinct-template object count is outside this counter and mask comparison.
 
 This is bounded host-compiler evidence, not a proof for untested inputs,
 Xfer serialization, or signed integer overflow.
@@ -477,7 +475,7 @@ pub fn derive_deserialize(_item: TokenStream) -> TokenStream {
 }
 '''
 
-RUST_DRIVER = r'''mod common {
+RUST_SCORE_MODULE = r'''mod common {
     pub mod game_common {
         pub const MAX_PLAYER_COUNT: usize = 16;
     }
@@ -567,7 +565,9 @@ RUST_DRIVER = r'''mod common {
     }
 }
 
-use common::rts::score_keeper::{
+'''
+
+RUST_DRIVER = r'''use common::rts::score_keeper::{
     raw_mask_from_retail_bits_for_control, score_mask_from_retail_bits, KindOfMaskType,
     ScoreKeeper, MAX_PLAYER_COUNT,
 };
@@ -1002,6 +1002,30 @@ def write_cpp_stubs(work: Path) -> None:
     (work / "GameLogic" / "GameLogic.h").write_text(GAME_LOGIC_STUB)
 
 
+def build_score_driver(rustc: str, work: Path, module: Path, driver: str) -> Path:
+    """Compile a probe against ScoreKeeper with shared stubs for unused dependencies."""
+    serde_src = work / "serde_stub.rs"
+    serde_src.write_text(SERDE_STUB_SRC)
+    serde_ext = "dylib" if sys.platform == "darwin" else "dll" if sys.platform == "win32" else "so"
+    serde_lib = work / f"libserde.{serde_ext}"
+    if sys.platform == "win32":
+        serde_lib = work / "serde.dll"
+    run([
+        rustc, "--edition=2024", "--crate-name", "serde",
+        "--crate-type=proc-macro", str(serde_src), "-o", str(serde_lib),
+    ])
+
+    rust_driver = work / "driver.rs"
+    rust_driver.write_text(RUST_SCORE_MODULE.replace("__RUST_MODULE__", str(module)) + driver)
+    rust_binary = work / "ported"
+    run([
+        rustc, "--edition=2024", "-A", "dead_code",
+        "--extern", f"serde={serde_lib}",
+        str(rust_driver), "-o", str(rust_binary),
+    ])
+    return rust_binary
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo-root", type=Path, default=ROOT)
@@ -1030,17 +1054,6 @@ def main() -> int:
         cpp_driver = work / "driver.cpp"
         cpp_driver.write_text(CPP_DRIVER)
 
-        serde_src = work / "serde_stub.rs"
-        serde_src.write_text(SERDE_STUB_SRC)
-        serde_ext = "dylib" if sys.platform == "darwin" else "dll" if sys.platform == "win32" else "so"
-        serde_lib = work / f"libserde.{serde_ext}"
-        if sys.platform == "win32":
-            serde_lib = work / "serde.dll"
-        run([
-            args.rustc, "--edition=2024", "--crate-name", "serde",
-            "--crate-type=proc-macro", str(serde_src), "-o", str(serde_lib),
-        ])
-
         rust_source = repo / RUST_SOURCE
         # score_keeper.rs starts with inner doc comments (`//!`), so load it via
         # #[path] rather than include!. Append a tiny safe constructor in the temp
@@ -1053,19 +1066,12 @@ def main() -> int:
             + "    KindOfMaskType { bits: bits as u64 }\n"
             + "}\n"
         )
-        rust_driver = work / "driver.rs"
-        rust_driver.write_text(RUST_DRIVER.replace("__RUST_MODULE__", str(rust_module)))
-
-        cpp_binary, rust_binary = work / "original", work / "ported"
+        rust_binary = build_score_driver(args.rustc, work, rust_module, RUST_DRIVER)
+        cpp_binary = work / "original"
         run([
             args.cxx, "-std=c++17", "-O0",
             "-I", str(work), "-I", str(repo / CPP_INCLUDE),
             str(repo / CPP_SOURCE), str(cpp_driver), "-o", str(cpp_binary),
-        ])
-        run([
-            args.rustc, "--edition=2024", "-A", "dead_code",
-            "--extern", f"serde={serde_lib}",
-            str(rust_driver), "-o", str(rust_binary),
         ])
 
         cpp_output = run([str(cpp_binary)], input_text=input_text)

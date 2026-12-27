@@ -184,6 +184,78 @@ fn on_his_turn(world: &mut GameLogic, reviews: u32) {
     world.frame = 60 + 30 * reviews + AI * 7;
 }
 
+fn strike_wing(world: &mut GameLogic) -> [ObjectId; 3] {
+    std::array::from_fn(|i| {
+        let at = Vec3::new(60. + 20. * i as f32, 30., 80.);
+        world.create_object_for_player("StrikeBomber", AI, at).unwrap()
+    })
+}
+
+fn strike_world() -> (GameLogic, [ObjectId; 3]) {
+    let mut world = GameLogic::new();
+    crate::fixture_content::admit_fixture_content(
+        &mut world,
+        &[
+            FixtureObject::new("StrikeBomber")
+                .kind_of("VEHICLE AIRCRAFT SELECTABLE")
+                .health(200.)
+                .build_cost(3_000)
+                .walker()
+                .armed("GroundBomb"),
+            FixtureObject::new("StrikePad").kind_of("STRUCTURE").health(500.),
+        ],
+        &[FixtureWeapon::new("GroundBomb")
+            .damage(100.)
+            .range(600.)
+            .field("AntiGround = Yes")
+            .field("AntiAirborneVehicle = No")],
+    );
+    for (id, team, enemy) in [(AI, Team::USA, ENEMY), (ENEMY, Team::GLA, AI)] {
+        let mut player = Player::new(id, team, team.get_name(), false);
+        player.set_map_relationship(enemy, game_engine::common::game_common::Relationship::Enemies);
+        world.add_player(player);
+    }
+    let wing = strike_wing(&mut world);
+    // This expensive aircraft near home outranks the distant low-value building.
+    let intruder = world.create_object_for_player("StrikeBomber", ENEMY, Vec3::new(100., 30., 100.)).unwrap();
+    world.host_object_mut(intruder).unwrap().status.airborne_target = true;
+    (world, wing)
+}
+
+#[test]
+fn airstrike_skips_an_incompatible_high_value_target() {
+    let (mut world, wing) = strike_world();
+    let pad = world.create_object_for_player("StrikePad", ENEMY, Vec3::new(400., 0., 400.)).unwrap();
+    let mut ai = opponent(&world);
+    on_his_turn(&mut world, 0);
+    ai.lead_free_army(&mut world);
+    for id in wing {
+        assert_eq!(world.host_object(id).unwrap().target, Some(pad));
+    }
+}
+
+#[test]
+fn airstrike_cooldown_starts_only_after_an_accepted_order() {
+    let (mut world, wing) = strike_world();
+    let mut ai = opponent(&world);
+    on_his_turn(&mut world, 0);
+    ai.lead_free_army(&mut world);
+    assert!(wing.iter().all(|&id| world.host_object(id).unwrap().target.is_none()));
+
+    let pad = world.create_object_for_player("StrikePad", ENEMY, Vec3::new(400., 0., 400.)).unwrap();
+    on_his_turn(&mut world, 1);
+    ai.lead_free_army(&mut world);
+    assert!(wing.iter().all(|&id| world.host_object(id).unwrap().target == Some(pad)));
+
+    let reserves = strike_wing(&mut world);
+    on_his_turn(&mut world, 20);
+    ai.lead_free_army(&mut world);
+    assert!(reserves.iter().all(|&id| world.host_object(id).unwrap().target.is_none()));
+    on_his_turn(&mut world, 21);
+    ai.lead_free_army(&mut world);
+    assert!(reserves.iter().all(|&id| world.host_object(id).unwrap().target == Some(pad)));
+}
+
 #[test]
 fn a_full_wave_marches_and_leaves_a_home_guard() {
     let (mut world, _) = world(0);
@@ -211,8 +283,7 @@ fn a_full_wave_marches_and_leaves_a_home_guard() {
     assert!(!ai.attack_in_progress, "scripted teams keep their own raid clock");
 }
 
-#[test]
-fn a_departing_wave_does_not_request_a_rally_path_first() {
+fn wave_away_from_home() -> (GameLogic, AIPlayer, ObjectId) {
     let (mut world, _) = world(0);
     let home = Vec3::new(60., 0., 80.);
     let forward = riflemen(&mut world, AI, 8, Vec3::new(580., 0., 580.));
@@ -223,7 +294,36 @@ fn a_departing_wave_does_not_request_a_rally_path_first() {
     on_his_turn(&mut world, 0);
     ai.lead_free_army(&mut world);
     assert_eq!(ai.general.force().iter().copied().collect::<Vec<_>>(), forward);
+    (world, ai, forward[0])
+}
+
+#[test]
+fn a_departing_wave_does_not_request_a_rally_path_first() {
+    let (_, ai, _) = wave_away_from_home();
     assert_eq!(ai.activity_count, 1, "only the march needs a path");
+}
+
+#[test]
+fn an_attack_move_wave_reassesses_a_fight_as_reinforcements_arrive() {
+    let (mut world, mut ai, leader) = wave_away_from_home();
+    // Far from our barracks, so base defense cannot cause the recall.
+    let contact = Vec3::new(580., 0., 660.);
+    let enemy = riflemen(&mut world, ENEMY, 1, contact)[0];
+    assert_eq!(world.attack_state_enter(leader, enemy), crate::game_logic::AttackMachineResult::Continue);
+    let unit = world.host_object(leader).unwrap();
+    assert_eq!(unit.ai_state(), AIState::AttackMoving);
+    assert_eq!(unit.unit_ai_runtime.current_leaf_state(), AIState::Attacking);
+
+    on_his_turn(&mut world, 1);
+    ai.lead_free_army(&mut world);
+    assert!(!ai.general.falls_back());
+    assert_eq!(world.host_object(leader).unwrap().target, Some(enemy));
+
+    riflemen(&mut world, ENEMY, 20, contact + Vec3::new(12., 0., 0.));
+    on_his_turn(&mut world, 2);
+    ai.lead_free_army(&mut world);
+    assert!(ai.general.falls_back(), "the wave is now outnumbered in the field");
+    assert_eq!(ai.general.strategy.beaten, 1);
 }
 
 #[test]

@@ -934,6 +934,35 @@ fn unblocked_move_keeps_one_blocked_frame() {
 }
 
 #[test]
+fn released_tread_brake_moves_only_one_velocity_step() {
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    let mut template = ThingTemplate::new("TreadBrake");
+    template.add_kind_of(KindOf::Vehicle);
+    let id = ObjectId(9529);
+    let mut tank = Object::new(template, id, Team::USA);
+    hand_locomotor(&mut tank, LocomotorAppearance::Treads);
+    tank.allow_invalid_position = true;
+    tank.is_braking = true;
+    tank.braking = 30.;
+    tank.movement.max_speed = 30.;
+    let start = Vec3::new(100., 0., 100.);
+    tank.set_position(start);
+    tank.set_physical_velocity(Vec3::X * 15.);
+    tank.movement.target_position = Some(start + Vec3::X * 200.);
+    tank.set_status_moving(true);
+    world.objects.insert(id, tank);
+    let dt = 1. / 30.;
+    world.update_movement_for_test(&[id], dt);
+    let tank = &world.objects[&id];
+    assert!(!tank.is_braking);
+    let drive = tank.physical_velocity().with_y(0.) * dt;
+    assert!(drive.x > 0.1);
+    let travel = (tank.get_position() - start).with_y(0.);
+    assert!(travel.abs_diff_eq(drive, 1e-4), "{travel:?} vs {drive:?}");
+}
+
+#[test]
 fn path_extra_distance_unlatches_braking_before_the_raise() {
     let mut logic = GameLogic::new();
     let mut tmpl = ThingTemplate::new("Tank");

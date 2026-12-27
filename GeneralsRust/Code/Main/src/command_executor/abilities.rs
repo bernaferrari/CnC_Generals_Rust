@@ -1,22 +1,5 @@
 //! Hijack, sabotage, demo, hack, disguise, and similar abilities.
-#![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
-use super::*;
-use crate::command_system::{
-    CommandResult, CommandType, DropTarget, GameCommand, GuardTarget, PowerTarget,
-    SpecialPowerType, WeaponSlot, WeaponTarget,
-};
-use crate::game_logic::game_logic::AudioEventRequest;
-use crate::game_logic::{
-    AIState, GameLogic, KindOf, ObjectId, ObjectType, PendingSpecialAbility, Resources, Team,
-    radar_notifications::RadarKind,
-};
-use crate::localization;
-use crate::ui::audio::translate_audio_event;
-use game_engine::common::ascii_string::AsciiString;
-use glam::Vec3 as LogicCoord3D;
-use glam::Vec3;
-use log::{debug, warn};
-use std::collections::{HashMap, HashSet};
+use super::{AIState, CommandExecutor, CommandResult, ObjectId, PendingSpecialAbility};
 
 impl<'a> CommandExecutor<'a> {
     pub(super) fn execute_hack_internet(
@@ -40,65 +23,81 @@ impl<'a> CommandExecutor<'a> {
             CommandResult::InvalidCommand
         })
     }
+}
 
-    // === Special Unit Abilities ===
+impl CommandExecutor<'_> {
+    /// Only actors that accepted the approach may start an ability. Finish
+    /// path assignment for the group before invoking any ability callbacks.
+    pub(super) fn execute_approach(
+        &mut self,
+        units: &[ObjectId],
+        ability: PendingSpecialAbility,
+    ) -> generals_sim::GameLogicResult<CommandResult> {
+        use PendingSpecialAbility::*;
+        let Some(target) = self.game_logic.approach_target(ability) else {
+            return Ok(CommandResult::InvalidTarget);
+        };
+        let (goal, radius, target_id) = (target.get_position(), target.selection_radius, target.id);
+        let mut accepted = Vec::new();
+        for &id in units {
+            if !self.game_logic.approach_actor(id, ability) {
+                continue;
+            }
+            // A sniper already in range need not path into an occupied cell.
+            let in_range = matches!(ability, SnipeVehicle { .. })
+                && self.game_logic.host_object(id).is_some_and(|unit| {
+                    unit.pilot_snipe_range().is_some_and(|range| {
+                        crate::game_logic::host_hero_abilities::snipe_in_killpilot_range(
+                            range,
+                            unit.get_position(),
+                            unit.selection_radius,
+                            goal,
+                            radius,
+                        )
+                    })
+                });
+            if !self
+                .game_logic
+                .unit_command_stop_moving_order_target(id, Some(target_id))?
+            {
+                continue;
+            }
+            if in_range || !self.path_to_goal_with_state(id, goal, AIState::SpecialAbility)? {
+                // Disguise can start anywhere even when no path can be built.
+                if !in_range && !matches!(ability, DisguiseAsVehicle { .. }) {
+                    continue;
+                }
+                if !self
+                    .game_logic
+                    .unit_command_set_ai_state(id, AIState::SpecialAbility)?
+                {
+                    continue;
+                }
+            }
+            accepted.push(id);
+        }
+        if accepted.is_empty() {
+            return Ok(CommandResult::InvalidCommand);
+        }
+        for &id in &accepted {
+            self.game_logic
+                .queue_pending_special_ability_with_effects(id, ability, &mut self.ui);
+        }
+        if matches!(ability, SnipeVehicle { .. }) {
+            self.game_logic.queue_picked_unit_voice(
+                &accepted,
+                crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::SnipePilot,
+            );
+        }
+        Ok(CommandResult::Success)
+    }
 
     pub(crate) fn execute_hijack(
         &mut self,
         units: &[ObjectId],
         target_id: ObjectId,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        // C++ ActionManager::canHijackVehicle is the issue-time gate.  It is
-        // revalidated per hijacker below because Player/Team relationships are
-        // actor-relative; only the path destination is target-wide here.
-        let target_pos = match self.game_logic.host_object(target_id) {
-            Some(target) => target.get_position(),
-            None => return Ok(CommandResult::InvalidTarget),
-        };
-
-        let mut any = false;
-        let mut issued_units = Vec::new();
-
-        for &unit_id in units {
-            let can_issue = self
-                .game_logic
-                .host_object(unit_id)
-                .is_some_and(|unit| {
-                    unit.is_alive()
-                        && unit.can_move()
-                        && self
-                            .game_logic
-                            .host_object(target_id)
-                            .is_some_and(|target| {
-                                self.game_logic.can_hijack_vehicle(unit_id, target)
-                            })
-                });
-            if !can_issue {
-                continue;
-            }
-
-            // Stop-moving + order-target via GameLogic authority API.
-            self.game_logic
-                .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
-            if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
-                issued_units.push(unit_id);
-                any = true;
-            }
-        }
-
-        for unit_id in issued_units {
-            self.game_logic.queue_pending_special_ability_with_effects(
-                unit_id,
-                PendingSpecialAbility::Hijack { target_id },
-                &mut self.ui,
-            );
-        }
-
-        Ok(if any {
-            CommandResult::Success
-        } else {
-            CommandResult::InvalidCommand
-        })
+        self.execute_approach(units, PendingSpecialAbility::Hijack { target_id })
     }
 
     pub(super) fn execute_sabotage(
@@ -106,61 +105,7 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         target_id: ObjectId,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        // C++ Sabotage*CrateCollide: GLA Saboteur only → enemy structure.
-        let (target_team, target_pos, target_alive, target_is_structure) =
-            match self.game_logic.host_object(target_id) {
-                Some(target) => (
-                    target.team,
-                    target.get_position(),
-                    target.is_alive(),
-                    target.is_kind_of(KindOf::Structure),
-                ),
-                None => return Ok(CommandResult::InvalidTarget),
-            };
-
-        if !target_alive || !target_is_structure || target_team == Team::Neutral {
-            return Ok(CommandResult::InvalidTarget);
-        }
-
-        let mut any = false;
-        let mut issued_units = Vec::new();
-        for &unit_id in units {
-            let can_issue = self
-                .game_logic
-                .host_object(unit_id)
-                .zip(self.game_logic.host_object(target_id))
-                .is_some_and(|(unit, target)| {
-                    if !unit.is_alive() || !unit.can_move() {
-                        return false;
-                    }
-                    self.game_logic.saboteur_can_issue_against(unit, target)
-                });
-            if !can_issue {
-                continue;
-            }
-
-            // Stop-moving + order-target via GameLogic authority API.
-            self.game_logic
-                .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
-            if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
-                issued_units.push(unit_id);
-                any = true;
-            }
-        }
-
-        for unit_id in issued_units {
-            self.game_logic.queue_pending_special_ability_with_effects(
-                unit_id,
-                PendingSpecialAbility::Sabotage { target_id },
-                &mut self.ui,
-            );
-        }
-
-        Ok(if any {
-            CommandResult::Success
-        } else {
-            CommandResult::InvalidCommand
-        })
+        self.execute_approach(units, PendingSpecialAbility::Sabotage { target_id })
     }
 
     pub(crate) fn execute_convert_carbomb(
@@ -168,66 +113,35 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         target_id: ObjectId,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        // C++ ConvertToCarBombCrateCollide: vehicle only (not aircraft/boat),
-        // not already IS_CARBOMB. Neutral civilian cars are valid.
-        let (target_pos, target_team, target_ok) = match self.game_logic.host_object(target_id) {
-            Some(target) if target.is_alive() => {
-                let is_vehicle = target.is_kind_of(KindOf::Vehicle);
-                let is_airborne =
-                    target.is_kind_of(KindOf::Aircraft) || target.status.airborne_target;
-                let already_bomb = target.status.is_carbomb;
-                (
-                    target.get_position(),
-                    target.team,
-                    is_vehicle && !is_airborne && !already_bomb,
-                )
-            }
-            Some(_) => return Ok(CommandResult::InvalidTarget),
-            None => return Ok(CommandResult::InvalidTarget),
-        };
-        if !target_ok {
-            return Ok(CommandResult::InvalidTarget);
-        }
+        self.execute_approach(units, PendingSpecialAbility::CarBomb { target_id })
+    }
 
-        let mut any = false;
-        let mut issued_units = Vec::new();
-        for &unit_id in units {
-            let can_issue = self
-                .game_logic
-                .host_object(unit_id)
-                .map(|unit| {
-                    unit.is_alive()
-                        && unit.can_move()
-                        && unit_id != target_id
-                        && unit.plays(crate::game_logic::Role::Terrorist)
-                })
-                .unwrap_or(false);
-            if !can_issue {
-                continue;
-            }
+    #[cfg(test)]
+    pub(super) fn execute_snipe_vehicle(
+        &mut self,
+        units: &[ObjectId],
+        target_id: ObjectId,
+    ) -> generals_sim::GameLogicResult<CommandResult> {
+        self.execute_approach(units, PendingSpecialAbility::SnipeVehicle { target_id })
+    }
 
-            // Stop-moving + order-target via GameLogic authority API.
-            self.game_logic
-                .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
-            if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
-                issued_units.push(unit_id);
-                any = true;
-            }
-        }
+    pub(super) fn execute_steal_cash_hack(
+        &mut self,
+        units: &[ObjectId],
+        target_id: ObjectId,
+    ) -> generals_sim::GameLogicResult<CommandResult> {
+        self.execute_approach(units, PendingSpecialAbility::StealCashHack { target_id })
+    }
 
-        for unit_id in issued_units {
-            self.game_logic.queue_pending_special_ability_with_effects(
-                unit_id,
-                PendingSpecialAbility::CarBomb { target_id },
-                &mut self.ui,
-            );
-        }
-
-        Ok(if any {
-            CommandResult::Success
-        } else {
-            CommandResult::InvalidCommand
-        })
+    pub(super) fn execute_disable_vehicle_hack(
+        &mut self,
+        units: &[ObjectId],
+        target_id: ObjectId,
+    ) -> generals_sim::GameLogicResult<CommandResult> {
+        self.execute_approach(
+            units,
+            PendingSpecialAbility::DisableVehicleHack { target_id },
+        )
     }
 
     pub(super) fn execute_capture_building(
@@ -312,332 +226,6 @@ impl<'a> CommandExecutor<'a> {
         })
     }
 
-    pub(super) fn execute_snipe_vehicle(
-        &mut self,
-        units: &[ObjectId],
-        target_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<CommandResult> {
-        let (
-            target_team,
-            target_pos,
-            target_radius,
-            target_alive,
-            target_is_vehicle,
-            target_is_airborne,
-            target_unmanned,
-        ) = match self.game_logic.host_object(target_id) {
-            Some(target) => (
-                target.team,
-                target.get_position(),
-                target.selection_radius,
-                target.is_alive(),
-                target.is_kind_of(KindOf::Vehicle),
-                target.is_kind_of(KindOf::Aircraft) || target.status.airborne_target,
-                target.is_unmanned(),
-            ),
-            None => return Ok(CommandResult::InvalidTarget),
-        };
-
-        // Kill-pilot residual only applies to manned enemy ground vehicles.
-        if !target_alive
-            || !target_is_vehicle
-            || target_is_airborne
-            || target_unmanned
-            || target_team == Team::Neutral
-        {
-            return Ok(CommandResult::InvalidTarget);
-        }
-
-        let mut any = false;
-        let mut issued_units = Vec::new();
-        for &unit_id in units {
-            let Some((unit_pos, unit_radius, can_issue)) =
-                self.game_logic.host_object(unit_id).map(|unit| {
-                    (
-                        unit.get_position(),
-                        unit.selection_radius,
-                        unit.is_alive() && unit.can_move() && unit.team != target_team,
-                    )
-                })
-            else {
-                continue;
-            };
-            if !can_issue {
-                continue;
-            }
-
-            // Stop-moving + order-target via GameLogic authority API.
-            self.game_logic
-                .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
-            // C++ CommandXlat.cpp:548-556 VoiceSnipePilot + ActionManager.cpp:1944-1950
-            // MSG_DO_WEAPON_AT_OBJECT DAMAGE_KILLPILOT. Retail
-            // GLAJarmenKellVehiclePilotSniperRifle AttackRange is 225, not
-            // contact radii+4. Already-in-range must not require a path to
-            // the occupied vehicle cell.
-            let in_killpilot_range =
-                crate::game_logic::host_hero_abilities::snipe_in_killpilot_range(
-                    unit_pos,
-                    unit_radius,
-                    target_pos,
-                    target_radius,
-                );
-            if in_killpilot_range {
-                let _ = self
-                    .game_logic
-                    .unit_command_set_ai_state(unit_id, AIState::SpecialAbility);
-                issued_units.push(unit_id);
-                any = true;
-            } else if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
-                issued_units.push(unit_id);
-                any = true;
-            }
-        }
-
-        for unit_id in issued_units {
-            self.game_logic.queue_pending_special_ability_with_effects(
-                unit_id,
-                PendingSpecialAbility::SnipeVehicle { target_id },
-                &mut self.ui,
-            );
-        }
-
-        Ok(if any {
-            // C++ CommandXlat.cpp:548-556 MSG_DO_WEAPON_AT_OBJECT DAMAGE_KILLPILOT.
-            self.game_logic.queue_picked_unit_voice(
-                units,
-                crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::SnipePilot,
-            );
-            CommandResult::Success
-        } else {
-            CommandResult::InvalidCommand
-        })
-    }
-
-    /// Colonel Burton: plant timed demo charge on enemy structure/vehicle.
-
-    pub(super) fn execute_plant_booby_trap(
-        &mut self,
-        units: &[ObjectId],
-        target_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<CommandResult> {
-        let (target_team, target_pos, target_alive, target_is_structure) =
-            match self.game_logic.host_object(target_id) {
-                Some(target) => (
-                    target.team,
-                    target.get_position(),
-                    target.is_alive(),
-                    target.is_kind_of(KindOf::Structure),
-                ),
-                None => return Ok(CommandResult::InvalidTarget),
-            };
-
-        if !target_alive || !target_is_structure {
-            return Ok(CommandResult::InvalidTarget);
-        }
-
-        let mut any = false;
-        let mut issued_units = Vec::new();
-        let target_owner = self
-            .game_logic
-            .host_object(target_id)
-            .and_then(|target| target.owner_player_id);
-        for &unit_id in units {
-            let can_issue = self
-                .game_logic
-                .host_object(unit_id)
-                .map(|unit| {
-                    use game_engine::common::game_common::Relationship;
-                    // C++ ActionManager.cpp:1610-1618 — STRUCTURE && (NEUTRAL || ALLIES).
-                    let rel = match (unit.owner_player_id, target_owner) {
-                        (Some(src), Some(tgt)) => self.game_logic.player_relationship(src, tgt),
-                        _ => Relationship::Neutral,
-                    };
-                    unit.is_alive()
-                        && unit.can_move()
-                        && matches!(rel, Relationship::Neutral | Relationship::Allies)
-                        && self.game_logic.object_may_plant_booby_trap(unit_id)
-                })
-                .unwrap_or(false);
-            if !can_issue {
-                continue;
-            }
-
-            // Stop-moving + order-target via GameLogic authority API.
-            self.game_logic
-                .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
-            if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
-                issued_units.push(unit_id);
-                any = true;
-            }
-        }
-
-        for unit_id in issued_units {
-            self.game_logic.queue_pending_special_ability_with_effects(
-                unit_id,
-                PendingSpecialAbility::PlantBoobyTrap { target_id },
-                &mut self.ui,
-            );
-        }
-
-        Ok(if any {
-            CommandResult::Success
-        } else {
-            CommandResult::InvalidCommand
-        })
-    }
-
-    pub(super) fn execute_plant_timed_demo_charge(
-        &mut self,
-        units: &[ObjectId],
-        target_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<CommandResult> {
-        let (
-            target_team,
-            target_pos,
-            target_alive,
-            target_is_structure,
-            target_is_vehicle,
-            target_is_airborne,
-            target_is_bridge,
-            target_is_bridge_tower,
-        ) = match self.game_logic.host_object(target_id) {
-            Some(target) => (
-                target.team,
-                target.get_position(),
-                target.is_alive(),
-                target.is_kind_of(KindOf::Structure),
-                target.is_kind_of(KindOf::Vehicle),
-                target.is_kind_of(KindOf::Aircraft) || target.status.airborne_target,
-                target.is_kind_of(KindOf::Bridge),
-                target.is_kind_of(KindOf::BridgeTower),
-            ),
-            None => return Ok(CommandResult::InvalidTarget),
-        };
-
-        let valid_target = crate::game_logic::host_hero_abilities::charge_plant_target_ok(
-            target_alive,
-            target_is_bridge,
-            target_is_bridge_tower,
-            target_is_structure,
-            target_is_vehicle && !target_is_airborne,
-        ) && target_team != Team::Neutral;
-        if !valid_target {
-            return Ok(CommandResult::InvalidTarget);
-        }
-
-        let mut any = false;
-        let mut issued_units = Vec::new();
-        for &unit_id in units {
-            let can_issue = self
-                .game_logic
-                .host_object(unit_id)
-                .map(|unit| unit.is_alive() && unit.can_move() && unit.team != target_team)
-                .unwrap_or(false);
-            if !can_issue {
-                continue;
-            }
-
-            // Stop-moving + order-target via GameLogic authority API.
-            self.game_logic
-                .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
-            if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
-                issued_units.push(unit_id);
-                any = true;
-            }
-        }
-
-        for unit_id in issued_units {
-            self.game_logic.queue_pending_special_ability_with_effects(
-                unit_id,
-                PendingSpecialAbility::PlantTimedDemoCharge { target_id },
-                &mut self.ui,
-            );
-        }
-
-        Ok(if any {
-            CommandResult::Success
-        } else {
-            CommandResult::InvalidCommand
-        })
-    }
-
-    /// Colonel Burton: plant remote demo charge on enemy structure/vehicle.
-    /// Fail-closed: not full StickyBombUpdate attach bones / max-charge list.
-    pub(super) fn execute_plant_remote_demo_charge(
-        &mut self,
-        units: &[ObjectId],
-        target_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<CommandResult> {
-        let (
-            target_team,
-            target_pos,
-            target_alive,
-            target_is_structure,
-            target_is_vehicle,
-            target_is_airborne,
-            target_is_bridge,
-            target_is_bridge_tower,
-        ) = match self.game_logic.host_object(target_id) {
-            Some(target) => (
-                target.team,
-                target.get_position(),
-                target.is_alive(),
-                target.is_kind_of(KindOf::Structure),
-                target.is_kind_of(KindOf::Vehicle),
-                target.is_kind_of(KindOf::Aircraft) || target.status.airborne_target,
-                target.is_kind_of(KindOf::Bridge),
-                target.is_kind_of(KindOf::BridgeTower),
-            ),
-            None => return Ok(CommandResult::InvalidTarget),
-        };
-
-        let valid_target = crate::game_logic::host_hero_abilities::charge_plant_target_ok(
-            target_alive,
-            target_is_bridge,
-            target_is_bridge_tower,
-            target_is_structure,
-            target_is_vehicle && !target_is_airborne,
-        ) && target_team != Team::Neutral;
-        if !valid_target {
-            return Ok(CommandResult::InvalidTarget);
-        }
-
-        let mut any = false;
-        let mut issued_units = Vec::new();
-        for &unit_id in units {
-            let can_issue = self
-                .game_logic
-                .host_object(unit_id)
-                .map(|unit| unit.is_alive() && unit.can_move() && unit.team != target_team)
-                .unwrap_or(false);
-            if !can_issue {
-                continue;
-            }
-
-            // Stop-moving + order-target via GameLogic authority API.
-            self.game_logic
-                .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
-            if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
-                issued_units.push(unit_id);
-                any = true;
-            }
-        }
-
-        for unit_id in issued_units {
-            self.game_logic.queue_pending_special_ability_with_effects(
-                unit_id,
-                PendingSpecialAbility::PlantRemoteDemoCharge { target_id },
-                &mut self.ui,
-            );
-        }
-
-        Ok(if any {
-            CommandResult::Success
-        } else {
-            CommandResult::InvalidCommand
-        })
-    }
-
     /// Colonel Burton: detonate all remote charges planted by selected units.
     /// Matches C++ SPECIAL_REMOTE_CHARGES no-target path (detonate special object list).
     pub(super) fn execute_detonate_remote_demo_charges(
@@ -670,7 +258,10 @@ impl<'a> CommandExecutor<'a> {
     /// Demo SuicideBomb: intentional SUICIDED PlusFire detonation.
     ///
     /// Fail-closed: requires SuicideBomb CommandSetUpgrade residual tag.
-    pub(super) fn execute_demo_tertiary_suicide(&mut self, units: &[ObjectId]) -> generals_sim::GameLogicResult<CommandResult> {
+    pub(super) fn execute_demo_tertiary_suicide(
+        &mut self,
+        units: &[ObjectId],
+    ) -> generals_sim::GameLogicResult<CommandResult> {
         let mut any = false;
         for &unit_id in units {
             if self
@@ -680,191 +271,6 @@ impl<'a> CommandExecutor<'a> {
                 any = true;
             }
         }
-        Ok(if any {
-            CommandResult::Success
-        } else {
-            CommandResult::InvalidCommand
-        })
-    }
-
-    /// Black Lotus: steal cash from enemy supply/cash building.
-    ///
-    /// Fail-closed: only Black Lotus templates; target must be residual
-    /// cash generator (C++ KINDOF_CASH_GENERATOR). StartAbilityRange 150
-    /// resolved on reach in GameLogic SpecialAbility update.
-    pub(super) fn execute_steal_cash_hack(
-        &mut self,
-        units: &[ObjectId],
-        target_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<CommandResult> {
-        use crate::game_logic::host_hero_abilities::{
-            can_activate_black_lotus_ability, is_black_lotus_template, is_cash_hack_target,
-            is_legal_steal_cash_target,
-        };
-
-        let (
-            target_team,
-            target_pos,
-            target_alive,
-            target_is_structure,
-            target_under_construction,
-            is_cash_generator,
-        ) = match self.game_logic.host_object(target_id) {
-            Some(target) => (
-                target.team,
-                target.get_position(),
-                target.is_alive(),
-                target.is_kind_of(KindOf::Structure),
-                target.status.under_construction,
-                is_cash_hack_target(
-                    &target.template_name,
-                    target.is_kind_of(KindOf::SupplyCenter),
-                    target.is_kind_of(KindOf::FSSupplyCenter),
-                    target.is_kind_of(KindOf::FSBlackMarket),
-                    target.is_kind_of(KindOf::FSSupplyDropzone),
-                ),
-            ),
-            None => return Ok(CommandResult::InvalidTarget),
-        };
-
-        // Target residual: enemy cash generator structure (not under construction).
-        // Per-unit enemy check below; here require non-neutral cash structure.
-        if !is_legal_steal_cash_target(
-            target_alive,
-            target_is_structure,
-            target_under_construction,
-            target_team != Team::Neutral,
-            is_cash_generator,
-        ) {
-            return Ok(CommandResult::InvalidTarget);
-        }
-
-        let mut any = false;
-        let mut issued_units = Vec::new();
-        for &unit_id in units {
-            let can_issue = self
-                .game_logic
-                .host_object(unit_id)
-                .map(|unit| {
-                    can_activate_black_lotus_ability(
-                        unit.plays(crate::game_logic::Role::BlackLotus),
-                        unit.is_alive(),
-                    ) && unit.can_move()
-                        && unit.team != target_team
-                        && unit.team != Team::Neutral
-                })
-                .unwrap_or(false);
-            if !can_issue {
-                continue;
-            }
-
-            // Stop-moving + order-target via GameLogic authority API.
-            self.game_logic
-                .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
-            if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
-                issued_units.push(unit_id);
-                any = true;
-            }
-        }
-
-        for unit_id in issued_units {
-            self.game_logic.queue_pending_special_ability_with_effects(
-                unit_id,
-                PendingSpecialAbility::StealCashHack { target_id },
-                &mut self.ui,
-            );
-        }
-
-        Ok(if any {
-            CommandResult::Success
-        } else {
-            CommandResult::InvalidCommand
-        })
-    }
-
-    /// Black Lotus: disable enemy ground vehicle (DISABLED_HACKED).
-    ///
-    /// Fail-closed: only Black Lotus templates. C++ ActionManager
-    /// canDisableVehicleViaHacking residual: enemy ground vehicle, not already
-    /// hacked-disabled, not unmanned. StartAbilityRange 150 on reach.
-    pub(super) fn execute_disable_vehicle_hack(
-        &mut self,
-        units: &[ObjectId],
-        target_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<CommandResult> {
-        use crate::game_logic::host_hero_abilities::{
-            can_activate_black_lotus_ability, is_black_lotus_template,
-            is_legal_disable_vehicle_target,
-        };
-
-        let (
-            target_team,
-            target_pos,
-            target_alive,
-            target_is_vehicle,
-            target_is_airborne,
-            target_hacked,
-            target_unmanned,
-        ) = match self.game_logic.host_object(target_id) {
-            Some(target) => (
-                target.team,
-                target.get_position(),
-                target.is_alive(),
-                target.is_kind_of(KindOf::Vehicle),
-                target.is_kind_of(KindOf::Aircraft) || target.status.airborne_target,
-                target.is_hacked_disabled(),
-                target.is_unmanned(),
-            ),
-            None => return Ok(CommandResult::InvalidTarget),
-        };
-
-        if !is_legal_disable_vehicle_target(
-            target_alive,
-            target_is_vehicle,
-            target_is_airborne,
-            target_team != Team::Neutral,
-            target_hacked,
-            target_unmanned,
-        ) {
-            return Ok(CommandResult::InvalidTarget);
-        }
-
-        let mut any = false;
-        let mut issued_units = Vec::new();
-        for &unit_id in units {
-            let can_issue = self
-                .game_logic
-                .host_object(unit_id)
-                .map(|unit| {
-                    can_activate_black_lotus_ability(
-                        unit.plays(crate::game_logic::Role::BlackLotus),
-                        unit.is_alive(),
-                    ) && unit.can_move()
-                        && unit.team != target_team
-                        && unit.team != Team::Neutral
-                })
-                .unwrap_or(false);
-            if !can_issue {
-                continue;
-            }
-
-            // Stop-moving + order-target via GameLogic authority API.
-            self.game_logic
-                .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
-            if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
-                issued_units.push(unit_id);
-                any = true;
-            }
-        }
-
-        for unit_id in issued_units {
-            self.game_logic.queue_pending_special_ability_with_effects(
-                unit_id,
-                PendingSpecialAbility::DisableVehicleHack { target_id },
-                &mut self.ui,
-            );
-        }
-
         Ok(if any {
             CommandResult::Success
         } else {
@@ -912,102 +318,11 @@ impl<'a> CommandExecutor<'a> {
         }
     }
 
-    pub(super) fn execute_disguise_as_vehicle(
+    pub(super) fn execute_switch_weapons(
         &mut self,
         units: &[ObjectId],
-        target_id: ObjectId,
+        slot: u8,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        use crate::game_logic::host_bomb_truck_disguise::is_legal_disguise_target;
-
-        let (
-            target_alive,
-            target_is_vehicle,
-            target_is_airborne,
-            target_is_boat,
-            target_is_cliff_jumper,
-            target_has_railroad,
-            target_disguised,
-            target_template,
-            target_pos,
-        ) = match self.game_logic.host_object(target_id) {
-            Some(target) => (
-                target.is_alive(),
-                target.is_kind_of(KindOf::Vehicle),
-                target.is_kind_of(KindOf::Aircraft) || target.status.airborne_target,
-                target.is_kind_of(KindOf::Boat),
-                target.is_kind_of(KindOf::CliffJumper),
-                target.has_authored_railroad_behavior(),
-                target.status.disguised,
-                target.template_name.clone(),
-                target.get_position(),
-            ),
-            None => return Ok(CommandResult::InvalidTarget),
-        };
-
-        if !is_legal_disguise_target(
-            target_alive,
-            target_is_vehicle,
-            target_is_airborne,
-            target_is_boat,
-            target_is_cliff_jumper,
-            target_has_railroad,
-            target_disguised,
-        ) {
-            return Ok(CommandResult::InvalidTarget);
-        }
-
-        let mut any = false;
-        let mut issued_units = Vec::new();
-        for &unit_id in units {
-            let can_issue = self
-                .game_logic
-                .host_object(unit_id)
-                .map(|unit| {
-                    unit.is_alive()
-                        && unit.can_move()
-                        && unit_id != target_id
-                        // C++ SpecialAbilityUpdate SPECIAL_DISGUISE_AS_VEHICLE acts
-                        // through the caster's authored StealthUpdate
-                        // (DisguisesAsTeam), never its template name.
-                        && unit.stealth_can_disguise()
-                })
-                .unwrap_or(false);
-            if !can_issue {
-                continue;
-            }
-
-            // Stop-moving + order-target via GameLogic authority API.
-            self.game_logic
-                .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
-            // C++ SpecialAbilityDisguiseAsVehicle StartAbilityRange = 1e6
-            // residual: the ability arms and completes without an approach
-            // walk, so a failed A* allocation (e.g. no loaded map in a bare
-            // world) must not swallow the order.
-            if !self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
-                let _ = self
-                    .game_logic
-                    .unit_command_set_ai_state(unit_id, AIState::SpecialAbility);
-            }
-            issued_units.push(unit_id);
-            any = true;
-        }
-
-        for unit_id in issued_units {
-            self.game_logic.queue_pending_special_ability_with_effects(
-                unit_id,
-                PendingSpecialAbility::DisguiseAsVehicle { target_id },
-                &mut self.ui,
-            );
-        }
-
-        Ok(if any {
-            CommandResult::Success
-        } else {
-            CommandResult::InvalidCommand
-        })
-    }
-
-    pub(super) fn execute_switch_weapons(&mut self, units: &[ObjectId], slot: u8) -> generals_sim::GameLogicResult<CommandResult> {
         // C++ GameLogicDispatch.cpp:583-590 MSG_SWITCH_WEAPONS:
         // currentlySelectedGroup->setWeaponLockForGroup(weaponSlot, LOCKED_PERMANENTLY).
         let result = self.execute_set_weapon_lock(units, slot, 2)?;

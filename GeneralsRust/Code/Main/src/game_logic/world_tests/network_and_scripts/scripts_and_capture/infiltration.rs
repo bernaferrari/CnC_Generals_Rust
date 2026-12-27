@@ -450,6 +450,7 @@ fn snipe_vehicle_command_applies_only_after_unit_reaches_target() {
     let sniper_id = game_logic
         .create_object("TestTank", Team::USA, Vec3::new(300.0, 0.0, 0.0))
         .expect("sniper should be created");
+    crate::fixture_content::arm_pilot_sniper(game_logic.host_object_mut(sniper_id).unwrap(), 225.0);
     let target_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .expect("target should be created");

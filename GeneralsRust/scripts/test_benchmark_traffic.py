@@ -15,6 +15,26 @@ def trial(**changes):
 
 
 class TrafficTest(unittest.TestCase):
+    def test_process_cpu_uses_all_workers_and_is_separate_from_logic_time(self):
+        with (patch.object(traffic.os, "name", "posix"),
+              patch.object(traffic, "child_cpu_seconds", side_effect=[2.0, 4.5]),
+              patch.object(traffic.subprocess, "run") as run,
+              patch.object(traffic, "parse", return_value=trial())):
+            run.return_value.returncode = 0
+            sample = traffic.measure(traffic.Path("binary"), 100, 500)
+        report = traffic.summarize([sample])
+        self.assertEqual(report["process_cpu_ms_per_tick"], 5)
+        self.assertEqual(report["mean_ms"], 2)
+
+    def test_optimization_can_require_identical_routes_and_state(self):
+        options = ["benchmark", "--binary", "new", "--baseline", "old", "--units", "100",
+                   "--repeats", "1", "--require-same-result"]
+        for changed in [trial(digest="0000000000000000"), trial(counts={"moved": 99})]:
+            with (patch("sys.argv", options), patch.object(traffic, "measure", side_effect=[trial(), changed]),
+                  redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()),
+                  self.assertRaisesRegex(SystemExit, "state digest or route counts changed")):
+                traffic.main()
+
     def test_timing_noise_is_allowed_but_changed_routes_are_reported(self):
         summary = traffic.summarize([trial(), trial(p95_ms=7, over_budget=2), trial(p95_ms=4)])
         self.assertEqual((summary["p95_ms"], summary["over_budget"]), (4, 2))

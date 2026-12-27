@@ -35,6 +35,18 @@ enum Order {
     Attack(ObjectId),
 }
 
+impl Order {
+    /// A child attack or approach can replace the current path and target.
+    /// The parent machine still owns the destination to resume after a detour.
+    fn interrupted(march: Option<Vec3>, target: Option<ObjectId>, at: Vec3) -> Self {
+        match (march, target) {
+            (Some(goal), _) => Self::March(goal),
+            (_, Some(victim)) => Self::Attack(victim),
+            _ => Self::Hold(at),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Man {
     fear: f32,
@@ -373,13 +385,17 @@ impl GameLogic {
         let Some(o) = self.objects.get(&id).filter(|o| Self::fends(o) && Self::minds_peril(o)) else { return false };
         let Some(to) = self.way_out(o).or_else(|| self.flight(id)) else { return false };
         let Some(o) = self.objects.get(&id) else { return false };
-        let (at, target) = (o.get_position(), o.target);
+        let target = o.target;
+        let order = Order::interrupted(o.unit_ai_runtime.attack_move_goal(), target, o.get_position());
         if !self.unit_command_script_move_to(id, to) { return false; }
         let now = self.frame;
         let owner = self.objects.get(&id).and_then(|o| o.owner_player_id).unwrap_or_default();
         let man = self.fieldcraft.men.entry(id).or_default();
-        man.order = man.order.or(Some(target.map_or(Order::Hold(at), Order::Attack)));
-        (man.post, man.prey, man.set, man.contact, man.cover) = (Some(to), target, now, now, 0.);
+        man.order.get_or_insert(order);
+        // A child victim may have moved away while we ran. Let the ordinary
+        // contact scan pick up nearby enemies instead of chasing it across the fire.
+        let prey = if matches!(man.order, Some(Order::March(_))) { None } else { target };
+        (man.post, man.prey, man.set, man.contact, man.cover) = (Some(to), prey, now, now, 0.);
         *self.fieldcraft.crowd.entry(patch(owner, to.xz())).or_default() += 1;
         true
     }
@@ -394,7 +410,8 @@ impl GameLogic {
         let at = o.get_position();
         let Some(range) = o.selected_weapon_slot().and_then(|s| o.weapon_slot(s)).map(|w| w.range).filter(|r| *r > 40.) else { return Ok(false) };
         let state = o.ai_state();
-        let marching = o.unit_ai_runtime.root_state() == AIState::AttackMoving || state == AIState::AttackMoving;
+        let goal = o.unit_ai_runtime.attack_move_goal();
+        let marching = goal.is_some();
         // A placed rank already has a defended post. It can engage
         // nearby targets without abandoning that post to flank them.
         if !marching && self.fieldcraft.room.in_rank(o) { return Ok(false); }
@@ -415,7 +432,6 @@ impl GameLogic {
                 _ => Ok(false),
             };
         };
-        let goal = o.requested_destination;
         let told = o.target.filter(|t| self.objects.get(t).is_some_and(|t| t.is_kind_of(KindOf::Structure)
             || o.last_command_source == super::host_command_button_hunt::HUNT_CMD_FROM_PLAYER));
         let fear = man.fear(now);
@@ -442,11 +458,7 @@ impl GameLogic {
         man.front = (foe - post).xz().normalize_or_zero();
         man.next = now + 110 + (130. * noise(id.0 ^ now, 62)) as u32;
         if post.xz().distance(at.xz()) < 6. { return Ok(false); }
-        let order = man.order.or(Some(match (goal.filter(|_| marching), told) {
-            (Some(to), _) => Order::March(to),
-            (_, Some(target)) => Order::Attack(target),
-            _ => Order::Hold(at),
-        }));
+        let order = Some(man.order.unwrap_or_else(|| Order::interrupted(goal, told, at)));
         if !self.unit_command_script_move_to(id, post) { return Ok(false); }
         let man = self.fieldcraft.men.entry(id).or_default();
         (man.post, man.order, man.prey, man.set) = (Some(post), order, prey.filter(|_| engaged), now);
@@ -532,6 +544,109 @@ mod tests {
     use super::*;
     use crate::game_logic::{Team, ThingTemplate};
     use generals_sim::world_rules::MotionRules;
+
+    // The 640-unit map is centered at the origin. Keep the complete route
+    // inside its player-command margin, including both detour destinations.
+    const START: Vec3 = Vec3::new(-120., 0., 0.);
+    const GOAL: Vec3 = Vec3::new(220., 0., 0.);
+
+    fn rifle_world() -> GameLogic {
+        use crate::game_logic::Player;
+        use game_engine::common::game_common::Relationship;
+
+        let mut world = GameLogic::new();
+        world.motion_rules = MotionRules::Enhanced;
+        world.override_world_size(640., 640.);
+        for (id, side, name) in [(0, Team::USA, "owner"), (1, Team::GLA, "enemy")] {
+            let mut player = Player::new(id, side, name, id == 0);
+            player.set_map_relationship(1 - id, Relationship::Enemies);
+            world.add_player(player);
+        }
+        let mut rifle = generals_sim::weapon::WeaponDefinition::new("FieldRifle".into());
+        rifle.primary_damage = 10.;
+        rifle.attack_range = 120.;
+        rifle.projectile_name = "NONE".into();
+        world.admit_receiving_weapon_snapshot(vec![(rifle.name.clone(), rifle)]).unwrap();
+        world.admit_object_ini_sources([("Rifle.ini".into(), r#"
+Object FieldRifleman
+ KindOf = INFANTRY SELECTABLE CAN_ATTACK
+ WeaponSet
+  Conditions = None
+  Weapon = PRIMARY FieldRifle
+ End
+ Body = ActiveBody Body
+  MaxHealth = 100
+  InitialHealth = 100
+ End
+ Behavior = AIUpdateInterface AI
+ End
+End
+"#.into())]).unwrap();
+        world
+    }
+
+    #[test]
+    fn escaping_fire_or_gas_resumes_parent_attack_move_after_reload() {
+        use crate::save_load::{SnapshotBuilder, snapshot::decode_bincode_world_snapshot};
+        use generals_sim::environment::landscape::Deposit;
+
+        for (danger, engaged) in [(Deposit::Gas, false), (Deposit::Heat, true)] {
+            let mut world = rifle_world();
+            let id = world.create_object_for_player("FieldRifleman", 0, START).unwrap();
+            world.frame = 30;
+            assert!(world.unit_command_attack_move_to(id, GOAL).unwrap());
+            let victim_position = START + Vec3::X * 80.;
+            if engaged {
+                let victim = world.create_object_for_player("FieldRifleman", 1, victim_position).unwrap();
+                assert_eq!(world.attack_state_enter(id, victim), crate::game_logic::AttackMachineResult::Continue);
+                assert_eq!(world.objects[&id].target, Some(victim));
+            }
+            // An idle child can have no current route. A firing child can have
+            // an approach route of its own. Neither owns the strategic goal.
+            world.objects.get_mut(&id).unwrap().requested_destination = engaged.then_some(victim_position);
+            world.landscape.ground.deposit(START.xz(), danger, 1.);
+            assert_eq!(world.objects[&id].unit_ai_runtime.attack_move_goal(), Some(GOAL));
+            assert!(world.step_out(id));
+            assert_eq!(world.fieldcraft.men[&id].order, Some(Order::March(GOAL)));
+            let post = world.fieldcraft.men[&id].post.unwrap();
+            assert!(world.peril(post.xz()) < 0.08);
+            assert_eq!(world.objects[&id].ai_state(), AIState::Moving);
+
+            let builder = SnapshotBuilder::new();
+            let snapshot = builder.create_world_snapshot(&world).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
+            let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
+            let mut restored = rifle_world();
+            builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
+            assert_eq!(restored.fieldcraft.men[&id].order, Some(Order::March(GOAL)));
+
+            // Complete the temporary move. Even a surviving child victim must
+            // not force a chase when there is no longer a nearby contact.
+            restored.set_fixture_object_position(id, post);
+            assert!(restored.enter_base_ai_idle_owned(id, &mut Default::default()).unwrap());
+            restored.keep_posts();
+            assert_eq!(restored.objects[&id].target, None);
+            restored.frame += CALM + 40;
+            assert!(restored.decide(id, &mut Default::default()).unwrap());
+            assert_eq!(restored.objects[&id].unit_ai_runtime.attack_move_goal(), Some(GOAL));
+            assert!(!restored.fieldcraft.men.contains_key(&id));
+        }
+    }
+
+    #[test]
+    fn taking_cover_remembers_the_attack_move_goal_instead_of_the_current_path() {
+        let mut world = rifle_world();
+        let id = world.create_object_for_player("FieldRifleman", 0, START).unwrap();
+        let contact = START + Vec3::X * 200.;
+        let enemy = world.create_object_for_player("FieldRifleman", 1, contact).unwrap();
+        assert!(world.unit_command_attack_move_to(id, GOAL).unwrap());
+        world.objects.get_mut(&id).unwrap().requested_destination = Some(contact);
+        assert_eq!(world.objects[&id].unit_ai_runtime.attack_move_goal(), Some(GOAL));
+        world.fieldcraft.contacts = vec![(0, enemy, contact)].into();
+        assert!(world.decide(id, &mut Default::default()).unwrap());
+        assert_eq!(world.fieldcraft.men[&id].order, Some(Order::March(GOAL)));
+        assert!(world.fieldcraft.dashing(id));
+    }
 
     /// Men arriving in a clump each find a place of their own within reach.
     fn spread(count: u32) -> Vec<Vec2> {

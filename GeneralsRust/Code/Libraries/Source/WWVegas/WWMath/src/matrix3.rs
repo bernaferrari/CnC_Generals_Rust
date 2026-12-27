@@ -231,20 +231,12 @@ impl Matrix3 {
 
     /// Rotate around X axis with precomputed sin/cos
     pub fn rotate_x_with_sin_cos(&mut self, sin_theta: f32, cos_theta: f32) {
-        let tmp1 = self.row[0].y;
-        let tmp2 = self.row[0].z;
-        self.row[0].y = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[0].z = -sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[1].y;
-        let tmp2 = self.row[1].z;
-        self.row[1].y = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[1].z = -sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[2].y;
-        let tmp2 = self.row[2].z;
-        self.row[2].y = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[2].z = -sin_theta * tmp1 + cos_theta * tmp2;
+        for row in &mut self.row {
+            let tmp1 = row.y;
+            let tmp2 = row.z;
+            row.y = cos_theta * tmp1 + sin_theta * tmp2;
+            row.z = -sin_theta * tmp1 + cos_theta * tmp2;
+        }
     }
 
     /// Rotate around Y axis
@@ -256,20 +248,12 @@ impl Matrix3 {
 
     /// Rotate around Y axis with precomputed sin/cos
     pub fn rotate_y_with_sin_cos(&mut self, sin_theta: f32, cos_theta: f32) {
-        let tmp1 = self.row[0].x;
-        let tmp2 = self.row[0].z;
-        self.row[0].x = cos_theta * tmp1 - sin_theta * tmp2;
-        self.row[0].z = sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[1].x;
-        let tmp2 = self.row[1].z;
-        self.row[1].x = cos_theta * tmp1 - sin_theta * tmp2;
-        self.row[1].z = sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[2].x;
-        let tmp2 = self.row[2].z;
-        self.row[2].x = cos_theta * tmp1 - sin_theta * tmp2;
-        self.row[2].z = sin_theta * tmp1 + cos_theta * tmp2;
+        for row in &mut self.row {
+            let tmp1 = row.x;
+            let tmp2 = row.z;
+            row.x = cos_theta * tmp1 - sin_theta * tmp2;
+            row.z = sin_theta * tmp1 + cos_theta * tmp2;
+        }
     }
 
     /// Rotate around Z axis
@@ -281,20 +265,12 @@ impl Matrix3 {
 
     /// Rotate around Z axis with precomputed sin/cos
     pub fn rotate_z_with_sin_cos(&mut self, sin_theta: f32, cos_theta: f32) {
-        let tmp1 = self.row[0].x;
-        let tmp2 = self.row[0].y;
-        self.row[0].x = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[0].y = -sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[1].x;
-        let tmp2 = self.row[1].y;
-        self.row[1].x = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[1].y = -sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[2].x;
-        let tmp2 = self.row[2].y;
-        self.row[2].x = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[2].y = -sin_theta * tmp1 + cos_theta * tmp2;
+        for row in &mut self.row {
+            let tmp1 = row.x;
+            let tmp2 = row.y;
+            row.x = cos_theta * tmp1 + sin_theta * tmp2;
+            row.y = -sin_theta * tmp1 + cos_theta * tmp2;
+        }
     }
 
     /// Get X vector (first column as row vector)
@@ -320,9 +296,7 @@ impl Matrix3 {
 
     /// Check if matrix is orthogonal
     pub fn is_orthogonal(&self) -> bool {
-        let x = Vector3::new(self.row[0].x, self.row[0].y, self.row[0].z);
-        let y = Vector3::new(self.row[1].x, self.row[1].y, self.row[1].z);
-        let z = Vector3::new(self.row[2].x, self.row[2].y, self.row[2].z);
+        let [x, y, z] = self.row;
 
         if x.dot(y).abs() > EPSILON {
             return false;
@@ -671,7 +645,7 @@ mod tests {
 
     #[test]
     fn test_vector_transformation() {
-        let m = Matrix3::ROTATE_Z90;
+        let m = Matrix3::from_axis_angle(Vector3::Z, std::f32::consts::FRAC_PI_2);
         let v = Vector3::new(1.0, 0.0, 0.0);
         let result = m * v;
         assert!((result - Vector3::new(0.0, 1.0, 0.0)).length() < 1e-6);
@@ -751,7 +725,7 @@ mod tests {
 
     #[test]
     fn test_orthogonality() {
-        let m = Matrix3::ROTATE_Z90;
+        let m = Matrix3::from_axis_angle(Vector3::Z, std::f32::consts::FRAC_PI_2);
         assert!(m.is_orthogonal());
 
         // Test a non-orthogonal matrix
@@ -760,10 +734,12 @@ mod tests {
     }
 
     #[test]
-    fn test_re_orthogonalize() {
-        let mut m = Matrix3::from_values(1.1, 0.1, 0.0, 0.1, 1.0, 0.0, 0.0, 0.0, 1.0);
-
-        m.re_orthogonalize();
+    fn orthogonality_rejects_shear_even_when_the_diagonal_is_unit() {
+        let mut m = Matrix3::IDENTITY;
+        m.row[0].y = 0.1;
+        assert!(!m.is_orthogonal());
+        m.make_identity();
+        m.rotate_z(0.25);
         assert!(m.is_orthogonal());
     }
 }

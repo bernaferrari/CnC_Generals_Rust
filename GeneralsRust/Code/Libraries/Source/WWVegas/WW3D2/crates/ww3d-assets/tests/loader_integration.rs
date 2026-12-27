@@ -8,22 +8,8 @@ use ww3d_assets::chunk_reader::ChunkReader;
 use ww3d_assets::loaders::{AnimationLoader, HierarchyLoader, MeshLoader};
 use ww3d_core::W3DChunkType;
 
-/// Helper: Create a chunk with header
-fn create_chunk(chunk_type: u32, has_sub_chunks: bool, data: &[u8]) -> Vec<u8> {
-    let mut result = Vec::new();
-    result.extend_from_slice(&chunk_type.to_le_bytes());
-
-    let size = data.len() as u32;
-    let size_with_flag = if has_sub_chunks {
-        size | 0x80000000
-    } else {
-        size
-    };
-    result.extend_from_slice(&size_with_flag.to_le_bytes());
-    result.extend_from_slice(data);
-
-    result
-}
+mod support;
+use support::chunk;
 
 #[test]
 fn test_mesh_loader_integration() {
@@ -62,7 +48,7 @@ fn test_mesh_loader_integration() {
     }
     header_data.extend_from_slice(&2.0f32.to_le_bytes());
 
-    let header_chunk = create_chunk(W3DChunkType::MeshHeader3.as_u32(), false, &header_data);
+    let header_chunk = chunk(W3DChunkType::MeshHeader3, false, &header_data);
     mesh_data.extend_from_slice(&header_chunk);
 
     // Vertices (quad: 4 vertices)
@@ -79,7 +65,7 @@ fn test_mesh_loader_integration() {
         }
     }
 
-    let vert_chunk = create_chunk(W3DChunkType::Vertices.as_u32(), false, &vert_data);
+    let vert_chunk = chunk(W3DChunkType::Vertices, false, &vert_data);
     mesh_data.extend_from_slice(&vert_chunk);
 
     // Load
@@ -102,7 +88,7 @@ fn test_hierarchy_loader_integration() {
     header_data.append(&mut name);
     header_data.extend_from_slice(&2u32.to_le_bytes());
 
-    let header_chunk = create_chunk(W3DChunkType::HierarchyHeader.as_u32(), false, &header_data);
+    let header_chunk = chunk(W3DChunkType::HierarchyHeader, false, &header_data);
     hierarchy_data.extend_from_slice(&header_chunk);
 
     // Pivots
@@ -136,7 +122,7 @@ fn test_hierarchy_loader_integration() {
         pivots_data.extend_from_slice(&0.0f32.to_le_bytes());
     }
 
-    let pivots_chunk = create_chunk(W3DChunkType::Pivots.as_u32(), false, &pivots_data);
+    let pivots_chunk = chunk(W3DChunkType::Pivots, false, &pivots_data);
     hierarchy_data.extend_from_slice(&pivots_chunk);
 
     // Load
@@ -167,11 +153,7 @@ fn test_animation_loader_integration() {
     header_data.extend_from_slice(&30u16.to_le_bytes()); // frame_rate
     header_data.extend_from_slice(&0u16.to_le_bytes()); // flavor (time-coded)
 
-    let header_chunk = create_chunk(
-        W3DChunkType::CompressedAnimationHeader.as_u32(),
-        false,
-        &header_data,
-    );
+    let header_chunk = chunk(W3DChunkType::CompressedAnimationHeader, false, &header_data);
     anim_data.extend_from_slice(&header_chunk);
 
     // Load

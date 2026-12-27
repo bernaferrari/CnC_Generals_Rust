@@ -239,8 +239,8 @@ mod tests {
 
         frustum.init(camera, vp_min, vp_max, -1.0, -10.0);
 
-        let bound_min = frustum.get_bound_min();
-        let bound_max = frustum.get_bound_max();
+        let bound_min = frustum.bound_min;
+        let bound_max = frustum.bound_max;
 
         assert_eq!(bound_min, frustum.bound_min);
         assert_eq!(bound_max, frustum.bound_max);
@@ -257,9 +257,9 @@ mod tests {
 
         // Should have 6 planes
         for i in 0..6 {
-            assert!(frustum.get_plane(i).is_some());
+            assert!(frustum.planes.get(i).is_some());
         }
-        assert!(frustum.get_plane(6).is_none());
+        assert!(frustum.planes.get(6).is_none());
     }
 
     #[test]
@@ -273,9 +273,9 @@ mod tests {
 
         // Should have 8 corners
         for i in 0..8 {
-            assert!(frustum.get_corner(i).is_some());
+            assert!(frustum.corners.get(i).is_some());
         }
-        assert!(frustum.get_corner(8).is_none());
+        assert!(frustum.corners.get(8).is_none());
     }
 
     #[test]

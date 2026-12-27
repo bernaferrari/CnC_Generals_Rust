@@ -50,3 +50,14 @@ pub(crate) use receiving_object_definitions::ReceivingObjectDefinitions;
 mod receiving_object_content;
 pub(crate) use receiving_object_content::ReceivingObjectContent;
 pub use receiving_object_content::ReceivingStartupContent;
+
+/// Stable, filesystem-safe key for cached map bytes and model inputs.
+pub(crate) fn cache_key(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write;
+    let mut key = String::with_capacity(64);
+    for b in Sha256::digest(bytes).iter() {
+        let _ = write!(key, "{b:02x}");
+    }
+    key
+}

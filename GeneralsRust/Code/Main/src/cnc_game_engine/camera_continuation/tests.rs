@@ -135,6 +135,7 @@ pub(super) fn complete_record(state: CameraState) -> NativeCameraContinuation {
         follow_snap_immediate: camera.camera_follow_snap_immediate,
         constraints: camera.constraints,
         planned_orders: Default::default(),
+        production_loops: ProductionContinuation::Empty,
         blueprints: BlueprintContinuation::Empty,
     };
     NativeCameraContinuation(state, extras)
@@ -142,7 +143,7 @@ pub(super) fn complete_record(state: CameraState) -> NativeCameraContinuation {
 
 #[test]
 fn native_v1_requires_explicit_order_and_blueprint_state() {
-    for field in ["planned_orders", "blueprints"] {
+    for field in ["planned_orders", "production_loops", "blueprints"] {
         let mut record = serde_json::to_value(complete_record(fixture())).unwrap();
         assert!(record[1].as_object_mut().unwrap().remove(field).is_some());
         let archive = generals_save::encode(&record).unwrap();
@@ -153,7 +154,32 @@ fn native_v1_requires_explicit_order_and_blueprint_state() {
     decoded.validate().unwrap();
     let world = crate::game_logic::GameLogic::new();
     assert!(!decoded.1.planned_orders.restore(&world).needs_tick());
+    assert!(matches!(decoded.1.production_loops, ProductionContinuation::Empty));
     assert!(matches!(decoded.1.blueprints, BlueprintContinuation::Empty));
+}
+
+#[cfg(feature = "game_client")]
+#[test]
+fn native_v1_repeat_training_keeps_paid_queue_and_rebinds_new_epoch() {
+    use crate::cnc_game_engine::modern_production::tests::paid_factory;
+    let (world, id, loops) = paid_factory();
+    let mut native = complete_record(fixture());
+    native.1.production_loops = ProductionContinuation::Repeat(
+        loops.capture(&world, (1, 0)).unwrap(),
+    );
+    let archive = generals_save::encode(&native).unwrap();
+    let decoded: NativeCameraContinuation = generals_save::decode(&archive).unwrap();
+    decoded.validate().unwrap();
+    let ProductionContinuation::Repeat(saved) = decoded.1.production_loops else {
+        panic!("repeat training disappeared from the native save");
+    };
+    let loaded = saved.restore(&world, (7, 0));
+    assert!(loaded.enabled((7, 0), id, "TestInfantry"));
+    assert!(!loaded.enabled((1, 0), id, "TestInfantry"));
+    let factory = world.host_object(id).unwrap().building_data.as_ref().unwrap();
+    assert_eq!(factory.production_queue.len(), 1);
+    assert!(world.command_queue.is_empty());
+    assert_eq!(world.get_player(0).unwrap().resources.supplies, 0);
 }
 
 /// Bind the synthetic native fixture to the same owner used for the world record.

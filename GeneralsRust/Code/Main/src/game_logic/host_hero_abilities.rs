@@ -398,16 +398,16 @@ pub fn within_start_ability_range(edge_distance: f32, start_ability_range: f32) 
     edge_distance <= start_ability_range
 }
 
-/// C++ `ActionManager.cpp:1944-1950` + `GLAJarmenKellVehiclePilotSniperRifle`
-/// AttackRange **225**. MSG_DO_WEAPON_AT_OBJECT, not contact radii+4.
+/// Both the approach and the shot use the current pilot weapon's reach.
 pub fn snipe_in_killpilot_range(
+    range: f32,
     sniper_pos: Vec3,
     sniper_radius: f32,
     target_pos: Vec3,
     target_radius: f32,
 ) -> bool {
     distance_bounding_sphere_2d(sniper_pos, sniper_radius, target_pos, target_radius)
-        <= crate::game_logic::host_jarmen_kell::JARMEN_PILOT_SNIPE_RANGE
+        <= range
 }
 
 /// C++ `SpecialAbilityUpdate.cpp:1394` `setSystemLifetime(effectDuration * interleave)`.
@@ -1089,12 +1089,14 @@ mod tests {
 
         // C++ ActionManager.cpp:1944-1950 KILLPILOT weapon range 225, not radii+4.
         assert!(snipe_in_killpilot_range(
+            225.0,
             Vec3::new(200.0, 0.0, 0.0),
             5.0,
             Vec3::new(0.0, 0.0, 0.0),
             10.0,
         ));
         assert!(!snipe_in_killpilot_range(
+            225.0,
             Vec3::new(300.0, 0.0, 0.0),
             5.0,
             Vec3::new(0.0, 0.0, 0.0),

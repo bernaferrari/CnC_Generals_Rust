@@ -236,6 +236,29 @@ fn invalid_generated_ini_skips_to_genuine_loose_then_actual_big_member() {
 }
 
 #[test]
+fn map_metadata_uses_the_mounted_index_and_a_loose_override() {
+    let root = tempfile::tempdir().unwrap();
+    let name = "Maps/CacheProbe/CacheProbe.map";
+    let mounted = root.path().join("CacheProbe.big");
+    create_single_file_big(&mounted, name, b"archived").unwrap();
+    let mut files = ArchiveFileSystem::new();
+    files.load_big_file(&mounted).unwrap();
+    files.set_local_search_roots([root.path().to_owned()]);
+    let info = files.file_info(name).unwrap();
+    assert_eq!((info.size_high, info.size_low), (0, 8));
+    assert_eq!((info.timestamp_high, info.timestamp_low), (0, 0));
+    assert!(files.file_info("Maps/CacheProbe/Absent.map").is_none());
+
+    let local = root.path().join(name);
+    std::fs::create_dir_all(local.parent().unwrap()).unwrap();
+    std::fs::write(&local, b"loose").unwrap();
+    files.set_local_search_roots([root.path().to_owned()]);
+    assert_eq!(files.file_info(name).unwrap().size_low, 5);
+    std::fs::remove_file(local).unwrap();
+    assert_eq!(files.file_info(name).unwrap().size_low, 8);
+}
+
+#[test]
 fn non_ini_binary_loose_override_keeps_existing_priority() {
     let root = tempfile::tempdir().unwrap();
     let virtual_path = "Art/Textures/OwnedBinaryAuthorityProbe.dds";

@@ -547,6 +547,7 @@ impl GameLogic {
     }
 }
 
+mod ability_approach;
 mod player_registry_and_frames;
 mod relationship_and_enter_queries;
 mod special_power_and_capture_queries;

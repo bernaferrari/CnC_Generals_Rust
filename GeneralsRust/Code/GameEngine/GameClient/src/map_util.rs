@@ -147,25 +147,6 @@ impl DiskMapCacheIo {
     fn host_path(path: &str) -> PathBuf {
         PathBuf::from(path.replace('\\', "/"))
     }
-
-    fn metadata_info(metadata: &std::fs::Metadata) -> FileInfo {
-        let size = metadata.len();
-        let timestamp = metadata
-            .modified()
-            .or_else(|_| metadata.created())
-            .map(|time| {
-                time.duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs()
-            })
-            .unwrap_or(0);
-        FileInfo {
-            size_high: ((size >> 32) & 0xffff_ffff) as i32,
-            size_low: (size & 0xffff_ffff) as i32,
-            timestamp_high: ((timestamp >> 32) & 0xffff_ffff) as i32,
-            timestamp_low: (timestamp & 0xffff_ffff) as i32,
-        }
-    }
 }
 
 impl MapCacheIo for DiskMapCacheIo {
@@ -181,7 +162,7 @@ impl MapCacheIo for DiskMapCacheIo {
     fn file_info(&mut self, path: &str) -> Option<FileInfo> {
         std::fs::metadata(Self::host_path(path))
             .ok()
-            .map(|metadata| Self::metadata_info(&metadata))
+            .map(FileInfo::from)
     }
 
     fn list_map_files(&mut self, directory: &str) -> Vec<String> {

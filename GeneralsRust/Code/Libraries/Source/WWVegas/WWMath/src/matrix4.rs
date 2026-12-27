@@ -535,23 +535,11 @@ mod tests {
     }
 
     #[test]
-    fn test_projection_matrices() {
-        let mut ortho = Matrix4::ZERO;
-        ortho.init_ortho(-1.0, 1.0, -1.0, 1.0, 0.1, 100.0);
-
-        let mut persp = Matrix4::ZERO;
-        persp.init_perspective(
-            std::f32::consts::PI / 4.0,
-            std::f32::consts::PI / 4.0,
-            0.1,
-            100.0,
-        );
-
-        // Basic sanity checks - these matrices should not be zero or identity
-        assert_ne!(ortho, Matrix4::ZERO);
-        assert_ne!(ortho, Matrix4::IDENTITY);
-        assert_ne!(persp, Matrix4::ZERO);
-        assert_ne!(persp, Matrix4::IDENTITY);
+    fn projective_transform_retains_perspective_divisor() {
+        let mut projection = Matrix4::IDENTITY;
+        projection.row[3] = Vector4::new(0.0, 0.0, -1.0, 0.0);
+        let clip = projection.transform_vector3(Vector3::new(3.0, 2.0, -4.0));
+        assert_eq!(clip, Vector4::new(3.0, 2.0, -4.0, 4.0));
     }
 
     #[test]
@@ -566,14 +554,10 @@ mod tests {
     }
 
     #[test]
-    fn test_from_matrix3() {
-        let matrix3 = Matrix3::IDENTITY;
-        let matrix4 = Matrix4::from_matrix3(matrix3);
-
-        assert_eq!(matrix4.row[0], Vector4::new(1.0, 0.0, 0.0, 0.0));
-        assert_eq!(matrix4.row[1], Vector4::new(0.0, 1.0, 0.0, 0.0));
-        assert_eq!(matrix4.row[2], Vector4::new(0.0, 0.0, 1.0, 0.0));
-        assert_eq!(matrix4.row[3], Vector4::new(0.0, 0.0, 0.0, 1.0));
+    fn affine_rotation_survives_matrix4_conversion() {
+        let affine = Matrix3D::from_axis_angle(Vector3::Y, 0.75);
+        let matrix = Matrix4::from_matrix3d(affine);
+        assert_eq!(Matrix3::from_matrix4(&matrix), Matrix3::from_matrix3d(&affine));
     }
 
     #[test]

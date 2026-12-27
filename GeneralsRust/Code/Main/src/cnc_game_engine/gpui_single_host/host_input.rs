@@ -404,22 +404,9 @@ impl GeneralsGpuiHostView {
                         button, false, -1, -1, MouseInputOrigin::Injected,
                     );
                 }
-                engine.lmb_context_started_physically = false;
-                if engine.is_dragging || engine.selection_start_screen.is_some()
-                    || engine.pending_structure_placement.as_ref().is_some_and(|p| p.anchor.is_some())
-                {
-                    engine.cancel_area_select_from_control_bar();
-                }
+                engine.cancel_world_left_press();
             }
-            NativeButton::Right => {
-                engine.rmb_scroll_started_physically = false;
-                engine.rmb_deselect_down_screen = None;
-                engine.rmb_deselect_down_at = None;
-                engine.rmb_deselect_down_camera = None;
-                if engine.is_rmb_scrolling {
-                    engine.stop_rmb_lookat_scroll();
-                }
-            }
+            NativeButton::Right => engine.cancel_world_right_press(),
             NativeButton::Middle => {
                 // end_mmb_lookat_rotate also interprets a tap as a camera
                 // reset. A cancelled gesture must never trigger that action.
@@ -435,21 +422,11 @@ impl GeneralsGpuiHostView {
         self.hovered_order = None;
         self.hand = HandTool::default();
         self.radar.pan_button = None;
-        // Reset the translator before draining individual latches. Otherwise
-        // cancelling Middle/Right first can leave the camera keyboard lock set.
-        if let Some(engine) = self.engine.as_mut()
-            && (engine.is_rmb_scrolling || engine.is_mmb_rotating)
-        {
-            engine.apply_look_at_reset_modes();
+        if let Some(engine) = self.engine.as_mut() {
+            engine.cancel_world_pointer_capture();
         }
         while let Some(&button) = self.held_buttons.last() {
             self.cancel_captured_button(button);
-        }
-        if let Some(engine) = self.engine.as_mut() {
-            engine.mouse_cursor_seen = false;
-            if engine.is_dragging || engine.selection_start_screen.is_some() {
-                engine.cancel_area_select_from_control_bar();
-            }
         }
     }
 

@@ -423,21 +423,31 @@ impl TerrainPanel {
         CollapsibleSection::show(ui, "Textures", &mut self.texture_section_open, |ui| {
             ui.label("Available Textures:");
 
-            for (_i, texture) in terrain_editor.textures().iter().enumerate() {
-                if ui.selectable_label(false, &texture.name).clicked() {
-                    // Select texture
-                }
+            let mut selected = terrain_editor.selected_texture;
+            for (i, texture) in terrain_editor.textures().iter().enumerate() {
+                let [r, g, b] = crate::terrain::texture_swatch(i);
+                ui.horizontal(|ui| {
+                    ui.colored_label(egui::Color32::from_rgb(r, g, b), "■");
+                    ui.selectable_value(&mut selected, i, &texture.name);
+                });
             }
-
-            if ui.button("Add Texture...").clicked() {
-                // Open texture browser
-            }
+            terrain_editor.selected_texture = selected;
         });
 
         ui.separator();
         ui.horizontal(|ui| {
-            ui.add_enabled(terrain_editor.can_undo(), egui::Button::new("Undo"));
-            ui.add_enabled(terrain_editor.can_redo(), egui::Button::new("Redo"));
+            if ui
+                .add_enabled(terrain_editor.can_undo(), egui::Button::new("Undo"))
+                .clicked()
+            {
+                terrain_editor.undo();
+            }
+            if ui
+                .add_enabled(terrain_editor.can_redo(), egui::Button::new("Redo"))
+                .clicked()
+            {
+                terrain_editor.redo();
+            }
         });
     }
 }

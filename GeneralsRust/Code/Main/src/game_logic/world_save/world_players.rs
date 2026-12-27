@@ -173,17 +173,8 @@ impl GameLogic {
             map_path.display()
         );
         let parse_only = Instant::now();
-        let heightmap = match super::script_loader::parse_heightmap_data_from_chunky(chunky) {
-            Ok(value) => value,
-            Err(err) => {
-                log::warn!(
-                    "Fast legacy runtime sync heightmap parse failed for '{}': {}",
-                    map_path.display(),
-                    err
-                );
-                None
-            }
-        };
+        let heightmap = super::script_loader::parse_heightmap_data_from_chunky(chunky)
+            .map_err(|error| format!("Invalid terrain in {}: {error}", map_path.display()))?;
         let blend_tile_data = heightmap.as_ref().and_then(|hm| {
             match super::script_loader::parse_blend_tile_data_from_chunky(chunky, hm) {
                 Ok(value) => value,

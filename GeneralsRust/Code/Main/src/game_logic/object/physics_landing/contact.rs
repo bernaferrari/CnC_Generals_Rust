@@ -287,6 +287,7 @@ impl Object {
                     self.model_condition_bits |=
                         1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_FREEFALL;
                 } else if self.physics_motion.stick_to_ground && !self.physics_motion.allow_to_fall {
+                    self.stop_normal_velocity();
                     pos.y = ground_y;
                     if let Some(trigger_position) = trigger_position {
                         let reaction = self.prepare_owned_position_tree_reaction(
@@ -518,6 +519,7 @@ impl Object {
                     }
                 } else if new_pos.y > ground_y {
                     if self.physics_motion.stick_to_ground && !self.physics_motion.allow_to_fall {
+                        self.stop_normal_velocity();
                         new_pos.y = ground_y;
                     }
                     // Uphill refusal is moveTowardsPositionLegs, not PhysicsBehavior.

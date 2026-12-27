@@ -10,14 +10,9 @@
 //! - **Hash Chains**: Multiple positions for each hash value
 //! - **Match Finding**: Scan hash chains to find longest matching string
 //!
-//! ## Performance Optimizations
-//!
-//! - Rolling hash for fast hash updates
-//! - Limited chain search depth for speed/quality tradeoff
-//! - SIMD acceleration for pattern comparison (when enabled)
 
 use crate::LzhMatch;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 /// Sliding window dictionary for LZ77 compression
 pub struct Dictionary {
@@ -28,7 +23,7 @@ pub struct Dictionary {
     bytes_in_window: usize,
 
     // Hash table for fast pattern matching
-    hash_table: HashMap<u32, Vec<usize>>,
+    hash_table: HashMap<u32, VecDeque<usize>>,
     hash_mask: u32,
 
     // Hash chain limits
@@ -51,6 +46,23 @@ impl Dictionary {
 
     /// Add a byte to the dictionary
     pub fn add_byte(&mut self, byte: u8) {
+        if self.window_size == 0 {
+            return;
+        }
+        if self.bytes_in_window == self.window_size && self.window_size >= 3 {
+            // The oldest three-byte sequence will be overwritten. A bounded chain
+            // may already have evicted it, so only remove the matching position.
+            let hash = self.hash_at(self.window_pos);
+            if let Some(chain) = self.hash_table.get_mut(&hash) {
+                if chain.front() == Some(&self.window_pos) {
+                    chain.pop_front();
+                }
+                if chain.is_empty() {
+                    self.hash_table.remove(&hash);
+                }
+            }
+        }
+
         self.window[self.window_pos] = byte;
         self.window_pos = (self.window_pos + 1) % self.window_size;
 
@@ -122,7 +134,7 @@ impl Dictionary {
             return 0;
         }
 
-        // Simple hash function (rolling hash)
+        // Three-byte hash used for both insertion and lookup.
         let h1 = data[0] as u32;
         let h2 = data[1] as u32;
         let h3 = data[2] as u32;
@@ -130,35 +142,24 @@ impl Dictionary {
         ((h1 << 10) ^ (h2 << 5) ^ h3) & self.hash_mask
     }
 
-    /// Update hash table with current window position
-    fn update_hash(&mut self) {
-        if self.bytes_in_window < 3 {
-            return;
-        }
-
-        // Get the pattern at current position
-        let pos = (self.window_pos + self.window_size - 1) % self.window_size;
-        let pattern = self.get_pattern_at(pos);
-
-        // Calculate hash
-        let hash = self.calculate_hash(&pattern);
-
-        // Add position to hash chain and limit length to prevent excessive memory usage
-        let chain = self.hash_table.entry(hash).or_default();
-        chain.push(pos);
-        if chain.len() > self.max_chain_length {
-            chain.remove(0);
-        }
+    fn hash_at(&self, pos: usize) -> u32 {
+        self.calculate_hash(&[
+            self.window[pos],
+            self.window[(pos + 1) % self.window_size],
+            self.window[(pos + 2) % self.window_size],
+        ])
     }
 
-    /// Get pattern bytes at position
-    fn get_pattern_at(&self, pos: usize) -> Vec<u8> {
-        let mut pattern = Vec::with_capacity(3);
-        for i in 0..3 {
-            let idx = (pos + i) % self.window_size;
-            pattern.push(self.window[idx]);
+    fn update_hash(&mut self) {
+        // window_pos is the next write, so the completed pattern starts three
+        // bytes back, including when it straddles the end of the ring.
+        let pos = (self.window_pos + self.window_size - 3) % self.window_size;
+        let hash = self.hash_at(pos);
+        let chain = self.hash_table.entry(hash).or_default();
+        chain.push_back(pos);
+        if chain.len() > self.max_chain_length {
+            chain.pop_front();
         }
-        pattern
     }
 
     /// Calculate distance from current position
@@ -180,10 +181,16 @@ impl Dictionary {
     fn find_match_length(&self, dict_pos: usize, data: &[u8], max_length: usize) -> usize {
         let max_len = std::cmp::min(max_length, data.len());
         let mut length = 0;
+        let distance = self.calculate_distance(dict_pos);
 
         for (i, byte) in data.iter().take(max_len).enumerate() {
-            let window_idx = (dict_pos + i) % self.window_size;
-            if self.window[window_idx] != *byte {
+            // An overlapping back-reference copies bytes it has just output.
+            let source = if i < distance {
+                self.window[(dict_pos + i) % self.window_size]
+            } else {
+                data[i - distance]
+            };
+            if source != *byte {
                 break;
             }
             length += 1;
@@ -215,13 +222,6 @@ impl Default for Dictionary {
     fn default() -> Self {
         Self::new(8192)
     }
-}
-
-/// SIMD-accelerated match finding (when feature enabled)
-#[cfg(feature = "simd")]
-mod simd_match {
-    use super::*;
-
 }
 
 #[cfg(test)]
@@ -262,6 +262,22 @@ mod tests {
 
         assert!(match_result.length >= 3);
         assert!(match_result.distance > 0);
+    }
+
+    #[test]
+    fn overlap_uses_already_copied_bytes_across_ring_wrap() {
+        let mut dict = Dictionary::new(5);
+        for &byte in b"1234ABC" {
+            dict.add_byte(byte);
+        }
+        let repeated = dict.find_longest_match(b"ABCABCABC", 3, 9, 16);
+        assert_eq!((repeated.length, repeated.distance), (9, 3));
+        let stale = dict.find_longest_match(b"ABC34", 3, 5, 16);
+        assert_eq!((stale.length, stale.distance), (3, 3));
+        assert_eq!(
+            dict.hash_table.values().map(VecDeque::len).sum::<usize>(),
+            3
+        );
     }
 
     #[test]

@@ -16,6 +16,8 @@ The simulation runs at 30 Hz. `velocity_per_tick()` gives the displacement for o
 
 A locomotor may specify braking with either sign. [Braking](../Code/GameEngine/Sim/src/object/locomotor_motion.rs) uses its magnitude, limited by the chassis. The difference between desired and current forward speed determines which way to push. This also works in reverse. Project the world velocity onto the nose before applying the limit so that a turn cannot convert sideways motion into extra engine power.
 
+Releasing the brake leaves a driver one translation for the tick. A tank redirected across the map inherits its velocity without taking a last step toward the old stop. A wall projects the solver’s live velocity onto its tangent. Drag on soft ground is capped after applying terrain and grip so a sliding chunk cannot accelerate backwards. Snapping to the ground clears vertical speed, and removing a bridge wakes resting wrecks without adding a push.
+
 [Save restoration](../Code/Main/src/save_load/snapshot/object_runtime.rs) uses one v1 representation for every controller. The world stores the exact horizontal movement tick separately from the locomotor flags. Saving during contact takes velocity from the solver. Conflicting copies or a speed that would overflow a squared-distance calculation fail validation before the running game changes. The same check covers rigid body spin and dimensions, crash impact poses, and every path node, including those skipped by a shortcut. A missing queue is invalid. An empty queue means there are no orders waiting.
 
 | Situation | Who advances it | What the other systems may do |
@@ -38,9 +40,15 @@ A stationary driver can see a clear route after turning and still catch the nose
 
 The [movement pass](../Code/Main/src/game_logic/world_tick/movement_support.rs) samples support, prepares the controller, advances the route and commits contact and follow-up orders. A pivot or stun can consume a tick before any route advances. Both an arrival detected by projection and an arrival after travel use [the same task transition](../Code/Main/src/game_logic/world_tick/movement_support/arrival.rs). The projection branch still owes the body its altitude and contact pass.
 
+A vehicle parked below a bridge can share its map coordinates with a vehicle above. Parking searches use the pathfinding layer as part of the cell key. A crowd on the bridge cannot fill the ground vehicle’s neighbor list or block a courtesy step underneath.
+
 A [local cell index](../Code/Main/src/game_logic/world_tick/crowd/bins.rs) is built once from the survey. Each occupied neighborhood uses consecutive ranges of body indices in survey order. Large sparse areas switch to hashed cells. Only prediction rotates a 64-body window in an overloaded cell. Real impacts still visit every possible obstacle. Before testing individual headings, the steering pass checks whether the other body can reach the mover’s expanding travel radius at any point in the prediction interval.
 
+Steering skips a cell only when the entire cell is behind the search plane or outside the search radius. A rotating window wraps into at most two contiguous slices. Two long vehicles can skip all four pairs of end discs for a group of directions when their enclosing circles cannot meet on any of those headings. The per-heading tests decide close calls, including tangencies.
+
 [Travel](../Code/Main/src/game_logic/world_tick/motion_sweep.rs) tests the proposed step and any slide with one footprint. It caches blockers for slow movers within a pass. It also records each committed segment so that later movers can test for contact at the same fraction of the tick. A step longer than a body width must still see friendly traffic. A crowded cell can skip whole groups whose bounds miss the path, but it cannot sample away a possible collision.
+
+The [heightmap reader](../Code/GameEngine/Map/src/heightmap.rs) checks the sample count and each boundary before pathfinding allocates cells. A map can contain up to 16,777,216 height samples. The first playable rectangle must fit on that terrain. If a later rectangle is invalid, its index stays reserved so a script cannot switch to a different rectangle by accident. A failed switch leaves the current boundary, shroud and objects in place.
 
 [Ground orders](../Code/Main/src/game_logic/world_tick/street_traffic.rs) can preserve a click inside the accepted cell. The approach must clear the grid and the footprint must fit. The search can still choose another cell beside a blocked destination. During arrival the final swept position becomes the parking position.
 
@@ -51,6 +59,10 @@ A long hull can reach a low bridge before its center reaches the ramp. The nose 
 A wide vehicle can still cover part of the map after its center crosses an edge. [Occupancy](../Code/Main/src/game_logic/pathfinding/grid_routing/occupancy.rs) clips the same rectangle when reserving and releasing a position or destination. Only the pair `(-1, -1)` means unset. Releasing the old order leaves any later occupant in place. For a footprint with an even number of cells, the saved anchor is a corner. Rebuilding that goal at the center would shift the landing site by one cell on each axis.
 
 The [factory exit](../Code/Main/src/ai/destination_clearance.rs) checks the lane once. An idle ally on that floor can yield. An enemy, a unit crossing on another floor or a driver following an active order keeps its destination.
+
+[Vehicle contact with infantry](../Code/Main/src/game_logic/run_over.rs) checks every pedestrian in cells swept by the hull. Only advance warnings may sample crowded cells. Each hit slows the vehicle against its current horizontal speed, so a long row of contacts cannot push it below its momentum floor or speed up a slow vehicle.
+
+When parked vehicles overlap, [parking clearance](../Code/Main/src/game_logic/elbow_room.rs) spreads through displaced neighbors. A pileup cannot give an otherwise quiet pair at another base a move order. An accepted Stop also releases that unit’s pending rally into an unfinished tunnel.
 
 ## How effects combine
 
@@ -157,19 +169,25 @@ The renderer receives a read-only projection of the match. Fog gates the draw, i
 
 ## Pausing, saving and issuing orders
 
-A command already accepted by the world can still be waiting for the next logic tick. The [snapshot queue](../Code/Main/src/save_load/snapshot/pending_commands.rs) restores these commands in order without dispatching them during load. A missing actor drops out of a group. A live actor now under another player's control invalidates the whole order, just as it would during uninterrupted play. Selecting a foreign unit for inspection remains valid. Older named saves that lack the queue resume with no pending inputs.
+A command already accepted by the world can still be waiting for the next logic tick. The [snapshot queue](../Code/Main/src/save_load/snapshot/pending_commands.rs) restores these commands in order without dispatching them during load. A missing actor drops out of a group. A live actor now under another player's control invalidates the whole order, just as it would during uninterrupted play. Selecting a foreign unit for inspection remains valid. Every v1 archive includes the queue, even when it is empty.
 
 [Attack dispatch](../Code/Main/src/command_executor/attack.rs) checks the current relationship to the target before forwarding a normal attack to passengers or subordinate units. A target captured while the command waits in the queue is safe from that order. An explicit force attack remains available.
 
-The [keyboard handler](../Code/Main/src/cnc_game_engine/input/events.rs) tracks the physical press that started each held action. Releasing one of two Shift keys keeps the other active. Changing modifiers while panning or remapping a key cannot make the release trigger a different order. Opening chat or losing focus clears the held actions. F1 and Ctrl+F1 reach camera slot one in a match.
+The [keyboard handler](../Code/Main/src/cnc_game_engine/input/events.rs) tracks the physical press that started each held action. Releasing one of two Shift keys keeps the other active. Changing modifiers while panning or remapping a key cannot make the release trigger a different order. Opening chat or losing focus clears the held actions. Both window hosts discard unfinished pan, rotation and selection drags on capture loss. A delayed release cannot turn into a tap or a double-click. F1 and Ctrl+F1 reach camera slot one in a match.
 
 [Control groups](../Code/Main/src/game_logic/world_objects/hotkey_squads.rs) preserve first selection order. Repeating Shift-add cannot buy two units from the same factory. Recalling a group drops a captured unit and skips temporarily masked members. A deliberate empty assignment clears the group. If every new member was lost before the assignment executed, the previous group survives. In a match with two players of the same faction, an object with only a faction and no controller cannot receive orders from either player.
 
+The [command policy](../Code/Main/src/command_executor/task.rs) tells the planner which orders supersede existing work. When a hijacker and a rifleman share a route, ordering a hijack replaces only the hijacker’s route. A Shift move issued afterward waits until the ability finishes. Changing stance leaves the route intact. A new Stop, move or attack retires a previous area or squad attack so its next search cannot reclaim the unit.
+
+The planner and executor share [ability checks](../Code/Main/src/game_logic/world_objects/object_queries/ability_approach.rs). A rifleman needs a pilot weapon to snipe a vehicle. The shot uses the weapon’s current range, including a change during the approach. Timed and remote demolition require the matching kit. A repeated Hack Internet order leaves an active hacker’s queue intact. Single-caster powers such as capture choose the first eligible unit in selection order.
+
 The [saved command limits](../Code/Main/src/save_load/snapshot/command_data.rs) apply to accepted commands and future Shift orders. A 20-unit route with 50 waypoints requires 1,000 waypoint copies. The budget counts this work before replacing the live world.
 
-Construction has three sources of information. The world holds an admitted construction command, the local plan holds later Shift orders, and the [building schedule](../Code/Main/src/cnc_game_engine/gpui_single_host/build_plans/blueprint.rs) holds production for a future factory. On load, a queued site stays with its assigned builder. Only its future production jobs stay on the schedule. The idle-builder counter and cycle keys exclude both committed and locally planned jobs.
+Construction has three sources of information. The world holds an admitted construction command, the local plan holds later Shift orders, and the [building schedule](../Code/Main/src/cnc_game_engine/gpui_single_host/build_plans/blueprint.rs) holds production for a future factory. On load, a queued site stays with its assigned builder. If that builder died before the site was issued, the planner tries a nearby replacement and otherwise returns the site to the blueprint. Only its future production jobs stay on the schedule. The idle-builder counter and cycle keys exclude both committed and locally planned jobs.
 
-When a computer player reviews its army, a team being raised or waiting to launch keeps its assigned units. Defenders and the drop party reserve their members before scouting, attacks and searches. An empty drop site releases the remaining escorts together. A restored player reassesses the enemy before dispatching another group. When a reinforcement request expires, its receiving squad stays active. A disbanded team may return only members it still controls.
+[Infantry](../Code/Main/src/game_logic/fieldcraft.rs) remember the parent attack-move destination while running out of fire or gas and while taking cover. A temporary path to a target never replaces that destination. The detour and original destination survive saving during the retreat.
+
+When a computer player reviews its army, a team being raised or waiting to launch keeps its assigned units. Defenders and the drop party reserve their members before scouting, attacks and searches. A squad on attack-move still counts as fighting while its weapons are engaged, so the AI can reassess the fight when reinforcements arrive. An empty drop site releases the remaining escorts together. A restored player reassesses the enemy before dispatching another group. When a reinforcement request expires, its receiving squad stays active. A disbanded team may return only members it still controls. Aircraft try visible targets in score order and begin their strike cooldown once a plane accepts the attack.
 
 ## Adding a vehicle
 
@@ -273,6 +291,8 @@ RUST_MIN_STACK=16777216 WORLD_SCENARIO_UNITS=1024 WORLD_SCENARIO_TICKS=1500 WORL
 ```
 
 The crowd mirrors its starting positions through the center of the map. Displacement alone counts circling as movement. A second measurement counts units that have closed at least five map units or ended within five of the requested spot. A third counts active orders that have spent at least 90 ticks within six units of one position. Set `WORLD_SCENARIO_TRACE` to print those stalls and individual cases of insufficient progress. Compare digests between identical runs. Changes to steering or landing rules can intentionally change the final positions.
+
+Use `--baseline /path/to/previous --require-same-result` for optimizations that should keep gameplay identical. This compares the final state digest and all route counts before accepting the timings. On POSIX, `process_cpu_ms_per_tick` divides the entire benchmark process’s CPU time by the number of ticks, including startup, worker threads and frame construction. Use the elapsed logic tick percentiles to check the 30 Hz budget.
 
 Set `WORLD_SCENARIO_RULES=classic` to compare the same scene with the default Enhanced fixture, and `WORLD_SCENARIO_TICKS` to change the length (default 300). The synthetic map now has matching terrain, navigation and simulation bounds from 0 to 640. It uses a 40-unit partition cell by default. Set `WORLD_SCENARIO_CELL_SIZE=1` for an extreme visibility grid. Each run retains the full checksum at the native cadence.
 

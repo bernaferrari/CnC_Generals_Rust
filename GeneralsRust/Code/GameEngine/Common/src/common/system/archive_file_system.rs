@@ -14,18 +14,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::common::ascii_string::AsciiString;
-use crate::common::system::archive_file::{ArchiveFileTrait, FileInfo};
 use crate::common::system::big_file_system::{BigArchiveReadSnapshot, BigFileSystem};
-use crate::common::system::file_system::FilenameList;
+use crate::common::system::file_system::{FileInfo, FilenameList};
 
 /// Archive file system for managing multiple archive backends.
 pub struct ArchiveFileSystem {
     big_system: BigFileSystem,
     search_paths: Vec<PathBuf>,
-    // Generation-validated concurrent read view. The owning archive system is
-    // behind an instance mutex, so caching one Arc here is race-free; mount
-    // generation changes invalidate it before any new caller can clone it.
-    snapshot_cache: Option<(u64, Arc<BigArchiveReadSnapshot>)>,
 }
 
 impl Default for ArchiveFileSystem {
@@ -40,7 +35,6 @@ impl ArchiveFileSystem {
         Self {
             big_system: BigFileSystem::new(),
             search_paths: Vec::new(),
-            snapshot_cache: None,
         }
     }
 
@@ -101,31 +95,12 @@ impl ArchiveFileSystem {
     /// archive handles; callers may then read in parallel without holding this
     /// archive owner's mutex or racing its seek-based serial extraction path.
     pub fn archive_read_snapshot(&mut self) -> Arc<BigArchiveReadSnapshot> {
-        let generation = self.big_system.generation();
-        if let Some((cached_generation, snapshot)) = &self.snapshot_cache {
-            if *cached_generation == generation {
-                return Arc::clone(snapshot);
-            }
-        }
-        let snapshot = Arc::new(self.big_system.read_snapshot());
-        self.snapshot_cache = Some((generation, Arc::clone(&snapshot)));
-        snapshot
+        self.big_system.shared_read_snapshot()
     }
 
-    /// Retrieve file metadata for the specified virtual filename.
-    pub fn get_file_info(
-        &self,
-        filename: &AsciiString,
-        file_info: &mut FileInfo,
-    ) -> Result<bool, io::Error> {
-        if let Some(info) = self.big_system.get_archived_file_info(filename) {
-            file_info.size = info.size;
-            file_info.modified_time = 0;
-            file_info.is_directory = false;
-            Ok(true)
-        } else {
-            Ok(false)
-        }
+    /// Look up the winning BIG directory entry without loading its payload.
+    pub fn file_info(&self, filename: &AsciiString) -> Option<FileInfo> {
+        self.big_system.file_info(filename)
     }
 
     /// Resolve which archive currently owns the given virtual path.

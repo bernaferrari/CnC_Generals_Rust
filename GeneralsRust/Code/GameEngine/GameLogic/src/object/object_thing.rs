@@ -337,7 +337,7 @@ impl fmt::Display for Object {
     }
 }
 
-/// Extension trait for Arc<rhai::Locked<Object>> to provide helper methods
+/// Convenience methods for a shared object.
 pub trait ObjectArcExt {
     fn get_kind_of(&self) -> KindOfMask;
     fn is_kind_of(&self, kind: KindOf) -> bool;
@@ -348,7 +348,7 @@ pub trait ObjectArcExt {
     fn find_flammable_update(&self) -> Option<BehaviorInterfaceHandle>;
 }
 
-impl ObjectArcExt for Arc<rhai::Locked<Object>> {
+impl ObjectArcExt for Arc<std::sync::RwLock<Object>> {
     /// Get the kind of the object
     fn get_kind_of(&self) -> KindOfMask {
         if let Ok(guard) = self.read() {

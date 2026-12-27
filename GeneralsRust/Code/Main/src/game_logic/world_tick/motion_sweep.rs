@@ -1096,7 +1096,8 @@ impl GameLogic {
     ) -> Vec3 {
         let o = &self.objects[&id];
         let requested = to;
-        let mut velocity = o.movement.velocity;
+        let incoming = o.physical_velocity();
+        let mut velocity = incoming;
         if check_grid
             && self.flight_owner(o).is_none()
             && o.pathfind_layer == PathfindLayerEnum::Ground as u8
@@ -1118,7 +1119,7 @@ impl GameLogic {
             steps.entry(id).or_default().push(velocity.x.p_hypot(velocity.z));
         }
         let step = pass.advance(self, o, to, velocity);
-        if step.blocked || to != requested || step.velocity != o.movement.velocity {
+        if step.blocked || to != requested || step.velocity != incoming {
             if let Some(o) = self.objects.get_mut(&id) {
                 o.set_physical_velocity(step.velocity);
                 if step.blocked || to != requested {
@@ -1193,7 +1194,8 @@ impl GameLogic {
             return MotionContact::Swept(ground, to);
         }
         let grid = &self.pathfinding_system.grid;
-        let mut v = o.movement.velocity;
+        let incoming = o.physical_velocity();
+        let mut v = incoming;
         if self.flight_owner(o).is_none()
             && from.y <= ground + 0.05
             && o.pathfind_layer == PathfindLayerEnum::Ground as u8
@@ -1223,7 +1225,7 @@ impl GameLogic {
         } else {
             floor
         };
-        if velocity != o.movement.velocity {
+        if velocity != incoming {
             if let Some(o) = self.objects.get_mut(&id) {
                 o.set_physical_velocity(velocity);
             }

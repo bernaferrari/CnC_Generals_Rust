@@ -532,7 +532,7 @@ impl GameLogic {
         }
     }
 
-    fn candidate_is_enemy(&self, me: &Object, me_team: Team, obj: &Object) -> bool {
+    pub(super) fn candidate_is_enemy(&self, me: &Object, me_team: Team, obj: &Object) -> bool {
         if me.is_undetected_defector() || obj.is_undetected_defector() {
             // C++ Object::getRelationship: self undetected → Neutral,
             // that undetected → Allies. Neither is ENEMIES.

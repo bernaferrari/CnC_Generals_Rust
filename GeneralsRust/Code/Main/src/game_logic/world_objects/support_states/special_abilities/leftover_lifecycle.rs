@@ -16,7 +16,7 @@ impl GameLogic {
             .get(&target_id)
             .is_some_and(|target| target.is_alive() && !target.status.destroyed);
         if !target_alive
-            || self.special_ability_target_is_ally(object_id, target_id)
+            || !self.special_ability_relationship_allows_target(object_id, target_id, kind)
             || self.special_ability_target_stealthed_undetected(target_id)
         {
             return false;

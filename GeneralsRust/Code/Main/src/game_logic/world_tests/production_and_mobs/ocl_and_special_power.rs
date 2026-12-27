@@ -146,8 +146,9 @@ fn combat_chinook_load_two_unload_both_free() {
 
 #[test]
 fn combat_chinook_passenger_fire_damages_nearby_enemy() {
+    use game_engine::common::game_common::Relationship;
+
     let mut game_logic = GameLogic::new();
-    // Ownership pair so USA passenger vs GLA enemy resolve to ENEMIES.
     game_logic.add_player(crate::game_logic::Player::new(0, crate::game_logic::Team::USA, "USA", true));
     game_logic.add_player(crate::game_logic::Player::new(1, crate::game_logic::Team::GLA, "GLA", false));
     ensure_test_infantry_template(&mut game_logic);
@@ -155,10 +156,10 @@ fn combat_chinook_passenger_fire_damages_nearby_enemy() {
 
     let chinook_id = create_test_combat_chinook(&mut game_logic, Vec3::new(0.0, 0.0, 0.0));
     let infantry_id = game_logic
-        .create_object("TestInfantry", Team::USA, Vec3::new(1.0, 0.0, 0.0))
+        .create_object_for_player("TestInfantry", 0, Vec3::new(1.0, 0.0, 0.0))
         .expect("infantry");
     let enemy_id = game_logic
-        .create_object("TestTank", Team::GLA, Vec3::new(30.0, 0.0, 0.0))
+        .create_object_for_player("TestTank", 1, Vec3::new(30.0, 0.0, 0.0))
         .expect("enemy");
 
     {
@@ -201,7 +202,16 @@ fn combat_chinook_passenger_fire_damages_nearby_enemy() {
         .map(|e| e.health.current)
         .unwrap_or(0.0);
 
-    let _ = game_logic.update_combat(&[infantry_id, chinook_id, enemy_id], 1.0 / 30.0);
+    // Player.cpp:542-571 defaults to neutral until the map declares hostility.
+    let actors = [infantry_id, chinook_id, enemy_id];
+    game_logic.update_combat(&actors, 1.0 / 30.0).unwrap();
+    assert_eq!(game_logic.combat_chinook_passenger_fires(), 0);
+    assert_eq!(crate::game_logic::combat::live_projectileless_delayed_count_for_test(&game_logic.combat_system), 0);
+
+    game_logic.get_player_mut(0).unwrap().set_map_relationship(1, Relationship::Enemies);
+    game_logic.frame += 1;
+    game_logic.update_combat(&actors, 1.0 / 30.0).unwrap();
+    assert_eq!(game_logic.combat_chinook_passenger_fires(), 1);
 
     // Authored WeaponSpeed is distance per second: the passenger shot takes
     // real flight frames, so C++ queues it as delayed damage instead of
@@ -230,10 +240,6 @@ fn combat_chinook_passenger_fire_damages_nearby_enemy() {
     assert!(
         enemy_hp_after < enemy_hp_before,
         "Combat Chinook passenger residual fire must damage nearby enemy (before={enemy_hp_before}, after={enemy_hp_after})"
-    );
-    assert!(
-        game_logic.combat_chinook_passenger_fires() >= 1,
-        "passenger fire residual counter must advance"
     );
     assert_eq!(
         game_logic.host_object(infantry_id).unwrap().ai_state(),

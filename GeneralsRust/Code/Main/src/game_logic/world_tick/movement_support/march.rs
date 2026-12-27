@@ -361,8 +361,11 @@ impl GameLogic {
         // A released brake already has a velocity step below. Applying
         // last tick's direct-to-target step as well produces a sideways hop.
         let rolling = obj.rolling_chassis();
-        let rolling_drive = rolling && self.motion_rules.enhanced();
-        if was_braking && (!rolling_drive || (obj.is_braking && allow_2d_motive)) {
+        let enhanced_drive = self.motion_rules.enhanced()
+            && (allow_2d_motive || rolling)
+            && !obj.is_kind_of(KindOf::Projectile)
+            && obj.object_type != crate::game_logic::ObjectType::Projectile;
+        if was_braking && (!enhanced_drive || (obj.is_braking && allow_2d_motive)) {
             // C++ :981 dx/dy/dz are not recomputed. :1096 reads
             // the post-handleBehaviorZ position and adds that
             // same entry delta (Locomotor.cpp:1102-1135).

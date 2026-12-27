@@ -17,6 +17,7 @@ pub enum UiAction {
 /// Particle editor UI
 #[derive(Debug, Clone)]
 pub struct ParticleEditorUI {
+    preview: crate::preview::ParticlePreview,
     pub show_preview: bool,
     pub show_timeline: bool,
     pub show_properties: bool,
@@ -41,6 +42,7 @@ pub enum PropertyTab {
 impl ParticleEditorUI {
     pub fn new() -> Self {
         Self {
+            preview: Default::default(),
             show_preview: true,
             show_timeline: true,
             show_properties: true,
@@ -670,21 +672,8 @@ impl ParticleEditorUI {
     }
 
     fn show_preview_panel(&mut self, ui: &mut egui::Ui, system: &Option<ParticleSystem>) {
-        ui.group(|ui| {
-            ui.heading("Particle Preview");
-
-            if let Some(system) = system {
-                ui.label(format!("System: {}", system.info.name));
-                ui.label(format!("Particles: {}", system.particles.len()));
-                ui.label(format!("Active: {}", system.is_active));
-
-                // Placeholder for actual 3D preview
-                ui.allocate_space(egui::vec2(400.0, 300.0));
-                ui.label("(3D Preview would go here)");
-            } else {
-                ui.label("No system to preview");
-            }
-        });
+        let time = system.as_ref().map_or(0., |system| system.current_time);
+        self.preview.show(ui, system.as_ref(), time);
     }
 
     fn show_timeline_panel(&mut self, ui: &mut egui::Ui, system: &Option<ParticleSystem>) {
@@ -719,16 +708,6 @@ impl ParticleEditorUI {
 
 impl Default for ParticleEditorUI {
     fn default() -> Self {
-        Self {
-            show_preview: true,
-            show_timeline: true,
-            show_properties: true,
-            show_emission_panel: true,
-            show_velocity_panel: true,
-            show_particle_panel: true,
-            show_shader_panel: true,
-            selected_property_tab: PropertyTab::Emission,
-            parameter_changed: false,
-        }
+        Self::new()
     }
 }

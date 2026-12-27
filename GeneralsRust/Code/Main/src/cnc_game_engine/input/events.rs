@@ -1,3 +1,13 @@
+/// Losing focus drops held buttons and double-click history. Retain the
+/// cursor position so the first motion back has no artificial delta.
+#[cfg(feature = "game_client")]
+fn cancel_mouse_device_capture(state: &mut game_client::input::mouse::MouseState) {
+    let (x, y) = state.position();
+    state.reset();
+    state.update_position(x, y);
+    state.latch_position();
+}
+
 impl CnCGameEngine {
     /// Both HUDs must follow the same player and the same simulation frame.
     #[cfg(feature = "game_client")]
@@ -159,6 +169,15 @@ impl CnCGameEngine {
 
     pub(super) fn notify_window_focus(&mut self, active: bool) {
         self.release_gameplay_keys();
+        if !active {
+            // WinMain.cpp WM_KILLFOCUS. The button-up may belong to another
+            // window, so discard the gesture without running any release action.
+            self.cancel_world_pointer_capture();
+            #[cfg(feature = "game_client")]
+            if let Some(mouse) = self.game_client.input_mouse_mut() {
+                cancel_mouse_device_capture(mouse.state_mut());
+            }
+        }
         if active != self.subsystem_app_active {
             self.subsystem_app_active = active;
             let _ = self.subsystem_manager.notify_focus_change(active);
@@ -170,6 +189,50 @@ impl CnCGameEngine {
         }
         // The original input-focus callback resets keys on both gain and loss.
         let _ = self.subsystem_manager.reset_input_system();
+    }
+
+    pub(super) fn cancel_world_left_press(&mut self) {
+        self.lmb_context_started_physically = false;
+        if self.is_dragging
+            || self.selection_start.is_some()
+            || self.selection_start_screen.is_some()
+            || self.planned_orders.editing
+            || self.pending_structure_placement.as_ref().is_some_and(|p| p.anchor.is_some())
+        {
+            self.cancel_area_select_from_control_bar();
+        }
+    }
+
+    pub(super) fn cancel_world_right_press(&mut self) {
+        self.rmb_scroll_started_physically = false;
+        self.rmb_deselect_down_screen = None;
+        self.rmb_deselect_down_at = None;
+        self.rmb_deselect_down_camera = None;
+        if self.is_rmb_scrolling || self.rmb_scroll_anchor.is_some() {
+            self.stop_rmb_lookat_scroll();
+        }
+    }
+
+    /// Shared by native pointer capture loss and winit focus loss. Never
+    /// finish a formation, select a rectangle, or interpret MMB as a tap.
+    pub(super) fn cancel_world_pointer_capture(&mut self) {
+        self.mouse_cursor_seen = false;
+        // Release the translator's lock before clearing individual anchors.
+        if self.is_rmb_scrolling
+            || self.is_mmb_rotating
+            || self.mmb_anchor.is_some()
+            || self.look_at_modes.formation_drag.is_some()
+            || self.look_at_modes.look_at_host_mouse_locked()
+            || self.look_at_modes.look_at_host_is_scrolling()
+        {
+            self.apply_look_at_reset_modes();
+        }
+        self.cancel_world_left_press();
+        self.cancel_world_right_press();
+        self.last_click_time = None;
+        self.last_click_position = None;
+        self.last_right_click_time = None;
+        self.last_right_click_screen = None;
     }
 
     /// Check if quit has been requested through platform message handling
@@ -831,17 +894,10 @@ impl CnCGameEngine {
         if in_world && !pressed && (!world_input_enabled || pan_ended_on_hud) {
             match button {
                 MouseButton::Left => {
-                    if self.is_dragging
-                        || self.selection_start.is_some()
-                        || self.selection_start_screen.is_some()
-                    {
-                        self.cancel_area_select_from_control_bar();
-                    }
-                    self.lmb_context_started_physically = false;
+                    self.cancel_world_left_press();
                 }
                 MouseButton::Right => {
-                    self.stop_rmb_lookat_scroll();
-                    self.rmb_scroll_started_physically = false;
+                    self.cancel_world_right_press();
                 }
                 MouseButton::Middle => {
                     self.is_mmb_rotating = false;

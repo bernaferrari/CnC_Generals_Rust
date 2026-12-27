@@ -27,6 +27,35 @@ pub struct FileInfo {
     pub timestamp_low: i32,
 }
 
+impl FileInfo {
+    pub(crate) fn archive_member(size: u64) -> Self {
+        Self {
+            size_low: size as i32,
+            size_high: (size >> 32) as i32,
+            ..Self::default()
+        }
+    }
+}
+
+impl From<std::fs::Metadata> for FileInfo {
+    fn from(metadata: std::fs::Metadata) -> Self {
+        let timestamp = metadata
+            .modified()
+            .or_else(|_| metadata.created())
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .unwrap_or_default()
+            .as_secs();
+        let size = metadata.len();
+        Self {
+            size_low: size as i32,
+            size_high: (size >> 32) as i32,
+            timestamp_low: timestamp as i32,
+            timestamp_high: (timestamp >> 32) as i32,
+        }
+    }
+}
+
 impl Default for FileInfo {
     fn default() -> Self {
         Self {
@@ -503,12 +532,7 @@ pub fn are_music_files_on_cd() -> bool {
         .is_some_and(|files| files.are_music_files_on_cd())
 }
 
-#[inline]
-fn lock_or_recover<T: ?Sized>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+use crate::common::system::critical_section::lock_or_recover;
 
 /// C++ `FileSystem::areMusicFilesOnCD` (does not require a live `FileSystem` instance).
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
@@ -695,6 +719,13 @@ mod tests {
 
         // Different filename should produce different key
         assert_ne!(key1, key3);
+    }
+
+    #[test]
+    fn archive_metadata_splits_large_sizes_without_losing_the_sign_bit() {
+        let info = FileInfo::archive_member(0x1_8000_0001);
+        assert_eq!((info.size_high, info.size_low as u32), (1, 0x8000_0001));
+        assert_eq!((info.timestamp_high, info.timestamp_low), (0, 0));
     }
 
     #[test]

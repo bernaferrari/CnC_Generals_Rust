@@ -1047,24 +1047,8 @@ impl MeshLoader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::loaders::support::chunk;
     use std::io::Cursor;
-
-    /// Helper: Create a chunk with header
-    fn create_chunk(chunk_type: u32, has_sub_chunks: bool, data: &[u8]) -> Vec<u8> {
-        let mut result = Vec::new();
-        result.extend_from_slice(&chunk_type.to_le_bytes());
-
-        let size = data.len() as u32;
-        let size_with_flag = if has_sub_chunks {
-            size | 0x80000000
-        } else {
-            size
-        };
-        result.extend_from_slice(&size_with_flag.to_le_bytes());
-        result.extend_from_slice(data);
-
-        result
-    }
 
     /// Helper: Create test mesh header data
     fn create_test_mesh_header(num_verts: u32, num_tris: u32) -> Vec<u8> {
@@ -1119,7 +1103,7 @@ mod tests {
     #[test]
     fn test_read_mesh_header() {
         let header_data = create_test_mesh_header(8, 12);
-        let chunk = create_chunk(W3DChunkType::MeshHeader3.as_u32(), false, &header_data);
+        let chunk = chunk(W3DChunkType::MeshHeader3, false, &header_data);
 
         let mut reader = ChunkReader::new(Cursor::new(&chunk));
         reader.open_chunk().unwrap();
@@ -1152,7 +1136,7 @@ mod tests {
         vert_data.extend_from_slice(&1.0f32.to_le_bytes());
         vert_data.extend_from_slice(&0.0f32.to_le_bytes());
 
-        let chunk = create_chunk(W3DChunkType::Vertices.as_u32(), false, &vert_data);
+        let chunk = chunk(W3DChunkType::Vertices, false, &vert_data);
 
         let mut mesh = W3DMesh::new();
         mesh.header.num_vertices = 3;
@@ -1184,7 +1168,7 @@ mod tests {
         let mut tri_data = Vec::new();
         push_w3d_triangle(&mut tri_data, 0, 1, 2);
 
-        let chunk = create_chunk(W3DChunkType::Triangles.as_u32(), false, &tri_data);
+        let chunk = chunk(W3DChunkType::Triangles, false, &tri_data);
 
         let mut mesh = W3DMesh::new();
         mesh.header.num_tris = 1;
@@ -1207,7 +1191,7 @@ mod tests {
         infl_data.extend_from_slice(&7u16.to_le_bytes());
         infl_data.extend_from_slice(&[0u8; 6]);
 
-        let chunk = create_chunk(W3DChunkType::VertexInfluences.as_u32(), false, &infl_data);
+        let chunk = chunk(W3DChunkType::VertexInfluences, false, &infl_data);
 
         let mut mesh = W3DMesh::new();
         mesh.header.num_vertices = 2;
@@ -1231,7 +1215,7 @@ mod tests {
 
         // Create header chunk (8 vertices, 12 triangles for a cube)
         let header_data = create_test_mesh_header(8, 12);
-        let header_chunk = create_chunk(W3DChunkType::MeshHeader3.as_u32(), false, &header_data);
+        let header_chunk = chunk(W3DChunkType::MeshHeader3, false, &header_data);
 
         // Create vertices chunk (8 cube vertices)
         let mut vert_data = Vec::new();
@@ -1250,7 +1234,7 @@ mod tests {
             vert_data.extend_from_slice(&v[1].to_le_bytes());
             vert_data.extend_from_slice(&v[2].to_le_bytes());
         }
-        let vert_chunk = create_chunk(W3DChunkType::Vertices.as_u32(), false, &vert_data);
+        let vert_chunk = chunk(W3DChunkType::Vertices, false, &vert_data);
 
         // Create triangles chunk (12 triangles for cube faces)
         let mut tri_data = Vec::new();
@@ -1271,7 +1255,7 @@ mod tests {
         for tri in &cube_tris {
             push_w3d_triangle(&mut tri_data, tri[0], tri[1], tri[2]);
         }
-        let tri_chunk = create_chunk(W3DChunkType::Triangles.as_u32(), false, &tri_data);
+        let tri_chunk = chunk(W3DChunkType::Triangles, false, &tri_data);
 
         // Combine all chunks into mesh
         mesh_data.extend_from_slice(&header_chunk);

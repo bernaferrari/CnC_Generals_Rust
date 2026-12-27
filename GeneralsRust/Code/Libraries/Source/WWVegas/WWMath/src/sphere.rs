@@ -2,6 +2,7 @@
 
 use super::{Matrix3D, Vector3};
 use std::ops::{Add, AddAssign, Mul, MulAssign};
+use ww3d_collision::SphereClass;
 
 /// A 3D sphere defined by a center point and radius
 #[derive(Debug, Clone, PartialEq)]
@@ -37,7 +38,8 @@ impl Sphere {
     /// Create a bounding sphere using the original Graphics Gems I algorithm.
     /// An empty slice returns the default sphere.
     pub fn from_points(points: &[Vector3]) -> Self {
-        let bounds = ww3d_core::BoundingSphere::from_ordered_points(points.iter().copied());
+        let mut bounds = SphereClass::empty();
+        bounds.init_from_points(points);
         Self::new(bounds.center, bounds.radius)
     }
 
@@ -104,8 +106,7 @@ impl Sphere {
 
     /// Get the volume of the sphere
     pub fn volume(&self) -> f32 {
-        ((4.0_f64 / 3.0) * std::f32::consts::PI as f64
-            * (self.radius * self.radius * self.radius) as f64) as f32
+        SphereClass::new(self.center, self.radius).volume()
     }
 
     /// Test if two spheres intersect
@@ -118,7 +119,7 @@ impl Sphere {
 
     /// Test if this sphere contains a point
     pub fn contains_point(&self, point: Vector3) -> bool {
-        (point - self.center).length_squared() <= self.radius * self.radius
+        SphereClass::new(self.center, self.radius).contains_point(point)
     }
 
     /// Test if this sphere is entirely in front of a plane
@@ -249,10 +250,18 @@ mod tests {
 
         let sphere = Sphere::from_points(&points);
 
-        // All points should be contained within the sphere
-        for point in &points {
-            assert!(sphere.contains_point(*point));
-        }
+        // sphere.h rounds the final double radius to float. In this order
+        // the last point is just outside the rounded sphere in C++ too.
+        assert_eq!(
+            sphere.center.to_array().map(f32::to_bits),
+            [0x3f20d183, 0x3ef5b56b, 0x3e87048a]
+        );
+        assert_eq!(sphere.radius.to_bits(), 0x3ff4325b);
+        let inside: Vec<_> = points
+            .iter()
+            .map(|point| sphere.contains_point(*point))
+            .collect();
+        assert_eq!(inside, [true, true, true, false]);
     }
 
     #[test]

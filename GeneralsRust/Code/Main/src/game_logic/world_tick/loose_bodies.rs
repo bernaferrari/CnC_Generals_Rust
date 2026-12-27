@@ -1,6 +1,6 @@
 //! Dead machines and their pieces as rigid bodies. A hull that dies keeps the
 //! motion of the blow, tumbles, slides, and comes to rest along the ground.
-//! At rest it leaves the tick entirely until another blast reaches it.
+//! A resting body skips integration until a force arrives or support falls away.
 use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 use generals_sim::body::{self, loose::{Ground, GroundProbe, Loose}};
@@ -49,7 +49,10 @@ impl Object {
         let finite = |v: Vec3| if v.length_squared().is_finite() { v } else { Vec3::ZERO };
         let (push, rates) = (finite(push), finite(rates));
         self.last_velocity_change = push;
-        if push == Vec3::ZERO && rates == Vec3::ZERO {
+        // A collapsed deck releases a stationary wreck without an impulse.
+        // Wake it through the same path as an external push, with no added speed.
+        let lost_support = self.physics_motion.allow_to_fall && loose.asleep();
+        if !lost_support && push == Vec3::ZERO && rates == Vec3::ZERO {
             return !loose.asleep();
         }
         loose.push(push, Vec3::ZERO);
@@ -65,6 +68,7 @@ impl Object {
 
     pub(super) fn needs_loose_step(&self) -> bool {
         self.loose.as_ref().is_none_or(|body| !body.asleep())
+            || self.physics_motion.allow_to_fall
             || self.pending_velocity_change != Vec3::ZERO
             || self.shock.roll_rate != 0.
             || self.shock.yaw_rate != 0.
@@ -375,6 +379,34 @@ mod tests {
             assert_eq!((crossed.2, crossed.3), (ground, 0.));
             assert!(crossed.1.y < velocity.y);
         }
+    }
+
+    #[test]
+    fn loss_of_bridge_support_wakes_a_sleeping_wreck_without_a_push() {
+        use generals_sim::pathfinding::PathfindLayerEnum;
+
+        let at = Vec3::new(120., 12., 100.);
+        let mut body = wreck(at, Vec3::ZERO);
+        body.set_ground_height_residual(at.y, true);
+        body.pathfind_layer = PathfindLayerEnum::Bridge1 as u8;
+        body.loose.as_mut().unwrap().rest();
+        let mut w = world(body);
+        w.integrate_owned_physics_motion_with_effects(&mut Default::default()).unwrap();
+        assert_eq!(w.objects[&WRECK].get_position(), at);
+        assert!(!w.objects[&WRECK].needs_loose_step());
+
+        // The span's death callback changes layer and releases the body.
+        w.set_owned_pathfinder_layer(WRECK, PathfindLayerEnum::Ground as u8);
+        w.objects.get_mut(&WRECK).unwrap().physics_motion.allow_to_fall = true;
+        w.integrate_owned_physics_motion_with_effects(&mut Default::default()).unwrap();
+        let falling = &w.objects[&WRECK];
+        assert!(falling.get_position().y < at.y);
+        assert_eq!(falling.ground_height, 0.);
+        assert!(falling.physical_velocity().y < 0.);
+        assert_eq!(falling.physical_velocity().with_y(0.), Vec3::ZERO);
+        assert_eq!(falling.pending_velocity_change, Vec3::ZERO);
+        assert!(!falling.physics_motion.allow_to_fall);
+        assert!(falling.needs_loose_step());
     }
 
     #[test]

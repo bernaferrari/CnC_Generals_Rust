@@ -242,6 +242,34 @@ impl GameLogic {
         )
     }
 
+    pub(super) fn special_ability_relationship_allows_target(
+        &self,
+        actor: ObjectId,
+        target: ObjectId,
+        kind: crate::game_logic::host_hero_abilities::SpecialAbilityKind,
+    ) -> bool {
+        use crate::command_system::SpecialPowerType;
+        use crate::game_logic::host_hero_abilities::SpecialAbilityKind;
+
+        // Tank Hunter TNT can target neutral map structures, including
+        // bridges (ActionManager.cpp:1604–1609). Battle Bus rollout also
+        // shares the timed plant channel but allows neutral targets.
+        let allows_neutral = kind == SpecialAbilityKind::PlantTimed
+            && self.objects.get(&actor).is_some_and(|unit| {
+                unit.plays(crate::game_logic::Role::TankHunter)
+                    || unit
+                        .thing()
+                        .template
+                        .special_power_module_for_command(&SpecialPowerType::BattleBusDemoTrapRollout)
+                        .is_some()
+            });
+        if allows_neutral || kind == SpecialAbilityKind::LaserGuided {
+            !self.special_ability_target_is_ally(actor, target)
+        } else {
+            self.ability_target_is_enemy(actor, target)
+        }
+    }
+
     fn special_ability_target_stealthed_undetected(&self, target_id: ObjectId) -> bool {
         self.objects
             .get(&target_id)
@@ -290,17 +318,9 @@ impl GameLogic {
         if !self.special_ability_within_abort_range(object_id, target_id, abort_range) {
             return true;
         }
-        let stealthed = self.special_ability_target_stealthed_undetected(target_id);
-        match kind {
-            SpecialAbilityKind::StealCash | SpecialAbilityKind::DisableVehicle => {
-                stealthed || self.special_ability_target_is_ally(object_id, target_id)
-            }
-            SpecialAbilityKind::PlantTimed | SpecialAbilityKind::PlantRemote => stealthed,
-            SpecialAbilityKind::LaserGuided => {
-                // C++ continuePreparation: ALLIES ("captured by a colleague") ends the laser.
-                self.special_ability_target_is_ally(object_id, target_id)
-            }
-        }
+        (kind != SpecialAbilityKind::LaserGuided
+            && self.special_ability_target_stealthed_undetected(target_id))
+            || !self.special_ability_relationship_allows_target(object_id, target_id, kind)
     }
 
     pub(crate) fn special_ability_set_pack_model(

@@ -175,8 +175,8 @@ fn encode_existing_save(archive: &SaveArchive) -> SaveLoadResult<Vec<u8>> {
     })
 }
 
-// Admission and embedding are independent. A missing authored map still
-// requires admission, and a mapless snapshot can carry an explicit file.
+// A mapless snapshot may carry an explicit file. An authored match needs
+// its exact terrain again when the receiver stages the world.
 struct SaveMapSource {
     intent: MapAdmissionIntent,
     file: Option<(PathBuf, Vec<u8>)>,
@@ -192,7 +192,9 @@ impl SaveMapSource {
             MapAdmissionIntent::Mapless
         };
         let name = &info.map_name;
-        if info.save_type == SaveFileType::Mission || name.is_empty() {
+        if info.save_type == SaveFileType::Mission
+            || (name.is_empty() && intent == MapAdmissionIntent::Mapless)
+        {
             return Ok(Self { intent, file: None });
         }
         // GameStateMap.cpp:59 reads through the same mounts as the running map.
@@ -205,6 +207,14 @@ impl SaveMapSource {
         .map_err(|err| {
             SaveLoadError::Serialization(format!("cannot read map '{name}' for save: {err}"))
         })?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if intent == MapAdmissionIntent::Authored
+            && file.as_ref().is_none_or(|(_, bytes)| bytes.is_empty())
+        {
+            return Err(SaveLoadError::Serialization(format!(
+                "cannot save without the active map '{name}'"
+            )));
+        }
         Ok(Self { intent, file })
     }
 }
@@ -255,27 +265,10 @@ fn capture_save_map_archive(
     }
 }
 
-/// Match GameStateMap.cpp's scratch-map cleanup after validating a save.
-fn clear_scratch_maps(save_dir: &Path) -> std::io::Result<()> {
-    let entries = match std::fs::read_dir(save_dir) {
-        Ok(entries) => entries,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(err) => return Err(err),
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_file()
-            && path
-                .extension()
-                .and_then(std::ffi::OsStr::to_str)
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("map"))
-        {
-            std::fs::remove_file(path)?;
-        }
-    }
-    Ok(())
-}
-
+// The running world reads its map again on the next save. A decode may be
+// rejected later, or belong to another live world sharing the same profile.
+// Keep the authored leaf, but give each distinct map its own stable path.
+#[cfg(not(target_arch = "wasm32"))]
 fn extract_archived_map(
     map: &SaveMapArchive,
     save_dir: &Path,
@@ -286,9 +279,24 @@ fn extract_archived_map(
     };
     let pristine =
         super::map_paths::from_portable(&map.portable_pristine_map_name, save_dir, user_data);
-    std::fs::create_dir_all(save_dir)?;
-    let dest = save_dir.join(leaf);
-    super::replace_save_file(&dest, &map.map_bytes)?;
+    let key = crate::assets::cache_key(&map.map_bytes);
+    let directory = save_dir.join(".maps").join(key);
+    let dest = directory.join(leaf);
+    // Verify warm entries without allocating a second map. A missing or
+    // damaged entry is published by atomic rename, even for concurrent loads.
+    let mut buffer = [0u8; 8192];
+    let cached = File::open(&dest).is_ok_and(|mut file| {
+        file.metadata()
+            .is_ok_and(|m| m.is_file() && m.len() == map.map_bytes.len() as u64)
+            && map.map_bytes.chunks(buffer.len()).all(|chunk| {
+                let part = &mut buffer[..chunk.len()];
+                file.read_exact(part).is_ok() && part == chunk
+            })
+    });
+    if !cached {
+        std::fs::create_dir_all(&directory)?;
+        super::replace_save_file(&dest, &map.map_bytes)?;
+    }
     Ok(Some((dest, pristine)))
 }
 
@@ -629,6 +637,7 @@ impl SaveFileManager {
             terrain,
             scorches,
         } = request;
+        let save_path = self.checked_slot_path(filename)?;
         if let Some(camera) = state.camera {
             camera.validate()?;
         }
@@ -654,8 +663,6 @@ impl SaveFileManager {
             .as_ref()
             .map(|camera| camera.camera_persist())
             .or(state.camera);
-        let save_path = self.get_save_path(filename);
-
         // Create snapshot of current game state
         let snapshot_builder = SnapshotBuilder::new();
         #[cfg(feature = "game_client")]
@@ -822,7 +829,7 @@ impl SaveFileManager {
     /// restore means a bad/missing map or corrupted snapshot cannot partially
     /// overwrite the currently playable match.
     pub fn load_game_snapshot(&self, filename: &str) -> SaveLoadResult<DecodedGameSave> {
-        let save_path = self.get_save_path(filename);
+        let save_path = self.checked_slot_path(filename)?;
         #[cfg(not(target_arch = "wasm32"))]
         if !save_path.exists() {
             return Err(SaveLoadError::FileNotFound(filename.to_string()));
@@ -907,13 +914,7 @@ impl SaveFileManager {
     }
 
     fn checked_slot_path(&self, filename: &str) -> SaveLoadResult<PathBuf> {
-        use std::path::Component;
-        let mut components = Path::new(filename).components();
-        if filename.is_empty()
-            || filename.contains(['/', '\\'])
-            || !matches!(components.next(), Some(Component::Normal(_)))
-            || components.next().is_some()
-        {
+        if !is_save_slot_name(filename) {
             return Err(SaveLoadError::InvalidFormat);
         }
         Ok(self.get_save_path(filename))
@@ -959,7 +960,9 @@ impl SaveFileManager {
 
     /// Check if save file exists
     pub fn save_exists(&self, filename: &str) -> bool {
-        let path = self.get_save_path(filename);
+        let Ok(path) = self.checked_slot_path(filename) else {
+            return false;
+        };
         #[cfg(not(target_arch = "wasm32"))]
         return path.exists();
         #[cfg(target_arch = "wasm32")]
@@ -995,7 +998,7 @@ impl SaveFileManager {
 
     /// Get save file info without loading the entire file
     pub fn get_save_info(&self, filename: &str) -> SaveLoadResult<SaveGameInfo> {
-        let save_path = self.get_save_path(filename);
+        let save_path = self.checked_slot_path(filename)?;
         Self::get_save_info_from_path(&save_path)
     }
 
@@ -1179,10 +1182,6 @@ impl SaveFileManager {
         };
 
         #[cfg(not(target_arch = "wasm32"))]
-        if let Err(err) = clear_scratch_maps(&self.save_directory) {
-            log::warn!("Error clearing scratch-pad maps before load: {err}");
-        }
-        #[cfg(not(target_arch = "wasm32"))]
         if let Some((map, user_data)) = map_to_extract
             && let Some((extracted, pristine)) =
                 extract_archived_map(map, &self.save_directory, &user_data)?
@@ -1233,7 +1232,7 @@ impl SaveFileManager {
         &self,
         filename: &str,
     ) -> SaveLoadResult<game_engine::System::CampaignManagerXferState> {
-        let save_path = self.get_save_path(filename);
+        let save_path = self.checked_slot_path(filename)?;
         Self::read_archive(&save_path)?
             .campaign_state
             .ok_or_else(|| SaveLoadError::Corrupted("campaign state missing from save".into()))

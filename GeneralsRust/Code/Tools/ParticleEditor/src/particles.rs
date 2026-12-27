@@ -82,6 +82,27 @@ pub enum ParticlePriorityType {
     AlwaysRender,
 }
 
+impl ParticlePriorityType {
+    pub(crate) fn ini_name(self) -> &'static str {
+        match self {
+            ParticlePriorityType::Invalid => "INVALID",
+            ParticlePriorityType::WeaponExplosion => "WEAPON_EXPLOSION",
+            ParticlePriorityType::ScorchMark => "SCORCHMARK",
+            ParticlePriorityType::DustTrail => "DUST_TRAIL",
+            ParticlePriorityType::Buildup => "BUILDUP",
+            ParticlePriorityType::DebrisTrail => "DEBRIS_TRAIL",
+            ParticlePriorityType::UnitDamageFx => "UNIT_DAMAGE_FX",
+            ParticlePriorityType::DeathExplosion => "DEATH_EXPLOSION",
+            ParticlePriorityType::SemiConstant => "SEMI_CONSTANT",
+            ParticlePriorityType::Constant => "CONSTANT",
+            ParticlePriorityType::WeaponTrail => "WEAPON_TRAIL",
+            ParticlePriorityType::AreaEffect => "AREA_EFFECT",
+            ParticlePriorityType::Critical => "CRITICAL",
+            ParticlePriorityType::AlwaysRender => "ALWAYS_RENDER",
+        }
+    }
+}
+
 // Shader types
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ParticleShaderType {
@@ -90,6 +111,18 @@ pub enum ParticleShaderType {
     Alpha,
     AlphaTest,
     Multiply,
+}
+
+impl ParticleShaderType {
+    pub(crate) fn ini_name(self) -> &'static str {
+        match self {
+            ParticleShaderType::Invalid => "INVALID",
+            ParticleShaderType::Additive => "ADDITIVE",
+            ParticleShaderType::Alpha => "ALPHA",
+            ParticleShaderType::AlphaTest => "ALPHA_TEST",
+            ParticleShaderType::Multiply => "MULTIPLY",
+        }
+    }
 }
 
 // Particle types
@@ -101,6 +134,19 @@ pub enum ParticleType {
     Streak,
     VolumeParticle,
     Smudge,
+}
+
+impl ParticleType {
+    pub(crate) fn ini_name(self) -> &'static str {
+        match self {
+            ParticleType::Invalid => "INVALID",
+            ParticleType::Particle => "PARTICLE",
+            ParticleType::Drawable => "DRAWABLE",
+            ParticleType::Streak => "STREAK",
+            ParticleType::VolumeParticle => "VOLUME_PARTICLE",
+            ParticleType::Smudge => "SMUDGE",
+        }
+    }
 }
 
 // Emission velocity types
@@ -292,6 +338,8 @@ pub struct ParticleSystem {
 }
 
 impl ParticleSystem {
+    const MAX_PREVIEW_PARTICLES: usize = 1000;
+
     pub fn new(name: String) -> Result<Self> {
         Ok(Self {
             info: ParticleSystemInfo::new(name),
@@ -328,67 +376,72 @@ impl ParticleSystem {
         self.is_active = false;
     }
 
+    /// ParticleSys.cpp counts delays, lifetimes and velocity changes in logic
+    /// frames. Fractional display frames must survive until the next update.
     pub fn update(&mut self, dt: Real) -> Result<()> {
-        self.current_time += dt;
-        self.is_active = true;
-
-        // Update existing particles
-        self.particles.retain_mut(|particle| {
-            // Update particle position
-            particle.info.pos.x += particle.info.vel.x * dt;
-            particle.info.pos.y += particle.info.vel.y * dt;
-            particle.info.pos.z += particle.info.vel.z * dt;
-
-            // Apply damping
-            particle.info.vel.x *= 1.0 - particle.info.vel_damping * dt;
-            particle.info.vel.y *= 1.0 - particle.info.vel_damping * dt;
-            particle.info.vel.z *= 1.0 - particle.info.vel_damping * dt;
-
-            // Apply gravity
-            particle.info.vel.z += self.info.gravity * dt;
-
-            // Update rotation
-            particle.info.angle_z += particle.info.angular_rate_z * dt;
-            particle.info.angular_rate_z *= 1.0 - particle.info.angular_damping * dt;
-
-            // Update size
-            particle.info.size += particle.info.size_rate * dt;
-            particle.info.size_rate *= 1.0 - particle.info.size_rate_damping * dt;
-
-            // Decrement lifetime (lifetime is in frames, we need to convert dt to frames)
-            // Assuming 30 fps for particle lifetime
-            let frame_dt = (dt * 30.0) as UnsignedInt;
-            if particle.info.lifetime > frame_dt {
-                particle.info.lifetime -= frame_dt;
-                true // Keep particle alive
-            } else {
-                false // Remove particle
-            }
-        });
-
-        // Emit new particles based on burst count and delay
-        if self.current_time >= self.info.initial_delay.get_value() {
-            let burst_interval = self.info.burst_delay.get_value();
-            let frames_since_start =
-                (self.current_time - self.info.initial_delay.get_value()) * 30.0;
-            let burst_count = ((frames_since_start / (burst_interval * 30.0)).floor() as usize + 1)
-                * self.info.burst_count.get_value() as usize;
-
-            // Emit particles if we haven't reached the desired count yet
-            while self.particles.len() < burst_count.min(1000) {
-                self.emit_particle();
-            }
+        anyhow::ensure!(dt.is_finite() && dt >= 0., "invalid particle preview step");
+        let target = self.current_time + dt;
+        anyhow::ensure!(target.is_finite(), "invalid particle preview time");
+        let first = Self::frame_at(self.current_time);
+        let end = Self::frame_at(target);
+        self.current_time = target;
+        for frame in first..end {
+            self.advance_frame(frame);
         }
-
         Ok(())
     }
 
+    fn frame_at(seconds: Real) -> u32 {
+        // Snap roundoff at frame boundaries, including two 60 Hz updates.
+        (seconds * 30. + 0.0001).floor() as u32
+    }
+
+    fn burst_interval(&self) -> u32 {
+        // After each burst the C++ counter skips exactly BurstDelay updates.
+        (self.info.burst_delay.get_value() as u32).saturating_add(1)
+    }
+
+    fn advance_frame(&mut self, frame: u32) {
+        let delay = self.info.initial_delay.get_value() as u32;
+        self.is_active = true;
+        let Some(age) = frame.checked_sub(delay) else {
+            return;
+        };
+        let emitting = self.info.system_lifetime == 0 || age < self.info.system_lifetime;
+        if emitting && age.is_multiple_of(self.burst_interval()) {
+            let available = Self::MAX_PREVIEW_PARTICLES.saturating_sub(self.particles.len());
+            let count = self.info.burst_count.get_value() as usize;
+            for _ in 0..count.min(available) {
+                self.emit_particle();
+            }
+        }
+        self.particles
+            .retain_mut(|particle| particle.advance_frame(&self.info));
+        self.is_active = emitting || !self.particles.is_empty();
+    }
+
+    /// Rebuild the preview through the same per-frame operation as playback.
     pub fn seek_to(&mut self, time: Real) {
         self.reset();
-        self.current_time = time;
-        // Simulate up to the target time
-        // For simplicity, we'll just set the time without simulating
-        // A more sophisticated implementation would simulate in small steps
+        if time.is_finite() && time > 0. {
+            self.current_time = time;
+            let end = Self::frame_at(time);
+            let delay = self.info.initial_delay.get_value() as u32;
+            let lifetime = (self.info.lifetime.get_value() as u32).max(1);
+            // With fixed preview samples, only the last lifetime contributes
+            // unless older particles could have blocked a burst at the cap.
+            let bursts = lifetime.div_ceil(self.burst_interval()) as usize;
+            let count = self.info.burst_count.get_value() as usize;
+            let first = if count.saturating_mul(bursts) > Self::MAX_PREVIEW_PARTICLES {
+                delay
+            } else {
+                end.saturating_sub(lifetime).max(delay)
+            };
+            self.is_active = end > 0;
+            for frame in first..end {
+                self.advance_frame(frame);
+            }
+        }
     }
 
     pub fn name(&self) -> &str {
@@ -517,6 +570,8 @@ impl ParticleSystem {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Particle {
     pub info: ParticleInfo,
+    #[serde(default)]
+    pub age_frames: u32,
     pub current_alpha: Real,
     pub current_color: RGBColor,
     pub is_culled: Bool,
@@ -527,16 +582,68 @@ impl Particle {
     pub fn new(_system: &ParticleSystem, data: &ParticleInfo) -> Self {
         Self {
             info: data.clone(),
-            current_alpha: 1.0,
-            current_color: RGBColor {
-                red: 1.0,
-                green: 1.0,
-                blue: 1.0,
-            },
+            age_frames: 0,
+            current_alpha: data.alpha_key[0].value,
+            current_color: data.color_key[0].color,
             is_culled: false,
             personality: 0,
         }
     }
+
+    fn advance_frame(&mut self, system: &ParticleSystemInfo) -> bool {
+        let info = &mut self.info;
+        info.vel.x *= info.vel_damping;
+        info.vel.y *= info.vel_damping;
+        info.vel.z = (info.vel.z + system.gravity) * info.vel_damping;
+        info.pos.x += info.vel.x + system.drift_velocity.x;
+        info.pos.y += info.vel.y + system.drift_velocity.y;
+        info.pos.z += info.vel.z + system.drift_velocity.z;
+        info.angle_z += info.angular_rate_z;
+        info.angular_rate_z *= info.angular_damping;
+        info.size += info.size_rate;
+        info.size_rate *= info.size_rate_damping;
+        self.age_frames += 1;
+        if system.shader_type != ParticleShaderType::Additive {
+            self.current_alpha =
+                sample_keys(&info.alpha_key, self.age_frames, |k| k.frame, |k| k.value);
+        }
+        let color = |channel: fn(RGBColor) -> f32| {
+            sample_keys(
+                &info.color_key,
+                self.age_frames,
+                |k| k.frame,
+                |k| channel(k.color),
+            )
+        };
+        self.current_color = RGBColor {
+            red: color(|c| c.red),
+            green: color(|c| c.green),
+            blue: color(|c| c.blue),
+        };
+        self.age_frames < info.lifetime
+    }
+}
+
+// A zero frame after the first key terminates the authored sequence.
+fn sample_keys<T>(
+    keys: &[T; MAX_KEYFRAMES],
+    age: u32,
+    frame: impl Fn(&T) -> u32,
+    value: impl Fn(&T) -> f32,
+) -> f32 {
+    let mut previous = &keys[0];
+    for next in &keys[1..] {
+        if frame(next) <= frame(previous) {
+            break;
+        }
+        if age <= frame(next) {
+            let t =
+                age.saturating_sub(frame(previous)) as f32 / (frame(next) - frame(previous)) as f32;
+            return value(previous) + t * (value(next) - value(previous));
+        }
+        previous = next;
+    }
+    value(previous)
 }
 
 // Particle system template
@@ -754,7 +861,7 @@ impl ParticleSystemInfo {
             angle_z: GameClientRandomVariable::constant(0.0),
             angular_rate_z: GameClientRandomVariable::constant(0.0),
             angular_damping: GameClientRandomVariable::constant(0.0),
-            vel_damping: GameClientRandomVariable::constant(0.0),
+            vel_damping: GameClientRandomVariable::constant(1.0),
             lifetime: GameClientRandomVariable::constant(30.0),
 
             system_lifetime: 0,
@@ -897,5 +1004,66 @@ impl Default for RGBColor {
             green: 1.0,
             blue: 1.0,
         }
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+
+    #[test]
+    fn presentation_regression_saturated_particle_seek_keeps_blocked_bursts() {
+        let mut playing = ParticleSystem::new("Saturated".into()).unwrap();
+        playing.info.burst_delay = GameClientRandomVariable::constant(0.);
+        playing.info.burst_count = GameClientRandomVariable::constant(1000.);
+        playing.info.lifetime = GameClientRandomVariable::constant(4.);
+        let mut scrubbed = playing.clone();
+        for frame in 1..=9 {
+            playing.update(1. / 30.).unwrap();
+            scrubbed.seek_to(frame as f32 / 30.);
+            assert_eq!(
+                playing.particle_count(),
+                if frame % 4 == 0 { 0 } else { 1000 }
+            );
+            assert_eq!(scrubbed.particle_count(), playing.particle_count());
+            assert!(
+                scrubbed
+                    .particles
+                    .iter()
+                    .zip(&playing.particles)
+                    .all(|(a, b)| a.age_frames == b.age_frames && a.info.pos == b.info.pos)
+            );
+        }
+    }
+
+    #[test]
+    fn presentation_regression_particle_timing_scrubbing_and_frame_rate_agree() {
+        let mut system = ParticleSystem::new("Test".into()).unwrap();
+        system.info.burst_delay = GameClientRandomVariable::constant(0.);
+        system.info.initial_delay = GameClientRandomVariable::constant(1.);
+        system.info.system_lifetime = 2;
+        system.info.lifetime = GameClientRandomVariable::constant(4.);
+        system.info.gravity = 1.;
+        system.info.shader_type = ParticleShaderType::Alpha;
+        system.info.alpha_key[1] = RandomKeyframe {
+            frame: 2,
+            var: GameClientRandomVariable::constant(0.),
+        };
+        let mut scrubbed = system.clone();
+        for _ in 0..6 {
+            system.update(1. / 60.).unwrap();
+        }
+        assert_eq!(system.particle_count(), 2);
+        assert_eq!(system.particles[0].info.pos.z, 5.);
+        assert_eq!(system.particles[0].current_alpha, 0.);
+        assert_eq!(system.particles[1].current_alpha, 0.5);
+        scrubbed.seek_to(3. / 30.);
+        assert_eq!(scrubbed.particle_count(), 2);
+        assert_eq!(scrubbed.particles[0].info.pos, system.particles[0].info.pos);
+        system.update(3. / 30.).unwrap();
+        assert!(system.particles.is_empty());
+        assert!(!system.is_active);
+        scrubbed.seek_to(0.);
+        assert!(scrubbed.particles.is_empty());
     }
 }

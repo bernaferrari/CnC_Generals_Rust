@@ -749,8 +749,7 @@ fn sticky_bomb_destroyed_when_target_dies() {
 fn plant_timed_demo_charge_command_plants_after_reach() {
     let mut game_logic = GameLogic::new();
     admit_retail_remote_c4(&mut game_logic);
-    ensure_test_player_for_team(&mut game_logic, Team::USA);
-    ensure_test_player_for_team(&mut game_logic, Team::GLA);
+    ensure_ability_opponents(&mut game_logic, Team::USA, Team::GLA);
     ensure_test_structure_template(&mut game_logic);
     // SpecialAbilityUpdate needs both its authored timing and the matching
     // SpecialAbility power module. A bare TestTank is not Colonel Burton.
@@ -949,8 +948,7 @@ fn slow_death_final_fx_precedes_final_weapon_fx_and_damage() {
 fn plant_and_detonate_remote_demo_charge() {
     let mut game_logic = GameLogic::new();
     admit_retail_remote_c4(&mut game_logic);
-    ensure_test_player_for_team(&mut game_logic, Team::USA);
-    ensure_test_player_for_team(&mut game_logic, Team::GLA);
+    ensure_ability_opponents(&mut game_logic, Team::USA, Team::GLA);
     ensure_test_structure_template(&mut game_logic);
     ensure_test_infantry_template(&mut game_logic);
     // SpecialAbilityUpdate needs both its authored timing and the matching
@@ -1088,8 +1086,7 @@ fn plant_and_detonate_remote_demo_charge() {
     // the receiving world's objects, including its producer and sticky list.
     let mut other = GameLogic::new();
     admit_retail_remote_c4(&mut other);
-    ensure_test_player_for_team(&mut other, Team::USA);
-    ensure_test_player_for_team(&mut other, Team::GLA);
+    ensure_ability_opponents(&mut other, Team::USA, Team::GLA);
     let source = &game_logic.templates["AmericaInfantryColonelBurton"];
     let receiver = other.templates.get_mut("AmericaInfantryColonelBurton").unwrap();
     receiver.charge_plant_abilities = source.charge_plant_abilities.clone();

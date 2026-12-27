@@ -862,6 +862,15 @@ pub(crate) fn arm(object: &mut crate::game_logic::Object, weapons: &[FixtureWeap
     arm_slots(object, std::array::from_fn(|slot| weapons.get(slot).cloned()));
 }
 
+/// Equip a secondary pilot rifle without granting it to other infantry.
+pub(crate) fn arm_pilot_sniper(object: &mut crate::game_logic::Object, range: f32) {
+    arm_slots(object, [
+        None,
+        Some(FixtureWeapon::new("PilotRifle").damage(1.).range(range).damage_type("KILL_PILOT")),
+        None,
+    ]);
+}
+
 /// [`arm`] with one PRIMARY authored from a test's stated stats.
 pub(crate) fn arm_with_stats(object: &mut crate::game_logic::Object, stats: crate::game_logic::Weapon) {
     arm_with_stats_and_fields(object, stats, &[]);

@@ -217,7 +217,7 @@ impl Drawable {
     }
 
     /// Get the object associated with this drawable
-    pub fn get_object(&self) -> Option<Arc<rhai::Locked<crate::object::Object>>> {
+    pub fn get_object(&self) -> Option<Arc<std::sync::RwLock<crate::object::Object>>> {
         self.object_ref.as_ref().and_then(|weak| weak.upgrade())
     }
 

@@ -1,24 +1,10 @@
 #![cfg_attr(test, cfg(feature = "internal"))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
-// C/gimex-style APIs intentionally take raw pointers; marking every call site
-// `unsafe` would be a large FFI rewrite. Keep pointer use audited locally.
-#![allow(clippy::not_unsafe_ptr_arg_deref)]
 //! # EA Compression (EAC) Library
 //!
-//! Modern Rust implementation of Electronic Arts' compression algorithms:
-//! - **RefPack** - EA's reference compression algorithm
-//! - **BTree** - Binary tree-based compression
-//! - **Huffman** - Adaptive Huffman coding
-//!
-//! ## Features
-//!
-//! - **Multi-threading** - Parallel compression/decompression with rayon
-//! - **Memory Safety** - Safe ownership and bounds-checked buffers outside audited compatibility edges
-//!
-//! ## Performance
-//!
-//! Performance depends on the algorithm, input size, and parallel chunk configuration.
-//! Measure with the EAC compression benchmarks rather than relying on a single fixed speedup.
+//! RefPack supports the original literal stream. The Rust BTree and adaptive
+//! Huffman codecs share high-bit-first packing and a local bit-count prefix.
+//! The parallel encoder writes independent frames in a MULT container.
 //!
 //! ## Example Usage
 //!
@@ -28,7 +14,7 @@
 //! // Compress data using RefPack
 //! let data = b"Hello, World! This is test data for compression.";
 //! let compressed = compress_refpack(data)?;
-//! let decompressed = decompress_refpack(&compressed)?;
+//! let decompressed = decompress(&compressed)?;
 //! assert_eq!(data, &decompressed[..]);
 //!
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -37,15 +23,12 @@
 use rayon::prelude::*;
 use thiserror::Error;
 
+mod bitstream;
 pub mod btree;
 pub mod decoder;
 pub mod encoder;
 pub mod gimex;
 pub mod huffman;
-
-// SIMD module not yet implemented
-// #[cfg(feature = "simd")]
-// pub mod simd;
 
 /// EAC compression error types
 #[derive(Error, Debug)]
@@ -174,45 +157,31 @@ impl EacHeader {
     }
 }
 
-/// High-level compression function
+/// Encode a single frame, including the header for uncompressed data.
 pub fn compress(data: &[u8], compression_type: CompressionType) -> Result<Vec<u8>> {
-    match compression_type {
-        CompressionType::None => Ok(data.to_vec()),
-        CompressionType::RefPack => compress_refpack(data),
-        CompressionType::BTree => compress_btree(data),
-        CompressionType::Huffman => compress_huffman(data),
-    }
-}
-
-/// High-level decompression function
-pub fn decompress(data: &[u8]) -> Result<Vec<u8>> {
-    let header = EacHeader::from_bytes(data)?;
-    let compressed_data = &data[EacHeader::SIZE..];
-
-    match header.compression_type {
-        CompressionType::None => Ok(compressed_data.to_vec()),
-        CompressionType::RefPack => {
-            decompress_refpack(compressed_data, header.uncompressed_size as usize)
-        }
-        CompressionType::BTree => {
-            decompress_btree(compressed_data, header.uncompressed_size as usize)
-        }
-        CompressionType::Huffman => {
-            decompress_huffman(compressed_data, header.uncompressed_size as usize)
-        }
-    }
-}
-
-/// Compress with a literal `0x10FB` body. `REF_decode` can read it.
-/// The EAC header is added by the caller of `compress`; this body is what
-/// `decompress` passes to `decompress_refpack` after stripping that header.
-pub fn compress_refpack(data: &[u8]) -> Result<Vec<u8>> {
-    let body = encode_ref_decode_body(data);
-    let header = EacHeader::new(CompressionType::RefPack, data.len() as u32);
-    let mut result = Vec::with_capacity(EacHeader::SIZE + body.len());
+    let size = u32::try_from(data.len())
+        .map_err(|_| EacError::CompressionFailed("Input exceeds the EAC size field".into()))?;
+    let payload = match compression_type {
+        CompressionType::None => data.to_vec(),
+        CompressionType::RefPack => encode_ref_decode_body(data),
+        CompressionType::BTree => btree::encode(data)?,
+        CompressionType::Huffman => huffman::encode(data)?,
+    };
+    let header = EacHeader::new(compression_type, size);
+    let mut result = Vec::with_capacity(EacHeader::SIZE + payload.len());
     result.extend_from_slice(&header.to_bytes());
-    result.extend_from_slice(&body);
+    result.extend_from_slice(&payload);
     Ok(result)
+}
+
+/// Decode a single frame or a parallel MULT stream.
+pub fn decompress(data: &[u8]) -> Result<Vec<u8>> {
+    decoder::Decoder::new().decode(data)
+}
+
+/// Compress with a literal 0x10FB body that REF_decode can read.
+pub fn compress_refpack(data: &[u8]) -> Result<Vec<u8>> {
+    compress(data, CompressionType::RefPack)
 }
 
 pub fn decompress_refpack(data: &[u8], uncompressed_size: usize) -> Result<Vec<u8>> {
@@ -274,10 +243,14 @@ pub fn ref_decode(data: &[u8]) -> Result<Vec<u8>> {
         let first = data[s];
         s += 1;
         if first & 0x80 == 0 {
-            let second = *data.get(s).ok_or_else(|| EacError::DecompressionFailed("truncated refpack".into()))?;
+            let second = *data
+                .get(s)
+                .ok_or_else(|| EacError::DecompressionFailed("truncated refpack".into()))?;
             s += 1;
             let run = (first & 3) as usize;
-            let literal = data.get(s..s + run).ok_or_else(|| EacError::DecompressionFailed("truncated refpack".into()))?;
+            let literal = data
+                .get(s..s + run)
+                .ok_or_else(|| EacError::DecompressionFailed("truncated refpack".into()))?;
             out.extend_from_slice(literal);
             s += run;
             let back = (((first & 0x60) as usize) << 3) + second as usize;
@@ -294,12 +267,16 @@ pub fn ref_decode(data: &[u8]) -> Result<Vec<u8>> {
             continue;
         }
         if first & 0x40 == 0 {
-            let pair = data.get(s..s + 2).ok_or_else(|| EacError::DecompressionFailed("truncated refpack".into()))?;
+            let pair = data
+                .get(s..s + 2)
+                .ok_or_else(|| EacError::DecompressionFailed("truncated refpack".into()))?;
             let second = pair[0];
             let third = pair[1];
             s += 2;
             let run = (second >> 6) as usize;
-            let literal = data.get(s..s + run).ok_or_else(|| EacError::DecompressionFailed("truncated refpack".into()))?;
+            let literal = data
+                .get(s..s + run)
+                .ok_or_else(|| EacError::DecompressionFailed("truncated refpack".into()))?;
             out.extend_from_slice(literal);
             s += run;
             let back = (((second & 0x3f) as usize) << 8) + third as usize;
@@ -316,10 +293,14 @@ pub fn ref_decode(data: &[u8]) -> Result<Vec<u8>> {
             continue;
         }
         if first & 0x20 == 0 {
-            let bytes = data.get(s..s + 3).ok_or_else(|| EacError::DecompressionFailed("truncated refpack".into()))?;
+            let bytes = data
+                .get(s..s + 3)
+                .ok_or_else(|| EacError::DecompressionFailed("truncated refpack".into()))?;
             s += 3;
             let run = (first & 3) as usize;
-            let literal = data.get(s..s + run).ok_or_else(|| EacError::DecompressionFailed("truncated refpack".into()))?;
+            let literal = data
+                .get(s..s + run)
+                .ok_or_else(|| EacError::DecompressionFailed("truncated refpack".into()))?;
             out.extend_from_slice(literal);
             s += run;
             let back = (((first & 0x10) as usize) >> 4 << 16)
@@ -339,13 +320,17 @@ pub fn ref_decode(data: &[u8]) -> Result<Vec<u8>> {
         }
         let mut run = (((first & 0x1f) as usize) << 2) + 4;
         if run <= 112 {
-            let literal = data.get(s..s + run).ok_or_else(|| EacError::DecompressionFailed("truncated refpack".into()))?;
+            let literal = data
+                .get(s..s + run)
+                .ok_or_else(|| EacError::DecompressionFailed("truncated refpack".into()))?;
             out.extend_from_slice(literal);
             s += run;
             continue;
         }
         run = (first & 3) as usize;
-        let literal = data.get(s..s + run).ok_or_else(|| EacError::DecompressionFailed("truncated refpack".into()))?;
+        let literal = data
+            .get(s..s + run)
+            .ok_or_else(|| EacError::DecompressionFailed("truncated refpack".into()))?;
         out.extend_from_slice(literal);
         break;
     }
@@ -357,14 +342,7 @@ pub fn ref_decode(data: &[u8]) -> Result<Vec<u8>> {
 
 /// Compress data using BTree algorithm
 pub fn compress_btree(data: &[u8]) -> Result<Vec<u8>> {
-    let compressed = btree::encode(data)?;
-    let header = EacHeader::new(CompressionType::BTree, data.len() as u32);
-
-    let mut result = Vec::with_capacity(EacHeader::SIZE + compressed.len());
-    result.extend_from_slice(&header.to_bytes());
-    result.extend_from_slice(&compressed);
-
-    Ok(result)
+    compress(data, CompressionType::BTree)
 }
 
 /// Decompress BTree data
@@ -374,14 +352,7 @@ pub fn decompress_btree(data: &[u8], uncompressed_size: usize) -> Result<Vec<u8>
 
 /// Compress data using Huffman algorithm
 pub fn compress_huffman(data: &[u8]) -> Result<Vec<u8>> {
-    let compressed = huffman::encode(data)?;
-    let header = EacHeader::new(CompressionType::Huffman, data.len() as u32);
-
-    let mut result = Vec::with_capacity(EacHeader::SIZE + compressed.len());
-    result.extend_from_slice(&header.to_bytes());
-    result.extend_from_slice(&compressed);
-
-    Ok(result)
+    compress(data, CompressionType::Huffman)
 }
 
 /// Decompress Huffman data
@@ -395,77 +366,31 @@ pub fn compress_parallel(
     compression_type: CompressionType,
     chunk_size: usize,
 ) -> Result<Vec<u8>> {
+    if chunk_size == 0 {
+        return Err(EacError::CompressionFailed("Zero chunk size".into()));
+    }
     if data.len() <= chunk_size {
         return compress(data, compression_type);
     }
 
-    // Split data into chunks for parallel processing
-    let chunks: Vec<_> = data.par_chunks(chunk_size).collect();
-    let compressed_chunks: Result<Vec<_>> = chunks
-        .par_iter()
+    let size = u32::try_from(data.len())
+        .map_err(|_| EacError::CompressionFailed("Input exceeds the EAC size field".into()))?;
+    let chunks: Result<Vec<_>> = data
+        .par_chunks(chunk_size)
         .map(|chunk| compress(chunk, compression_type))
         .collect();
-
-    let compressed_chunks = compressed_chunks?;
-
-    // Combine chunks with metadata
-    let mut result = Vec::new();
-    result.extend_from_slice(&(compressed_chunks.len() as u32).to_le_bytes());
+    let chunks = chunks?;
+    let mut result = EacHeader::new(compression_type, size).to_bytes().to_vec();
+    result.extend_from_slice(b"MULT");
+    result.extend_from_slice(&(chunks.len() as u32).to_le_bytes());
     result.extend_from_slice(&(chunk_size as u32).to_le_bytes());
-
-    for chunk in compressed_chunks {
-        result.extend_from_slice(&(chunk.len() as u32).to_le_bytes());
+    for chunk in chunks {
+        let size = u32::try_from(chunk.len())
+            .map_err(|_| EacError::CompressionFailed("Encoded chunk exceeds u32".into()))?;
+        result.extend_from_slice(&size.to_le_bytes());
         result.extend_from_slice(&chunk);
     }
-
     Ok(result)
-}
-
-/// Calculate Shannon entropy of data
-fn calculate_entropy(data: &[u8]) -> f64 {
-    let mut counts = [0u32; 256];
-    for &byte in data {
-        counts[byte as usize] += 1;
-    }
-
-    let len = data.len() as f64;
-    let mut entropy = 0.0;
-
-    for &count in &counts {
-        if count > 0 {
-            let p = count as f64 / len;
-            entropy -= p * p.log2();
-        }
-    }
-
-    entropy / 8.0 // Normalize to 0-1 range
-}
-
-/// Calculate repetition ratio for pattern detection
-fn calculate_repetition_ratio(data: &[u8]) -> f64 {
-    if data.len() < 4 {
-        return 0.0;
-    }
-
-    let mut repetitions = 0;
-    let mut i = 0;
-
-    while i < data.len() - 3 {
-        let pattern = &data[i..i + 4];
-        let mut j = i + 4;
-
-        while j <= data.len() - 4 {
-            if &data[j..j + 4] == pattern {
-                repetitions += 1;
-                j += 4;
-            } else {
-                j += 1;
-            }
-        }
-        i += 4;
-    }
-
-    repetitions as f64 / (data.len() / 4) as f64
 }
 
 #[cfg(test)]
@@ -506,14 +431,6 @@ mod tests {
                     let decompressed = decompress(&compressed).unwrap();
                     assert_eq!(data, decompressed);
                 }
-            }
-        }
-
-        #[test]
-        fn test_entropy_calculation(data in any::<Vec<u8>>()) {
-            if !data.is_empty() {
-                let entropy = calculate_entropy(&data);
-                assert!(entropy >= 0.0 && entropy <= 1.0);
             }
         }
     }

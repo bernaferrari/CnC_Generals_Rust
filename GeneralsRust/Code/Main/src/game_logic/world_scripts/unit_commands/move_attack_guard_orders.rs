@@ -5,6 +5,16 @@ use super::*;
 use crate::read_or_recover;
 use crate::game_logic::object::HostJetPendingResume;
 
+/// Object orders acquire a target once. Ground fire has already checked
+/// its candidate with the weapon's temporary stealth override in force.
+#[derive(Clone, Copy)]
+pub(super) enum ObjectAttack {
+    Player { max_shots: i32 },
+    GroundSelection { max_shots: i32 },
+    Script,
+    Ai,
+}
+
 impl GameLogic {
     /// Stop the current attack, then queue a path. A refused path stays refused.
     pub fn unit_command_move_to(&mut self, id: ObjectId, destination: glam::Vec3) -> bool {
@@ -13,6 +23,7 @@ impl GameLogic {
         }
         self.stamp_player_command_source(id);
         if self.defer_runway_order(id, HostJetPendingResume::MoveTo(destination)) {
+            self.clear_replaced_attack_order(id);
             return true;
         }
         self.unit_command_move_owned(id, destination, true)
@@ -90,6 +101,7 @@ impl GameLogic {
             id,
             crate::game_logic::host_hacker_income::PendingHackerCommand::MoveTo(destination),
         ) {
+            self.clear_replaced_attack_order(id);
             return true;
         }
         self.stop_attack_clearing_jet_targeter(id);
@@ -110,6 +122,7 @@ impl GameLogic {
         };
         if ok {
             if let Some(unit) = self.objects.get_mut(&id) {
+                unit.clear_persistent_attack_order();
                 unit.unit_ai_runtime.cancel_tighten_path_check();
                 unit.ignored_obstacle_id = None;
                 end_hunt_on_player_parent_order(unit);
@@ -156,6 +169,7 @@ impl GameLogic {
         }
         self.stamp_player_command_source(id);
         if waypoints.is_empty() && self.defer_runway_order(id, HostJetPendingResume::MoveTo(destination)) {
+            self.clear_replaced_attack_order(id);
             return true;
         }
         if self.objects.get(&id).is_none() {
@@ -165,6 +179,7 @@ impl GameLogic {
             id,
             crate::game_logic::host_hacker_income::PendingHackerCommand::MoveTo(destination),
         ) {
+            self.clear_replaced_attack_order(id);
             return true;
         }
         self.stop_attack_clearing_jet_targeter(id);
@@ -181,6 +196,7 @@ impl GameLogic {
         let ok = self.assign_player_move_path(id, destination, waypoints);
         if ok {
             if let Some(unit) = self.objects.get_mut(&id) {
+                unit.clear_persistent_attack_order();
                 unit.unit_ai_runtime.cancel_tighten_path_check();
                 unit.ignored_obstacle_id = None;
             }
@@ -201,6 +217,7 @@ impl GameLogic {
             id,
             crate::game_logic::host_hacker_income::PendingHackerCommand::MoveTo(destination),
         ) {
+            self.clear_replaced_attack_order(id);
             return true;
         }
         self.stop_attack_clearing_jet_targeter(id);
@@ -215,6 +232,7 @@ impl GameLogic {
             return false;
         }
         if let Some(unit) = self.objects.get_mut(&id) {
+            unit.clear_persistent_attack_order();
             unit.unit_ai_runtime.cancel_tighten_path_check();
             unit.ignored_obstacle_id = None;
             end_hunt_on_player_parent_order(unit);
@@ -244,14 +262,7 @@ impl GameLogic {
         id: ObjectId,
         target_id: ObjectId,
     ) -> generals_sim::GameLogicResult<bool> {
-        if self.unit_refuses_ai_orders(id) {
-            return Ok(false);
-        }
-        if let Some(unit) = self.host_object_mut(id) {
-            unit.last_command_source =
-                crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
-        }
-        self.unit_command_attack_with_source(id, target_id, false, false, -1, &mut Default::default())
+        self.unit_command_script_attack_with_effects(id, target_id, &mut Default::default())
     }
 
     pub(crate) fn unit_command_attack_with_effects(
@@ -272,11 +283,7 @@ impl GameLogic {
         max_shots: i32,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        if self.unit_refuses_ai_orders(id) {
-            return Ok(false);
-        }
-        self.stamp_player_command_source(id);
-        self.unit_command_attack_with_source(id, target_id, true, false, max_shots, effects)
+        self.unit_command_attack_with_source(id, target_id, ObjectAttack::Player { max_shots }, effects)
     }
     pub(crate) fn unit_command_script_attack_with_effects(
         &mut self,
@@ -284,14 +291,7 @@ impl GameLogic {
         target_id: ObjectId,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        if self.unit_refuses_ai_orders(id) {
-            return Ok(false);
-        }
-        if let Some(unit) = self.host_object_mut(id) {
-            unit.last_command_source =
-                crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
-        }
-        self.unit_command_attack_with_source(id, target_id, false, false, -1, effects)
+        self.unit_command_attack_with_source(id, target_id, ObjectAttack::Script, effects)
     }
 
     /// C++ `aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI)`: the same
@@ -302,63 +302,78 @@ impl GameLogic {
         target_id: ObjectId,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        if self.unit_refuses_ai_orders(id) {
-            return Ok(false);
-        }
-        if let Some(unit) = self.host_object_mut(id) {
-            unit.last_command_source =
-                crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
-        }
-        self.unit_command_attack_with_source(id, target_id, false, false, -1, effects)
+        self.unit_command_attack_with_source(id, target_id, ObjectAttack::Ai, effects)
+    }
+
+    /// A group may fire through passengers even when the carrier cannot
+    /// attack. Only a member accepting its own attack abandons its work.
+    pub(crate) fn accepts_object_attack(
+        &self, id: ObjectId, target_id: ObjectId, from_player: bool,
+    ) -> bool {
+        self.host_object(id).is_some_and(|unit| !unit.refuses_ai_orders() && unit.can_attack())
+            && matches!(
+                self.get_able_to_attack_specific_object(
+                    id, target_id, AbleToAttackType::NewTarget, from_player,
+                ),
+                CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving
+            )
     }
 
     pub(super) fn unit_command_attack_with_source(
         &mut self,
         id: ObjectId,
         target_id: ObjectId,
-        from_player: bool,
-        prevalidated: bool,
-        max_shots: i32,
+        order: ObjectAttack,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
+        use crate::game_logic::host_command_button_hunt::{HUNT_CMD_FROM_AI, HUNT_CMD_FROM_SCRIPT};
+        let from_player = matches!(order, ObjectAttack::Player { .. } | ObjectAttack::GroundSelection { .. });
+        let admitted = match order {
+            ObjectAttack::GroundSelection { .. } => self.host_object(id)
+                .is_some_and(|unit| !unit.refuses_ai_orders() && unit.can_attack()),
+            _ => self.accepts_object_attack(id, target_id, from_player),
+        };
+        if !admitted {
+            return Ok(false);
+        }
+        let switch_away = self.host_object(id).and_then(|unit| unit.target)
+            .is_some_and(|prev| prev != target_id);
+        // Admission is per member. A failed group attack must leave its
+        // builder, supply route and previous movement goal intact. Cancelling
+        // a worker task can reset the command source, so stamp it last.
+        let max_shots = match order {
+            ObjectAttack::Player { max_shots } => {
+                self.dozer_clear_actively_constructing_on_command(id);
+                self.dozer_cancel_current_task_from_player(id)?;
+                self.worker_exit_supply_for_player_command(id);
+                self.stamp_player_command_source(id);
+                max_shots
+            }
+            // The ground order already claimed the unit. Repeating the
+            // interruption here could cancel the task entered by its handler.
+            ObjectAttack::GroundSelection { max_shots } => max_shots,
+            ObjectAttack::Script | ObjectAttack::Ai => {
+                if let Some(unit) = self.objects.get_mut(&id) {
+                    unit.last_command_source = if matches!(order, ObjectAttack::Script) {
+                        HUNT_CMD_FROM_SCRIPT
+                    } else {
+                        HUNT_CMD_FROM_AI
+                    };
+                }
+                -1
+            }
+        };
         if self.note_hacker_ai_command(
             id,
             crate::game_logic::host_hacker_income::PendingHackerCommand::Attack(target_id),
         ) {
+            self.clear_replaced_attack_order(id);
             return Ok(true);
-        }
-        // This is the authority boundary for a player AttackObject order.
-        // Do not merely stamp `target`: C++ WeaponSet validates the concrete
-        // target relationship/status and every available Weapon.ini Anti*
-        // mask before an attack state is allowed to begin.
-        if !prevalidated
-            && !matches!(
-                self.get_able_to_attack_specific_object(
-                    id,
-                    target_id,
-                    AbleToAttackType::NewTarget,
-                    from_player,
-                ),
-                CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving
-            )
-        {
-            return Ok(false);
-        }
-        let (can_attack, switch_away) = {
-            let Some(unit) = self.objects.get(&id) else {
-                return Ok(false);
-            };
-            (
-                unit.can_attack(),
-                unit.target.is_some_and(|prev| prev != target_id),
-            )
-        };
-        if !can_attack {
-            return Ok(false);
         }
         if from_player && self.defer_runway_order(id, HostJetPendingResume::AttackObject {
             target: target_id, forced: false, max_shots,
         }) {
+            self.clear_replaced_attack_order(id);
             return Ok(true);
         }
         if switch_away {
@@ -413,6 +428,7 @@ impl GameLogic {
             }
         }
         if let Some(unit) = self.objects.get_mut(&id) {
+            unit.clear_persistent_attack_order();
             if unit.ignored_obstacle_id.is_some_and(|old| old != target_id) {
                 unit.ignored_obstacle_id = None;
             }
@@ -573,6 +589,7 @@ impl GameLogic {
             id,
             crate::game_logic::host_hacker_income::PendingHackerCommand::Attack(target_id),
         ) {
+            self.clear_replaced_attack_order(id);
             return Ok(true);
         }
         // C++ force attack still uses WeaponSet target legality: it changes
@@ -605,6 +622,7 @@ impl GameLogic {
             target: target_id, forced: true, max_shots: -1,
         }) {
             self.stamp_player_command_source(id);
+            self.clear_replaced_attack_order(id);
             return Ok(true);
         }
         if switch_away {
@@ -614,6 +632,7 @@ impl GameLogic {
             return Ok(false);
         };
         unit.mark_jet_command_for_reload_interrupt(false);
+        unit.clear_persistent_attack_order();
         unit.clear_guard_chase();
         end_hunt_on_player_parent_order(unit);
 
@@ -696,13 +715,18 @@ impl GameLogic {
                     crate::game_logic::object::HostJetPendingResume::AiIdle;
                 if pending {
                     unit.jet_ai.has_pending_command = true;
+                    unit.clear_persistent_attack_order();
                     return Ok(true);
                 }
                 unit.jet_ai.has_pending_command = false;
                 unit.jet_ai.allow_interrupt_for_reload = false;
             }
             if airborne {
-                return self.clear_base_ai_for_jet_return_owned(id, effects);
+                let accepted = self.clear_base_ai_for_jet_return_owned(id, effects)?;
+                if accepted {
+                    self.clear_replaced_attack_order(id);
+                }
+                return Ok(accepted);
             }
         }
 
@@ -731,6 +755,8 @@ impl GameLogic {
             .unwrap_or_default();
         let ok = self.unit_command_stop_self_with_effects(id, effects)?;
         if ok {
+            self.cancel_shelter_rally(id);
+            self.clear_replaced_attack_order(id);
             let jet_airborne_return = self.objects.get(&id).is_some_and(|unit| {
                 unit.thing()
                     .template
@@ -1189,6 +1215,7 @@ impl GameLogic {
             id,
             crate::game_logic::host_hacker_income::PendingHackerCommand::MoveTo(destination),
         ) {
+            self.clear_replaced_attack_order(id);
             return Ok(true);
         }
         if self.flight_deck_ai_do_command_with_effects(
@@ -1198,6 +1225,7 @@ impl GameLogic {
             Some(destination),
             effects,
         ) {
+            self.clear_replaced_attack_order(id);
             return Ok(true);
         }
 
@@ -1300,6 +1328,7 @@ impl GameLogic {
                 ));
             }
             if !hard_miss {
+                self.clear_replaced_attack_order(id);
                 self.clear_unit_hunt_scan(id);
                 self.assault_transport_on_player_attack_move(id, destination);
             }

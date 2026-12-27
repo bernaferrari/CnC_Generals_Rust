@@ -122,10 +122,23 @@ impl Headings {
     /// Earliest contact over both ends of both hulls. Pedestrians and
     /// circular bodies need just one disc. A separating overlap is free.
     #[inline]
-    fn contact(self, to: Vec2, peer: &Body, reach: f32, two_ends: bool) -> Vec4 {
+    fn contact(self, to: Vec2, peer: &Body, reach: f32, half: f32) -> Vec4 {
         let vx = self.vx - peer.going.x;
         let vy = self.vy - peer.going.y;
         let speed2 = vx * vx + vy * vy;
+        // Two elongated hulls would require four pairs of end discs.
+        // Reject the entire group when all relative rays miss the circles
+        // enclosing the hulls. Keep near tangencies for the exact test.
+        if half > 0. && peer.half > 0. {
+            let padding = 0.01 + 0.001 * (to.x.abs() + to.y.abs());
+            let span = reach + half + peer.half + padding;
+            let outside = to.length_squared() - span * span;
+            if outside > 0. {
+                let closing = vx * to.x + vy * to.y;
+                let candidates = closing.cmpgt(Vec4::ZERO) & (closing * closing).cmpge(speed2 * outside);
+                if !candidates.any() { return Vec4::splat(f32::INFINITY); }
+            }
+        }
         let mut first = Vec4::splat(f32::INFINITY);
         let mut disc = |px: Vec4, py: Vec4| {
             let gap = px * px + py * py - reach * reach;
@@ -141,7 +154,7 @@ impl Headings {
         let mut end = |center: Vec2| {
             let (x, y) = (Vec4::splat(center.x), Vec4::splat(center.y));
             disc(x - self.nose_x, y - self.nose_y);
-            if two_ends { disc(x + self.nose_x, y + self.nose_y); }
+            if half > 0. { disc(x + self.nose_x, y + self.nose_y); }
         };
         let offset = peer.axis * peer.half;
         end(to + offset);
@@ -164,7 +177,7 @@ fn packed_headings_match_scalar_contacts_including_overlaps_and_equal_speeds() {
             peer.half = length;
             for velocity in [Vec2::ZERO, Vec2::X * 20., Vec2::new(-14., 3.)] {
                 peer.going = velocity;
-                for to in [Vec2::ZERO, Vec2::X, Vec2::new(10., 4.), Vec2::new(-8., 9.), Vec2::new(14., -3.)] {
+                for to in [Vec2::ZERO, Vec2::X, Vec2::new(10., 4.), Vec2::new(-8., 9.), Vec2::new(14., -3.), Vec2::new(100., 4.), Vec2::new(-90., 53.)] {
                     for (i, &dir) in directions.iter().enumerate() {
                         let mut expected = f32::INFINITY;
                         for theirs in [length, -length] {
@@ -181,7 +194,7 @@ fn packed_headings_match_scalar_contacts_including_overlaps_and_equal_speeds() {
                                 }
                             }
                         }
-                        let hit = groups[i / 4].contact(to, &peer, 4., half > 0.)[i % 4];
+                        let hit = groups[i / 4].contact(to, &peer, 4., half)[i % 4];
                         assert_eq!(hit, expected, "lane {i}, offset {to:?}, velocity {velocity:?}");
                     }
                 }
@@ -525,9 +538,9 @@ impl Crowd {
         best.and_then(|(_, next)| next.try_normalize())
     }
 
-    fn standing(&self, at: Vec2, radius: f32, but: ObjectId) -> bool {
-        self.near(at, radius + self.widest).any(|b| b.id != but && !b.moving && !b.man
-            && [b.half, -b.half].iter().any(|h| (b.at + b.axis * *h).distance(at) < b.radius + radius))
+    fn standing(&self, at: Vec2, me: &Body) -> bool {
+        self.near(at, me.radius + self.widest).any(|b| b.layer == me.layer && b.id != me.id && !b.moving && !b.man
+            && [b.half, -b.half].iter().any(|h| (b.at + b.axis * *h).distance(at) < b.radius + me.radius))
     }
 }
 
@@ -642,7 +655,7 @@ impl<'a> HeadingSearch<'a> {
                     parked_contact(center, half, local(v))
                 }))
             } else {
-                heading.contact(to, peer, reach, me.half > 0.)
+                heading.contact(to, peer, reach, me.half)
             };
             let contact = first * pace;
             if parking && group == 0 && contact.x < look
@@ -670,7 +683,7 @@ impl<'a> HeadingSearch<'a> {
     fn choose(&self, crowd: &Crowd, grid: &crate::game_logic::PathfindingGrid, o: &Object,
               free: &[f32; LANES], fed_up: bool) -> usize {
         let (me, look, directions) = (self.me, self.look, &self.directions);
-        let velocity = o.movement.velocity.xz();
+        let velocity = o.physical_velocity().xz();
         let forward = if velocity.length_squared() > 9. { velocity.normalize_or_zero() } else { me.axis };
         let far = |i: usize| {
             let (cos, _, turn) = crowd.fan[i];
@@ -717,6 +730,8 @@ impl<'a> HeadingSearch<'a> {
 }
 
 impl Body {
+    fn rear_allowance(&self) -> f32 { 0.3 * self.half }
+
     /// Friendly infantry have time to clear a vehicle's lane.
     fn has_friendly_walker(&self, peer: &Body) -> bool {
         !self.man && peer.man && peer.owner == self.owner
@@ -891,64 +906,69 @@ impl Sight<'_> {
         let mut narrow = None;
         let passage_goal = o.requested_destination.filter(|_| me.man && o.ai_state() == AIState::Moving)
             .map(|p| p.xz());
-        for peer in crowd.rank_near(me, look + me.half + me.radius + crowd.widest + 20.) {
-            if peer.id == me.id || peer.layer != me.layer { continue; }
-            let soft = me.has_friendly_walker(peer);
-            let crosses = soft && peer.moving && !peer.obliging;
-            if crosses && !*narrow.get_or_insert_with(|| {
-                self.room.gaps.iter().any(|gap| gap.within_approach(at))
-            }) {
-                continue;
-            }
-            let to = peer.at - at;
-            let ahead = to.dot(want);
-            let span = me.half + me.radius + peer.half + peer.radius;
-            if ahead < -0.3 * me.half || to.length_squared() > (look + span + 20.).powi(2) { continue; }
-            let reach = goal.prediction_radius(me, peer);
-            if wedged && peer.man && peer.owner == me.owner
-                && (peer.moving || self.objects.get(&peer.id).is_some_and(|other| o.slips_past(other)))
-            {
-                continue;
-            }
-            // Colleagues at a dock squeeze by when they cannot get around.
-            if me.owner.is_some() && peer.owner == me.owner
-                && (goal.stalled || to.length_squared() < (me.radius + peer.radius).powi(2))
-                && self.objects.get(&peer.id).is_some_and(|other| o.works_beside(other)) { continue; }
-            // Nobody drives around men he can run over, or waits for them.
-            if !me.man && peer.man && peer.owner != me.owner && o.rams()
-                && let Some(man) = self.objects.get(&peer.id)
-                && (self.rams?)(o, man) { continue; }
-            let mut patience = look;
-            if soft && peer.obliging {
-                // He will have stepped aside by then.
-                patience = 0.35 * pace;
-            } else if peer.moving {
-                let (speed, course) = (peer.speed, peer.course);
-                let along = if speed > 1. || !crowd.bays.contains_key(&peer.id) { course.dot(want) } else { 1. };
-                if !me.man && peer.man { patience = 0.12 * pace; }
-                else if me.man == peer.man && along.abs() < 0.8 {
-                    // Whoever is there sooner has the crossing. Both must come
-                    // to the same answer, also when it is a tie, or they would
-                    // swerve the same way and lock together.
-                    let across = want.perp_dot(course);
-                    let mine = to.perp_dot(course) / across / me.speed.max(8.);
-                    let theirs = to.perp_dot(want) / across / speed.max(8.);
-                    let first = if (mine - theirs).abs() < 0.25 { me.id < peer.id } else { mine < theirs };
-                    if first { patience = 0.4 * pace; }
+        let reach = look + me.half + me.radius + crowd.widest + 20.;
+        for row in crowd.cells.forward_rows(me, at, want, reach) {
+            for &index in row {
+                let peer = &crowd.bodies[index as usize];
+                if peer.id == me.id || peer.layer != me.layer { continue; }
+                let to = peer.at - at;
+                let span = me.half + me.radius + peer.half + peer.radius;
+                if to.dot(want) < -me.rear_allowance()
+                    || to.length_squared() > (look + span + 20.).powi(2) { continue; }
+                let soft = me.has_friendly_walker(peer);
+                if soft && peer.moving && !peer.obliging && !*narrow.get_or_insert_with(|| {
+                    self.room.gaps.iter().any(|gap| gap.within_approach(at))
+                }) { continue; }
+                if wedged && peer.man && peer.owner == me.owner
+                    && (peer.moving || self.objects.get(&peer.id).is_some_and(|other| o.slips_past(other)))
+                {
+                    continue;
                 }
-            } else if let Some(other) = self.objects.get(&peer.id)
-                && (wreck_response(o, other).is_some_and(|r| !matches!(r, super::contact_policy::Response::Block))
-                    || (o.can_crush_or_squish(other, false) && (self.rams?)(o, other)))
-            {
-                continue;
+                // Colleagues at a dock squeeze by when they cannot get around.
+                if me.owner.is_some() && peer.owner == me.owner
+                    && (goal.stalled || to.length_squared() < (me.radius + peer.radius).powi(2))
+                    && self.objects.get(&peer.id).is_some_and(|other| o.works_beside(other)) { continue; }
+                if !me.man && peer.man && peer.owner != me.owner && o.rams()
+                    && let Some(man) = self.objects.get(&peer.id)
+                    && (self.rams?)(o, man) { continue; }
+                // An idle friendly walker will have stepped aside by then.
+                let patience = if soft && peer.obliging {
+                    0.35 * pace
+                } else if peer.moving {
+                    search.crossing_distance(crowd, peer, to, want)
+                } else {
+                    if let Some(other) = self.objects.get(&peer.id)
+                        && (wreck_response(o, other).is_some_and(|r| !matches!(r, super::contact_policy::Response::Block))
+                            || (o.can_crush_or_squish(other, false) && (self.rams?)(o, other)))
+                    {
+                        continue;
+                    }
+                    look
+                };
+                search.observe(peer, to, goal.prediction_radius(me, peer), patience, passage_goal);
             }
-            search.observe(peer, to, reach, patience, passage_goal);
         }
         Some(())
     }
 }
 
 impl HeadingSearch<'_> {
+    /// Both drivers must agree on who reaches the crossing first. Object
+    /// identity breaks close ties without consuming a random draw.
+    fn crossing_distance(&self, crowd: &Crowd, peer: &Body, to: Vec2, want: Vec2) -> f32 {
+        if !self.me.man && peer.man { return 0.12 * self.pace; }
+        if self.me.man != peer.man || peer.course.dot(want).abs() >= 0.8
+            || (peer.speed <= 1. && crowd.bays.contains_key(&peer.id))
+        {
+            return self.look;
+        }
+        let across = want.perp_dot(peer.course);
+        let mine = to.perp_dot(peer.course) / across / self.me.speed.max(8.);
+        let theirs = to.perp_dot(want) / across / peer.speed.max(8.);
+        let first = if (mine - theirs).abs() < 0.25 { self.me.id < peer.id } else { mine < theirs };
+        if first { 0.4 * self.pace } else { self.look }
+    }
+
     fn finish_plan(&self, crowd: &Crowd, grid: &PathfindingGrid, o: &Object,
                    goal: &SteeringGoal, plan: &mut Plan) {
         let (me, pace, look) = (self.me, self.pace, self.look);
@@ -1176,7 +1196,7 @@ impl GameLogic {
                             let edge = p + want.perp() * *side * (body.half + body.radius);
                             grid.cell_passable_for(grid.world_to_grid(Vec3::new(edge.x, height, edge.y)), surfaces, false)
                         }))
-                        && !crowd.standing(p, body.radius, id)
+                        && !crowd.standing(p, &body)
                 });
             let Some(spot) = spot else { continue };
             if !self.stroll(id, from, spot) { continue; }
@@ -1208,6 +1228,40 @@ impl GameLogic {
             true
         })
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_courtesy_step_can_pass_under_a_parked_vehicle_on_a_bridge() {
+    use generals_sim::pathfinding::PathfindLayerEnum;
+    let step = |layer: PathfindLayerEnum| {
+        let mut world = GameLogic::new();
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        let mut template = ThingTemplate::new("YieldingTank");
+        template.add_kind_of(KindOf::Vehicle).set_health(100.);
+        let [driver, parked, obstacle] = [1, 2, 3].map(ObjectId);
+        for (id, x, z) in [(driver, 72., 120.), (parked, 120., 120.), (obstacle, 120., 104.)] {
+            let mut tank = Object::new(template.clone(), id, Team::USA);
+            tank.loco_appearance = LocomotorAppearance::Treads;
+            tank.set_position(Vec3::new(x, 0., z));
+            let mut shape = *tank.geometry_info();
+            shape.authored = true;
+            shape.major_radius = 6.;
+            shape.minor_radius = 6.;
+            tank.set_geometry_shape(shape);
+            world.objects.insert(id, tank);
+        }
+        world.set_owned_pathfinder_layer(obstacle, layer as u8);
+        let mut crowd = Crowd::survey(&world);
+        crowd.asked.insert(parked, (driver, Vec2::X));
+        world.step_aside(&mut crowd);
+        world.objects[&parked].movement.target_position.unwrap().xz()
+    };
+    // The preferred shoulder is sixteen units away. A parked tank on
+    // that shoulder forces the opposite choice only on the same road.
+    assert_eq!(step(PathfindLayerEnum::Bridge1), Vec2::new(120., 104.));
+    assert_eq!(step(PathfindLayerEnum::Ground), Vec2::new(120., 136.));
 }
 
 #[cfg(test)]

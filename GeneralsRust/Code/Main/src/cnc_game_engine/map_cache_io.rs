@@ -35,25 +35,6 @@ impl ReceivingMapCacheIo {
         path.is_file().then_some(path)
     }
 
-    fn metadata_info(metadata: &std::fs::Metadata) -> FileInfo {
-        let size = metadata.len();
-        let timestamp = metadata
-            .modified()
-            .or_else(|_| metadata.created())
-            .map(|time| {
-                time.duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs()
-            })
-            .unwrap_or(0);
-        FileInfo {
-            size_high: ((size >> 32) & 0xffff_ffff) as i32,
-            size_low: (size & 0xffff_ffff) as i32,
-            timestamp_high: ((timestamp >> 32) & 0xffff_ffff) as i32,
-            timestamp_low: (timestamp & 0xffff_ffff) as i32,
-        }
-    }
-
     fn scan_local_root(
         root: &Path,
         virtual_prefix: &str,
@@ -108,32 +89,16 @@ impl MapCacheIo for ReceivingMapCacheIo {
         }
         let mut assets = lock_or_recover(&self.assets);
         let archive = assets.archive_file_system_mut();
-        archive.resolve_local_file(path).is_some() || archive.does_file_exist(path)
+        archive.does_file_exist(path)
     }
 
     fn file_info(&mut self, path: &str) -> Option<FileInfo> {
-        if let Some(path) = Self::direct_file(path) {
-            return std::fs::metadata(path)
-                .ok()
-                .map(|metadata| Self::metadata_info(&metadata));
+        if let Ok(metadata) = std::fs::metadata(Self::host_path(path))
+            && metadata.is_file()
+        {
+            return Some(metadata.into());
         }
-        let mut assets = lock_or_recover(&self.assets);
-        let archive = assets.archive_file_system_mut();
-        if let Some(local) = archive.resolve_local_file(path) {
-            return std::fs::metadata(local)
-                .ok()
-                .map(|metadata| Self::metadata_info(&metadata));
-        }
-        // BIG entries carry no timestamp in the original archive index. Size is
-        // the only metadata updateCache consumes before the CRC short-circuit.
-        let bytes = archive.open_file_sync(path).ok()?;
-        let size = bytes.len() as u64;
-        Some(FileInfo {
-            size_high: ((size >> 32) & 0xffff_ffff) as i32,
-            size_low: (size & 0xffff_ffff) as i32,
-            timestamp_high: 0,
-            timestamp_low: 0,
-        })
+        lock_or_recover(&self.assets).archive_file_system_mut().file_info(path)
     }
 
     fn list_map_files(&mut self, directory: &str) -> Vec<String> {

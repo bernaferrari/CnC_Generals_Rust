@@ -1,12 +1,11 @@
-//! All live worlds run interactive physics. Only comparison tests can
-//! construct a world with the original movement and contact behavior.
-//! The release type has one possible value, so checks fold away.
+//! Simulation rules are part of a match. The build selects the default for
+//! new games. A save or recording supplies its own rules before the first tick.
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MotionRules {
-    #[default]
+    #[cfg_attr(not(feature = "original-rules"), default)]
     Enhanced,
-    #[cfg(any(test, feature = "test-motion-parity"))]
+    #[cfg_attr(feature = "original-rules", default)]
     Classic,
 }
 
@@ -22,8 +21,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_world_enables_unit_response() {
-        assert!(MotionRules::default().enhanced());
+    fn new_match_rules_follow_the_build_selection() {
+        assert_eq!(MotionRules::default().enhanced(), !cfg!(feature = "original-rules"));
+        assert!(MotionRules::Enhanced.enhanced());
         assert!(!MotionRules::Classic.enhanced());
     }
 }

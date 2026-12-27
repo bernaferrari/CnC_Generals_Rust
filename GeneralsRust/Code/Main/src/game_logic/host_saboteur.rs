@@ -471,7 +471,7 @@ impl GameLogic {
 
     /// True when `source` can issue a sabotage command against `target`.
     pub(crate) fn saboteur_can_issue_against(&self, source: &Object, target: &Object) -> bool {
-        if self.sabotage_actor_target_relationship(source, target)
+        if self.ability_actor_target_relationship(source, target)
             != game_engine::common::game_common::Relationship::Enemies
         {
             return false;

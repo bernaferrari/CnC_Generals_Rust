@@ -1,10 +1,12 @@
 #[cfg(test)]
 mod tests {
-    use crate::{AABox, CastResult, CollisionMath, Triangle, Vec3};
+    use crate::{CastResult, CollisionMath, Triangle, Vec3};
+    use ww3d_collision::{AABoxClass, OBBoxClass, box_triangle, segment_cast};
 
     #[test]
     fn swept_aabox_triangle_face_hit() {
-        let box_ref = AABox::new(Vec3::new(0.0, 0.0, -2.0), Vec3::new(0.5, 0.5, 0.5));
+        let box_ref =
+            AABoxClass::from_center_extent(Vec3::new(0.0, 0.0, -2.0), Vec3::new(0.5, 0.5, 0.5));
         let movement = Vec3::new(0.0, 0.0, 3.0);
         let tri = Triangle::new(
             Vec3::new(-1.0, -1.0, 0.0),
@@ -13,7 +15,8 @@ mod tests {
         );
         let mut result = CastResult::new();
         result.compute_contact_point = true;
-        let hit = CollisionMath::collide_aabox_triangle(&box_ref, &movement, &tri, &mut result);
+        let hit =
+            box_triangle::cast_aabox(&box_ref, &movement, &tri.vertices, tri.normal, &mut result);
         assert!(hit);
         assert!(result.fraction >= 0.0 && result.fraction <= 1.0);
         assert!(result.normal.z < -0.5);
@@ -21,7 +24,8 @@ mod tests {
 
     #[test]
     fn swept_aabox_triangle_edge_hit() {
-        let box_ref = AABox::new(Vec3::new(-2.0, 0.0, 0.0), Vec3::new(0.5, 0.5, 0.5));
+        let box_ref =
+            AABoxClass::from_center_extent(Vec3::new(-2.0, 0.0, 0.0), Vec3::new(0.5, 0.5, 0.5));
         let movement = Vec3::new(3.0, 0.0, 0.0);
         let tri = Triangle::new(
             Vec3::new(0.0, -1.0, -0.1),
@@ -29,14 +33,18 @@ mod tests {
             Vec3::new(0.0, 0.0, 0.1),
         );
         let mut result = CastResult::new();
-        let hit = CollisionMath::collide_aabox_triangle(&box_ref, &movement, &tri, &mut result);
+        let hit =
+            box_triangle::cast_aabox(&box_ref, &movement, &tri.vertices, tri.normal, &mut result);
         assert!(hit);
         assert!(result.fraction >= 0.0 && result.fraction <= 1.0);
     }
 
     #[test]
     fn swept_aabox_triangle_vertex_hit() {
-        let box_ref = AABox::new(Vec3::new(-1.5, -1.5, -1.5), Vec3::new(0.25, 0.25, 0.25));
+        let box_ref = AABoxClass::from_center_extent(
+            Vec3::new(-1.5, -1.5, -1.5),
+            Vec3::new(0.25, 0.25, 0.25),
+        );
         let movement = Vec3::new(2.0, 2.0, 2.0);
         let tri = Triangle::new(
             Vec3::new(0.0, 0.0, 0.0),
@@ -44,7 +52,8 @@ mod tests {
             Vec3::new(0.0, 1.0, 0.0),
         );
         let mut result = CastResult::new();
-        let hit = CollisionMath::collide_aabox_triangle(&box_ref, &movement, &tri, &mut result);
+        let hit =
+            box_triangle::cast_aabox(&box_ref, &movement, &tri.vertices, tri.normal, &mut result);
         assert!(hit);
         assert!(result.fraction >= 0.0 && result.fraction <= 1.0);
     }
@@ -52,7 +61,7 @@ mod tests {
     // C++ colmathaabtri.cpp CollisionMath::Collide — StartBad when already intersecting
     #[test]
     fn swept_aabox_triangle_start_bad() {
-        let box_ref = AABox::new(Vec3::ZERO, Vec3::new(1.0, 1.0, 1.0));
+        let box_ref = AABoxClass::from_center_extent(Vec3::ZERO, Vec3::new(1.0, 1.0, 1.0));
         let movement = Vec3::new(0.0, 0.0, 1.0);
         let tri = Triangle::new(
             Vec3::new(-0.5, -0.5, 0.0),
@@ -60,7 +69,8 @@ mod tests {
             Vec3::new(0.0, 0.5, 0.0),
         );
         let mut result = CastResult::new();
-        let hit = CollisionMath::collide_aabox_triangle(&box_ref, &movement, &tri, &mut result);
+        let hit =
+            box_triangle::cast_aabox(&box_ref, &movement, &tri.vertices, tri.normal, &mut result);
         assert!(hit);
         assert!(result.start_bad);
         assert_eq!(result.fraction, 0.0);
@@ -69,7 +79,8 @@ mod tests {
     // C++ colmathaabtri.cpp — separated box that never reaches the triangle
     #[test]
     fn swept_aabox_triangle_miss() {
-        let box_ref = AABox::new(Vec3::new(0.0, 0.0, 5.0), Vec3::new(0.25, 0.25, 0.25));
+        let box_ref =
+            AABoxClass::from_center_extent(Vec3::new(0.0, 0.0, 5.0), Vec3::new(0.25, 0.25, 0.25));
         let movement = Vec3::new(0.0, 0.0, 1.0);
         let tri = Triangle::new(
             Vec3::new(-1.0, -1.0, 0.0),
@@ -77,7 +88,8 @@ mod tests {
             Vec3::new(0.0, 1.0, 0.0),
         );
         let mut result = CastResult::new();
-        let hit = CollisionMath::collide_aabox_triangle(&box_ref, &movement, &tri, &mut result);
+        let hit =
+            box_triangle::cast_aabox(&box_ref, &movement, &tri.vertices, tri.normal, &mut result);
         assert!(!hit);
         assert!(!result.start_bad);
     }
@@ -86,11 +98,13 @@ mod tests {
     #[test]
     fn collide_line_aabox_hits_face() {
         let line = crate::LineSegment::new(Vec3::new(-3.0, 0.0, 0.0), Vec3::new(3.0, 0.0, 0.0));
-        let box_ref = AABox::new(Vec3::ZERO, Vec3::splat(1.0));
+        let box_ref = AABoxClass::from_center_extent(Vec3::ZERO, Vec3::splat(1.0));
         let mut result = CastResult::new();
-        assert!(CollisionMath::collide_line_aabox(
-            &line,
-            &box_ref,
+        assert!(segment_cast::cast_aabox(
+            line.start(),
+            line.get_dp(),
+            box_ref.center,
+            box_ref.extent,
             &mut result
         ));
         assert!(!result.start_bad);
@@ -110,8 +124,11 @@ mod tests {
                 Vec3::new(0.0, 0.0, 1.0),
             ],
         };
-        let obbox =
-            crate::OBBox::from_center_extent_basis(Vec3::ZERO, Vec3::new(2.0, 0.05, 0.05), basis);
+        let obbox = crate::OBBox {
+            center: Vec3::ZERO,
+            extent: Vec3::new(2.0, 0.05, 0.05),
+            basis,
+        };
         // Ray down -Z through (1.2, 1.2): hits rotated box, misses AABB of local extents
         let hit_line = crate::LineSegment::new(Vec3::new(1.2, 1.2, 2.0), Vec3::new(1.2, 1.2, -2.0));
         let mut hit = CastResult::new();
@@ -130,7 +147,7 @@ mod tests {
     // C++ colmathobbtri.cpp — continuous sweep hits a thin triangle start/end both miss
     #[test]
     fn collide_obbox_triangle_swept_hits_thin() {
-        let obbox = crate::OBBox::from_center_extent(Vec3::new(0.0, 0.0, -2.0), Vec3::splat(0.25));
+        let obbox = OBBoxClass::from_center_extent(Vec3::new(0.0, 0.0, -2.0), Vec3::splat(0.25));
         let movement = Vec3::new(0.0, 0.0, 4.0);
         let tri = Triangle::new(
             Vec3::new(-1.0, -1.0, 0.0),
@@ -138,10 +155,10 @@ mod tests {
             Vec3::new(0.0, 1.0, 0.0),
         );
         let mut result = CastResult::new();
-        assert!(CollisionMath::collide_obbox_triangle(
+        assert!(box_triangle::cast_obbox(
             &obbox,
             &movement,
-            &tri,
+            &tri.vertices,
             &Vec3::ZERO,
             &mut result
         ));

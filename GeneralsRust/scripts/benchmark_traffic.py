@@ -2,11 +2,14 @@
 
     python3 scripts/benchmark_traffic.py
     python3 scripts/benchmark_traffic.py --baseline /tmp/previous --units 1024 --ticks 1500
+    python3 scripts/benchmark_traffic.py --baseline /tmp/previous --require-same-result
     python3 scripts/benchmark_traffic.py --units 1024 --ticks 300 --min-progressed 1020 --max-stalled 16
     python3 scripts/benchmark_traffic.py --units 1024 --ticks 3600 --min-near-goal 800 --max-stalled 20
 
 Use an existing Main test executable with --binary, or build it with Cargo.
 Copy the executable printed on stderr before rebuilding another revision.
+On POSIX, process_cpu_ms_per_tick includes all threads, setup and frame builds
+amortized over the run. The logic tick percentiles measure elapsed time.
 """
 import argparse
 import json
@@ -69,11 +72,17 @@ def parse(output, units, ticks):
                 p95_ms=milliseconds(p95), p99_ms=milliseconds(p99), frame_ms=float(frame))
 
 
+def child_cpu_seconds():
+    times = os.times()
+    return times.children_user + times.children_system
+
+
 def measure(binary, units, ticks):
     env = dict(os.environ, RUST_MIN_STACK="16777216", WORLD_SCENARIO_UNITS=str(units),
                WORLD_SCENARIO_TICKS=str(ticks), WORLD_SCENARIO_CELL_SIZE="40",
                WORLD_SCENARIO_RULES="enhanced")
     env.pop("WORLD_SCENARIO_TRACE", None)
+    before = child_cpu_seconds()
     result = subprocess.run(
         [str(binary.resolve()), "--ignored", "--test-threads=1", "--nocapture", SCENE],
         cwd=ROOT / "Code/Main", env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -81,16 +90,24 @@ def measure(binary, units, ticks):
     if result.returncode:
         sys.stderr.write(result.stdout)
         result.check_returncode()
-    return parse(result.stdout, units, ticks)
+    sample = parse(result.stdout, units, ticks)
+    if os.name == "posix":
+        sample["process_cpu_ms_per_tick"] = (child_cpu_seconds() - before) * 1000 / ticks
+    return sample
+
+
+def same_result(a, b):
+    return a["digest"] == b["digest"] and a["counts"] == b["counts"]
 
 
 def summarize(samples):
     first = samples[0]
     for sample in samples[1:]:
-        if (sample["digest"], sample["counts"]) != (first["digest"], first["counts"]):
+        if not same_result(first, sample):
             raise ValueError(f"Traffic diverged between repeats of one build: {first} vs {sample}")
     timing = {key: round(statistics.median(row[key] for row in samples), 4)
-              for key in ("mean_ms", "p95_ms", "p99_ms", "frame_ms")}
+              for key in ("mean_ms", "p95_ms", "p99_ms", "frame_ms", "process_cpu_ms_per_tick")
+              if key in first}
     return dict(digest=first["digest"], **first["counts"], **timing,
                 over_budget=sum(row["over_budget"] for row in samples))
 
@@ -116,6 +133,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--require-same-result", action="store_true",
+                        help="fail if a performance change alters the baseline digest or route counts")
     parser.add_argument("--units", nargs="+", type=int, default=[400, 1024])
     parser.add_argument("--ticks", type=int, default=300)
     parser.add_argument("--repeats", type=int, default=3)
@@ -124,6 +143,8 @@ def main():
     parser.add_argument("--max-stalled", type=int, help="maximum active orders stalled for three seconds")
     parser.add_argument("--max-p95-ms", type=float, help="maximum median p95 simulation tick in milliseconds")
     args = parser.parse_args()
+    if args.require_same_result and not args.baseline:
+        parser.error("--require-same-result needs --baseline")
     if min(args.ticks, args.repeats, *args.units) < 1:
         parser.error("ticks, repeats and unit counts must be positive")
     for name, minimum in [("--min-progressed", args.min_progressed), ("--min-near-goal", args.min_near_goal)]:
@@ -145,6 +166,8 @@ def main():
                 trials[name].append(measure(binary, units, args.ticks))
         report = {name: summarize(rows) for name, rows in trials.items()}
         print(json.dumps(dict(units=units, ticks=args.ticks, repeats=args.repeats, **report)), flush=True)
+        if args.require_same_result and not same_result(trials["baseline"][0], trials["current"][0]):
+            failures.append(f"{units} movers: state digest or route counts changed")
         for failure in violations(
             report["current"], min_progressed=args.min_progressed, min_near_goal=args.min_near_goal,
             max_stalled=args.max_stalled, max_p95_ms=args.max_p95_ms,

@@ -248,16 +248,13 @@ pub fn compress(data: &[u8], compression_type: CompressionType) -> Result<Vec<u8
         }
     };
 
-    // Calculate checksum
-    let checksum = calculate_crc32(data);
-
     // Create header
     let header = CompressionHeader {
         signature: compression_type.signature(),
         uncompressed_size: data.len() as u32,
         compressed_size: compressed.len() as u32,
         compression_type,
-        checksum,
+        checksum: crc32fast::hash(data),
     };
 
     // Combine header and compressed data
@@ -343,7 +340,7 @@ pub fn decompress(data: &[u8]) -> Result<Vec<u8>> {
     }
 
     // Verify checksum
-    let calculated_checksum = calculate_crc32(&decompressed);
+    let calculated_checksum = crc32fast::hash(&decompressed);
     if calculated_checksum != header.checksum {
         return Err(CompressionError::InvalidFormat(format!(
             "Checksum mismatch: expected {:08x}, got {:08x}",
@@ -463,43 +460,6 @@ fn calculate_pattern_complexity(data: &[u8]) -> f64 {
     let transition_ratio = transitions as f64 / (data.len() - 1) as f64;
 
     (variation_ratio + transition_ratio) / 2.0
-}
-
-/// Calculate CRC32 checksum
-fn calculate_crc32(data: &[u8]) -> u32 {
-    const CRC32_TABLE: [u32; 256] = generate_crc32_table();
-
-    let mut crc = !0u32;
-    for &byte in data {
-        let index = ((crc ^ byte as u32) & 0xFF) as usize;
-        crc = (crc >> 8) ^ CRC32_TABLE[index];
-    }
-    !crc
-}
-
-/// Generate CRC32 lookup table at compile time
-const fn generate_crc32_table() -> [u32; 256] {
-    let mut table = [0u32; 256];
-    let mut i = 0;
-
-    while i < 256 {
-        let mut crc = i as u32;
-        let mut j = 0;
-
-        while j < 8 {
-            if crc & 1 != 0 {
-                crc = (crc >> 1) ^ 0xEDB88320;
-            } else {
-                crc >>= 1;
-            }
-            j += 1;
-        }
-
-        table[i] = crc;
-        i += 1;
-    }
-
-    table
 }
 
 /// Create empty compressed data for no-op compression

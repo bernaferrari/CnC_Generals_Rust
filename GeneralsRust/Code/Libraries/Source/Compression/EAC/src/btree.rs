@@ -1,10 +1,6 @@
-//! BTree Compression Algorithm
-//!
-//! EA's binary tree-based compression algorithm with modern Rust optimizations.
-//! Features parallel processing and SIMD acceleration for maximum performance.
+//! Binary prefix trees for the Rust BTree codec.
 
 use crate::{EacError, Result};
-use rayon::prelude::*;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
@@ -100,29 +96,6 @@ impl BTreeEncoder {
         self.encode_with_tree(input)
     }
 
-    /// Build frequency table using SIMD when possible
-    #[cfg(feature = "simd")]
-    fn build_frequency_table(&mut self, input: &[u8]) {
-        // Clear previous frequencies
-        self.frequency_table.fill(0);
-
-        // Process in SIMD chunks for better performance
-        let simd_chunks = input.len() / 32;
-
-        for i in 0..simd_chunks {
-            let chunk = &input[i * 32..(i + 1) * 32];
-            for &byte in chunk {
-                self.frequency_table[byte as usize] += 1;
-            }
-        }
-
-        // Process remaining bytes
-        for &byte in &input[simd_chunks * 32..] {
-            self.frequency_table[byte as usize] += 1;
-        }
-    }
-
-    #[cfg(not(feature = "simd"))]
     fn build_frequency_table(&mut self, input: &[u8]) {
         self.frequency_table.fill(0);
 
@@ -262,7 +235,7 @@ impl BTreeEncoder {
         }
 
         // Convert bits to bytes
-        self.bits_to_bytes(&bit_buffer)
+        crate::bitstream::pack(&bit_buffer)
     }
 
     /// Encode tree structure for decoder
@@ -279,7 +252,7 @@ impl BTreeEncoder {
             // Leaf node: bit 1 + 8-bit symbol
             bit_buffer.push(true);
             if let Some(symbol) = node.symbol {
-                for i in 0..8 {
+                for i in (0..8).rev() {
                     bit_buffer.push((symbol >> i) & 1 != 0);
                 }
             }
@@ -295,27 +268,6 @@ impl BTreeEncoder {
                 self.encode_tree_recursive(right, bit_buffer);
             }
         }
-    }
-
-    /// Convert bit vector to byte vector
-    fn bits_to_bytes(&self, bits: &[bool]) -> Result<Vec<u8>> {
-        let mut result = Vec::new();
-
-        // Add bit count as first 4 bytes
-        result.extend_from_slice(&(bits.len() as u32).to_le_bytes());
-
-        // Pack bits into bytes
-        for chunk in bits.chunks(8) {
-            let mut byte = 0u8;
-            for (i, &bit) in chunk.iter().enumerate() {
-                if bit {
-                    byte |= 1 << i;
-                }
-            }
-            result.push(byte);
-        }
-
-        Ok(result)
     }
 }
 
@@ -337,52 +289,29 @@ impl BTreeDecoder {
 
     /// Decode BTree compressed data
     pub fn decode(&mut self, input: &[u8], expected_size: usize) -> Result<Vec<u8>> {
-        if input.len() < 4 {
-            return Err(EacError::DecompressionFailed(
-                "Input too short to contain bit count".to_string(),
-            ));
+        if input.is_empty() && expected_size == 0 {
+            return Ok(Vec::new());
         }
-
-        // Read bit count
-        let bit_count = u32::from_le_bytes([input[0], input[1], input[2], input[3]]) as usize;
-        let byte_data = &input[4..];
-
-        // Convert bytes to bits
-        let bits = self.bytes_to_bits(byte_data, bit_count)?;
+        let bits = crate::bitstream::unpack(input)?;
 
         // Decode tree structure
         let mut bit_pos = 0;
-        self.tree_root = Some(self.decode_tree_recursive(&bits, &mut bit_pos)?);
+        self.tree_root = Some(Self::decode_tree_recursive(&bits, &mut bit_pos, 0)?);
 
         // Decode data
         self.decode_with_tree(&bits, bit_pos, expected_size)
     }
 
-    /// Convert bytes to bit vector
-    fn bytes_to_bits(&self, bytes: &[u8], bit_count: usize) -> Result<Vec<bool>> {
-        let mut bits = Vec::with_capacity(bit_count);
-
-        for &byte in bytes {
-            for i in 0..8 {
-                if bits.len() >= bit_count {
-                    break;
-                }
-                bits.push((byte >> i) & 1 != 0);
-            }
-        }
-
-        if bits.len() < bit_count {
-            return Err(EacError::DecompressionFailed(
-                "Not enough bits in input".to_string(),
-            ));
-        }
-
-        bits.truncate(bit_count);
-        Ok(bits)
-    }
-
     /// Recursively decode tree structure
-    fn decode_tree_recursive(&self, bits: &[bool], bit_pos: &mut usize) -> Result<BTreeNode> {
+    fn decode_tree_recursive(
+        bits: &[bool],
+        bit_pos: &mut usize,
+        depth: usize,
+    ) -> Result<BTreeNode> {
+        // A binary code for 256 distinct bytes has at most 255 edges to a leaf.
+        if depth >= MAX_SYMBOL {
+            return Err(EacError::DecompressionFailed("BTree is too deep".into()));
+        }
         if *bit_pos >= bits.len() {
             return Err(EacError::DecompressionFailed(
                 "Unexpected end of tree data".to_string(),
@@ -403,7 +332,7 @@ impl BTreeDecoder {
             let mut symbol = 0u8;
             for i in 0..8 {
                 if bits[*bit_pos + i] {
-                    symbol |= 1 << i;
+                    symbol |= 1 << (7 - i);
                 }
             }
             *bit_pos += 8;
@@ -411,8 +340,8 @@ impl BTreeDecoder {
             Ok(BTreeNode::new_leaf(symbol, 0)) // Frequency not needed for decoding
         } else {
             // Decode internal node
-            let left = Box::new(self.decode_tree_recursive(bits, bit_pos)?);
-            let right = Box::new(self.decode_tree_recursive(bits, bit_pos)?);
+            let left = Box::new(Self::decode_tree_recursive(bits, bit_pos, depth + 1)?);
+            let right = Box::new(Self::decode_tree_recursive(bits, bit_pos, depth + 1)?);
 
             Ok(BTreeNode {
                 symbol: None,
@@ -430,7 +359,6 @@ impl BTreeDecoder {
         start_pos: usize,
         expected_size: usize,
     ) -> Result<Vec<u8>> {
-        let mut result = Vec::with_capacity(expected_size);
         let mut bit_pos = start_pos;
 
         let root = self
@@ -438,13 +366,18 @@ impl BTreeDecoder {
             .as_ref()
             .ok_or_else(|| EacError::DecompressionFailed("No tree available".to_string()))?;
 
-        // Special case for single symbol
-        if root.is_leaf() {
-            if let Some(symbol) = root.symbol {
-                return Ok(vec![symbol; expected_size]);
+        // Every symbol consumes at least one bit, including the zero code
+        // assigned to each occurrence when there is only one leaf.
+        let payload = &bits[start_pos..];
+        if let Some(symbol) = root.symbol {
+            if payload.len() != expected_size || payload.iter().any(|&bit| bit) {
+                return Err(EacError::DecompressionFailed(
+                    "Invalid single-symbol data".into(),
+                ));
             }
+            return Ok(vec![symbol; expected_size]);
         }
-
+        let mut result = Vec::with_capacity(expected_size.min(payload.len()));
         while result.len() < expected_size && bit_pos < bits.len() {
             let symbol = self.decode_symbol(root, bits, &mut bit_pos)?;
             result.push(symbol);
@@ -509,30 +442,6 @@ pub fn decode(input: &[u8], expected_size: usize) -> Result<Vec<u8>> {
     decoder.decode(input, expected_size)
 }
 
-/// Parallel BTree compression for large data
-pub fn encode_parallel(input: &[u8], chunk_size: usize) -> Result<Vec<u8>> {
-    if input.len() <= chunk_size {
-        return encode(input);
-    }
-
-    let chunks: Vec<_> = input.par_chunks(chunk_size).collect();
-    let compressed_chunks: Result<Vec<_>> = chunks.par_iter().map(|chunk| encode(chunk)).collect();
-
-    let compressed_chunks = compressed_chunks?;
-
-    // Combine chunks with metadata
-    let mut result = Vec::new();
-    result.extend_from_slice(&(compressed_chunks.len() as u32).to_le_bytes());
-    result.extend_from_slice(&(chunk_size as u32).to_le_bytes());
-
-    for chunk in compressed_chunks {
-        result.extend_from_slice(&(chunk.len() as u32).to_le_bytes());
-        result.extend_from_slice(&chunk);
-    }
-
-    Ok(result)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -547,6 +456,17 @@ mod tests {
         let mut decoder = BTreeDecoder::new();
         let decompressed = decoder.decode(&compressed, 0).unwrap();
         assert!(decompressed.is_empty());
+        assert!(decoder.decode(&[], 1).is_err());
+        assert!(decoder.decode(&[0], 0).is_err());
+    }
+
+    #[test]
+    fn malformed_tree_and_missing_single_symbol_codes_are_rejected() {
+        let deep = crate::bitstream::pack(&[false; MAX_SYMBOL + 1]).unwrap();
+        assert!(decode(&deep, 1).is_err());
+        let single = encode(b"a").unwrap();
+        assert!(decode(&single, 2).is_err());
+        assert!(decode(&single, usize::MAX).is_err());
     }
 
     #[test]
@@ -554,6 +474,7 @@ mod tests {
         let input = b"a";
         let mut encoder = BTreeEncoder::new();
         let compressed = encoder.encode(input).unwrap();
+        assert_eq!(compressed, [10, 0, 0, 0, 0xb0, 0x80]);
 
         let mut decoder = BTreeDecoder::new();
         let decompressed = decoder.decode(&compressed, input.len()).unwrap();
@@ -606,10 +527,8 @@ mod tests {
 
     #[test]
     fn test_bits_to_bytes_conversion() {
-        let encoder = BTreeEncoder::new();
-
         let bits = vec![true, false, true, false, true, false, true, false];
-        let bytes = encoder.bits_to_bytes(&bits).unwrap();
+        let bytes = crate::bitstream::pack(&bits).unwrap();
 
         // Should have 4 bytes for bit count + 1 byte for data
         assert_eq!(bytes.len(), 5);
@@ -669,15 +588,13 @@ mod tests {
         }
 
         #[test]
-        fn test_parallel_btree(input in any::<Vec<u8>>()) {
-            if input.len() > 1000 {
-                let compressed_serial = encode(&input).unwrap();
-                let compressed_parallel = encode_parallel(&input, 500).unwrap();
-
-                // Both should be valid (parallel may have different compression ratio)
-                let decompressed_serial = decode(&compressed_serial, input.len()).unwrap();
-                assert_eq!(input, decompressed_serial);
-            }
+        fn test_parallel_btree(input in prop::collection::vec(any::<u8>(), 1001..1100)) {
+            let compressed_serial = encode(&input).unwrap();
+            let compressed_parallel = crate::compress_parallel(
+                &input, crate::CompressionType::BTree, 500
+            ).unwrap();
+            assert_eq!(decode(&compressed_serial, input.len()).unwrap(), input);
+            assert_eq!(crate::decompress(&compressed_parallel).unwrap(), input);
         }
     }
 }

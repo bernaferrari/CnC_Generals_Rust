@@ -1067,29 +1067,34 @@ impl GameLogic {
         )
     }
 
+    /// Check the order before replacing a route or drawing the unpack delay.
+    pub(crate) fn available_internet_hack(
+        &self,
+        hacker_id: ObjectId,
+    ) -> Option<crate::game_logic::HackInternetAIUpdateMetadata> {
+        use crate::game_logic::host_hacker_income::is_legal_hacker_income_source;
+        if self.hacker_income.is_hacking(hacker_id) {
+            return None;
+        }
+        let obj = self.objects.get(&hacker_id)?;
+        let metadata = obj.thing().template.hack_internet_ai_update?;
+        is_legal_hacker_income_source(
+            obj.is_alive(),
+            obj.team == Team::Neutral,
+            obj.status.disabled_hacked,
+        )
+        .then_some(metadata)
+    }
+
     pub(crate) fn start_hacker_internet_hack_with_effects(
         &mut self,
         hacker_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        use crate::game_logic::host_hacker_income::is_legal_hacker_income_source;
-        if self.hacker_income.is_hacking(hacker_id) {
+        let Some(metadata) = self.available_internet_hack(hacker_id) else {
             return Ok(false);
-        }
+        };
         let frame = self.frame;
-        let Some(obj) = self.objects.get(&hacker_id) else {
-            return Ok(false);
-        };
-        let Some(metadata) = obj.thing().template.hack_internet_ai_update else {
-            return Ok(false);
-        };
-        if !is_legal_hacker_income_source(
-            obj.is_alive(),
-            obj.team == Team::Neutral,
-            obj.status.disabled_hacked,
-        ) {
-            return Ok(false);
-        }
         let unpack_frames =
             crate::game_logic::host_hacker_income::vary_hacker_pack_unpack_frames(
                 metadata.unpack_time_frames,

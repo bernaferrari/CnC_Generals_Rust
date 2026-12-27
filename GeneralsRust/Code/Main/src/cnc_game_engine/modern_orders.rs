@@ -174,19 +174,22 @@ fn order_point(order: &CommandType, click: Vec3) -> Option<Vec3> {
 }
 
 fn replaces_plan(order: &CommandType) -> bool {
-    use CommandType::*;
-    order_point(order, Vec3::ZERO).is_some()
-        || matches!(
-            order,
-            Stop | Guard { .. }
-                | Scatter
-                | Patrol
-                | Enter { .. }
-                | Gather { .. }
-                | ForceAttackGround { .. }
-                | CaptureBuilding { .. }
-                | DozerCancelConstruct { .. }
-        )
+    use crate::command_executor::TaskEffect;
+    TaskEffect::of(order) != TaskEffect::Preserve
+}
+
+fn builder_site(command: &GameCommand) -> Option<(ObjectId, &str, Vec3, f32)> {
+    let [builder] = command.selected_units.as_slice() else { return None };
+    match &command.command_type {
+        CommandType::DozerConstruct { template_name, location, orientation } =>
+            Some((*builder, template_name, *location, *orientation)),
+        _ => None,
+    }
+}
+
+fn awaiting_order_completion(world: &GameLogic, id: ObjectId, append: bool) -> bool {
+    world.host_object(id).is_some_and(|actor| actor.busy(append))
+        || world.hacker_income().peek_pack_until(id).is_some()
 }
 
 impl PlannedOrders {
@@ -248,15 +251,37 @@ impl PlannedOrders {
         true
     }
 
+    fn admit(
+        &mut self,
+        world: &GameLogic,
+        command: GameCommand,
+        append: bool,
+        click: Vec3,
+    ) -> Option<GameCommand> {
+        if !replaces_plan(&command.command_type) {
+            return Some(command);
+        }
+        if append
+            && let Some(point) = order_point(&command.command_type, click)
+            && self.wait_for_previous(world, &command)
+        {
+            self.entries.push(PlannedOrder { command, point });
+            return None;
+        }
+        if !self.entries.is_empty() && !matches!(command.command_type, CommandType::AddWaypoint { .. }) {
+            let effect = crate::command_executor::TaskEffect::of(&command.command_type);
+            self.clear_for(&effect.recipients(world, &command.selected_units));
+        }
+        Some(command)
+    }
+
     fn wait_for_previous(&self, world: &GameLogic, command: &GameCommand) -> bool {
         let append = matches!(command.command_type, CommandType::AddWaypoint { .. });
         // Native ADD_WAYPOINT appends to a moving unit's real FollowPath.
         // Never convert a construction, repair or attack into a move.
         command.selected_units.iter().any(|&id| {
             self.points(id).next().is_some()
-                || world
-                    .host_object(id)
-                    .is_some_and(|actor| actor.busy(append))
+                || awaiting_order_completion(world, id, append)
                 || world.command_queue.iter().any(|earlier| {
                     earlier.selected_units.contains(&id)
                         && replaces_plan(&earlier.command_type)
@@ -271,7 +296,7 @@ impl PlannedOrders {
 
     // Only retarget unissued, single-builder orders. Once a site has been
     // admitted the simulation owns it and a second construct would duplicate it.
-    #[cfg(gpui_menu_native)]
+    #[cfg(any(gpui_menu_native, test))]
     fn recover_builders(
         &mut self,
         world: &GameLogic,
@@ -281,22 +306,22 @@ impl PlannedOrders {
         let mut deferred = Vec::new();
         for index in 0..self.entries.len() {
             let command = &self.entries[index].command;
-            let CommandType::DozerConstruct { template_name, location, orientation } = &command.command_type
-            else { continue };
-            let &[builder] = command.selected_units.as_slice() else { continue };
+            let Some((builder, template, location, orientation)) = builder_site(command) else {
+                continue;
+            };
             if !world.is_local_player(command.player_id)
                 || (world.is_object_locally_controlled(builder)
                     && world.host_object(builder).is_some_and(|actor| actor.is_alive()))
             {
                 continue;
             }
-            if let Some(id) = choose(self, template_name, *location) {
+            if let Some(id) = choose(self, template, location) {
                 self.entries[index].command.selected_units[0] = id;
                 reassigned += 1;
             } else {
                 // ready() removes the lost actor. Never pull a distant builder
                 // away from another base to satisfy an abandoned order.
-                deferred.push((template_name.clone(), *orientation, *location));
+                deferred.push((template.to_owned(), orientation, location));
             }
         }
         (reassigned, deferred)
@@ -318,9 +343,7 @@ impl PlannedOrders {
             }
             let blocked = command.selected_units.iter().any(|id| {
                 occupied.contains(id)
-                    || world
-                        .host_object(*id)
-                        .is_some_and(|actor| actor.busy(false))
+                    || awaiting_order_completion(world, *id, false)
             });
             occupied.extend(command.selected_units.iter().copied());
             if !blocked {
@@ -461,13 +484,12 @@ impl CnCGameEngine {
     }
 
     pub(super) fn plan_user_order(&mut self, command: GameCommand, append: bool) -> Option<GameCommand> {
-        if !replaces_plan(&command.command_type) {
+        if command.player_id != self.local_player_id_for_ui() {
             return Some(command);
         }
         // Acknowledge the input once, including queued moves. Path updates and
         // delayed execution of a Shift order must never restart the animation.
-        if command.player_id == self.local_player_id_for_ui()
-            && !command.selected_units.is_empty()
+        if !command.selected_units.is_empty()
             && let CommandType::MoveTo { destination, .. }
                 | CommandType::AttackMoveTo { destination, .. }
                 | CommandType::ForceMoveTo { destination }
@@ -475,22 +497,12 @@ impl CnCGameEngine {
         {
             self.mark_move_destination(destination);
         }
-        if append
-            && command.player_id == self.local_player_id_for_ui()
-            && let Some(point) = order_point(&command.command_type, self.mouse_world_position)
-            && self
-                .planned_orders
-                .wait_for_previous(&self.game_logic, &command)
-        {
-            self.planned_orders
-                .entries
-                .push(PlannedOrder { command, point });
-            return None;
-        }
-        if !matches!(command.command_type, CommandType::AddWaypoint { .. }) {
-            self.planned_orders.clear_for(&command.selected_units);
-        }
-        Some(command)
+        self.planned_orders.admit(
+            &self.game_logic,
+            command,
+            append,
+            self.mouse_world_position,
+        )
     }
 
     pub(super) fn issue_ready_orders(&mut self) {

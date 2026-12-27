@@ -327,7 +327,12 @@ fn fixed_bytes<const N: usize>(value: &str) -> [u8; N] {
 }
 
 #[cfg(test)]
+#[path = "../../tests/support/mod.rs"]
+mod support;
+
+#[cfg(test)]
 mod tests {
+    use super::support::chunk;
     use super::*;
     use crate::prototypes::HModelPrototype;
     use std::io::Cursor;
@@ -457,15 +462,6 @@ mod tests {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(&fixed_bytes::<16>(render_obj_name));
         push_u32(&mut bytes, pivot_idx);
-        bytes
-    }
-
-    fn chunk(chunk_type: W3DChunkType, has_sub_chunks: bool, payload: Vec<u8>) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        push_u32(&mut bytes, chunk_type.as_u32());
-        let sub_chunk_flag = if has_sub_chunks { 0x8000_0000 } else { 0 };
-        push_u32(&mut bytes, payload.len() as u32 | sub_chunk_flag);
-        bytes.extend_from_slice(&payload);
         bytes
     }
 

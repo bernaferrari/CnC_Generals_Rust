@@ -25,6 +25,14 @@ enum BlueprintContinuation {
     Plans(super::gpui_single_host::build_plans::SavedBlueprintPlans),
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+enum ProductionContinuation {
+    #[default]
+    Empty,
+    #[cfg(feature = "game_client")]
+    Repeat(super::modern_production::SavedProductionLoops),
+}
+
 /// Complete view and limiter state captured with native input.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct NativeCameraExtras {
@@ -39,6 +47,7 @@ struct NativeCameraExtras {
     follow_snap_immediate: bool,
     constraints: crate::presentation_frame::camera::constraints::CameraConstraints,
     planned_orders: SavedPlans,
+    production_loops: ProductionContinuation,
     blueprints: BlueprintContinuation,
 }
 
@@ -503,6 +512,13 @@ impl CnCGameEngine {
                 follow_snap_immediate: camera.camera_follow_snap_immediate,
                 constraints: camera.constraints,
                 planned_orders: SavedPlans::capture(&self.planned_orders),
+                #[cfg(feature = "game_client")]
+                production_loops: self.production_loops.capture(
+                    &self.game_logic,
+                    (self.host_direct_visual_world_epoch, self.current_player_id),
+                ).map_or(ProductionContinuation::Empty, ProductionContinuation::Repeat),
+                #[cfg(not(feature = "game_client"))]
+                production_loops: ProductionContinuation::Empty,
                 #[cfg(gpui_menu_native)]
                 blueprints: self.capture_pending_plans().map_or(
                     BlueprintContinuation::Empty,
@@ -532,6 +548,13 @@ impl CnCGameEngine {
         self.game_logic.session_view.camera.settings = continuation.1.camera_settings;
         self.game_logic.session_view.camera.constraints = continuation.1.constraints;
         self.planned_orders = continuation.1.planned_orders.restore(&self.game_logic);
+        #[cfg(feature = "game_client")]
+        if let ProductionContinuation::Repeat(loops) = continuation.1.production_loops {
+            self.production_loops = loops.restore(
+                &self.game_logic,
+                (self.host_direct_visual_world_epoch, self.current_player_id),
+            );
+        }
         #[cfg(gpui_menu_native)]
         if let BlueprintContinuation::Plans(plans) = continuation.1.blueprints {
             self.restore_pending_plans(plans);

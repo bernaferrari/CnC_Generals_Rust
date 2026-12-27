@@ -1,7 +1,5 @@
 //! GIMEX API definitions (ported from gimex.h).
 
-use core::ffi::c_void;
-
 pub type GCHANNEL = u8;
 
 #[repr(C)]
@@ -12,4 +10,3 @@ pub struct ARGB {
     pub r: GCHANNEL,
     pub a: GCHANNEL,
 }
-

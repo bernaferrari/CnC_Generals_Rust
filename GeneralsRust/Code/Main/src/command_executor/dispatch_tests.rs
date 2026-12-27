@@ -778,10 +778,7 @@ fn idle_resumes_repair_parked_by_newer_build() {
     assert_eq!(dz.target, Some(damaged));
 }
 
-#[test]
-fn player_stop_cancels_current_build_so_idle_does_not_resume() {
-    // C++ Worker/Dozer aiDoCommand default arm cancels
-    // getCurrentTask() on CMD_FROM_PLAYER Stop/Move/Attack/Dock.
+fn active_builder() -> (GameLogic, ObjectId, ObjectId) {
     use crate::game_logic::ThingTemplate;
     let mut logic = GameLogic::new();
     logic.frame = 10;
@@ -821,6 +818,116 @@ fn player_stop_cancels_current_build_so_idle_does_not_resume() {
         );
         dz.set_actively_constructing(true);
     }
+    (logic, dozer, scaffold)
+}
+
+#[test]
+fn worker_settings_preserve_active_construction() {
+    let (mut logic, dozer, scaffold) = active_builder();
+    for setting in [
+        CommandType::AttitudeAggressive,
+        CommandType::CreateFormation,
+        CommandType::SetMineClearingDetail { enabled: true },
+    ] {
+        assert_eq!(
+            CommandExecutor::new(&mut logic, 0)
+                .execute_command(command(0, setting, vec![dozer])).unwrap(),
+            CommandResult::Success,
+        );
+        let actor = logic.host_object(dozer).unwrap();
+        assert_eq!(actor.dozer_task_build_target(), Some(scaffold));
+        assert_eq!(actor.target, Some(scaffold));
+        assert_eq!(actor.ai_state(), AIState::Constructing);
+    }
+}
+
+#[test]
+fn refused_ai_and_script_attacks_keep_the_player_in_charge() {
+    use crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER;
+    let (mut logic, builder, scaffold) = active_builder();
+    let worker = logic.host_object_mut(builder).unwrap();
+    worker.last_command_source = HUNT_CMD_FROM_PLAYER;
+    worker.set_movement_goal_object(Some(scaffold));
+
+    assert!(!logic.unit_command_script_attack(builder, scaffold).unwrap());
+    assert!(!logic.unit_command_ai_attack_with_effects(
+        builder, scaffold, &mut Default::default(),
+    ).unwrap());
+    let worker = logic.host_object(builder).unwrap();
+    assert_eq!(worker.last_command_source, HUNT_CMD_FROM_PLAYER);
+    assert_eq!(worker.movement_goal_object(), Some(scaffold));
+    assert_eq!(worker.dozer_task_build_target(), Some(scaffold));
+}
+
+#[test]
+fn group_attack_interrupts_only_admitted_workers_and_preserves_rejected_goals() {
+    use crate::game_logic::{SupplyTruckState, Weapon};
+    use crate::game_logic::host_command_button_hunt::{HUNT_CMD_FROM_PLAYER, HUNT_CMD_FROM_SCRIPT};
+    use game_engine::common::game_common::Relationship;
+
+    let (mut logic, builder, scaffold) = active_builder();
+    logic.add_player(Player::new(1, Team::GLA, "Enemy", false));
+    logic.get_player_mut(0).unwrap().set_map_relationship(1, Relationship::Enemies);
+    let target = logic.create_object_for_player("DozerCancelBuild", 1, Vec3::X * 50.).unwrap();
+    let carrier = logic.create_object_for_player("DozerCancelBuild", 0, Vec3::Z * 10.).unwrap();
+    let arm = |world: &mut GameLogic, id| {
+        crate::fixture_content::arm_slot_with_stats(
+            world.host_object_mut(id).unwrap(),
+            0,
+            Weapon {
+                damage: 10.,
+                range: 200.,
+                can_target_ground: true,
+                ..Default::default()
+            },
+        );
+    };
+    arm(&mut logic, builder);
+    for id in [builder, carrier] {
+        let worker = logic.host_object_mut(id).unwrap();
+        worker.last_command_source = HUNT_CMD_FROM_SCRIPT;
+        worker.set_movement_goal_object(Some(scaffold));
+    }
+    logic.host_object_mut(carrier).unwrap().supply_truck_state = SupplyTruckState::Wanting;
+    let issue = |world: &mut GameLogic, order| {
+        CommandExecutor::new(world, 0)
+            .execute_command(command(0, order, vec![builder, carrier])).unwrap()
+    };
+    // Loss of targetability after the click must preserve both members.
+    logic.host_object_mut(target).unwrap().set_status_masked(true);
+    assert_eq!(
+        issue(&mut logic, CommandType::AttackObject { target_id: target }),
+        CommandResult::CannotAttackTarget,
+    );
+    let worker = logic.host_object(builder).unwrap();
+    assert_eq!(worker.dozer_task_build_target(), Some(scaffold));
+    assert_eq!(worker.ai_state(), AIState::Constructing);
+    assert_eq!(worker.target, Some(scaffold));
+    assert_eq!(worker.last_command_source, HUNT_CMD_FROM_SCRIPT);
+    assert_eq!(worker.movement_goal_object(), Some(scaffold));
+
+    // The armed worker now has a legal shot. The unarmed carrier must
+    // continue the existing supply order despite the group's success.
+    logic.host_object_mut(target).unwrap().set_status_masked(false);
+    assert_eq!(
+        issue(&mut logic, CommandType::Attack { target_id: target }),
+        CommandResult::Success,
+    );
+    let worker = logic.host_object(builder).unwrap();
+    assert_eq!(worker.dozer_task_build_target(), None);
+    assert_eq!(worker.target, Some(target));
+    assert_eq!(worker.last_command_source, HUNT_CMD_FROM_PLAYER);
+    assert_ne!(worker.movement_goal_object(), Some(scaffold));
+    let worker = logic.host_object(carrier).unwrap();
+    assert_eq!(worker.supply_truck_state, SupplyTruckState::Wanting);
+    assert_eq!(worker.last_command_source, HUNT_CMD_FROM_SCRIPT);
+    assert_eq!(worker.movement_goal_object(), Some(scaffold));
+    assert_eq!(worker.target, None);
+}
+
+#[test]
+fn player_stop_cancels_current_build_so_idle_does_not_resume() {
+    let (mut logic, dozer, scaffold) = active_builder();
     let result = CommandExecutor::new(&mut logic, 0)
         .execute_command(command(0, CommandType::Stop, vec![dozer]))
         .expect("exec");

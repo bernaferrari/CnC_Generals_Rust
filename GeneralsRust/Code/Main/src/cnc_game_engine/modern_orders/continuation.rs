@@ -68,6 +68,13 @@ impl SavedPlans {
             if referenced_object(&command).is_some_and(|id| world.host_object(id).is_none()) {
                 continue;
             }
+            // Builder recovery runs before ready() in the live planner. Keep
+            // the site in sequence even if its sole worker died just before
+            // saving. Recovery must either reassign it or return the blueprint.
+            if super::builder_site(&command).is_some() {
+                orders.entries.push(PlannedOrder { command, point });
+                continue;
+            }
             command.selected_units.retain(|&id| {
                 world.is_object_locally_controlled(id)
                     && world.host_object(id).is_some_and(|o| o.is_alive())
@@ -88,6 +95,11 @@ mod tests {
 
     fn world() -> GameLogic {
         let mut world = GameLogic::new();
+        add_players_and_vehicles(&mut world);
+        world
+    }
+
+    fn add_players_and_vehicles(world: &mut GameLogic) {
         world.add_player(Player::new(0, Team::USA, "Local", true));
         world.add_player(Player::new(1, Team::GLA, "Opponent", false));
         for id in [7, 8, 9] {
@@ -102,7 +114,6 @@ mod tests {
             actor.owner_player_id = Some(u32::from(id == 9));
             world.add_object(actor);
         }
-        world
     }
 
     fn order(actors: &[u32], kind: CommandType) -> PlannedOrder {
@@ -190,6 +201,156 @@ mod tests {
         assert_eq!(next[1].command_type, build);
         assert!(!restored.needs_tick());
         assert!(world.command_queue.is_empty());
+    }
+
+    #[test]
+    fn a_missing_builder_survives_save_until_the_site_can_be_recovered() {
+        let world = world();
+        let mut plan = PlannedOrders::default();
+        for x in [50., 100., 150.] {
+            plan.entries.push(order(
+                &[42],
+                CommandType::DozerConstruct {
+                    template_name: "Factory".into(),
+                    location: Vec3::X * x,
+                    orientation: 0.75,
+                },
+            ));
+        }
+        let bytes = generals_save::encode(&SavedPlans::capture(&plan)).unwrap();
+        let decoded: SavedPlans = generals_save::decode(&bytes).unwrap();
+        decoded.validate().unwrap();
+        let mut restored = decoded.restore(&world);
+        for orders in [&mut plan, &mut restored] {
+            let (reassigned, deferred) = orders.recover_builders(&world, |_, _, point| {
+                (point.x != 100.).then_some(ObjectId(7))
+            });
+            assert_eq!(reassigned, 2);
+            assert_eq!(deferred, [("Factory".into(), 0.75, Vec3::X * 100.)]);
+            for x in [50., 150.] {
+                let ready = orders.ready(&world);
+                assert_eq!(ready.len(), 1);
+                assert_eq!(ready[0].selected_units, [ObjectId(7)]);
+                assert_eq!(
+                    order_point(&ready[0].command_type, Vec3::ZERO),
+                    Some(Vec3::X * x)
+                );
+            }
+            assert!(orders.ready(&world).is_empty());
+        }
+    }
+
+    #[test]
+    fn ability_orders_supersede_only_their_actors_and_hold_new_followups() {
+        use crate::game_logic::{AIState, ObjectAudio};
+        use CommandType::*;
+        let mut world = GameLogic::new();
+        let source = r#"
+Object PlanHijacker
+ KindOf = INFANTRY
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 100
+  InitialHealth = 100
+ End
+ Behavior = ConvertToHijackedVehicleCrateCollide ModuleTag_HijackCollide
+ End
+End
+"#;
+        world
+            .admit_object_ini_sources([("plan-ability.ini".to_owned(), source.to_owned())])
+            .unwrap();
+        add_players_and_vehicles(&mut world);
+        world
+            .get_player_mut(0)
+            .unwrap()
+            .set_map_relationship(1, game_engine::common::game_common::Relationship::Enemies);
+        let actor = ObjectId(7);
+        let target_id = ObjectId(9);
+        let movement = MoveTo {
+            destination: Vec3::X,
+            waypoints: vec![],
+        };
+        let mut plans = PlannedOrders::default();
+        for kind in [
+            Hijack { target_id },
+            Sabotage { target_id },
+            HackInternet,
+            DisableVehicleHack { target_id },
+            ConvertToCarbomb { target_id },
+            SnipeVehicle { target_id },
+            HackerDisableBuilding { target_id },
+            DisguiseAsVehicle { target_id },
+            PlantBoobyTrap { target_id },
+            PlantTimedDemoCharge { target_id },
+            PlantRemoteDemoCharge { target_id },
+            StealCashHack { target_id },
+        ] {
+            assert!(super::super::replaces_plan(&kind));
+        }
+        plans.entries.push(order(&[7, 8], movement.clone()));
+        let mut command = order(&[7, 8], movement.clone()).command;
+        for setting in [ToggleOvercharge, AttitudePassive, DetonateRemoteDemoCharges] {
+            command.command_type = setting;
+            assert!(
+                plans
+                    .admit(&world, command.clone(), false, Vec3::ZERO)
+                    .is_some()
+            );
+            assert_eq!(plans.points(actor).count(), 1);
+        }
+        // A rejected command cannot consume the old route.
+        command.command_type = AttackObject { target_id };
+        assert!(
+            plans
+                .admit(&world, command.clone(), false, Vec3::ZERO)
+                .is_some()
+        );
+        assert_eq!(plans.points(actor).count(), 1);
+        command.command_type = Hijack { target_id };
+        assert!(
+            plans
+                .admit(&world, command.clone(), false, Vec3::ZERO)
+                .is_some()
+        );
+        assert_eq!(plans.points(actor).count(), 1);
+        let hijacker = world
+            .create_object_for_player("PlanHijacker", 0, Vec3::X * 250.)
+            .unwrap();
+        plans.entries[0].command.selected_units.push(hijacker);
+        command.selected_units.push(hijacker);
+        assert!(plans.admit(&world, command, false, Vec3::ZERO).is_some());
+        assert_eq!(plans.points(hijacker).count(), 0);
+        assert_eq!(
+            plans.ready(&world)[0].selected_units,
+            [ObjectId(7), ObjectId(8)]
+        );
+
+        let actor = hijacker;
+        let next = order(&[actor.0], movement).command;
+        let mut hijack = next.clone();
+        hijack.command_type = Hijack { target_id };
+        world.command_queue.push_back(hijack);
+        assert!(plans.admit(&world, next, true, Vec3::ZERO).is_none());
+        world.process_commands();
+        assert!(matches!(
+            world.pending_special_ability(actor),
+            Some(crate::game_logic::PendingSpecialAbility::Hijack { .. })
+        ));
+        assert_eq!(
+            world.host_object(actor).unwrap().ai_state(),
+            AIState::SpecialAbility
+        );
+        for waiting in [true, false, false] {
+            world.host_object_mut(actor).unwrap().waiting_for_path = waiting;
+            assert!(plans.ready(&world).is_empty());
+        }
+        world.host_object_mut(actor).unwrap().set_ai_state(
+            AIState::Idle,
+            5,
+            &mut ObjectAudio::record(&mut Vec::new()),
+        );
+        assert_eq!(plans.ready(&world).len(), 1);
+        assert!(plans.ready(&world).is_empty());
     }
 
     #[test]

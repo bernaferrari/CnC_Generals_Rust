@@ -863,22 +863,13 @@ mod tests {
 
     fn make_pivot(name: &str, parent_idx: i32, translation: [f32; 3]) -> W3dPivotStruct {
         let mut name_bytes = [0u8; 16];
-        let raw = name.as_bytes();
-        let len = raw.len().min(16);
-        name_bytes[..len].copy_from_slice(&raw[..len]);
+        let len = name.len().min(name_bytes.len());
+        name_bytes[..len].copy_from_slice(&name.as_bytes()[..len]);
         W3dPivotStruct {
             name: name_bytes,
             parent_idx,
-            translation: W3dVectorStruct {
-                x: translation[0],
-                y: translation[1],
-                z: translation[2],
-            },
-            euler_angles: W3dVectorStruct {
-                x: 0.0,
-                y: 0.0,
-                z: 0.0,
-            },
+            translation: Vec3::from_array(translation).into(),
+            euler_angles: Default::default(),
         }
     }
 }

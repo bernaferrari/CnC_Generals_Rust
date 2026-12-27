@@ -45,16 +45,41 @@ impl OBBox {
         }
     }
 
-    /// Create an OBBox from a set of points (unimplemented - placeholder for future)
-    pub fn from_points(_points: &[Vector3]) -> Self {
-        // TODO: Implement PCA-based OBBox fitting
-        // For now, return a default box
-        Self::new()
+    /// Fit the eight corners of a rectangular solid as in OBBoxClass::Init_From_Box_Points.
+    /// Other point sets and degenerate edges use axis-aligned bounds.
+    pub fn from_points(points: &[Vector3]) -> Self {
+        let Some(&origin) = points.first() else {
+            return Self::new();
+        };
+        if let Ok(corners) = <&[Vector3; 8]>::try_from(points) {
+            let mut edges = corners.map(|point| point - origin);
+            // Preserve C++ tie order when more than one edge is shortest.
+            for i in 1..3 {
+                for j in i + 1..8 {
+                    if edges[j].length_squared() < edges[i].length_squared() {
+                        edges.swap(i, j);
+                    }
+                }
+            }
+            let x = edges[1].normalize_or_zero();
+            let y = edges[2].normalize_or_zero();
+            let z = x.cross(y);
+            if z.is_normalized() {
+                let center = points.iter().copied().sum::<Vector3>() / 8.0;
+                let to_local = Matrix3::from_rows(x, y, z);
+                let extent = points.iter().fold(Vector3::ZERO, |extent, &point| {
+                    extent.max((to_local * (point - center)).abs())
+                });
+                return Self { basis: to_local.transpose(), center, extent };
+            }
+        }
+        let bounds = crate::AABox::from_points(points);
+        Self::from_center_extent(bounds.center, bounds.extent)
     }
 
     /// Initialize a random oriented box
     pub fn init_random(&mut self, min_extent: f32, max_extent: f32) {
-                let mut rng = crate::WwMathRng::default();
+        let mut rng = crate::WwMathRng::default();
 
         self.center = Vector3::ZERO;
 
@@ -292,7 +317,7 @@ mod tests {
         let local_point = obbox.world_to_local(world_point);
         assert!((local_point - Vector3::new(1.0, 0.0, 0.0)).length() < 1e-6);
 
-        let back_to_world = obbox.local_to_world(local_point);
+        let back_to_world = obbox.compute_point(local_point.to_array());
         assert!((back_to_world - world_point).length() < 1e-6);
     }
 
@@ -309,12 +334,30 @@ mod tests {
     }
 
     #[test]
-    fn test_closest_point_to() {
-        let obbox = OBBox::from_center_extent(Vector3::ZERO, Vector3::new(1.0, 1.0, 1.0));
+    fn rotated_box_corners_fit_after_shuffling() {
+        let mut original = OBBox::from_center_extent(
+            Vector3::new(4.0, -2.0, 1.0),
+            Vector3::new(2.0, 1.0, 3.0),
+        );
+        original.basis.rotate_z(0.7);
+        let mut points = original.get_corners();
+        points.rotate_left(3);
+        let fitted = OBBox::from_points(&points);
+        assert!((fitted.center - original.center).length() < 1e-5);
+        assert!((fitted.extent - Vector3::new(1.0, 2.0, 3.0)).length() < 1e-5);
+        for point in points {
+            assert!(fitted.distance_to_point(point) < 1e-5);
+        }
+        assert!((fitted.distance_to_point(original.center + Vector3::Z * 5.0) - 2.0).abs() < 1e-5);
+    }
 
-        let outside_point = Vector3::new(3.0, 0.0, 0.0);
-        let closest = obbox.closest_point_to(outside_point);
-        assert!((closest - Vector3::new(1.0, 0.0, 0.0)).length() < 1e-6);
+    #[test]
+    fn degenerate_point_sets_have_finite_bounds() {
+        let point = Vector3::new(1.0, 2.0, 3.0);
+        let fitted = OBBox::from_points(&[point; 8]);
+        assert_eq!(fitted.center, point);
+        assert_eq!(fitted.extent, Vector3::ZERO);
+        assert_eq!(OBBox::from_points(&[]).extent, Vector3::ZERO);
     }
 
     #[test]
@@ -396,8 +439,7 @@ mod tests {
             Vector3::new(2.0, 4.0, 6.0), // +x+y+z
         ];
 
-        let mut obbox = OBBox::new();
-        obbox.init_from_box_points(&points);
+        let obbox = OBBox::from_points(&points);
 
         // Check that center is correct
         let expected_center = Vector3::new(1.0, 2.0, 3.0);

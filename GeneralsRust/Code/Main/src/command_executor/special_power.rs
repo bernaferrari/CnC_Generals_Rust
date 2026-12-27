@@ -7,7 +7,7 @@ use crate::command_system::{
 };
 use crate::game_logic::game_logic::AudioEventRequest;
 use crate::game_logic::{
-    AIState, GameLogic, KindOf, ObjectId, ObjectType, PendingSpecialAbility, Resources, Team,
+    AIState, GameLogic, KindOf, ObjectId, ObjectType, PendingSpecialAbility, Resources,
     radar_notifications::RadarKind,
 };
 use crate::localization;
@@ -99,42 +99,128 @@ pub(super) fn leftover_can_do_special_power_at_object(
     }
 }
 
-/// C++ `Object::getRelationship` for the leftover object-click gate.
-/// Owner map / alliance_team wins when both sides have owners; otherwise
-/// leftover team fallback (same team ALLIES, Neutral team NEUTRAL, else ENEMIES).
-fn object_click_relationship(
-    logic: &GameLogic,
-    source: &crate::game_logic::Object,
-    target: &crate::game_logic::Object,
-) -> game_engine::common::game_common::Relationship {
-    use game_engine::common::game_common::Relationship;
-    if source.owner_player_id.is_some() && target.owner_player_id.is_some() {
-        return logic.object_relationship(source, target);
-    }
-    if source.team == target.team {
-        Relationship::Allies
-    } else if source.team == Team::Neutral || target.team == Team::Neutral {
-        Relationship::Neutral
-    } else {
-        Relationship::Enemies
-    }
+/// C++ AIGroup::groupDoSpecialPowerAtObject calls only the member's own
+/// module. Keep this separate from target checks, which can change as each
+/// earlier member acts.
+fn power_casters<'a>(
+    world: &'a GameLogic,
+    actors: &'a [ObjectId],
+    power: &'a SpecialPowerType,
+    forced_script_position: bool,
+) -> impl Iterator<Item = ObjectId> + 'a {
+    actors.iter().copied().filter(move |&id| {
+        world.host_object(id).is_some_and(|o| {
+            o.is_alive()
+                && (!forced_script_position || !o.is_disabled())
+                && (o.thing().template.special_power_module_for_command(power).is_some()
+                    || o.special_powers.cooldowns.contains_key(power))
+        })
+    })
 }
 
-/// Live replay of leftover `can_do_special_power_at_object` using host
-/// relationship, KindOf, dead, and `is_object_shrouded_for_action`.
-fn object_click_allowed(
-    logic: &GameLogic,
-    unit: &crate::game_logic::Object,
-    target: &crate::game_logic::Object,
-    power_type: &SpecialPowerType,
+/// Capture and disable-building have their own readiness checks and stop
+/// after the first accepted caster. The other powers run on every caster.
+fn single_caster_power(power: &SpecialPowerType) -> bool {
+    use crate::game_logic::CapturePowerKind;
+    CapturePowerKind::from_special_power_type(power) != CapturePowerKind::None
+        || matches!(
+            power,
+            SpecialPowerType::HackerDisableBuilding | SpecialPowerType::MicrowaveDisableBuilding
+        )
+}
+
+pub(super) fn unit_power_recipients(
+    world: &GameLogic,
+    actors: &[ObjectId],
+    power: &SpecialPowerType,
+    target: ObjectId,
+) -> Vec<ObjectId> {
+    let limit = if single_caster_power(power) { 1 } else { actors.len() };
+    power_casters(world, actors, power, false)
+        .filter(|&id| power_order_allowed(world, id, power, &PowerTarget::Object(target), false))
+        .take(limit)
+        .collect()
+}
+
+/// Check an order before replacing a queued route, starting recharge, or
+/// entering SpecialAbility. Readiness is live even for the second member.
+fn power_order_allowed(
+    world: &GameLogic,
+    id: ObjectId,
+    power: &SpecialPowerType,
+    target: &PowerTarget,
+    forced_script_position: bool,
 ) -> bool {
-    leftover_can_do_special_power_at_object(
-        power_type,
-        object_click_relationship(logic, unit, target),
+    use crate::game_logic::{CapturePowerKind, Role, host_hero_abilities};
+    use SpecialPowerType::*;
+
+    if !forced_script_position && !single_caster_power(power)
+        && !world.is_special_power_ready_for(id, power)
+    {
+        return false;
+    }
+    let PowerTarget::Object(target_id) = *target else {
+        return !super::task::special_power_orders_unit(power);
+    };
+    let Some((unit, target)) = world.host_object(id).zip(world.host_object(target_id)) else {
+        return false;
+    };
+    if !leftover_can_do_special_power_at_object(
+        power,
+        world.ability_actor_target_relationship(unit, target),
         target.is_kind_of(KindOf::Vehicle),
         !target.is_alive(),
-        logic.is_object_shrouded_for_action(unit, target),
-    )
+        world.is_object_shrouded_for_action(unit, target),
+    ) {
+        return false;
+    }
+    let capture = CapturePowerKind::from_special_power_type(power);
+    if capture != CapturePowerKind::None {
+        return unit.thing().template.capture_power == capture
+            && world.can_unit_capture_building(id, target_id, true);
+    }
+    match power {
+        HackerDisableBuilding | MicrowaveDisableBuilding => {
+            world.can_unit_hacker_disable_building(id, target_id, true)
+        }
+        DisguiseAsVehiclePower => world.can_approach_for_ability(
+            id, PendingSpecialAbility::DisguiseAsVehicle { target_id },
+        ),
+        BlackLotusDisableVehicle => world.can_approach_for_ability(
+            id, PendingSpecialAbility::DisableVehicleHack { target_id },
+        ),
+        BlackLotusStealCash => world.can_approach_for_ability(
+            id, PendingSpecialAbility::StealCashHack { target_id },
+        ),
+        MissileDefenderLaserGuided | LaserGuidedHowitzer => {
+            world.laser_guided_positions(id, target_id).is_some()
+        }
+        TankHunterTnt => {
+            unit.plays(Role::TankHunter)
+                && !unit.refuses_ai_orders()
+                && host_hero_abilities::tank_hunter_tnt_target_ok(
+                    target.is_alive(),
+                    target.is_kind_of(KindOf::Structure),
+                    target.is_kind_of(KindOf::Vehicle),
+                    target.is_kind_of(KindOf::Aircraft) || target.status.airborne_target,
+                )
+        }
+        DemoRebelTimedCharges | DemoKellTimedCharges | DemoKellStickyCharges
+        | BattleBusDemoTrapRollout | BurtonTimedCharges | DemoKellRemoteCharges
+        | BurtonRemoteCharges => {
+            unit.can_move()
+                && !unit.refuses_ai_orders()
+                && host_hero_abilities::charge_plant_target_ok(
+                    target.is_alive(),
+                    target.is_kind_of(KindOf::Bridge),
+                    target.is_kind_of(KindOf::BridgeTower),
+                    target.is_kind_of(KindOf::Structure),
+                    target.is_kind_of(KindOf::Vehicle),
+                )
+                && (*power == BattleBusDemoTrapRollout || world.ability_target_is_enemy(id, target_id))
+        }
+        _ => true,
+    }
 }
 
 impl<'a> CommandExecutor<'a> {
@@ -374,125 +460,50 @@ impl<'a> CommandExecutor<'a> {
         // SpecialPowerModule (SpecialPower.cpp:308). Do not fall back to
         // every selected unit when nobody carries the module — that let any
         // tank fire Frenzy/CashHack.
-        let casters: Vec<ObjectId> = units
-            .iter()
-            .copied()
-            .filter(|&id| {
-                self.game_logic.host_object(id).is_some_and(|o| {
-                    o.is_alive()
-                        && (!forced_script_position || !o.is_disabled())
-                        && (o
-                            .thing()
-                            .template
-                            .special_power_module_for_command(power_type)
-                            .is_some()
-                            || o.special_powers.cooldowns.contains_key(power_type))
-                })
-            })
-            .collect();
+        let casters: Vec<_> =
+            power_casters(self.game_logic, units, power_type, forced_script_position).collect();
 
-        // Capture is a unit SpecialAbility with its own target legality.  It
-        // must validate *before* spending charge; the former generic path
-        // consumed the timer and only then discovered an immune/garrisoned
-        // target.  `execute_capture_building_for_power` consumes only after a
-        // legal source successfully accepts its walk-to order.
-        let capture_power =
-            crate::game_logic::CapturePowerKind::from_special_power_type(power_type);
-        if capture_power != crate::game_logic::CapturePowerKind::None {
+        // Both paths start recharge on preparation. Keep trying in selection
+        // order if an eligible caster fails to start its approach.
+        if single_caster_power(power_type) {
+            use crate::game_logic::CapturePowerKind;
             let PowerTarget::Object(target_id) = target else {
                 return Ok(CommandResult::InvalidTarget);
             };
-            let mut any = false;
-            for unit_id in casters.iter().copied() {
-                let allowed = match (
-                    self.game_logic.host_object(unit_id),
-                    self.game_logic.host_object(*target_id),
+            let capture = CapturePowerKind::from_special_power_type(power_type);
+            for &unit_id in &casters {
+                if !power_order_allowed(
+                    self.game_logic,
+                    unit_id,
+                    power_type,
+                    target,
+                    forced_script_position,
                 ) {
-                    (Some(unit), Some(tgt)) => {
-                        object_click_allowed(self.game_logic, unit, tgt, power_type)
-                    }
-                    _ => false,
+                    continue;
+                }
+                let result = if capture == CapturePowerKind::None {
+                    self.execute_hacker_disable_building(&[unit_id], *target_id)
+                } else {
+                    self.execute_capture_building_for_power(&[unit_id], *target_id, Some(capture))?
                 };
-                if allowed
-                    && matches!(
-                        self.execute_capture_building_for_power(
-                            &[unit_id],
-                            *target_id,
-                            Some(capture_power),
-                        )?,
-                        CommandResult::Success
-                    )
-                {
-                    any = true;
-                    break;
+                if result == CommandResult::Success {
+                    self.play_special_power_initiate_sound(&casters, power_type);
+                    return Ok(CommandResult::Success);
                 }
             }
-            return Ok(if any {
-                // C++ CommandXlat.cpp:637-651 MSG_DO_SPECIAL_POWER* InitiateSound.
-                self.play_special_power_initiate_sound(&casters, power_type);
-                CommandResult::Success
-            } else {
-                CommandResult::InvalidCommand
-            });
-        }
-
-        // Hacker / Microwave Disable Building share C++ SPECIAL_HACKER_DISABLE_BUILDING.
-        // Both are paired SpecialAbilityUpdate channels (walk/unpack/DISABLED_HACKED).
-        // Charge starts at preparation, not on this target click.
-        if matches!(
-            *power_type,
-            SpecialPowerType::HackerDisableBuilding | SpecialPowerType::MicrowaveDisableBuilding
-        ) {
-            let PowerTarget::Object(target_id) = target else {
-                return Ok(CommandResult::InvalidTarget);
-            };
-            let any = casters.iter().copied().any(|unit_id| {
-                let allowed = match (
-                    self.game_logic.host_object(unit_id),
-                    self.game_logic.host_object(*target_id),
-                ) {
-                    (Some(unit), Some(tgt)) => {
-                        object_click_allowed(self.game_logic, unit, tgt, power_type)
-                    }
-                    _ => false,
-                };
-                allowed
-                    && matches!(
-                        self.execute_hacker_disable_building(&[unit_id], *target_id),
-                        CommandResult::Success
-                    )
-            });
-            return Ok(if any {
-                self.play_special_power_initiate_sound(&casters, power_type);
-                CommandResult::Success
-            } else {
-                CommandResult::InvalidCommand
-            });
+            return Ok(CommandResult::InvalidCommand);
         }
 
         let mut any = false;
         for &unit_id in &casters {
-            // SharedSyncedTimer residual: player-wide gate for superweapons.
-            if !forced_script_position
-                && !self.game_logic.is_special_power_ready_for(unit_id, power_type)
-            {
+            if !power_order_allowed(
+                self.game_logic,
+                unit_id,
+                power_type,
+                target,
+                forced_script_position,
+            ) {
                 continue;
-            }
-            // C++ ActionManager::canDoSpecialPowerAtObject leftover click gates.
-            // Battleship is not consume_at_prep — refuse before spending charge.
-            if let PowerTarget::Object(tid) = target {
-                let allowed = match (
-                    self.game_logic.host_object(unit_id),
-                    self.game_logic.host_object(*tid),
-                ) {
-                    (Some(unit), Some(tgt)) => {
-                        object_click_allowed(self.game_logic, unit, tgt, power_type)
-                    }
-                    _ => false,
-                };
-                if !allowed {
-                    continue;
-                }
             }
 
             // C++ markSpecialPowerTriggered is startPreparation, after
@@ -582,7 +593,10 @@ impl<'a> CommandExecutor<'a> {
                     continue;
                 };
                 if !matches!(
-                    self.execute_disguise_as_vehicle(&[unit_id], *tid)?,
+                    self.execute_approach(
+                        &[unit_id],
+                        PendingSpecialAbility::DisguiseAsVehicle { target_id: *tid },
+                    )?,
                     CommandResult::Success
                 ) {
                     continue;
@@ -618,7 +632,10 @@ impl<'a> CommandExecutor<'a> {
                 let PowerTarget::Object(tid) = target else {
                     continue;
                 };
-                if !self.queue_special_timed_charge(unit_id, *tid, power_type)? {
+                if !self.queue_special_charge(
+                    unit_id,
+                    PendingSpecialAbility::PlantTimedDemoCharge { target_id: *tid },
+                )? {
                     continue;
                 }
             } else if matches!(
@@ -628,7 +645,10 @@ impl<'a> CommandExecutor<'a> {
                 let PowerTarget::Object(tid) = target else {
                     continue;
                 };
-                if !self.queue_special_remote_charge(unit_id, *tid)? {
+                if !self.queue_special_charge(
+                    unit_id,
+                    PendingSpecialAbility::PlantRemoteDemoCharge { target_id: *tid },
+                )? {
                     continue;
                 }
             } else if *power_type == SpecialPowerType::TankHunterTnt {
@@ -1161,126 +1181,39 @@ impl<'a> CommandExecutor<'a> {
         }
     }
 
-    /// GLA Bomb Truck: SpecialAbilityDisguiseAsVehicle.
-    ///
-    /// C++ residual: any ground vehicle target (ally/enemy/neutral) except
-    /// bomb trucks / trains / aircraft. Completes without approach walk
-    /// (StartAbilityRange = 1e6). Fail-closed: not full drawable model swap.
-    /// Timed-charge special (Burton/Demo/BattleBus): walk + plant timed charge.
-    pub(super) fn queue_special_timed_charge(
+    /// The power has passed the object and caster checks above. Both types
+    /// walk to the target before planting, even if already in range.
+    fn queue_special_charge(
         &mut self,
         unit_id: ObjectId,
-        target_id: ObjectId,
-        power_type: &SpecialPowerType,
+        ability: PendingSpecialAbility,
     ) -> generals_sim::GameLogicResult<bool> {
-        use crate::game_logic::{AIState, PendingSpecialAbility};
-
-        let Some(unit) = self.game_logic.host_object(unit_id) else {
+        let target_id = ability.target_id();
+        let Some(target_pos) = self.game_logic.object_position(target_id) else {
             return Ok(false);
         };
-        if !unit.is_alive() || !unit.can_move() {
+        if !self.game_logic.unit_command_stop_moving_order_target(unit_id, Some(target_id))? {
             return Ok(false);
         }
-        let Some(target) = self.game_logic.host_object(target_id) else {
-            return Ok(false);
-        };
-        if !crate::game_logic::host_hero_abilities::charge_plant_target_ok(
-            target.is_alive(),
-            target.is_kind_of(KindOf::Bridge),
-            target.is_kind_of(KindOf::BridgeTower),
-            target.is_kind_of(KindOf::Structure),
-            target.is_kind_of(KindOf::Vehicle),
-        ) {
-            return Ok(false);
-        }
-        let target_team = target.team;
-        if target_team == unit.team || target_team == crate::game_logic::Team::Neutral {
-            // BattleBus trap rollout may target ground near self; allow structure/vehicle enemies only residual.
-            if !matches!(*power_type, SpecialPowerType::BattleBusDemoTrapRollout) {
-                return Ok(false);
-            }
-        }
-        let target_pos = target.get_position();
-        // Stop-moving + order-target via GameLogic authority API.
-        self.game_logic
-            .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
         let _ = self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)?;
-        self.game_logic.queue_pending_special_ability_with_effects(
-            unit_id,
-            PendingSpecialAbility::PlantTimedDemoCharge { target_id },
-            &mut self.ui,
-        );
-        Ok(true)
-    }
-
-    /// Remote-charge special (Burton/Demo Kell): walk + plant remote charge.
-    pub(super) fn queue_special_remote_charge(
-        &mut self,
-        unit_id: ObjectId,
-        target_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<bool> {
-        use crate::game_logic::{AIState, PendingSpecialAbility};
-
-        let Some(unit) = self.game_logic.host_object(unit_id) else {
-            return Ok(false);
-        };
-        if !unit.is_alive() || !unit.can_move() {
-            return Ok(false);
-        }
-        let Some(target) = self.game_logic.host_object(target_id) else {
-            return Ok(false);
-        };
-        if !crate::game_logic::host_hero_abilities::charge_plant_target_ok(
-            target.is_alive(),
-            target.is_kind_of(KindOf::Bridge),
-            target.is_kind_of(KindOf::BridgeTower),
-            target.is_kind_of(KindOf::Structure),
-            target.is_kind_of(KindOf::Vehicle),
-        ) {
-            return Ok(false);
-        }
-        let target_pos = target.get_position();
-        // Stop-moving + order-target via GameLogic authority API.
-        self.game_logic
-            .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
-        let _ = self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)?;
-        self.game_logic.queue_pending_special_ability_with_effects(
-            unit_id,
-            PendingSpecialAbility::PlantRemoteDemoCharge { target_id },
-            &mut self.ui,
-        );
+        self.game_logic.queue_pending_special_ability_with_effects(unit_id, ability, &mut self.ui);
         Ok(true)
     }
 
     /// Tank Hunter TNT special: path to target and plant timed sticky charge.
-    pub(super) fn queue_tank_hunter_tnt(
+    fn queue_tank_hunter_tnt(
         &mut self,
         unit_id: ObjectId,
         target_id: ObjectId,
     ) -> generals_sim::GameLogicResult<bool> {
         use crate::game_logic::host_tank_hunter::{
-            TNT_START_ABILITY_RANGE, is_tank_hunter_template, tnt_in_start_range,
+            TNT_START_ABILITY_RANGE, tnt_in_start_range,
         };
         use crate::game_logic::{AIState, PendingSpecialAbility};
 
-        let Some(unit) = self.game_logic.host_object(unit_id) else {
+        let Some(target_pos) = self.game_logic.object_position(target_id) else {
             return Ok(false);
         };
-        if !unit.is_alive() || !unit.plays(crate::game_logic::Role::TankHunter) {
-            return Ok(false);
-        }
-        let Some(target) = self.game_logic.host_object(target_id) else {
-            return Ok(false);
-        };
-        if !crate::game_logic::host_hero_abilities::tank_hunter_tnt_target_ok(
-            target.is_alive(),
-            target.is_kind_of(KindOf::Structure),
-            target.is_kind_of(KindOf::Vehicle),
-            target.is_kind_of(KindOf::Aircraft) || target.status.airborne_target,
-        ) {
-            return Ok(false);
-        }
-        let target_pos = target.get_position();
         // Always queue walk-to; plant resolves on reach (StartAbilityRange 5 residual).
         // Stop-moving + order-target via GameLogic authority API.
         self.game_logic

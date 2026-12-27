@@ -2,6 +2,7 @@
 //! Zero authored sphere radii make that policy equal the C++ geometry distance here.
 use super::*;
 use crate::game_logic::{AIState, ContainAdmission, ContainModuleKind, ContainModuleMetadata, Player};
+use game_engine::common::game_common::Relationship;
 
 fn garrison_world(
     victim_distance: f32,
@@ -15,7 +16,9 @@ fn garrison_world(
     logic
         .admit_combat_bonus_ini_sources(["GameData\n WeaponBonus = GARRISONED RANGE 133%\nEnd\n"])
         .unwrap();
-    logic.add_player(Player::new(0, Team::USA, "USA", true));
+    let mut owner = Player::new(0, Team::USA, "USA", true);
+    owner.set_map_relationship(1, Relationship::Enemies);
+    logic.add_player(owner);
     logic.add_player(Player::new(1, Team::GLA, "GLA", true));
     let mut bunker = ThingTemplate::new("AuthoredRangeBunker");
     bunker.set_health(1000.0);
@@ -117,6 +120,11 @@ fn garrison_world(
     assert_eq!(
         logic.objects[&source].distance_to_object(&logic.objects[&victim]),
         victim_distance
+    );
+    assert_eq!(
+        logic.object_relationship(&logic.objects[&source], &logic.objects[&victim]),
+        Relationship::Enemies,
+        "the range test requires a hostile target"
     );
     logic.frame = 300;
     assert!(crate::game_logic::Object::weapon_ready(

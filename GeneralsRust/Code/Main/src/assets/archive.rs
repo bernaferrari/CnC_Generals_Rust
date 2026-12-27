@@ -99,10 +99,10 @@ impl TextureDirectories {
     fn resolve(&mut self, resolver: &LiveAssetResolver, name: &str) -> Option<PathBuf> {
         let relative = PathBuf::from(name.replace('\\', "/"));
         let Some((prefix, leaf)) = relative.parent().zip(relative.file_name()) else {
-            return resolve_local_file_with_resolver(resolver, name);
+            return resolve_local_file_with_resolver(resolver, name).map(|(path, _)| path);
         };
         if relative.is_absolute() || relative.components().any(|c| c == std::path::Component::ParentDir) {
-            return resolve_local_file_with_resolver(resolver, name);
+            return resolve_local_file_with_resolver(resolver, name).map(|(path, _)| path);
         }
         let dirs = self.prefixes.entry(prefix.to_owned()).or_insert_with(|| {
             resolver.roots().iter().filter_map(|root| {
@@ -122,7 +122,8 @@ impl TextureDirectories {
             if dir.folds_case {
                 return path.is_file().then_some(path);
             }
-            resolver.first_existing_file_candidate(&[path])
+            let (file, metadata) = super::resolver::resolve_with_metadata(&path)?;
+            metadata.is_file().then_some(file)
         })
     }
 }
@@ -144,36 +145,39 @@ fn texture_directories_keep_priority_and_refresh_between_frames() {
     assert_eq!(std::fs::read(dirs.resolve(&resolver, "Art/a.dds").unwrap()).unwrap(), b"mod");
 }
 
-fn local_file_candidates(roots: &[PathBuf], filename: &str) -> Vec<PathBuf> {
+/// Check roots lazily in mount order. A generated or truncated INI must not
+/// shadow a valid later loose file or BIG member.
+fn select_local_file(
+    roots: &[PathBuf],
+    filename: &str,
+    resolve: impl Fn(&Path) -> Option<(PathBuf, std::fs::Metadata)>,
+) -> Option<(PathBuf, std::fs::Metadata)> {
     let relative = PathBuf::from(filename.replace('\\', "/"));
+    let candidate = |path: &Path| {
+        let (file, metadata) = resolve(path)?;
+        (metadata.is_file()
+            && game_engine::common::system::install_layout::ini_loose_override_is_authoritative(&file))
+            .then_some((file, metadata))
+    };
     if relative.is_absolute() {
-        vec![relative]
+        candidate(&relative)
     } else {
-        roots.iter().map(|root| root.join(&relative)).collect()
+        roots.iter().find_map(|root| candidate(&root.join(&relative)))
     }
 }
 
 fn resolve_local_file_with_resolver(
     resolver: &LiveAssetResolver,
     filename: &str,
-) -> Option<PathBuf> {
-    let candidates = local_file_candidates(resolver.roots(), filename);
-    // Match Common's existing loose-INI authority policy: automatically
-    // discovered truncated extracts/BIG directory slices cannot shadow an
-    // intact archive member. Continue through later roots, not just archive.
-    candidates.iter().find_map(|candidate| {
-        resolver
-            .first_existing_file_candidate(std::slice::from_ref(candidate))
-            .filter(|path| game_engine::common::system::install_layout::ini_loose_override_is_authoritative(path))
-    })
+) -> Option<(PathBuf, std::fs::Metadata)> {
+    select_local_file(resolver.roots(), filename, super::resolver::resolve_with_metadata)
 }
 
 fn resolve_local_file_uncached(roots: &[PathBuf], filename: &str) -> Option<PathBuf> {
-    let candidates = local_file_candidates(roots, filename);
-    candidates.iter().find_map(|candidate| {
-        super::resolver::resolve_existing_file_case_insensitive_uncached(candidate)
-            .filter(|path| game_engine::common::system::install_layout::ini_loose_override_is_authoritative(path))
-    })
+    // Worker snapshots cannot borrow the main thread's directory cache.
+    use game_engine::common::system::local_file_system::LocalFileSystem;
+    select_local_file(roots, filename, LocalFileSystem::resolve_existing_path_with_metadata)
+        .map(|(path, _)| path)
 }
 
 /// Concurrent read view of one high-level archive owner. It carries an
@@ -561,7 +565,7 @@ impl ArchiveFileSystem {
     /// Resolve a local/extracted file with Windows-style case-insensitive path
     /// matching. This is the local side of C++ FileSystem::openFile dispatch.
     pub fn resolve_local_file(&self, filename: &str) -> Option<PathBuf> {
-        resolve_local_file_with_resolver(&self.live_asset_resolver, filename)
+        resolve_local_file_with_resolver(&self.live_asset_resolver, filename).map(|(path, _)| path)
     }
 
     pub fn find_filesystem_w3d(&mut self, model_key: &str) -> Option<PathBuf> {
@@ -797,6 +801,18 @@ impl ArchiveFileSystem {
             archive: self.archive_read_snapshot(),
             local_roots: self.live_asset_resolver.roots().to_vec(),
         }
+    }
+
+    /// Preserve loose-file precedence and use the BIG index on an archive hit.
+    /// The cache only needs size and time until it decides to parse a map.
+    pub(crate) fn file_info(
+        &self,
+        filename: &str,
+    ) -> Option<game_engine::common::system::file_system::FileInfo> {
+        if let Some((_, metadata)) = resolve_local_file_with_resolver(&self.live_asset_resolver, filename) {
+            return Some(metadata.into());
+        }
+        self.core.file_info(&AsciiString::from(filename))
     }
 
     /// Check whether a virtual file exists.

@@ -2,6 +2,26 @@
 use super::super::*;
 
 impl GameLogic {
+    /// Range depends on the rider and its bonuses, not on the candidate.
+    /// Evaluate each equipped slot once per scan. A garrison or portable
+    /// emplacement uses its own bonuses, ordinary riders can inherit the hull's.
+    pub(super) fn passenger_attack_ranges(
+        &self,
+        shooter: &Object,
+        inherit_transport_bonuses: bool,
+    ) -> [Option<f32>; 3] {
+        std::array::from_fn(|slot| {
+            let slot = slot as u8;
+            let weapon = shooter.weapon_slot(slot)?;
+            Some(if inherit_transport_bonuses {
+                let bonus = self.receiving_weapon_bonus_fields_for_slot(shooter, slot).1;
+                generals_sim::weapon::attack_range_with_multiplier(weapon.range, bonus)
+            } else {
+                shooter.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.solo_weapon_bonus_set)
+            })
+        })
+    }
+
     #[cfg(test)]
     pub(in crate::game_logic) fn fire_owned_passive_weapon(
         &mut self,
@@ -30,25 +50,22 @@ impl GameLogic {
         let Some(victim) = self.objects.get(&target).filter(|o| o.is_alive()) else {
             return Ok(false);
         };
-        let infantry = victim.is_kind_of(KindOf::Infantry);
-        let projectile_team_id = self
-            .objects
-            .get(&source)
-            .and_then(|object| object.owner_player_id)
-            .and_then(|player_id| self.host_default_team_id(player_id));
-        let contained = self.objects.get(&source).is_some_and(|object| object.contained_by.is_some());
-        let allow_held = contained && self.passenger_allowed_to_fire(source);
-        if contained && !allow_held {
-            return Ok(false);
-        }
-        let Some((bonuses, rates)) = self.objects.get(&source).map(|shooter| {
-            (
-                self.receiving_weapon_bonus_fields_for_slot(shooter, slot),
-                self.receiving_weapon_rates_of_fire(shooter),
-            )
-        }) else {
+        let Some(shooter) = self.objects.get(&source) else {
             return Ok(false);
         };
+        // A garrison can reposition a rider between acquisition and discharge.
+        // Recheck the live teams, containment and victim before spending ammo.
+        let allow_held = shooter.contained_by.is_some();
+        if allow_held && (!self.passenger_allowed_to_fire(source)
+            || !self.passenger_can_target(shooter, victim))
+        {
+            return Ok(false);
+        }
+        let infantry = victim.is_kind_of(KindOf::Infantry);
+        let projectile_team_id = shooter.owner_player_id
+            .and_then(|player_id| self.host_default_team_id(player_id));
+        let bonuses = self.receiving_weapon_bonus_fields_for_slot(shooter, slot);
+        let rates = self.receiving_weapon_rates_of_fire(shooter);
         let Some(shooter) = self.objects.get_mut(&source) else {
             return Ok(false);
         };

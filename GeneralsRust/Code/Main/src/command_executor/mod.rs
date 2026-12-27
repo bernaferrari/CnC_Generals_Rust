@@ -61,6 +61,8 @@ mod produce;
 mod selection;
 mod sell_upgrade;
 mod special_power;
+mod task;
+pub(crate) use task::TaskEffect;
 mod transport;
 mod validate;
 
@@ -98,7 +100,7 @@ fn check_command_selection(
     Ok(existing)
 }
 
-/// The world archive and construction companion must agree on which admitted
+/// The world archive and construction planner must agree on which admitted
 /// orders survive. An originally empty selection is valid for player actions,
 /// but losing every actor cannot turn a unit order into a player action.
 pub(crate) fn pending_command_player<'a>(
@@ -183,9 +185,8 @@ impl<'a> CommandExecutor<'a> {
         // C++ HintSpy.cpp:91-96 — MSG_DO_MOVETO / ATTACKMOVETO / FORCEMOVETO /
         // ADD_WAYPOINT create the destination marker as the command is issued.
         self.create_live_move_hint(&command);
-        // C++ Dozer/Worker aiDoCommand (DozerAIUpdate.cpp:2326, 2386-2387):
-        // any command clears ACTIVELY_CONSTRUCTING; CMD_FROM_PLAYER default
-        // arm (not Repair/ResumeConstruction) cancels getCurrentTask().
+        // Ordinary object attacks interrupt work only for members who can
+        // actually engage. Their admission happens in the attack authority.
         self.apply_dozer_ai_do_command(&command)
             .map_err(|error| error.to_string())?;
 
@@ -504,26 +505,24 @@ impl<'a> CommandExecutor<'a> {
             }
 
             // Special unit abilities
-            CommandType::Hijack { target_id } => self
-                .execute_hijack(&command.selected_units, *target_id)
-                .map_err(|error| error.to_string())?,
-            CommandType::Sabotage { target_id } => self
-                .execute_sabotage(&command.selected_units, *target_id)
-                .map_err(|error| error.to_string())?,
-            CommandType::ConvertToCarbomb { target_id } => self
-                .execute_convert_carbomb(&command.selected_units, *target_id)
-                .map_err(|error| error.to_string())?,
+            CommandType::Hijack { .. }
+            | CommandType::Sabotage { .. }
+            | CommandType::ConvertToCarbomb { .. }
+            | CommandType::SnipeVehicle { .. }
+            | CommandType::PlantTimedDemoCharge { .. }
+            | CommandType::PlantRemoteDemoCharge { .. }
+            | CommandType::StealCashHack { .. }
+            | CommandType::DisableVehicleHack { .. }
+            | CommandType::DisguiseAsVehicle { .. }
+            | CommandType::PlantBoobyTrap { .. } => {
+                let TaskEffect::Approach(ability) = TaskEffect::of(&command.command_type) else {
+                    return Err("missing ability command handler".to_owned());
+                };
+                self.execute_approach(&command.selected_units, ability)
+                    .map_err(|error| error.to_string())?
+            }
             CommandType::CaptureBuilding { target_id } => self
                 .execute_capture_building(&command.selected_units, *target_id)
-                .map_err(|error| error.to_string())?,
-            CommandType::SnipeVehicle { target_id } => self
-                .execute_snipe_vehicle(&command.selected_units, *target_id)
-                .map_err(|error| error.to_string())?,
-            CommandType::PlantTimedDemoCharge { target_id } => self
-                .execute_plant_timed_demo_charge(&command.selected_units, *target_id)
-                .map_err(|error| error.to_string())?,
-            CommandType::PlantRemoteDemoCharge { target_id } => self
-                .execute_plant_remote_demo_charge(&command.selected_units, *target_id)
                 .map_err(|error| error.to_string())?,
             CommandType::DetonateRemoteDemoCharges => self
                 .execute_detonate_remote_demo_charges(&command.selected_units)
@@ -531,21 +530,9 @@ impl<'a> CommandExecutor<'a> {
             CommandType::DemoTertiarySuicide => self
                 .execute_demo_tertiary_suicide(&command.selected_units)
                 .map_err(|error| error.to_string())?,
-            CommandType::StealCashHack { target_id } => self
-                .execute_steal_cash_hack(&command.selected_units, *target_id)
-                .map_err(|error| error.to_string())?,
-            CommandType::DisableVehicleHack { target_id } => self
-                .execute_disable_vehicle_hack(&command.selected_units, *target_id)
-                .map_err(|error| error.to_string())?,
             CommandType::HackerDisableBuilding { target_id } => {
                 self.execute_hacker_disable_building(&command.selected_units, *target_id)
             }
-            CommandType::DisguiseAsVehicle { target_id } => self
-                .execute_disguise_as_vehicle(&command.selected_units, *target_id)
-                .map_err(|error| error.to_string())?,
-            CommandType::PlantBoobyTrap { target_id } => self
-                .execute_plant_booby_trap(&command.selected_units, *target_id)
-                .map_err(|error| error.to_string())?,
             CommandType::SwitchWeapons { slot } => self
                 .execute_switch_weapons(&command.selected_units, *slot)
                 .map_err(|error| error.to_string())?,
@@ -690,13 +677,14 @@ impl<'a> CommandExecutor<'a> {
         &mut self,
         command: &GameCommand,
     ) -> generals_sim::GameLogicResult<()> {
-        if Self::player_command_clears_dozer_constructing(&command.command_type) {
+        let effect = TaskEffect::of(&command.command_type);
+        if matches!(effect, TaskEffect::Reassign | TaskEffect::CancelWork | TaskEffect::LeaveSupply) {
             for &unit_id in &command.selected_units {
                 self.game_logic
                     .dozer_clear_actively_constructing_on_command(unit_id);
             }
         }
-        if Self::player_command_cancels_current_dozer_task(&command.command_type) {
+        if matches!(effect, TaskEffect::CancelWork | TaskEffect::LeaveSupply) {
             for &unit_id in &command.selected_units {
                 self.game_logic
                     .dozer_cancel_current_task_from_player(unit_id)?;
@@ -704,141 +692,13 @@ impl<'a> CommandExecutor<'a> {
         }
         // C++ WorkerStateMachine readyToLeave: player move/attack is ST_BUSY
         // then AS_DOZER. Live Idle must not re-enter Wanting.
-        if Self::player_command_parks_worker_ferry(&command.command_type) {
+        if effect == TaskEffect::LeaveSupply {
             for &unit_id in &command.selected_units {
                 self.game_logic
                     .worker_exit_supply_for_player_command(unit_id);
             }
         }
         Ok(())
-    }
-
-    /// C++ `ownerNotDockingOrIdle` → ST_BUSY → `supplyTruckSubMachineReadyToLeave`.
-    /// Stop stays Idle (workers omit setForceBusyState). Gather/Dock/Return
-    /// stay AS_SUPPLY_TRUCK. Repair/Resume use `newTask` instead.
-    fn player_command_parks_worker_ferry(command_type: &CommandType) -> bool {
-        matches!(
-            command_type,
-            CommandType::Move { .. }
-                | CommandType::MoveTo { .. }
-                | CommandType::DoSalvage { .. }
-                | CommandType::AttackMoveTo { .. }
-                | CommandType::ForceMoveTo { .. }
-                | CommandType::AddWaypoint { .. }
-                | CommandType::Attack { .. }
-                | CommandType::AttackObject { .. }
-                | CommandType::ForceAttackObject { .. }
-                | CommandType::ForceAttackGround { .. }
-                | CommandType::AttackPosition { .. }
-                | CommandType::Guard { .. }
-                | CommandType::Patrol
-                | CommandType::Scatter
-                | CommandType::TightenToPosition { .. }
-                | CommandType::AttackTeam { .. }
-                | CommandType::FollowWaypointPath { .. }
-                | CommandType::AttackFollowWaypointPath { .. }
-                | CommandType::Enter { .. }
-                | CommandType::Exit
-                | CommandType::Evacuate
-                | CommandType::MoveToAndEvacuate { .. }
-                | CommandType::ClearMines
-                | CommandType::CombatDrop { .. }
-                | CommandType::ReturnToBase
-                | CommandType::HackInternet
-                | CommandType::GetRepaired { .. }
-                | CommandType::GetHealed { .. }
-                | CommandType::Hijack { .. }
-                | CommandType::Sabotage { .. }
-                | CommandType::ConvertToCarbomb { .. }
-                | CommandType::CaptureBuilding { .. }
-                | CommandType::SnipeVehicle { .. }
-                | CommandType::AttackArea { .. }
-                | CommandType::Deploy
-                | CommandType::GoProne
-                | CommandType::Surrender { .. }
-        )
-    }
-    /// C++ default arm: every player AI order except Repair / ResumeConstruction.
-    fn player_command_cancels_current_dozer_task(command_type: &CommandType) -> bool {
-        matches!(
-            command_type,
-            CommandType::Move { .. }
-                | CommandType::MoveTo { .. }
-                | CommandType::DoSalvage { .. }
-                | CommandType::AttackMoveTo { .. }
-                | CommandType::ForceMoveTo { .. }
-                | CommandType::AddWaypoint { .. }
-                | CommandType::Attack { .. }
-                | CommandType::AttackObject { .. }
-                | CommandType::ForceAttackObject { .. }
-                | CommandType::ForceAttackGround { .. }
-                | CommandType::AttackPosition { .. }
-                | CommandType::Stop
-                | CommandType::Guard { .. }
-                | CommandType::Patrol
-                | CommandType::AttitudeSleep
-                | CommandType::AttitudePassive
-                | CommandType::AttitudeNormal
-                | CommandType::AttitudeAggressive
-                | CommandType::Scatter
-                | CommandType::TightenToPosition { .. }
-                | CommandType::AttackTeam { .. }
-                | CommandType::FollowWaypointPath { .. }
-                | CommandType::AttackFollowWaypointPath { .. }
-                | CommandType::Surrender { .. }
-                | CommandType::Deploy
-                | CommandType::Gather { .. }
-                | CommandType::DoSpecialPower { .. }
-                | CommandType::DoSpecialPowerWithMetadata { .. }
-                | CommandType::DoWeapon { .. }
-                | CommandType::Enter { .. }
-                | CommandType::Exit
-                | CommandType::Evacuate
-                | CommandType::MoveToAndEvacuate { .. }
-                | CommandType::HackInternet
-                | CommandType::ReturnToBase
-                | CommandType::ReturnSupplies
-                | CommandType::ClearMines
-                | CommandType::SetMineClearingDetail { .. }
-                | CommandType::GoProne
-                | CommandType::AttackArea { .. }
-                | CommandType::Dock { .. }
-                | CommandType::CombatDrop { .. }
-                | CommandType::GetRepaired { .. }
-                | CommandType::GetHealed { .. }
-                | CommandType::Hijack { .. }
-                | CommandType::Sabotage { .. }
-                | CommandType::ConvertToCarbomb { .. }
-                | CommandType::CaptureBuilding { .. }
-                | CommandType::SnipeVehicle { .. }
-                | CommandType::PlantTimedDemoCharge { .. }
-                | CommandType::PlantRemoteDemoCharge { .. }
-                | CommandType::DetonateRemoteDemoCharges
-                | CommandType::DemoTertiarySuicide
-                | CommandType::StealCashHack { .. }
-                | CommandType::DisableVehicleHack { .. }
-                | CommandType::HackerDisableBuilding { .. }
-                | CommandType::DisguiseAsVehicle { .. }
-                | CommandType::PlantBoobyTrap { .. }
-                | CommandType::SwitchWeapons { .. }
-                | CommandType::CreateFormation
-                | CommandType::Cheer
-                | CommandType::ExecuteRailedTransport
-                | CommandType::SetWeaponSetFlag { .. }
-                | CommandType::SetWeaponLock { .. }
-                | CommandType::ReleaseWeaponLock { .. }
-                | CommandType::SetEmoticon { .. }
-                | CommandType::OverrideSpecialPowerDestination { .. }
-        )
-    }
-
-    /// C++ aiDoCommand head, including Repair / ResumeConstruction.
-    fn player_command_clears_dozer_constructing(command_type: &CommandType) -> bool {
-        Self::player_command_cancels_current_dozer_task(command_type)
-            || matches!(
-                command_type,
-                CommandType::Repair { .. } | CommandType::ResumeConstruction { .. }
-            )
     }
 
     fn sync_logical_retaliation_from_client(&mut self) {

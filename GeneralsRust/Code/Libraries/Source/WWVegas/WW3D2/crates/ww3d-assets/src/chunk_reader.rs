@@ -475,31 +475,3 @@ impl<'a> ChunkReader<std::io::Cursor<&'a [u8]>> {
         ChunkReader::new(std::io::Cursor::new(data))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Create a test chunk with the given type, size, and data
-    fn create_chunk(chunk_type: u32, has_sub_chunks: bool, data: &[u8]) -> Vec<u8> {
-        let mut result = Vec::new();
-
-        // Write chunk type
-        result.extend_from_slice(&chunk_type.to_le_bytes());
-
-        // Write chunk size with sub-chunk flag
-        let size = data.len() as u32;
-        let size_with_flag = if has_sub_chunks {
-            size | 0x80000000
-        } else {
-            size
-        };
-        result.extend_from_slice(&size_with_flag.to_le_bytes());
-
-        // Write data
-        result.extend_from_slice(data);
-
-        result
-    }
-
-}

@@ -19,11 +19,57 @@ fn heightmap_reader(chunky: &ChunkyMap) -> DecodeResult<Option<(u16, BinaryReade
         .map(|(version, payload)| (version, BinaryReader::new(payload))))
 }
 
-fn read_dimensions(version: u16, reader: &mut BinaryReader<'_>) -> DecodeResult<(i32, i32, i32)> {
+/// A height sample can require a pathfinding cell plus terrain and visibility
+/// storage. Limit the product before any consumer derives an allocation.
+const MAX_HEIGHT_SAMPLES: i32 = 4096 * 4096;
+
+type HeightHeader = (i32, i32, i32, Vec<(i32, i32)>);
+
+fn read_header(version: u16, reader: &mut BinaryReader<'_>) -> DecodeResult<HeightHeader> {
     let width = reader.read_i32()?;
     let height = reader.read_i32()?;
-    let border_size = if version >= 3 { reader.read_i32()? } else { 0 };
-    Ok((width, height, border_size))
+    let border = if version >= 3 { reader.read_i32()? } else { 0 };
+    if width <= 0
+        || height <= 0
+        || width
+            .checked_mul(height)
+            .is_none_or(|n| n > MAX_HEIGHT_SAMPLES)
+        || border < 0
+        || border > width.min(height) / 2
+    {
+        return Err(DecodeError::new("Invalid heightmap dimensions or border"));
+    }
+    if version < 4 {
+        return Ok((
+            width,
+            height,
+            border,
+            vec![(width - 2 * border, height - 2 * border)],
+        ));
+    }
+
+    let count = usize::try_from(reader.read_i32()?)
+        .map_err(|_| DecodeError::new("Negative heightmap boundary count"))?;
+    if count > reader.remaining() / 8 {
+        return Err(DecodeError::new("Truncated heightmap boundary list"));
+    }
+    let mut boundaries = Vec::with_capacity(count);
+    for index in 0..count {
+        let x = reader.read_i32()?;
+        let y = reader.read_i32()?;
+        if (1..=width).contains(&x) && (1..=height).contains(&y) {
+            boundaries.push((x, y));
+        } else if index == 0 {
+            return Err(DecodeError::new(
+                "Active map boundary lies outside the heightmap",
+            ));
+        } else {
+            // Scripts and saves address boundaries by index. Keep a vacant
+            // slot, which TerrainBoundaries rejects when asked to activate it.
+            boundaries.push((0, 0));
+        }
+    }
+    Ok((width, height, border, boundaries))
 }
 
 /// Read dimensions and the authored boundary list without copying height samples.
@@ -35,18 +81,7 @@ pub fn read_heightmap_boundaries(
     let Some((version, mut reader)) = heightmap_reader(chunky)? else {
         return Ok(None);
     };
-    let (width, height, border_size) = read_dimensions(version, &mut reader)?;
-    let boundaries = if version >= 4 {
-        let count = reader.read_i32()?.max(0) as usize;
-        let mut boundaries = Vec::with_capacity(count.max(1));
-        for _ in 0..count {
-            boundaries.push((reader.read_i32()?, reader.read_i32()?));
-        }
-        boundaries
-    } else {
-        vec![(width - 2 * border_size, height - 2 * border_size)]
-    };
-    Ok(Some((width, height, border_size, boundaries)))
+    read_header(version, &mut reader).map(Some)
 }
 
 /// Decode height samples with the native world boundary defaults.
@@ -54,21 +89,9 @@ pub fn decode_heightmap(chunky: &ChunkyMap) -> DecodeResult<Option<HeightMapData
     let Some((version, mut reader)) = heightmap_reader(chunky)? else {
         return Ok(None);
     };
-    let (width, height, border_size) = read_dimensions(version, &mut reader)?;
-
-    let boundaries = if version >= 4 {
-        let count = reader.read_i32()?.max(0) as usize;
-        let mut boundaries = Vec::with_capacity(count.max(1));
-        for _ in 0..count {
-            boundaries.push((reader.read_i32()?, reader.read_i32()?));
-        }
-        boundaries
-    } else {
-        vec![(width - 2 * border_size, height - 2 * border_size)]
-    };
-
+    let (width, height, border_size, boundaries) = read_header(version, &mut reader)?;
     let data_size = reader.read_i32()?;
-    let expected = width.saturating_mul(height);
+    let expected = width * height;
     if data_size <= 0 || data_size != expected {
         return Err(DecodeError::new(format!(
             "HeightMapData has invalid dataSize={}, expected {}",
@@ -130,4 +153,36 @@ mod tests {
         }
     }
 
+    #[test]
+    fn secondary_boundaries_preserve_indices_without_inflating_the_map() {
+        let map = heightmap_chunk(
+            4,
+            &[5, 6, 0, 4, 2, 2, 2_000_000, 3, 3, -1, 5, 6, 30],
+            &[0; 30],
+        );
+        let expected = [(2, 2), (0, 0), (0, 0), (5, 6)];
+        assert_eq!(
+            read_heightmap_boundaries(&map).unwrap().unwrap().3,
+            expected
+        );
+        assert_eq!(
+            decode_heightmap(&map).unwrap().unwrap().boundaries,
+            expected
+        );
+    }
+
+    #[test]
+    fn reject_invalid_active_bounds_and_counts_before_reserving_memory() {
+        for header in [
+            &[8, 8, 0, i32::MAX][..],
+            &[8, 8, 0, -1],
+            &[8, 8, 0, 1, 8, 9],
+            &[8, 8, -1, 0],
+            &[i32::MAX, 32, 0, 0],
+        ] {
+            let map = heightmap_chunk(4, header, &[]);
+            assert!(read_heightmap_boundaries(&map).is_err());
+            assert!(decode_heightmap(&map).is_err());
+        }
+    }
 }

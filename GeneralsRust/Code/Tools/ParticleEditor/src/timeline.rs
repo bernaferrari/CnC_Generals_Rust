@@ -10,7 +10,6 @@ use anyhow::Result;
 pub struct Timeline {
     pub current_time: f32,
     pub duration: f32,
-    pub is_playing: bool,
     pub is_looping: bool,
 }
 
@@ -19,7 +18,6 @@ impl Timeline {
         Self {
             current_time: 0.0,
             duration: 10.0,
-            is_playing: false,
             is_looping: true,
         }
     }
@@ -29,26 +27,16 @@ impl Timeline {
         Ok(())
     }
 
-    pub fn update(&mut self, delta_time: f32) -> Result<()> {
-        if self.is_playing {
-            self.current_time += delta_time;
-            if self.current_time >= self.duration {
-                if self.is_looping {
-                    self.current_time = 0.0;
-                } else {
-                    self.current_time = self.duration;
-                    self.is_playing = false;
-                }
-            }
-        }
-        Ok(())
-    }
-
     pub fn set_system(&mut self, system: Option<&ParticleSystem>) -> Result<()> {
         if let Some(system) = system {
-            // Set timeline duration based on system properties
+            // Finite emitters need time for the last burst to fade out.
             if system.info.system_lifetime > 0 {
-                self.duration = system.info.system_lifetime as f32 / 30.0; // Convert frames to seconds at 30fps
+                let delay = system.info.initial_delay.get_value() as u32;
+                let tail = system.info.lifetime.get_value() as u32;
+                let frames = delay
+                    .saturating_add(system.info.system_lifetime)
+                    .saturating_add(tail);
+                self.duration = frames as f32 / 30.;
             } else {
                 self.duration = 10.0; // Default duration
             }
@@ -152,12 +140,10 @@ impl Timeline {
                     .clicked()
                 {
                     *is_playing = !*is_playing;
-                    self.is_playing = *is_playing;
                 }
 
                 if ui.button("⏹ Stop").clicked() {
                     *is_playing = false;
-                    self.is_playing = false;
                     self.current_time = 0.0;
                     *current_time = 0.0;
                 }

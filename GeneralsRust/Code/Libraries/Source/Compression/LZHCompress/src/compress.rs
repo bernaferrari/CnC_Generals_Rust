@@ -1,22 +1,7 @@
-//! LZH Compression Implementation
+//! LZ77 with the fixed codebook used by this crate's 0xff decoder.
 //!
-//! This module implements the LZH (Lempel-Ziv-Huffman) compression algorithm,
-//! combining LZ77 dictionary coding with Huffman statistical encoding.
-//!
-//! Based on the C++ implementation from:
-//! /GeneralsMD/Code/Libraries/Source/Compression/LZHCompress/NoxCompress.cpp
-//!
-//! ## Algorithm Overview
-//!
-//! 1. **LZ77 Phase**: Find repeating patterns using a sliding window dictionary
-//!    - Scan input data for matches in the sliding window
-//!    - Encode matches as (length, distance) pairs
-//!    - Emit literals for unmatched bytes
-//!
-//! 2. **Huffman Phase**: Compress LZ77 output using statistical coding
-//!    - Build frequency tables for symbols
-//!    - Generate optimal Huffman codes
-//!    - Encode output using variable-length codes
+//! The original NoxCompress.cpp calls an external LZHL library. Its sources
+//! are absent here, so this stream is not evidence of retail compatibility.
 
 use crate::{CompressionLevel, LzhHeader, LzhMatch, Result, dictionary::Dictionary};
 
@@ -24,14 +9,16 @@ use crate::{CompressionLevel, LzhHeader, LzhMatch, Result, dictionary::Dictionar
 const MAX_BLOCK_SIZE: usize = 500_000;
 
 /// Minimum match length to be worth encoding
-const MIN_MATCH_LENGTH: usize = 3;
+pub(super) const MIN_MATCH_LENGTH: usize = 3;
+pub(super) const FIXED_TABLE_MARKER: u8 = 0xff;
+pub(super) const DISTANCE_BITS: u8 = 15;
+const MAX_DISTANCE: usize = (1 << DISTANCE_BITS) - 1;
 
 /// LZH Compressor state
 pub struct LzhCompressor {
     level: CompressionLevel,
     dictionary: Dictionary,
     stats: CompressorStats,
-    huffman_encoder: HuffmanEncoder,
 }
 
 /// Internal statistics for compression
@@ -39,7 +26,6 @@ pub struct LzhCompressor {
 struct CompressorStats {
     matches_found: usize,
     literals_encoded: usize,
-    bytes_processed: usize,
 }
 
 impl LzhCompressor {
@@ -49,7 +35,6 @@ impl LzhCompressor {
             level,
             dictionary: Dictionary::new(level.window_size()),
             stats: CompressorStats::default(),
-            huffman_encoder: HuffmanEncoder::new(),
         }
     }
 
@@ -57,134 +42,54 @@ impl LzhCompressor {
     ///
     /// Returns compressed data with LZH header prepended.
     pub fn compress(&mut self, data: &[u8]) -> Result<Vec<u8>> {
-        if data.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        // Calculate maximum compressed size
-        let max_compressed = Self::calc_max_compressed_size(data.len());
-        let mut compressed_data = Vec::with_capacity(max_compressed);
-
-        // Compress the data
-        self.compress_internal(data, &mut compressed_data)?;
-
-        // Calculate CRC32 of original data
-        let crc32 = crc32fast::hash(data);
-
-        // Create and prepend header
-        let header = LzhHeader::new(
-            self.level,
-            data.len() as u64,
-            compressed_data.len() as u64,
-            crc32,
-        );
-
-        let mut result = Vec::with_capacity(LzhHeader::SIZE + compressed_data.len());
-        result.extend_from_slice(&header.to_bytes());
-        result.append(&mut compressed_data);
-
-        Ok(result)
+        Ok(self.encode_stream(data).finish_framed(data, self.level))
     }
 
-    /// Compress a chunk with offset (for parallel compression)
-    pub fn compress_chunk(
-        &mut self,
-        data: &[u8],
-        offset: usize,
-        original_len: usize,
-    ) -> Result<Vec<u8>> {
-        let end = offset + original_len;
-        let chunk = &data[offset..std::cmp::min(end, data.len())];
-        self.compress(chunk)
-    }
-
-    /// Calculate maximum possible compressed size
-    ///
-    /// Matches C++ function: LZHLCompressorCalcMaxBuf
+    /// Upper bound for a framed stream.
     pub fn calc_max_compressed_size(uncompressed_size: usize) -> usize {
-        // Worst case: all literals + overhead
-        // Each literal can take up to 9 bits (1 flag bit + 8 data bits)
-        // Add extra space for headers and padding
-        let worst_case = (uncompressed_size * 9) / 8 + 1024;
-        worst_case + LzhHeader::SIZE
+        Self::calc_max_compressed_size_raw(uncompressed_size) + LzhHeader::SIZE
     }
 
-    /// Calculate maximum possible compressed size for raw (headerless) output
-    ///
-    /// Matches C++ function: LZHLCompressorCalcMaxBuf for raw buffers
+    /// Each literal uses nine bits. A 24-bit match replaces at least three literals.
     pub fn calc_max_compressed_size_raw(uncompressed_size: usize) -> usize {
-        // Worst case: all literals + overhead, no header
         (uncompressed_size * 9) / 8 + 1024
     }
 
-    /// Compress data buffer without an LZH header
-    ///
-    /// Matches C++ behavior for raw LZHL compressed buffers.
+    /// Compress an independent stream without an LZH header.
     pub fn compress_raw(&mut self, input: &[u8]) -> Result<Vec<u8>> {
-        if input.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let mut compressed = Vec::with_capacity(Self::calc_max_compressed_size_raw(input.len()));
-        self.compress_internal(input, &mut compressed)?;
-        Ok(compressed)
+        Ok(self.encode_stream(input).finish())
     }
 
-    /// Internal compression implementation
-    fn compress_internal(&mut self, input: &[u8], output: &mut Vec<u8>) -> Result<()> {
+    fn encode_stream(&mut self, input: &[u8]) -> FixedHuffmanEncoder {
         self.stats = CompressorStats::default();
-
-        // Process input in blocks (matches C++ behavior)
-        let mut position = 0;
-        while position < input.len() {
-            let block_end = std::cmp::min(position + MAX_BLOCK_SIZE, input.len());
-            let block = &input[position..block_end];
-
-            self.compress_block(block, output)?;
-
-            position = block_end;
+        self.dictionary.clear();
+        let mut encoder = FixedHuffmanEncoder::new(input.len());
+        for block in input.chunks(MAX_BLOCK_SIZE) {
+            self.compress_block(block, &mut encoder);
         }
-
-        // Finalize Huffman encoding
-        self.huffman_encoder.finalize(output)?;
-
-        Ok(())
+        encoder
     }
 
-    /// Compress a single block
-    fn compress_block(&mut self, block: &[u8], output: &mut Vec<u8>) -> Result<()> {
+    fn compress_block(&mut self, block: &[u8], encoder: &mut FixedHuffmanEncoder) {
         let mut pos = 0;
-
         while pos < block.len() {
-            // Try to find match in dictionary
-            let best_match = self.find_best_match(block, pos);
-
-            if best_match.is_valid() {
-                // Encode match as (length, distance) pair
-                self.encode_match(&best_match, output)?;
-
-                // Add matched bytes to dictionary
-                for i in 0..best_match.length {
-                    if pos + i < block.len() {
-                        self.dictionary.add_byte(block[pos + i]);
-                    }
-                }
-
-                pos += best_match.length;
+            let best = self.find_best_match(block, pos);
+            // A full 32 KiB window has one more position than a nonzero
+            // 15-bit distance can represent. Never clamp a back-reference.
+            let length = if best.is_valid() && best.distance <= MAX_DISTANCE {
+                encoder.encode_match(best);
                 self.stats.matches_found += 1;
-                self.stats.bytes_processed += best_match.length;
+                best.length
             } else {
-                // Encode literal byte
-                self.encode_literal(block[pos], output)?;
-                self.dictionary.add_byte(block[pos]);
-
-                pos += 1;
+                encoder.encode_literal(block[pos]);
                 self.stats.literals_encoded += 1;
-                self.stats.bytes_processed += 1;
+                1
+            };
+            for &byte in &block[pos..pos + length] {
+                self.dictionary.add_byte(byte);
             }
+            pos += length;
         }
-
-        Ok(())
     }
 
     /// Find the best match in the dictionary
@@ -200,20 +105,6 @@ impl LzhCompressor {
             .find_longest_match(&data[pos..], MIN_MATCH_LENGTH, max_length, search_depth)
     }
 
-    /// Encode a match (length, distance) pair
-    fn encode_match(&mut self, match_data: &LzhMatch, output: &mut Vec<u8>) -> Result<()> {
-        // Encode match using Huffman encoder
-        // Format: [flag=1][length_code][distance_code]
-        self.huffman_encoder
-            .encode_match(match_data.length, match_data.distance, output)
-    }
-
-    /// Encode a literal byte
-    fn encode_literal(&mut self, byte: u8, output: &mut Vec<u8>) -> Result<()> {
-        // Format: [flag=0][literal_byte]
-        self.huffman_encoder.encode_literal(byte, output)
-    }
-
     /// Get number of matches found
     pub fn matches_found(&self) -> usize {
         self.stats.matches_found
@@ -225,300 +116,113 @@ impl LzhCompressor {
     }
 }
 
-/// Huffman encoder for statistical compression
-struct HuffmanEncoder {
-    // Frequency tables for building Huffman trees
-    literal_freq: [u32; 256],
-    length_freq: [u32; 256],
-    distance_freq: [u32; 32768],
+/// Encode chunks independently, then concatenate their unpadded bits. Each
+/// distance stays local to its chunk, so an ordinary decoder can read the result.
+#[cfg(feature = "parallel")]
+pub fn compress_parallel(
+    data: &[u8],
+    level: CompressionLevel,
+    chunk_size: usize,
+) -> Result<Vec<u8>> {
+    use rayon::prelude::*;
 
-    // Huffman code tables
-    literal_codes: [HuffmanCode; 256],
-    length_codes: [HuffmanCode; 256],
-    distance_codes: Vec<HuffmanCode>,
-
-    // Bit buffer for output
-    bit_buffer: u32,
-    bit_count: u8,
-
-    // Temporary storage for encoded symbols
-    symbol_buffer: Vec<Symbol>,
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-struct HuffmanCode {
-    code: u32,
-    length: u8,
-}
-
-#[derive(Debug, Clone)]
-enum Symbol {
-    Literal(u8),
-    Match { length: usize, distance: usize },
-}
-
-impl HuffmanEncoder {
-    fn new() -> Self {
-        Self {
-            literal_freq: [0; 256],
-            length_freq: [0; 256],
-            distance_freq: [0; 32768],
-            literal_codes: [HuffmanCode::default(); 256],
-            length_codes: [HuffmanCode::default(); 256],
-            distance_codes: vec![HuffmanCode::default(); 32768],
-            bit_buffer: 0,
-            bit_count: 0,
-            symbol_buffer: Vec::new(),
-        }
+    if chunk_size == 0 {
+        return Err(crate::LzhError::CompressionFailed("Zero chunk size".into()));
     }
-
-    fn encode_literal(&mut self, byte: u8, _output: &mut Vec<u8>) -> Result<()> {
-        // Collect statistics for Huffman tree building
-        self.literal_freq[byte as usize] += 1;
-        self.symbol_buffer.push(Symbol::Literal(byte));
-        Ok(())
+    if data.len() <= chunk_size {
+        return crate::compress(data, level);
     }
-
-    fn encode_match(
-        &mut self,
-        length: usize,
-        distance: usize,
-        _output: &mut Vec<u8>,
-    ) -> Result<()> {
-        // Collect statistics
-        let length_code = Self::encode_length(length);
-        let distance_code = Self::encode_distance(distance);
-
-        self.length_freq[length_code] += 1;
-        if distance_code < self.distance_freq.len() {
-            self.distance_freq[distance_code] += 1;
-        }
-
-        self.symbol_buffer.push(Symbol::Match { length, distance });
-        Ok(())
-    }
-
-    fn finalize(&mut self, output: &mut Vec<u8>) -> Result<()> {
-        // Build Huffman trees from frequency tables
-        self.build_huffman_trees();
-
-        // Write Huffman tree headers
-        self.write_tree_headers(output)?;
-
-        // Encode all buffered symbols (need to clone to avoid borrow issues)
-        let symbols = self.symbol_buffer.clone();
-        for symbol in &symbols {
-            match symbol {
-                Symbol::Literal(byte) => {
-                    self.write_literal(*byte, output)?;
-                }
-                Symbol::Match { length, distance } => {
-                    self.write_match(*length, *distance, output)?;
-                }
+    let chunks: Vec<_> = data
+        .par_chunks(chunk_size)
+        .map_init(
+            || LzhCompressor::new(level),
+            |compressor, chunk| compressor.encode_stream(chunk),
+        )
+        .collect();
+    let mut combined = FixedHuffmanEncoder::new(data.len());
+    for chunk in chunks {
+        // Skip the per-chunk marker. Only the complete stream gets padding.
+        let bytes = &chunk.output[1..];
+        if combined.bit_count == 0 {
+            combined.output.extend_from_slice(bytes);
+        } else {
+            for &byte in bytes {
+                combined.write_bits(u32::from(byte), 8);
             }
         }
+        combined.write_bits(chunk.pending, chunk.bit_count);
+    }
+    Ok(combined.finish_framed(data, level))
+}
 
-        // Flush remaining bits
-        self.flush_bits(output)?;
+/// The 0xff marker selects a fixed table. There are no code lengths or
+/// frequencies on the wire from which a decoder could rebuild a custom tree.
+struct FixedHuffmanEncoder {
+    output: Vec<u8>,
+    pending: u32,
+    bit_count: u8,
+}
 
-        Ok(())
+impl FixedHuffmanEncoder {
+    fn new(input_size: usize) -> Self {
+        let mut output = Vec::with_capacity(input_size + 1);
+        output.push(FIXED_TABLE_MARKER);
+        Self {
+            output,
+            pending: 0,
+            bit_count: 0,
+        }
     }
 
-    fn build_huffman_trees(&mut self) {
-        // Build Huffman codes for literals
-        let literal_tree = build_huffman_tree(&self.literal_freq);
-        generate_codes(&literal_tree, &mut self.literal_codes);
-
-        // Build Huffman codes for lengths
-        let length_tree = build_huffman_tree(&self.length_freq);
-        generate_codes(&length_tree, &mut self.length_codes);
-
-        // Build Huffman codes for distances (limited set)
-        let distance_freq_limited: Vec<u32> =
-            self.distance_freq.iter().take(256).copied().collect();
-        let distance_tree = build_huffman_tree(&distance_freq_limited);
-
-        self.distance_codes.clear();
-        self.distance_codes.resize(32768, HuffmanCode::default());
-        generate_codes(&distance_tree, &mut self.distance_codes[..256]);
+    fn encode_literal(&mut self, byte: u8) {
+        // The zero tag comes first, followed by the eight-bit canonical
+        // literal code, most significant bit first.
+        self.write_bits(u32::from(byte.reverse_bits()) << 1, 9);
     }
 
-    fn write_tree_headers(&mut self, output: &mut Vec<u8>) -> Result<()> {
-        // Write compressed representation of Huffman trees
-        // This is a simplified version - real implementation would use
-        // canonical Huffman codes or other tree compression
-
-        // For now, write a marker that trees are present
-        output.push(0xFF); // Tree header marker
-        Ok(())
+    fn encode_match(&mut self, found: LzhMatch) {
+        // Match fields, unlike the literal codes, are read least bit first.
+        let length = (found.length - MIN_MATCH_LENGTH) as u32;
+        let distance = found.distance as u32;
+        self.write_bits(1 | (length << 1) | (distance << 9), 9 + DISTANCE_BITS);
     }
 
-    fn write_literal(&mut self, byte: u8, output: &mut Vec<u8>) -> Result<()> {
-        // Write match flag (0 = literal)
-        self.write_bit(0, output)?;
-
-        // Write Huffman-encoded literal
-        let code = self.literal_codes[byte as usize];
-        self.write_bits(code.code, code.length, output)?;
-
-        Ok(())
-    }
-
-    fn write_match(&mut self, length: usize, distance: usize, output: &mut Vec<u8>) -> Result<()> {
-        // Write match flag (1 = match)
-        self.write_bit(1, output)?;
-
-        // Encode and write length
-        let length_code = Self::encode_length(length);
-        let length_huffman = self.length_codes[length_code];
-        self.write_bits(length_huffman.code, length_huffman.length, output)?;
-
-        // Encode and write distance
-        let distance_code = Self::encode_distance(distance);
-        let distance_huffman = if distance_code < self.distance_codes.len() {
-            self.distance_codes[distance_code]
-        } else {
-            HuffmanCode::default()
-        };
-        self.write_bits(distance_huffman.code, distance_huffman.length, output)?;
-
-        Ok(())
-    }
-
-    fn write_bit(&mut self, bit: u8, output: &mut Vec<u8>) -> Result<()> {
-        self.bit_buffer |= (bit as u32) << self.bit_count;
-        self.bit_count += 1;
-
-        if self.bit_count >= 8 {
-            output.push((self.bit_buffer & 0xFF) as u8);
-            self.bit_buffer >>= 8;
+    fn write_bits(&mut self, bits: u32, count: u8) {
+        // At most seven pending bits and one 24-bit match fit in a u32.
+        self.pending |= bits << self.bit_count;
+        self.bit_count += count;
+        while self.bit_count >= 8 {
+            self.output.push(self.pending as u8);
+            self.pending >>= 8;
             self.bit_count -= 8;
         }
-
-        Ok(())
     }
 
-    fn write_bits(&mut self, bits: u32, count: u8, output: &mut Vec<u8>) -> Result<()> {
-        for i in 0..count {
-            let bit = ((bits >> i) & 1) as u8;
-            self.write_bit(bit, output)?;
-        }
-        Ok(())
-    }
-
-    fn flush_bits(&mut self, output: &mut Vec<u8>) -> Result<()> {
+    fn finish(mut self) -> Vec<u8> {
         if self.bit_count > 0 {
-            output.push((self.bit_buffer & 0xFF) as u8);
-            self.bit_buffer = 0;
-            self.bit_count = 0;
+            self.output.push(self.pending as u8);
         }
-        Ok(())
-    }
-
-    fn encode_length(length: usize) -> usize {
-        // Map length to code (3..=258 -> 0..=255)
-        if length >= MIN_MATCH_LENGTH {
-            std::cmp::min(length - MIN_MATCH_LENGTH, 255)
-        } else {
-            0
+        if self.output.len() == 1 {
+            self.output.clear();
         }
+        self.output
     }
 
-    fn encode_distance(distance: usize) -> usize {
-        // Use distance directly as code (with bounds checking)
-        std::cmp::min(distance, 32767)
-    }
-}
-
-/// Huffman tree node
-#[derive(Debug, Clone, Eq, PartialEq)]
-struct HuffmanNode {
-    symbol: Option<usize>,
-    frequency: u32,
-    left: Option<Box<HuffmanNode>>,
-    right: Option<Box<HuffmanNode>>,
-}
-
-impl Ord for HuffmanNode {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.frequency.cmp(&other.frequency)
-    }
-}
-
-impl PartialOrd for HuffmanNode {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl HuffmanNode {
-    fn leaf(symbol: usize, frequency: u32) -> Self {
-        Self {
-            symbol: Some(symbol),
-            frequency,
-            left: None,
-            right: None,
+    fn finish_framed(self, data: &[u8], level: CompressionLevel) -> Vec<u8> {
+        let payload = self.finish();
+        if data.is_empty() {
+            return payload;
         }
-    }
-
-    fn internal(left: HuffmanNode, right: HuffmanNode) -> Self {
-        Self {
-            symbol: None,
-            frequency: left.frequency + right.frequency,
-            left: Some(Box::new(left)),
-            right: Some(Box::new(right)),
-        }
-    }
-}
-
-/// Build Huffman tree from frequency table
-fn build_huffman_tree(frequencies: &[u32]) -> Option<HuffmanNode> {
-    use std::cmp::Reverse;
-    use std::collections::BinaryHeap;
-
-    // Create leaf nodes for all symbols with non-zero frequency
-    let mut heap: BinaryHeap<Reverse<(u32, usize, HuffmanNode)>> = frequencies
-        .iter()
-        .enumerate()
-        .filter(|(_, freq)| **freq > 0)
-        .map(|(sym, freq)| Reverse((*freq, sym, HuffmanNode::leaf(sym, *freq))))
-        .collect();
-
-    // Build tree by combining lowest frequency nodes
-    while let Some(Reverse((_, _, left))) = heap.pop() {
-        let Some(Reverse((_, _, right))) = heap.pop() else {
-            return Some(left);
-        };
-
-        let parent = HuffmanNode::internal(left, right);
-        let freq = parent.frequency;
-        heap.push(Reverse((freq, 0, parent)));
-    }
-
-    None
-}
-
-/// Generate Huffman codes from tree
-fn generate_codes(tree: &Option<HuffmanNode>, codes: &mut [HuffmanCode]) {
-    fn traverse(node: &HuffmanNode, code: u32, length: u8, codes: &mut [HuffmanCode]) {
-        if let Some(symbol) = node.symbol {
-            // Leaf node - store code
-            if symbol < codes.len() {
-                codes[symbol] = HuffmanCode { code, length };
-            }
-        } else {
-            // Internal node - traverse children
-            if let Some(ref left) = node.left {
-                traverse(left, code, length + 1, codes);
-            }
-            if let Some(ref right) = node.right {
-                traverse(right, code | (1 << length), length + 1, codes);
-            }
-        }
-    }
-
-    if let Some(root) = &tree {
-        traverse(root, 0, 0, codes);
+        let header = LzhHeader::new(
+            level,
+            data.len() as u64,
+            payload.len() as u64,
+            crc32fast::hash(data),
+        );
+        let mut result = Vec::with_capacity(LzhHeader::SIZE + payload.len());
+        result.extend_from_slice(&header.to_bytes());
+        result.extend_from_slice(&payload);
+        result
     }
 }
 
@@ -558,13 +262,29 @@ mod tests {
         assert!(LzhCompressor::calc_max_compressed_size(0) >= LzhHeader::SIZE);
     }
 
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn parallel_chunks_preserve_unaligned_bits_and_full_crc() {
+        let data = b"abcabcabcabc---ABCABCABCABC\0\0\0xyz";
+        for chunk_size in 1..=data.len() + 1 {
+            let encoded = compress_parallel(data, CompressionLevel::Fast, chunk_size).unwrap();
+            let header = LzhHeader::from_bytes(&encoded).unwrap();
+            assert_eq!(header.crc32, crc32fast::hash(data));
+            assert_eq!(
+                header.compressed_size as usize,
+                encoded.len() - LzhHeader::SIZE
+            );
+            assert_eq!(encoded[LzhHeader::SIZE], FIXED_TABLE_MARKER);
+            assert_eq!(crate::decompress(&encoded).unwrap(), data);
+        }
+        assert!(compress_parallel(data, CompressionLevel::Fast, 0).is_err());
+    }
+
     #[test]
     fn test_huffman_encoder() {
-        let mut encoder = HuffmanEncoder::new();
-        let mut output = Vec::new();
-
-        assert!(encoder.encode_literal(65, &mut output).is_ok());
-        assert!(encoder.encode_literal(66, &mut output).is_ok());
-        assert!(encoder.finalize(&mut output).is_ok());
+        let mut encoder = FixedHuffmanEncoder::new(2);
+        encoder.encode_literal(65);
+        encoder.encode_literal(66);
+        assert_eq!(encoder.finish(), [0xff, 0x04, 0x09, 0x01]);
     }
 }

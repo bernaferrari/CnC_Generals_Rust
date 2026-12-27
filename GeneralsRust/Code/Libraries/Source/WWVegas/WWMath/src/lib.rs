@@ -1,4 +1,3 @@
-#![cfg_attr(test, cfg(feature = "internal"))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
 //! WWMath - Comprehensive 3D Mathematics Library
@@ -40,7 +39,7 @@
 //! ## Example Usage
 //!
 //! ```rust
-//! use math_utilities::{Matrix3D, Quaternion, Vector3, WWMath};
+//! use math_utilities::{Matrix3D, Quaternion, Vector3, DEG_TO_RAD};
 //!
 //! // Basic vector operations
 //! let v1 = Vector3::new(1.0, 2.0, 3.0);
@@ -53,7 +52,7 @@
 //! assert_eq!(transform.get_translation(), translation);
 //!
 //! // Quaternion rotations
-//! let rotation = Quaternion::from_axis_angle(Vector3::Y, WWMath::deg_to_rad(45.0));
+//! let rotation = Quaternion::from_axis_angle(Vector3::Y, 45.0 * DEG_TO_RAD);
 //! let rotated_vector = rotation.rotate_vector(v1);
 //! assert!((rotated_vector.length() - v1.length()).abs() < 0.0001);
 //! ```
