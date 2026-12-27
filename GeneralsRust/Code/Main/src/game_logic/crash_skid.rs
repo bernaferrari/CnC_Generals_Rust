@@ -31,7 +31,7 @@ pub struct CrashSkid {
     /// +1 or -1: which way the wreck slews (from slip against the nose).
     pub spin: f32,
     /// Raw ids already crushed by this skid.
-    pub struck: Vec<u32>,
+    pub struck: std::collections::BTreeSet<u32>,
     /// Host position of ground contact.
     pub impact_at: [f32; 3],
     /// Ground direction of travel at contact, unit (x, z).
@@ -187,12 +187,7 @@ impl GameLogic {
         let velocity = Vec2::new(v.x, v.z).clamp_length_max(SKID_MAX_SPEED);
         let speed = velocity.length();
         let at = object.get_position();
-        let struck = &skid.struck;
-        // Older saves stored IDs in encounter order.
-        let ordered = struck.is_sorted();
-        let hits = self.crash_strikes(id, at, speed, |other| {
-            if ordered { struck.binary_search(&other.0).is_err() } else { !struck.contains(&other.0) }
-        });
+        let hits = self.crash_strikes(id, at, speed, |other| !skid.struck.contains(&other.0));
         let deck = object.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
         let patch = super::ground_surface::ContactSurface::at(
             self.ground_surface.as_ref(), &self.landscape.ground, at, deck,
@@ -201,12 +196,7 @@ impl GameLogic {
         let object = self.objects.get_mut(&id).expect("skidding wreck");
         if let Some(skid) = object.crash_skid.as_mut() {
             skid.velocity = next.into();
-            // Saturating a fixed-size list used to hit the 33rd soldier
-            // every tick. Keep one ID per actual hit for this short slide.
-            if !hits.is_empty() {
-                skid.struck.extend(hits.iter().map(|(victim, _)| victim.0));
-                skid.struck.sort_unstable();
-            }
+            skid.struck.extend(hits.iter().map(|(victim, _)| victim.0));
         }
         object.set_physical_velocity(Vec3::new(next.x, object.physical_velocity().y, next.y));
         self.apply_crash_hits(id, hits, effects)
@@ -271,6 +261,22 @@ mod tests {
         assert!(health(&world, soldier) < 100. || !world.objects[&soldier].is_alive());
         assert_eq!(health(&world, far), 100.);
         assert_eq!(skid.struck.iter().filter(|&&s| s == soldier.0).count(), 1, "struck once");
+    }
+
+    #[test]
+    fn landing_and_skid_share_one_hit_history_regardless_of_impact_order() {
+        let mut w = world(MotionRules::Enhanced);
+        let wreck = spawn(&mut w, "Copter", Vec3::ZERO);
+        let a = spawn(&mut w, "Tank", Vec3::X * 4.);
+        let b = spawn(&mut w, "Tank", Vec3::X * 5.);
+        w.objects.get_mut(&wreck).unwrap().set_velocity_per_tick(Vec3::X);
+        let before = (health(&w, a), health(&w, b));
+        w.begin_crash_skid(wreck, &[b, a, b]);
+        w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        w.tick_crash_skid(wreck, &mut Default::default()).unwrap();
+        let skid = w.objects[&wreck].crash_skid.as_ref().unwrap();
+        assert_eq!(skid.struck, [a.0, b.0].into());
+        assert_eq!((health(&w, a), health(&w, b)), before);
     }
 
     #[test]
@@ -387,7 +393,7 @@ mod tests {
         let mut world = world(MotionRules::Enhanced);
         let wreck = spawn(&mut world, "Copter", Vec3::ZERO);
         let skid = CrashSkid {
-            velocity: [60., 30.], impact_frame: 7, impact_speed: 66., spin: -1., struck: vec![3],
+            velocity: [60., 30.], impact_frame: 7, impact_speed: 66., spin: -1., struck: [3].into(),
             impact_at: [1., 2., 3.], impact_heading: [1., 0.],
         };
         let mut object = world.objects[&wreck].clone();
