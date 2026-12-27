@@ -2,6 +2,46 @@ use super::*;
 
 use crate::read_or_recover;
 
+/// One projection supplies both the steering target and the cursor that
+/// arrival consumes. Taking them from different legs causes U-turns.
+pub(super) struct GroundLead {
+    pub(super) point: Vec3,
+    pub(super) layer: Option<u8>,
+    pub(super) progress: Option<crate::game_logic::pathfinding::PathCursor>,
+}
+
+impl GameLogic {
+    pub(super) fn ground_path_lead(&self, id: ObjectId) -> Option<GroundLead> {
+        use crate::game_logic::pathfinding::{LineReceiver, PathfindingSystem};
+        let objects = self.objects.read()
+            .with_players(&self.players)
+            .with_team_factory(&self.team_factory);
+        let mover = objects.lookup(&id)?;
+        let motion = &mover.movement;
+        let position = mover.get_position();
+        // The first projection establishes the incoming leg before a
+        // forward-only cursor can advance it around a bend.
+        let progress = (self.motion_rules.enhanced() && motion.path_cursor.previous().is_some())
+            .then(|| generals_sim::object::path_progression::ground_progress(
+                &motion.path, motion.path_cursor, position,
+            ));
+        let start = progress.map_or(0, |cursor| motion.path.cursor_ordinal(&cursor).saturating_sub(1));
+        let grid = &self.pathfinding_system.grid;
+        let (point, _, requested) = PathfindingSystem::compute_point_on_route_for(
+            position, &motion.path, start, Some(grid), mover.ground_surfaces(),
+            mover.crusher_level > 0, self.walls_to_ignore(mover),
+            Some(LineReceiver { mover, objects }), self.motion_rules,
+        );
+        let ground = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+        let layer = requested.map(|next| {
+            if next == ground || grid.object_interacts_with_bridge_layer(
+                position, mover.geometry_info().minor_radius, mover.pathfind_layer, next,
+            ) { next } else { ground }
+        });
+        Some(GroundLead { point, layer, progress })
+    }
+}
+
 impl GameLogic {
     /// Move an object to a target position using pathfinding.
     ///
@@ -284,11 +324,7 @@ impl GameLogic {
                 if obj.is_disabled() || obj.host_skip_dead_locomotor() {
                     return None;
                 }
-                let surfaces = if obj.locomotor_surfaces != 0 {
-                    obj.locomotor_surfaces
-                } else {
-                    generals_sim::pathfinding::SURFACE_GROUND
-                };
+                let surfaces = obj.ground_surfaces();
                 if (surfaces & crate::game_logic::object::LOCO_SURFACE_AIR) == 0
                     || crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(obj)
                 {
@@ -313,7 +349,7 @@ impl GameLogic {
     /// tick and spend at most two spare searches. Rotate first consideration
     /// so a long convoy doesn't starve behind an unavoidable crossing.
     pub(in crate::game_logic) fn reconsider_exposed_moves(&mut self, ids: &[ObjectId]) {
-        use generals_sim::pathfinding::{PathRoute, PathfindLayerEnum, SURFACE_GROUND};
+        use generals_sim::pathfinding::{PathRoute, PathfindLayerEnum};
         if ids.is_empty() || !self.pathfinding_system.grid.has_hazards() {
             return;
         }
@@ -388,11 +424,7 @@ impl GameLogic {
             }
             let Some((end, node, length, old_risk)) = threatened else { continue };
             let goal = node.position;
-            let surfaces = if o.locomotor_surfaces == 0 {
-                SURFACE_GROUND
-            } else {
-                o.locomotor_surfaces
-            };
+            let surfaces = o.ground_surfaces();
             let saved = self.pathfinding_system.adjusts_goal();
             self.pathfinding_system.set_adjust_goal(false);
             searches += 1;
@@ -505,11 +537,7 @@ impl GameLogic {
                 if obj.is_disabled() || obj.host_skip_dead_locomotor() {
                     return None;
                 }
-                let surfaces = if obj.locomotor_surfaces != 0 {
-                    obj.locomotor_surfaces
-                } else {
-                    generals_sim::pathfinding::SURFACE_GROUND
-                };
+                let surfaces = obj.ground_surfaces();
                 if obj.is_kind_of(crate::game_logic::KindOf::Projectile)
                     && (surfaces & crate::game_logic::object::LOCO_SURFACE_AIR) != 0
                     && !crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(obj)

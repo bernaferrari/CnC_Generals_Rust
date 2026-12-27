@@ -37,11 +37,7 @@ impl GameLogic {
             {
                 continue;
             }
-            let surfaces = if obj.locomotor_surfaces != 0 {
-                obj.locomotor_surfaces
-            } else {
-                generals_sim::pathfinding::SURFACE_GROUND
-            };
+            let surfaces = obj.ground_surfaces();
             let is_crusher = obj.crusher_level > 0;
             if obj.is_safe_path {
                 if let Some(rep) = obj.requested_victim_id {
@@ -481,11 +477,7 @@ impl GameLogic {
         }
         for (id, mut path, _was_stuck) in repaths {
             if path.len() >= 3 && let Some(obj) = self.objects.get(&id) {
-                let surfaces = if obj.locomotor_surfaces == 0 {
-                    generals_sim::pathfinding::SURFACE_GROUND
-                } else {
-                    obj.locomotor_surfaces
-                };
+                let surfaces = obj.ground_surfaces();
                 self.plan_departure(id, &mut path, surfaces);
             }
             let has_route = path.len() >= 2;

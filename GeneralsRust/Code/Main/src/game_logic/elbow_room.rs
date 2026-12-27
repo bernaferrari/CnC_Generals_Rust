@@ -151,10 +151,6 @@ pub(super) fn hauling(o: &Object) -> bool {
     matches!(o.ai_state(), AIState::Gathering | AIState::ReturningResources) && o.movement.path_cursor.current().is_some()
 }
 
-fn surfaces(o: &Object) -> u32 {
-    if o.locomotor_surfaces == 0 { generals_sim::pathfinding::SURFACE_GROUND } else { o.locomotor_surfaces }
-}
-
 // A cell spans the largest possible separation. Link each arrival to
 // earlier neighbours only, so no pair is resolved twice in a round.
 // In a pileup the solver gets another neighbourhood after each push.
@@ -281,7 +277,7 @@ impl GameLogic {
             let to = Vec3::new(hull.at.x, o.get_position().y, hull.at.y);
             let grid = &self.pathfinding_system.grid;
             let cell = grid.world_to_grid(to);
-            let open = grid.is_valid_pos(cell) && grid.cell_passable_for(cell, surfaces(o), false);
+            let open = grid.is_valid_pos(cell) && grid.cell_passable_for(cell, o.ground_surfaces(), false);
             let goes = open && self.unit_command_script_move_to(hull.id, to);
             // Every further try waits twice as long: a crowd that has no more
             // room to give comes to rest anyway.
@@ -467,6 +463,8 @@ impl GameLogic {
             if !(o.is_kind_of(KindOf::Infantry) || o.is_kind_of(KindOf::Vehicle)) || o.is_kind_of(KindOf::Aircraft)
                 || !(o.ai_state() == AIState::Moving || hauling(o)) || !o.is_alive() || o.contained_by.is_some() || o.is_disabled()
                 || o.waiting_for_path || o.owner_player_id.is_none() || o.unit_ai_runtime.linked_waypoint().is_some()
+                || o.is_exact_path || o.is_safe_path || o.is_attack_path || o.movement_yield.is_moving_away()
+                || (o.is_approach_path && !hauling(o))
                 || o.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
             {
                 continue;
@@ -486,20 +484,28 @@ impl GameLogic {
             if now >= stall.since + patience { stuck.push((o.id, stall, o.get_position())); }
             stalls.insert(o.id, stall);
         }
-        stuck.sort_unstable_by_key(|(id, ..)| id.0);
+        // A full retry budget gives the oldest jam priority, then stable
+        // object identity. New stalls cannot starve a later roster entry.
+        stuck.sort_unstable_by_key(|(id, stall, _)| (stall.since, id.0));
         let limit = if self.fieldcraft.room.berths.len() >= generals_sim::object::group_movement::MASS_ORDER { 48 } else { 12 };
         for (id, stall, at) in stuck.into_iter().take(limit) {
-            let hauls = self.objects.get(&id).is_some_and(hauling);
-            let tolerance = match self.objects.get(&id) {
-                Some(o) if self.fieldcraft.room.marching(o) => if o.is_kind_of(KindOf::Infantry) { 5. } else { 11. },
-                _ => 14. + 14. * stall.tries.min(3) as f32,
+            let Some(o) = self.objects.get(&id) else { continue };
+            let hauls = hauling(o);
+            // A failed search never moves the goal closer. A retry used
+            // to grow the arrival radius to 56, even across a solid wall.
+            let tolerance = if o.is_kind_of(KindOf::Infantry) { 5. } else {
+                o.geometry_info().major_radius.clamp(5., 11.)
             };
-            if !hauls && at.xz().distance(stall.bound) < tolerance {
+            let to = Vec3::new(stall.bound.x, at.y, stall.bound.y);
+            if !hauls && at.xz().distance(stall.bound) < tolerance
+                && self.pathfinding_system.grid.ground_leg_clear(
+                    at, to, o.ground_surfaces(), o.crusher_level > 0,
+                )
+            {
                 stalls.remove(&id);
                 self.fieldcraft.halt.push(id);
                 continue;
             }
-            let to = Vec3::new(stall.bound.x, at.y, stall.bound.y);
             if hauls { self.assign_unit_approach_path(id, to); } else { self.assign_unit_path(id, to, &[]); }
             stalls.insert(id, Stall { since: now + 20 * stall.tries.min(8), tries: stall.tries + 1, ..stall });
         }
@@ -600,6 +606,30 @@ mod tests {
             id
         });
         (logic, ids)
+    }
+
+    #[test]
+    fn failed_searches_do_not_enlarge_the_arrival_radius_or_replace_an_exact_move() {
+        let (mut world, [id, exact]) = hands([KindOf::Selectable; 2]);
+        world.override_world_size(1000., 1000.);
+        world.frame = 300;
+        for actor in [id, exact] {
+            let o = world.host_object_mut(actor).unwrap();
+            o.set_ai_state(AIState::Moving, 1, &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
+            let destination = o.get_position() + Vec3::Z * 30.;
+            o.requested_destination = Some(destination);
+            o.is_exact_path = actor == exact;
+            let bound = destination.xz();
+            let stall = Stall {
+                bound, tries: 4, route: o.path_timestamp, left: way_left(o, bound), since: 1,
+            };
+            world.fieldcraft.room.stalls.insert(actor, stall);
+        }
+        world.think_again();
+        assert!(!world.fieldcraft.halt.contains(&id));
+        assert_eq!(world.fieldcraft.room.stalls[&id].tries, 5);
+        assert!(!world.fieldcraft.room.stalls.contains_key(&exact));
+        assert!(world.objects[&exact].is_exact_path);
     }
 
     #[test]

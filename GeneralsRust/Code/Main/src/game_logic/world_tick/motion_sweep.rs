@@ -102,7 +102,7 @@ fn crossing_pose(
 #[derive(Debug, PartialEq)]
 pub(super) struct TravelStep {
     pub(super) end: Vec3,
-    velocity: Vec3,
+    pub(super) velocity: Vec3,
     blocked: bool,
 }
 
@@ -511,7 +511,7 @@ impl TravelPass {
                 if (other.end - start).dot(wish) > (step.end - start).dot(wish)
                     && (!o.checks_ground_path(world.frame)
                         || world.pathfinding_system.grid
-                            .solid_contact(start, other.end, o.crusher_level > 0).is_none())
+                            .ground_step_clear(o, start, other.end))
                 {
                     step = other;
                 }
@@ -530,7 +530,7 @@ impl TravelPass {
                     let heading = side * sign;
                     let next = start + heading * wish.length();
                     let grid = &world.pathfinding_system.grid;
-                    if !grid.is_valid_pos(grid.world_to_grid(next)) || grid.solid_contact(start, next, false).is_some() {
+                    if !grid.is_valid_pos(grid.world_to_grid(next)) || !grid.ground_step_clear(o, start, next) {
                         continue;
                     }
                     let probe = self.probe(world, &body, next, (heading * pace).with_y(velocity.y));
@@ -1040,17 +1040,19 @@ impl GameLogic {
             let owner = self.world_services.terrain();
             let read = crate::read_or_recover(owner);
             let map = read.height_map();
-            if let Some(t) = ridge_hit(from, to, |p| {
-                self.terrain_ground_with_height_map(p, map)
-                    .unwrap_or(o.ground_height)
-            }) && t < earliest.min(event_time)
+            // The previous deck height is not terrain on the far bank.
+            let fallback = if o.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8 {
+                o.ground_height
+            } else {
+                0.
+            };
+            let ground_at = |p| self.terrain_ground_with_height_map(p, map).unwrap_or(fallback);
+            if let Some(t) = ridge_hit(from, to, ground_at) && t < earliest.min(event_time)
             {
                 // Keep the incoming vertical speed for the landing and bounce
                 // callbacks. A ridge is ground, not a floating obstacle.
                 let hit = from.lerp(to, t);
-                let y = self
-                    .terrain_ground_with_height_map(hit, map)
-                    .unwrap_or(o.ground_height);
+                let y = ground_at(hit);
                 return TravelStep {
                     end: hit.with_y(y),
                     velocity,
@@ -1103,7 +1105,7 @@ impl GameLogic {
             && let Some((stop, along)) =
                 self.pathfinding_system
                     .grid
-                    .ground_contact(o, o.get_position(), to, true)
+                    .ground_contact(o, o.get_position(), to)
         {
             to = stop;
             velocity = along.with_y(velocity.y);
@@ -1196,7 +1198,7 @@ impl GameLogic {
         if self.flight_owner(o).is_none()
             && from.y <= ground + 0.05
             && o.pathfind_layer == PathfindLayerEnum::Ground as u8
-            && let Some((stop, along)) = grid.ground_contact(o, from, to.with_y(from.y), true)
+            && let Some((stop, along)) = grid.ground_contact(o, from, to.with_y(from.y))
         {
             to = stop.with_y(to.y);
             v = along.with_y(v.y);

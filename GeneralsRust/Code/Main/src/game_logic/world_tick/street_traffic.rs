@@ -88,8 +88,9 @@ impl GameLogic {
         let target = a.position + segment * ((along + look) / length);
         let axis = glam::Vec2::new(target.x - pos.x, target.z - pos.z).try_normalize()?;
         let grid = &self.pathfinding_system.grid;
-        grid.steering_contact(pos, target, axis, radii, o.crusher_level > 0)
-            .is_none().then_some(target)
+        let crush = o.crusher_level > 0;
+        (grid.ground_leg_clear(pos, target, o.ground_surfaces(), crush)
+            && grid.steering_contact(pos, target, axis, radii, crush).is_none()).then_some(target)
     }
 
     /// Aircraft can require a precise 3D docking point. Ground traffic

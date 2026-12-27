@@ -2098,12 +2098,19 @@ fn chassis_contact_catches_a_grazing_flank_and_allows_parallel_travel() {
     vehicle.movement.velocity = Vec3::new(30., 0., 5.);
     let near = Vec3::new(41., 0., 46.);
     let next = near + Vec3::new(2., 0., 1.);
-    assert!(grid.ground_contact(&vehicle, near, next, false).is_none());
-    let (hit, velocity) = grid.ground_contact(&vehicle, near, next, true).unwrap();
+    let driven = grid.march_contact(&vehicle, near, next, generals_sim::world_rules::MotionRules::Enhanced);
+    let inertial = grid.ground_contact(&vehicle, near, next);
+    assert_eq!(driven, inertial, "a short drive must still sweep the flank");
+    let (hit, velocity) = driven.unwrap();
     assert!((hit.x - stop.x).abs() < 0.01);
     assert_eq!(hit.z, next.z);
     assert_eq!(velocity, Vec3::Z * 5.);
-    assert!(grid.ground_contact(&vehicle, a, b, false).is_some());
+    assert!(grid.ground_contact(&vehicle, a, b).is_some());
+    assert_eq!(
+        grid.march_contact(&vehicle, a, b, generals_sim::world_rules::MotionRules::Classic),
+        Some((stop, Vec3::ZERO)),
+        "Classic braking still needs the same hull clearance",
+    );
 }
 
 #[test]
@@ -2116,7 +2123,7 @@ fn walking_contact_keeps_tangent_and_resolves_coincident_feet() {
     let mut a = ranger_at(9921, p);
     assert_eq!(a.pathfind_layer, generals_sim::pathfinding::PathfindLayerEnum::Ground as u8);
     a.movement.velocity = Vec3::new(15., 0., 12.);
-    let (stop, v) = grid.ground_contact(&a, p, p + Vec3::new(0.5, 0., 0.4), false).unwrap();
+    let (stop, v) = grid.ground_contact(&a, p, p + Vec3::new(0.5, 0., 0.4)).unwrap();
     assert!(stop.x < 50. && (stop.z - 25.4).abs() < 0.001);
     assert_eq!(v, Vec3::Z * 12.);
     let b = ranger_at(9922, p);
@@ -2232,7 +2239,7 @@ fn driven_chassis_preserves_wall_tangent_until_a_second_face() {
     let mut unit = Object::new(ThingTemplate::new("CornerCar"), ObjectId(9681), Team::USA);
     hand_locomotor(&mut unit, LocomotorAppearance::WheelsFour);
     unit.movement.velocity = (to - from) * 30.;
-    let step = |grid: &PathfindingGrid, rules| grid.march_contact(&unit, from, to, false, rules).unwrap();
+    let step = |grid: &PathfindingGrid, rules| grid.march_contact(&unit, from, to, rules).unwrap();
     assert_eq!(step(&grid, MotionRules::Classic).1, Vec3::ZERO);
     let (stop, velocity) = step(&grid, MotionRules::Enhanced);
     assert!(stop.x < 50. && (stop.z - to.z).abs() < 0.001);
@@ -2241,4 +2248,49 @@ fn driven_chassis_preserves_wall_tangent_until_a_second_face() {
     let (corner, velocity) = step(&grid, MotionRules::Enhanced);
     assert!(corner.x < 50. && corner.z < 30.);
     assert_eq!(velocity, Vec3::ZERO);
+}
+
+#[test]
+fn a_builder_can_leave_its_assigned_pad_without_ignoring_the_next_wall() {
+    let mut grid = PathfindingGrid::new(200., 200., 10.);
+    let site = ObjectId(810);
+    let next_wall = ObjectId(811);
+    let at = |x| Vec3::new(x, 0., 55.);
+    for (x, owner) in [(45., site), (55., site), (65., site), (95., next_wall)] {
+        grid.set_cell_obstacle_owned(grid.world_to_grid(at(x)), false, false, owner.0, Some(0), Some(Team::USA));
+    }
+    let mut template = ThingTemplate::new("ExitDozer");
+    template.add_kind_of(KindOf::Vehicle).add_kind_of(KindOf::Dozer).set_health(100.);
+    let mut builder = Object::new(template, ObjectId(203), Team::USA);
+    let mut shape = *builder.geometry_info();
+    shape.authored = true;
+    shape.geom_type = crate::game_logic::HostGeometryType::Box;
+    shape.major_radius = 8.;
+    shape.minor_radius = 5.;
+    builder.set_geometry_shape(shape);
+    builder.set_position(at(45.));
+    builder.set_orientation(0.);
+    builder.loco_appearance = LocomotorAppearance::Treads;
+    builder.movement.velocity = Vec3::X * 30.;
+    assert!(!grid.ground_step_clear(&builder, at(45.), at(80.)));
+    builder.set_dozer_task_build_target(Some(site));
+    builder.ignored_obstacle_id = Some(site);
+    assert!(grid.ground_step_clear(&builder, at(45.), at(80.)));
+    let (stop, velocity) = grid.ground_contact(&builder, at(45.), at(120.)).unwrap();
+    assert!((stop.x - 86.99).abs() < 0.02, "{stop:?}");
+    assert_eq!(velocity, Vec3::ZERO);
+    builder.ignored_obstacle_id = None;
+    builder.set_dozer_task_build_target(None);
+    assert!(!grid.ground_step_clear(&builder, at(80.), at(45.)));
+
+    // A factory admits its own unit only for the exit leg. The producer
+    // ID survives that leg, so it cannot grant permanent access on its own.
+    builder.producer_id = Some(site);
+    builder.ignored_obstacle_id = Some(next_wall);
+    assert!(!grid.ground_step_clear(&builder, at(45.), at(80.)));
+    builder.ignored_obstacle_id = Some(site);
+    assert!(grid.ground_step_clear(&builder, at(45.), at(80.)));
+    assert!(!grid.ground_step_clear(&builder, at(45.), at(120.)));
+    builder.ignored_obstacle_id = None;
+    assert!(!grid.ground_step_clear(&builder, at(80.), at(45.)));
 }

@@ -4,6 +4,8 @@ use super::*;
 // and whether altitude maintenance already ran this frame.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Arrival {
+    /// The cursor was already at its final goal before integration.
+    Projected,
     Thrust,
     Travel,
     Coincident,
@@ -16,14 +18,17 @@ impl GameLogic {
         goal: &MarchGoal,
         arrival: Arrival,
         outcome: &mut MarchOutcome,
-        travel_pass: &mut super::super::motion_sweep::TravelPass,
+        travel_pass: &mut TravelPass,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         let Some(obj) = self.objects.get_mut(&id) else {
             return false;
         };
         // The old way ends here, but a new order is already being looked up.
-        if self.motion_rules.enhanced() && obj.waiting_for_path && !obj.movement_yield.is_moving_away() {
+        if self.motion_rules.enhanced()
+            && obj.waiting_for_path
+            && !obj.movement_yield.is_moving_away()
+        {
             return true;
         }
         let thrust = arrival == Arrival::Thrust;
@@ -67,6 +72,31 @@ impl GameLogic {
             return true;
         }
         obj.note_waypoint_path_arrival();
+        let tick = MarchTick {
+            dt: goal.dt,
+            pose_frame: goal.pose_frame,
+            enhanced: self.motion_rules.enhanced(),
+        };
+        self.finish_route(id, tick, arrival, outcome, travel_pass, effects)
+    }
+
+    /// Arrival before and after a step shares the same task transition.
+    /// A projected arrival still owes the caller an altitude and contact
+    /// update. The other controllers have already committed that motion.
+    pub(super) fn finish_route(
+        &mut self,
+        id: ObjectId,
+        tick: MarchTick,
+        arrival: Arrival,
+        outcome: &mut MarchOutcome,
+        travel_pass: &mut TravelPass,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> bool {
+        let Some(obj) = self.objects.get_mut(&id) else {
+            return false;
+        };
+        let projected = arrival == Arrival::Projected;
+        let thrust = arrival == Arrival::Thrust;
         if arrival != Arrival::Coincident && obj.needs_internal_move_arrival_observation() {
             if !thrust {
                 outcome.plant_goal = obj.movement.path.last().copied();
@@ -79,7 +109,7 @@ impl GameLogic {
                 return true;
             }
         } else if obj.holds_air_position_when_idle() {
-            if thrust {
+            if thrust || projected {
                 obj.movement.clear_path();
                 obj.movement.target_position = None;
                 obj.maintain_pos_valid = false;
@@ -121,6 +151,7 @@ impl GameLogic {
                 }
             }
         } else if !thrust
+            && !projected
             && obj.has_temporary_ai_move()
             && !matches!(obj.ai_state(), AIState::Moving)
         {
@@ -157,7 +188,7 @@ impl GameLogic {
                         obj.set_locomotor_goal_none();
                     }
                 }
-            } else {
+            } else if !(projected && tick.enhanced && obj.waiting_for_path) {
                 outcome.finish_move(obj, &mut self.queued_audio_events);
             }
 
@@ -167,8 +198,8 @@ impl GameLogic {
 
         self.maintain_owned_locomotor_appearance_with_effects(
             id,
-            goal.dt,
-            goal.pose_frame,
+            tick.dt,
+            tick.pose_frame,
             travel_pass,
             effects,
         ) && self.objects.contains_key(&id)

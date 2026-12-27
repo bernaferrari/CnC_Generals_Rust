@@ -1078,3 +1078,33 @@ fn loose_ground_lengthens_tyre_braking_only_in_enhanced() {
     assert_eq!(sliding_bite(0.6, 1., false), 0.6);
     assert!(sliding_bite(0.6, 10., false) < sliding_bite(0.6, 10., true));
 }
+
+#[test]
+fn ground_steps_and_sideways_corrections_respect_the_locomotor_surface() {
+    use generals_sim::pathfinding::{PathfindCellType, SURFACE_CLIFF, SURFACE_GROUND, SURFACE_WATER};
+    let mut grid = PathfindingGrid::new(400., 400., 10.);
+    let from = Vec3::new(109.5, 0., 105.);
+    let end = from + Vec3::new(1., 0., 1.);
+    let mut person = ranger_at(9082, from);
+    person.loco_appearance = LocomotorAppearance::LegsTwo;
+    person.movement.velocity = (end - from) * 30.;
+    for (terrain, permission) in [
+        (PathfindCellType::Water, SURFACE_WATER),
+        (PathfindCellType::Cliff, SURFACE_CLIFF),
+    ] {
+        grid.set_cell_type(grid.world_to_grid(end), terrain);
+        person.locomotor_surfaces = SURFACE_GROUND;
+        assert!(!grid.ground_step_clear(&person, from, end));
+        // A bridge waypoint cannot authorize an unrelated stretch of water.
+        person.movement.set_path_coords(vec![from, end + Vec3::X * 50.]);
+        person.movement.path.set_node_layer(1, Some(3));
+        person.movement.path_cursor = person.movement.path.cursor_at_ordinal(1);
+        assert!(!grid.ground_step_clear(&person, from, end));
+        let (stop, velocity) = grid.ground_contact(&person, from, end).unwrap();
+        assert!(stop.x < 110. && stop.z == end.z);
+        assert_eq!(velocity, Vec3::Z * 30.);
+        assert!(grid.ground_step_clear(&person, end, from), "can escape an invalid spawn");
+        person.locomotor_surfaces |= permission;
+        assert!(grid.ground_step_clear(&person, from, end));
+    }
+}

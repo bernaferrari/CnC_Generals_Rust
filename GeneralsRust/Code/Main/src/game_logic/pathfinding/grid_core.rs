@@ -904,51 +904,60 @@ impl PathfindingGrid {
         if fence_width <= 0.0 {
             return None;
         }
-        let halfsize_x = fence_width * 0.5;
-        let halfsize_y = self.grid_size / 10.0;
-        let (s, c) = orientation.p_sin_cos();
+        self.stamp_rectangle(
+            world,
+            orientation,
+            glam::Vec2::new(fence_width * 0.5, self.grid_size / 10.0),
+            fence_x_offset,
+            |grid, cell| {
+                if insert {
+                    grid.classify_obstacle_if_available(
+                        cell, true, is_transparent, object_id, owner_player, team, as_rubble,
+                    );
+                } else {
+                    grid.clear_cell_obstacle_owned(cell, object_id);
+                }
+                true
+            },
+        )
+    }
+
+    /// A centered box starts one half-length behind the origin. A fence
+    /// can instead place its origin at a post anywhere along its length.
+    fn stamp_rectangle(
+        &mut self,
+        world: Vec3,
+        host_yaw: f32,
+        half: glam::Vec2,
+        x_offset: f32,
+        mut stamp: impl FnMut(&mut Self, GridPos) -> bool,
+    ) -> Option<(GridPos, GridPos)> {
+        // Like placement and the physical hull, positive host yaw points
+        // from +X toward -Z. The raster below walks the XZ plane.
+        let (s, c) = (-host_yaw).p_sin_cos();
         let step = self.grid_size * 0.5;
-        let ydx = s * step;
-        let ydy = -c * step;
-        let xdx = c * step;
-        let xdy = s * step;
-        // C++ classifyFence REAL_TO_INT_CEIL (AIPathfind.cpp:4001-4002).
-        let num_steps_x = real_to_int_ceil(2.0 * halfsize_x / step);
-        let num_steps_y = real_to_int_ceil(2.0 * halfsize_y / step);
-        let mut tl_x = world.x - fence_x_offset * c - halfsize_y * s;
-        let mut tl_z = world.z + halfsize_y * c - fence_x_offset * s;
+        // The original ceil samples the far edge of an integral span.
+        let columns = real_to_int_ceil(2.0 * half.x / step);
+        let rows = real_to_int_ceil(2.0 * half.y / step);
+        let mut row_x = world.x - x_offset * c - half.y * s;
+        let mut row_z = world.z + half.y * c - x_offset * s;
         let mut lo = GridPos::new(i32::MAX, i32::MAX);
         let mut hi = GridPos::new(i32::MIN, i32::MIN);
-        let mut did = false;
-        for _iy in 0..num_steps_y {
-            let mut x = tl_x;
-            let mut z = tl_z;
-            for _ix in 0..num_steps_x {
+        for _ in 0..rows {
+            let mut x = row_x;
+            let mut z = row_z;
+            for _ in 0..columns {
                 let cell = self.classify_world_to_cell(x, z);
-                if self.is_valid_pos(cell) {
-                    if insert {
-                        self.classify_obstacle_if_available(
-                            cell,
-                            true,
-                            is_transparent,
-                            object_id,
-                            owner_player,
-                            team,
-                            as_rubble,
-                        );
-                    } else {
-                        self.clear_cell_obstacle_owned(cell, object_id);
-                    }
+                if self.is_valid_pos(cell) && stamp(self, cell) {
                     Self::expand_stamp_bounds(&mut lo, &mut hi, cell);
-                    did = true;
                 }
-                x += xdx;
-                z += xdy;
+                x += c * step;
+                z += s * step;
             }
-            tl_x += ydx;
-            tl_z += ydy;
+            row_x += s * step;
+            row_z -= c * step;
         }
-        if did { Some((lo, hi)) } else { None }
+        (lo.x <= hi.x).then_some((lo, hi))
     }
 
     /// C++ `REAL_TO_INT_FLOOR((x+0.5)/PATHFIND_CELL_SIZE)` used by classify raster.
@@ -1027,219 +1036,86 @@ impl PathfindingGrid {
             return None;
         }
         let is_transparent = obj.is_kind_of(KindOf::CanSeeThrough);
-        let mut lo = GridPos::new(i32::MAX, i32::MAX);
-        let mut hi = GridPos::new(i32::MIN, i32::MIN);
-        let mut did = false;
-        let stamp = |grid: &mut Self, cell: GridPos, lo: &mut GridPos, hi: &mut GridPos| {
-            if !grid.is_valid_pos(cell) {
-                return false;
-            }
-            let inserted = if insert {
-                grid.classify_obstacle_if_available(
-                    cell,
-                    false,
-                    is_transparent,
-                    obj.id.0,
-                    obj.owner_player_id,
-                    Some(obj.team),
-                    as_rubble,
-                )
+        self.stamp_object_cells(obj, |grid, cell| {
+            if insert {
+                let inserted = grid.classify_obstacle_if_available(
+                    cell, false, is_transparent, obj.id.0, obj.owner_player_id, Some(obj.team), as_rubble,
+                );
+                if inserted && is_blast_crater {
+                    grid.permanent_blast_crater_cells.insert((cell.x, cell.y));
+                }
             } else {
                 grid.clear_cell_obstacle_owned(cell, obj.id.0);
-                false
-            };
-            if inserted && is_blast_crater {
-                grid.permanent_blast_crater_cells.insert((cell.x, cell.y));
             }
-            Self::expand_stamp_bounds(lo, hi, cell);
+            // Refresh the whole footprint, including overlapping obstacles.
             true
-        };
-        let geom_type = if geom.authored {
-            geom.geom_type
-        } else {
-            crate::game_logic::HostGeometryType::Cylinder
-        };
-        let major = if geom.authored && geom.major_radius > 0.0 {
-            geom.major_radius
-        } else {
-            obj.selection_radius.max(self.grid_size * 0.5)
-        };
-        let minor = if geom.authored && geom.minor_radius > 0.0 {
-            geom.minor_radius
-        } else {
-            major
-        };
-        match geom_type {
-            crate::game_logic::HostGeometryType::Box => {
-                let angle = obj.get_orientation();
-                let (s, c) = angle.p_sin_cos();
-                let step = self.grid_size * 0.5;
-                let ydx = s * step;
-                let ydy = -c * step;
-                let xdx = c * step;
-                let xdy = s * step;
-                // C++ REAL_TO_INT_CEIL (AIPathfind.cpp:4001-4002/4203-4204):
-                // an integral quotient takes one extra step; zero takes none.
-                let num_steps_x = real_to_int_ceil(2.0 * major / step);
-                let num_steps_y = real_to_int_ceil(2.0 * minor / step);
-                let mut tl_x = pos.x - major * c - minor * s;
-                let mut tl_z = pos.z + minor * c - major * s;
-                for _iy in 0..num_steps_y {
-                    let mut x = tl_x;
-                    let mut z = tl_z;
-                    for _ix in 0..num_steps_x {
-                        let cell = self.classify_world_to_cell(x, z);
-                        if stamp(self, cell, &mut lo, &mut hi) {
-                            did = true;
-                        }
-                        x += xdx;
-                        z += xdy;
-                    }
-                    tl_x += ydx;
-                    tl_z += ydy;
-                }
-            }
-            crate::game_logic::HostGeometryType::Sphere
-            | crate::game_logic::HostGeometryType::Cylinder => {
-                // C++ cylinder: cell-center disc, size = radius/cell + 0.4.
-                let size = major / self.grid_size + 0.4;
-                let r2 = size * size;
-                let center_x = (pos.x - self.origin.x) / self.grid_size;
-                let center_y = (pos.z - self.origin.z) / self.grid_size;
-                // C++ AIPathfind.cpp:4254-4263: REAL_TO_INT_FLOOR corner, then
-                // the Int + Real sum is truncated on assignment.
-                let top_left_x =
-                    real_to_int_floor(0.5 + (pos.x - self.origin.x - major) / self.grid_size) - 1;
-                let top_left_y =
-                    real_to_int_floor(0.5 + (pos.z - self.origin.z - major) / self.grid_size) - 1;
-                let bottom_right_x = (top_left_x as f32 + 2.0 * size + 2.0) as i32;
-                let bottom_right_y = (top_left_y as f32 + 2.0 * size + 2.0) as i32;
-                for j in top_left_y..bottom_right_y {
-                    for i in top_left_x..bottom_right_x {
-                        let dx = i as f32 + 0.5 - center_x;
-                        let dy = j as f32 + 0.5 - center_y;
-                        if dx * dx + dy * dy > r2 {
-                            continue;
-                        }
-                        if stamp(self, GridPos::new(i, j), &mut lo, &mut hi) {
-                            did = true;
-                        }
-                    }
-                }
-            }
-        }
-        if did { Some((lo, hi)) } else { None }
+        })
     }
 
-    /// C++ `internal_classifyObjectFootprint` (AIPathfind.cpp:4175).
-    /// `createAWallFromMyFootprint` / `removeWallFromMyFootprint` — no structure/mobile skip.
+    /// Temporary walls also admit mobile objects and replace existing stamps.
+    /// On removal only cells still owned by this object need refreshing.
     pub fn internal_classify_object_footprint(
         &mut self,
         obj: &Object,
         insert: bool,
     ) -> Option<(GridPos, GridPos)> {
-        let geom = (*obj.geometry_info());
-        let pos = obj.get_position();
         let is_transparent = obj.is_kind_of(KindOf::CanSeeThrough);
-        let mut lo = GridPos::new(i32::MAX, i32::MAX);
-        let mut hi = GridPos::new(i32::MIN, i32::MIN);
-        let mut did = false;
-        let stamp = |grid: &mut Self, cell: GridPos, lo: &mut GridPos, hi: &mut GridPos| {
-            if !grid.is_valid_pos(cell) {
-                return false;
-            }
-            let changed = if insert {
+        self.stamp_object_cells(obj, |grid, cell| {
+            if insert {
                 grid.set_cell_obstacle_owned(
-                    cell,
-                    false,
-                    is_transparent,
-                    obj.id.0,
-                    obj.owner_player_id,
-                    Some(obj.team),
+                    cell, false, is_transparent, obj.id.0, obj.owner_player_id, Some(obj.team),
                 );
                 true
             } else {
                 grid.clear_cell_obstacle_owned(cell, obj.id.0)
-            };
-            if changed {
-                Self::expand_stamp_bounds(lo, hi, cell);
             }
-            changed
-        };
-        let geom_type = if geom.authored {
-            geom.geom_type
-        } else {
-            crate::game_logic::HostGeometryType::Cylinder
-        };
+        })
+    }
+
+    /// Admission, removal and temporary walls visit identical samples.
+    /// The caller decides which cells contribute to the changed bounds.
+    fn stamp_object_cells(
+        &mut self,
+        obj: &Object,
+        mut stamp: impl FnMut(&mut Self, GridPos) -> bool,
+    ) -> Option<(GridPos, GridPos)> {
+        let geom = obj.geometry_info();
+        let pos = obj.get_position();
         let major = if geom.authored && geom.major_radius > 0.0 {
             geom.major_radius
         } else {
             obj.selection_radius.max(self.grid_size * 0.5)
         };
-        let minor = if geom.authored && geom.minor_radius > 0.0 {
-            geom.minor_radius
-        } else {
-            major
-        };
-        match geom_type {
-            crate::game_logic::HostGeometryType::Box => {
-                let angle = obj.get_orientation();
-                let (s, c) = angle.p_sin_cos();
-                let step = self.grid_size * 0.5;
-                let ydx = s * step;
-                let ydy = -c * step;
-                let xdx = c * step;
-                let xdy = s * step;
-                // C++ REAL_TO_INT_CEIL (AIPathfind.cpp:4001-4002/4203-4204):
-                // an integral quotient takes one extra step; zero takes none.
-                let num_steps_x = real_to_int_ceil(2.0 * major / step);
-                let num_steps_y = real_to_int_ceil(2.0 * minor / step);
-                let mut tl_x = pos.x - major * c - minor * s;
-                let mut tl_z = pos.z + minor * c - major * s;
-                for _iy in 0..num_steps_y {
-                    let mut x = tl_x;
-                    let mut z = tl_z;
-                    for _ix in 0..num_steps_x {
-                        let cell = self.classify_world_to_cell(x, z);
-                        if stamp(self, cell, &mut lo, &mut hi) {
-                            did = true;
-                        }
-                        x += xdx;
-                        z += xdy;
-                    }
-                    tl_x += ydx;
-                    tl_z += ydy;
-                }
-            }
-            crate::game_logic::HostGeometryType::Sphere
-            | crate::game_logic::HostGeometryType::Cylinder => {
-                let size = major / self.grid_size + 0.4;
-                let r2 = size * size;
-                let center_x = (pos.x - self.origin.x) / self.grid_size;
-                let center_y = (pos.z - self.origin.z) / self.grid_size;
-                // C++ AIPathfind.cpp:4254-4263: REAL_TO_INT_FLOOR corner, then
-                // the Int + Real sum is truncated on assignment.
-                let top_left_x =
-                    real_to_int_floor(0.5 + (pos.x - self.origin.x - major) / self.grid_size) - 1;
-                let top_left_y =
-                    real_to_int_floor(0.5 + (pos.z - self.origin.z - major) / self.grid_size) - 1;
-                let bottom_right_x = (top_left_x as f32 + 2.0 * size + 2.0) as i32;
-                let bottom_right_y = (top_left_y as f32 + 2.0 * size + 2.0) as i32;
-                for j in top_left_y..bottom_right_y {
-                    for i in top_left_x..bottom_right_x {
-                        let dx = i as f32 + 0.5 - center_x;
-                        let dy = j as f32 + 0.5 - center_y;
-                        if dx * dx + dy * dy > r2 {
-                            continue;
-                        }
-                        if stamp(self, GridPos::new(i, j), &mut lo, &mut hi) {
-                            did = true;
-                        }
-                    }
+        if geom.authored && geom.geom_type == crate::game_logic::HostGeometryType::Box {
+            let minor = if geom.minor_radius > 0.0 { geom.minor_radius } else { major };
+            return self.stamp_rectangle(
+                pos, obj.get_orientation(), glam::Vec2::new(major, minor), major, stamp,
+            );
+        }
+
+        // Spheres, cylinders and fallback geometry use a cell-center disc.
+        let size = major / self.grid_size + 0.4;
+        let r2 = size * size;
+        let center_x = (pos.x - self.origin.x) / self.grid_size;
+        let center_y = (pos.z - self.origin.z) / self.grid_size;
+        // AIPathfind.cpp:4254-4263 floors the corner, then truncates the sum.
+        let left = real_to_int_floor(0.5 + (pos.x - self.origin.x - major) / self.grid_size) - 1;
+        let top = real_to_int_floor(0.5 + (pos.z - self.origin.z - major) / self.grid_size) - 1;
+        let right = (left as f32 + 2.0 * size + 2.0) as i32;
+        let bottom = (top as f32 + 2.0 * size + 2.0) as i32;
+        let mut lo = GridPos::new(i32::MAX, i32::MAX);
+        let mut hi = GridPos::new(i32::MIN, i32::MIN);
+        for y in top.max(0)..bottom.min(self.height()) {
+            for x in left.max(0)..right.min(self.width()) {
+                let dx = x as f32 + 0.5 - center_x;
+                let dy = y as f32 + 0.5 - center_y;
+                let cell = GridPos::new(x, y);
+                if dx * dx + dy * dy <= r2 && stamp(self, cell) {
+                    Self::expand_stamp_bounds(&mut lo, &mut hi, cell);
                 }
             }
         }
-        if did { Some((lo, hi)) } else { None }
+        (lo.x <= hi.x).then_some((lo, hi))
     }
 
     /// C++ `Pathfinder::createAWallFromMyFootprint`.
@@ -1594,13 +1470,17 @@ impl PathfindingGrid {
         })
     }
 
+    fn blocks_ground(&self, cell: GridPos, surfaces: u32, crusher: bool) -> bool {
+        if crusher && self.is_obstacle_fence(cell) {
+            return false;
+        }
+        self.is_static_blocked(cell) || !Self::type_passable_for(self.cell_type(cell), surfaces)
+    }
+
     /// A change inside an accepted goal cell can still send the approach
     /// over a riverbank. Walk the actual segment, including corner ties.
     pub(crate) fn ground_leg_clear(&self, from: Vec3, to: Vec3, surfaces: u32, crusher: bool) -> bool {
-        let blocked = |cell| {
-            !self.valid_movement_position(cell, PathfindLayerEnum::Ground, surfaces, crusher, 0)
-                || (self.is_static_blocked(cell) && !(crusher && self.is_obstacle_fence(cell)))
-        };
+        let blocked = |cell| self.blocks_ground(cell, surfaces, crusher);
         from.is_finite() && to.is_finite()
             && self.is_valid_pos(self.world_to_grid(from))
             && self.is_valid_pos(self.world_to_grid(to))
@@ -1664,8 +1544,7 @@ impl PathfindingGrid {
         &self, from: Vec3, to: Vec3, forward: glam::Vec2, radii: glam::Vec2, crush: bool,
     ) -> Option<(Vec3, glam::Vec2)> {
         self.sweep_chassis(from, to, forward, radii, true, |cell| {
-            self.cell_type(cell) == PathfindCellType::Obstacle
-                && !(crush && self.is_obstacle_fence(cell))
+            self.blocks_body(cell, crush, None)
         })
     }
 
@@ -1674,7 +1553,7 @@ impl PathfindingGrid {
         &self, from: Vec3, to: Vec3, forward: glam::Vec2, radii: glam::Vec2, crush: bool,
     ) -> Option<Vec3> {
         self.sweep_chassis(from, to, forward, radii, false, |cell| {
-            self.is_static_blocked(cell) && !(crush && self.is_obstacle_fence(cell))
+            self.blocks_body(cell, crush, None)
         }).map(|(point, _)| point)
     }
 
@@ -1683,9 +1562,7 @@ impl PathfindingGrid {
     pub(crate) fn steering_contact(
         &self, from: Vec3, to: Vec3, forward: glam::Vec2, radii: glam::Vec2, crush: bool,
     ) -> Option<Vec3> {
-        self.sweep_chassis(from, to, forward, radii, true, |cell| {
-            self.is_static_blocked(cell) && !(crush && self.is_obstacle_fence(cell))
-        }).map(|(point, _)| point)
+        self.chassis_contact(from, to, forward, radii, crush).map(|(point, _)| point)
     }
 
     fn sweep_chassis(
@@ -1706,8 +1583,24 @@ impl PathfindingGrid {
         let start = Vec2::new(from.x, from.z);
         let mut earliest = 1.0_f32;
         let mut normal = Vec2::ZERO;
+        let (left, right) = (lo.x.max(0), hi.x.min(self.width() - 1));
+        // A diagonal sweep touches a strip, not its entire bounding box.
+        // Clip the center's time interval to each row expanded by the hull.
+        // One spare cell at either end covers rounding at grid boundaries.
+        let strip = right.saturating_sub(left) > 6 && delta.y.abs() > self.grid_size;
         for y in lo.y.max(0)..=hi.y.min(self.height() - 1) {
-            'cell: for x in lo.x.max(0)..=hi.x.min(self.width() - 1) {
+            let (first, last) = if strip {
+                let z = self.origin.z + y as f32 * self.grid_size - start.y;
+                let x_at = |offset: f32| start.x + delta.x * (offset / delta.y).clamp(0., 1.);
+                let a = x_at(z - bounds.y);
+                let b = x_at(z + self.grid_size + bounds.y);
+                let column = |x: f32| ((x - self.origin.x) / self.grid_size) as i32;
+                (left.max(column(a.min(b) - bounds.x).saturating_sub(1)),
+                 right.min(column(a.max(b) + bounds.x).saturating_add(1)))
+            } else {
+                (left, right)
+            };
+            'cell: for x in first..=last {
                 let cell = GridPos { x, y };
                 if !blocks(cell) {
                     continue;
@@ -1755,70 +1648,93 @@ impl PathfindingGrid {
         Some((from.lerp(to, t), normal))
     }
 
-    /// A driven chassis can steer along a wall. Keep inertia and long
-    /// steps on the full chassis sweep, and never slide through a second face.
-    pub(crate) fn march_contact(
-        &self, obj: &crate::game_logic::Object, from: Vec3, to: Vec3,
-        free_rolling: bool, rules: generals_sim::world_rules::MotionRules,
-    ) -> Option<(Vec3, Vec3)> {
-        if !rules.enhanced() || free_rolling || (to - from).length_squared() >= self.grid_size * self.grid_size {
-            return self.ground_contact(obj, from, to, free_rolling);
+    /// Production exits and construction routes can start inside a
+    /// footprint. Limit that permission to the assigned building while
+    /// its leg is active. An attack target or neighboring wall stays solid.
+    fn route_access(obj: &Object) -> Option<u32> {
+        let target = obj.ignored_obstacle_id?;
+        (obj.producer_id == Some(target)
+            || obj.dozer_task_build_target() == Some(target)
+            || obj.dozer_task_repair_target() == Some(target)).then_some(target.0)
+    }
+
+    fn blocks_body(&self, cell: GridPos, crush: bool, site: Option<u32>) -> bool {
+        self.is_static_blocked(cell)
+            && !(crush && self.is_obstacle_fence(cell))
+            && !site.is_some_and(|id| self.cell_type(cell) == PathfindCellType::Obstacle
+                && self.obstacle_owner(cell).is_some_and(|(owner, _, _)| owner == id))
+    }
+
+    /// Side clearance belongs to the hull. Surface permissions belong to
+    /// the point of support. A tank can overhang a bank, but cannot drive
+    /// down it. A bridge entry uses the next node's layer instead of the
+    /// water underneath. Inert debris only collides with solid geometry.
+    fn ground_hit(&self, obj: &Object, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3)> {
+        if from.x == to.x && from.z == to.z {
+            return None;
         }
         let crush = obj.crusher_level > 0;
-        let (stop, tangent) = self.solid_crossing(from, to, crush)?;
+        let site = Self::route_access(obj);
+        let center = self.first_blocked_crossing(from, to, |cell| {
+            if self.is_static_blocked(cell) {
+                return self.blocks_body(cell, crush, site);
+            }
+            if self.cell_type(cell) == PathfindCellType::Clear
+                || !(obj.road_chassis() || obj.loco_appearance == LocomotorAppearance::LegsTwo)
+                || !obj.is_alive() || obj.allow_invalid_position
+            {
+                return false;
+            }
+            let motion = &obj.movement;
+            let deck = motion.path_cursor.current()
+                .and_then(|i| motion.path.node(i))
+                .and_then(|node| node.layer)
+                .filter(|&next| next != PathfindLayerEnum::Ground as u8);
+            if deck.is_some() && self.host_deck_layer_at(cell) == deck {
+                return false;
+            }
+            self.blocks_ground(cell, obj.ground_surfaces(), crush)
+        });
+        let geom = obj.geometry_info();
+        if !geom.authored || geom.geom_type != crate::game_logic::HostGeometryType::Box
+            || geom.major_radius <= 0. || geom.minor_radius <= 0.
+        {
+            return center;
+        }
+        let radii = glam::Vec2::new(geom.major_radius, geom.minor_radius);
+        let end = center.map_or(to, |(point, _)| point);
+        self.sweep_chassis(from, end, obj.unit_direction_vector_2d(), radii, true, |cell| {
+            self.blocks_body(cell, crush, site)
+        })
+        .map(|(stop, axis)| (stop, Vec3::new(-axis.y, 0., axis.x)))
+        .or(center)
+    }
+
+    /// A correction around another body can enter cells the original
+    /// step never visited. Recheck it without generating another slide.
+    pub(crate) fn ground_step_clear(&self, obj: &Object, from: Vec3, to: Vec3) -> bool {
+        self.ground_hit(obj, from, to).is_none()
+    }
+
+    pub(crate) fn march_contact(
+        &self, obj: &Object, from: Vec3, to: Vec3,
+        rules: generals_sim::world_rules::MotionRules,
+    ) -> Option<(Vec3, Vec3)> {
+        if !rules.enhanced() && obj.loco_appearance != LocomotorAppearance::LegsTwo {
+            return self.ground_hit(obj, from, to).map(|(stop, _)| (stop, Vec3::ZERO));
+        }
+        self.ground_contact(obj, from, to)
+    }
+
+    /// A short powered step, an inertial step and a correction must agree
+    /// on the first obstacle. Keep the unspent tangent until a second face.
+    pub(crate) fn ground_contact(&self, obj: &Object, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3)> {
+        let (stop, tangent) = self.ground_hit(obj, from, to)?;
         let slide = stop + tangent * (to - stop).dot(tangent);
-        if let Some(corner) = self.solid_contact(stop, slide, crush) {
+        if let Some((corner, _)) = self.ground_hit(obj, stop, slide) {
             return Some((corner, Vec3::ZERO));
         }
         Some((slide, tangent * obj.movement.velocity.dot(tangent)))
-    }
-
-    pub(crate) fn ground_contact(
-        &self, obj: &crate::game_logic::Object, from: Vec3, to: Vec3, free_rolling: bool,
-    ) -> Option<(Vec3, Vec3)> {
-        let geom = obj.geometry_info();
-        let crush = obj.crusher_level > 0;
-        // Ordinary traction-controlled steps already use path clearance.
-        // Sweep the body when inertia owns travel or one tick can skip a cell.
-        let sweep_body = free_rolling || (to - from).length_squared() >= self.grid_size * self.grid_size;
-        if sweep_body && geom.authored && geom.geom_type == crate::game_logic::HostGeometryType::Box
-            && geom.major_radius > 0. && geom.minor_radius > 0.
-        {
-            let forward = obj.unit_direction_vector_2d();
-            let radii = glam::Vec2::new(geom.major_radius, geom.minor_radius);
-            let sweep = |a, b| self.chassis_contact(a, b, forward, radii, crush);
-            if let Some((stop, axis)) = sweep(from, to) {
-                let tangent = Vec3::new(-axis.y, 0., axis.x);
-                let slide = stop + tangent * (to - stop).dot(tangent);
-                if let Some(hit) = self.solid_contact(from, stop, crush) {
-                    return Some((hit, Vec3::ZERO));
-                }
-                if let Some((corner, _)) = sweep(stop, slide) {
-                    return Some((corner, Vec3::ZERO));
-                }
-                if let Some(hit) = self.solid_contact(stop, slide, crush) {
-                    return Some((hit, Vec3::ZERO));
-                }
-                return Some((slide, tangent * obj.movement.velocity.dot(tangent)));
-            }
-        }
-        let stop = self.solid_contact(from, to, crush)?;
-        // Keep the tangential part of a walking step. Cancelling both axes
-        // pins a diagonal approach to a wall even with a clear route along it.
-        if matches!(obj.loco_appearance, crate::game_logic::LocomotorAppearance::LegsTwo) {
-            let remaining = to - stop;
-            let normal = if self.solid_contact(stop, stop + Vec3::X * remaining.x, crush).is_some() {
-                Vec3::X
-            } else {
-                Vec3::Z
-            };
-            let slide = stop + remaining - normal * remaining.dot(normal);
-            if self.solid_contact(stop, slide, crush).is_none() {
-                let v = obj.movement.velocity.with_y(0.);
-                return Some((slide, v - normal * v.dot(normal)));
-            }
-        }
-        Some((stop, Vec3::ZERO))
     }
 }
 
@@ -1948,5 +1864,36 @@ impl PathfindingGrid {
             return false;
         }
         self.trace_exposure(a, b, self.query_seeker_infantry, true) > 0
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn diagonal_hull_scans_a_strip_and_keeps_every_possible_contact() {
+    use glam::Vec2;
+    let grid = PathfindingGrid::new(1600., 1600., 10.);
+    let radii = Vec2::new(14., 6.);
+    let facing = Vec2::new(0.8, 0.6);
+    for end in [(1385., 1470.), (1385., 125.), (170., 1440.), (95., 95.)] {
+        let from = Vec3::new(800., 0., 800.);
+        let to = Vec3::new(end.0, 0., end.1);
+        let visited = std::cell::RefCell::new(std::collections::HashSet::new());
+        assert_eq!(grid.sweep_chassis(from, to, facing, radii, true, |p| {
+            visited.borrow_mut().insert((p.x, p.y));
+            false
+        }), None);
+        let visited = visited.into_inner();
+        assert!(visited.len() < 1000);
+        // Independent sample of the entire expanded footprint along the leg.
+        for i in 0..=500 {
+            let p = from.lerp(to, i as f32 / 500.);
+            for x in -14..=14 {
+                for z in -6..=6 {
+                    let d = facing * x as f32 + facing.perp() * z as f32;
+                    let c = grid.world_to_grid(p + Vec3::new(d.x, 0., d.y));
+                    assert!(visited.contains(&(c.x, c.y)), "missed {c:?} toward {to:?}");
+                }
+            }
+        }
     }
 }

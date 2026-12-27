@@ -407,7 +407,6 @@ impl GameLogic {
                         obj,
                         posed,
                         stepped,
-                        !allow_2d_motive,
                         self.motion_rules,
                     )
                 {
@@ -949,11 +948,7 @@ impl MarchAim {
                 actual = -actual;
             }
             let loco_pos = Vec3::new(current_pos.x, -current_pos.z, current_pos.y);
-            let surfaces = if obj.locomotor_surfaces != 0 {
-                obj.locomotor_surfaces
-            } else {
-                generals_sim::pathfinding::SURFACE_GROUND
-            };
+            let surfaces = obj.ground_surfaces();
 
             if generals_sim::object::locomotor_motion::wheels_look_ahead_blocked(
                 loco_pos,
