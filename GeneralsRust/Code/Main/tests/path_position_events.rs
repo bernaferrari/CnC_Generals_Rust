@@ -77,9 +77,8 @@ fn driving_back_onto_the_map_releases_only_the_drivers_old_edge_cells() {
 
 #[test]
 fn bridge_position_updates_remove_the_old_ground_and_layer_claims() {
-    use generals_sim::pathfinding::PathfindLayerEnum;
-    use generals_sim::pathfinding::SURFACE_GROUND;
     use generals_main::game_logic::pathfinding::{PathGoalUpdate, PathfindingGround};
+    use generals_sim::pathfinding::PathfindLayerEnum;
 
     let ground = PathfindingGround::Flat(0.0);
     let mut grid = PathfindingGrid::new(200.0, 200.0, 10.0);
