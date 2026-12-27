@@ -70,24 +70,29 @@ fn danger_at(ground: vec2f) -> vec2f {
     if inside.y > -14. && inside.y < 14. {
         inside.y += 9. * surface_noise(ground * 0.058 + 17.) + 5. * surface_noise(ground * 0.15 - 31.);
     }
+    // Fire runs further where there was more to burn, so a dead zone ends in
+    // lobes and never in the clean circle its strength alone would draw.
+    if inside.x > -20. && inside.x < 44. {
+        inside.x += 13. * surface_noise(ground * 0.026 + 7.) + 7. * surface_noise(ground * 0.075 - 23.);
+    }
     return clamp(inside, vec2f(-60.), vec2f(60.));
 }
 
 // The burning rim of a dead zone. x: how hot it burns here, y: light it
-// throws on the ground beside it. The line itself never breaks, because it
-// says where the danger starts. Everything around it lives: stretches flare
-// up and die down, tongues lick inward and sparks go out one by one.
+// throws on the ground beside it. Stretches flare up and die down, with
+// coals between them that still say where the danger starts. Tongues lick
+// inward and sparks go out one by one.
 fn danger_rim(inside: f32, p: vec2f) -> vec2f {
     if inside < -12. || inside > 34. { return vec2f(0.); }
     let t = camera.time;
     let gait = surface_noise(p * 0.031 + vec2f(0.10, -0.07) * t) + 0.5 * surface_noise(p * 0.12 + vec2f(-0.33, 0.27) * t);
-    let burn = smoothstep(-0.30, 0.34, gait);
+    let burn = smoothstep(-0.10, 0.42, gait);
     let lick = surface_noise(p * 0.24 + vec2f(0.55, 0.8) * t);
     let fine = surface_noise(p * 0.62 - vec2f(1.7, 1.1) * t);
     let flicker = 0.84 + 0.16 * sin(t * 9. + 11. * lick + p.x * 0.05);
     let wide = mix(0.6, 2.1, burn) * (1. + 1.1 * fine);
     let off = (inside + 3.2 * burn * (lick + 0.8 * fine)) / max(wide, 0.35);
-    let core = exp2(-off * off) * mix(0.42, 1.15, burn);
+    let core = exp2(-off * off) * mix(0.30 * smoothstep(-0.12, 0.22, fine + 0.4 * lick), 1.05, burn);
     // Tongues of fire, longest where it burns best.
     let reach = 2. + burn * 30. * smoothstep(-0.22, 0.40, lick + 0.6 * fine);
     let ahead = saturate(1. - inside / reach);
@@ -101,7 +106,7 @@ fn danger_rim(inside: f32, p: vec2f) -> vec2f {
         let away = length(fract(q) - 0.3 - 0.4 * own.yx);
         coal = step(0.62, own.x) * smoothstep(0.24, 0.04, away) * (1. - beat) * (1. - beat) * exp2(-inside * 0.09);
     }
-    let spill = (0.10 + 0.30 * burn) * select(exp2(inside * 0.32), exp2(-inside * 0.12), inside > 0.);
+    let spill = (0.04 + 0.30 * burn) * select(exp2(inside * 0.32), exp2(-inside * 0.12), inside > 0.);
     return vec2f((core + tongue) * flicker + 0.8 * coal, spill * flicker);
 }
 
@@ -142,7 +147,7 @@ fn contaminate(base: vec3f, value: f32, p: vec2f, danger: vec2f, footprint: f32)
     let mid = surface_noise(p * 0.16 + 11.3);
     let fine = surface_noise(p * 0.83) * (1. - smoothstep(0.5, 1.6, footprint));
     // Char begins under the flames, ragged as they are.
-    let live = smoothstep(-1.5, 6.5, danger.x + 2.4 * mid);
+    let live = smoothstep(-3., 15., danger.x + 7. * mid + 3. * fine);
     if taint.x > 0.004 || danger.x > -12. {
         // Dead ground: grey ash over char, black where it still harms and
         // fading to a pale dust once it no longer does.

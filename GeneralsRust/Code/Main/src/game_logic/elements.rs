@@ -263,6 +263,29 @@ mod tests {
     }
 
     #[test]
+    fn fallout_goes_round_a_standing_building() {
+        use crate::game_logic::combat::DamageType::Radiation;
+        let mut world = field(Material::Turf);
+        let mut template = ThingTemplate::new("Factory");
+        template.add_kind_of(KindOf::Structure);
+        template.geometry_info = crate::game_logic::HostGeometryInfo {
+            geom_type: crate::game_logic::HostGeometryType::Box, is_small: false, height: 30.,
+            major_radius: 40., minor_radius: 30., authored: true,
+        };
+        let mut factory = Object::new(template, ObjectId(9), Team::USA);
+        factory.set_position(HERE + Vec3::X * 150.);
+        world.objects.insert(factory.id, factory);
+        for frame in 0..=135 {
+            world.frame = frame;
+            if frame.is_multiple_of(23) { world.surface_impact(HERE, 200., Radiation, 25., false, Default::default()); }
+            world.advance_landscape(frame, 0.);
+        }
+        let dose = |at: Vec2| world.landscape.ground.sample(HERE.xz() + at).fallout;
+        assert!(dose(Vec2::X * 150.) < 0.01 && dose(Vec2::Y * 150.) > 0.05);
+        assert!(dose(Vec2::X * 40.) > 0.1, "the open side still burns");
+    }
+
+    #[test]
     fn a_flash_leaves_no_hull_at_its_heart_and_spares_the_far_one() {
         use crate::game_logic::physical_consequences::tests::{CENTER, spawn, world};
         let mut w = world(MotionRules::Enhanced);

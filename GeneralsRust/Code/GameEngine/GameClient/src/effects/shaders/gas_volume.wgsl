@@ -348,11 +348,20 @@ fn dither(p: vec2f) -> f32 {
     return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715))));
 }
 
+// Light scatters round smoke, so its shadow melts away the further it falls.
+// Without this a tall column draws one long dark ribbon with straight edges.
+fn melted(fall: f32) -> f32 {
+    let far = fall / 110.;
+    return 1. / (1. + far * far);
+}
+
 // How the gas lights the surface behind this pixel: w is the sunlight left
 // after every body above it, rgb is firelight. A chord through an ellipsoid
 // has a closed form, so neither needs a ray of its own.
 fn cast_light(p: vec3f, n: vec3f, ray: vec3f, tile: u32) -> vec4f {
     var depth = 0.;
+    // How far the shade has fallen, weighed by what cast it.
+    var fallen = 0.;
     var words = tiles[tile * 66u + 1u];
     while words != 0u {
         let word = countTrailingZeros(words);
@@ -366,7 +375,9 @@ fn cast_light(p: vec3f, n: vec3f, ray: vec3f, tile: u32) -> vec4f {
                 if span.y <= 0. || span.y <= span.x { continue; }
                 let at = max(0., 0.5 * (span.x + span.y));
                 let t = tube(b, p + gas.sun.xyz * at - b.center.xyz);
-                depth += b.shape.z * t.x * t.y * 0.67 * (span.y - max(span.x, 0.));
+                let thick = b.shape.z * t.x * t.y * 0.67 * (span.y - max(span.x, 0.));
+                depth += thick;
+                fallen += thick * at;
                 continue;
             }
             let r = vec3f(vec2f(b.shape.x + b.center.w), b.shape.y);
@@ -377,7 +388,9 @@ fn cast_light(p: vec3f, n: vec3f, ray: vec3f, tile: u32) -> vec4f {
             let near = o + d * t;
             let open = 1. - dot(near, near);
             if open <= 0. { continue; }
-            depth += b.shape.z * open * sqrt(open) / sqrt(dd) * smoothstep(0., 0.35, t * sqrt(dd));
+            let thick = b.shape.z * open * sqrt(open) / sqrt(dd) * smoothstep(0., 0.35, t * sqrt(dd));
+            depth += thick;
+            fallen += thick * t;
         }
     }
     let g = firelight(p + n);
@@ -393,7 +406,7 @@ fn cast_light(p: vec3f, n: vec3f, ray: vec3f, tile: u32) -> vec4f {
     }
     // Roll off softly, so stacked fires never burn out to a flat disc.
     let peak = max(lit.r, 0.0001);
-    return vec4f(lit * ((1. - exp(-1.25 * peak)) / peak), exp(-0.8 * depth));
+    return vec4f(lit * ((1. - exp(-1.25 * peak)) / peak), 1. - (1. - exp(-0.8 * depth)) * melted(fallen / max(depth, 1e-4)));
 }
 
 @fragment

@@ -333,7 +333,24 @@ fn lightning(eye: vec3f, dir: vec3f, distance: f32) -> f32 {
     }
     return params.bolt.w*(1.7*exp(-near*near*3.2)+0.38*exp(-near*0.14));
 }
-fn painted_light(color: vec3f, view_pos: vec3f) -> vec3f {
+// Fire, beacons and other bright emitters keep their own colour.
+fn emits(color: vec3f) -> f32 {
+    let peak = max(color.r,max(color.g,color.b));
+    return smoothstep(0.82,1.0,peak)*smoothstep(0.25,0.60,peak-min(color.r,min(color.g,color.b)));
+}
+// The light every receiver shares: clouds overhead, then the hour and storm.
+fn under_sky(color: vec3f, coverage: f32, emitter: f32) -> vec3f {
+    let night = params.sky.y;
+    let cloud = coverage*(1.0-emitter)*mix(1.0,0.35,night);
+    let lit = color*mix(vec3f(1.04,1.02,0.98),vec3f(0.66,0.71,0.79),cloud*mix(1.0,0.86,params.sky.z));
+    let hour = params.daylight.rgb*mix(vec3f(1),vec3f(0.80,0.88,0.96),params.fall.x)*mix(vec3f(1),vec3f(1.0,0.86,0.66),params.fall.z);
+    return lit*mix(hour,vec3f(1),max(emitter,0.7*night)) + color*vec3f(0.75,0.85,1.10)*params.sky.w*(1.0-emitter);
+}
+fn even_cover() -> f32 { return mix(0.18,0.88,params.sky.z); }
+// `bare` is how much of the surface smoke leaves in sight. Smoke hangs far in
+// front of it, so the surface's haze and cloud shadow must not fall on smoke:
+// a tall column would change colour where the ground behind it meets the sky.
+fn painted_light(color: vec3f, view_pos: vec3f, bare: f32) -> vec3f {
     let world = (params.view_to_world*vec4f(view_pos,1)).xyz;
     let eye = params.view_to_world[3].xyz;
     let ray = world-eye;
@@ -348,20 +365,13 @@ fn painted_light(color: vec3f, view_pos: vec3f) -> vec3f {
     // outlines terrain the player has not scouted.
     let seen = smoothstep(0.015,0.16,y);
 
-    // Shade the receiver, sparing fire, beacons and other bright emitters.
-    let emitter = smoothstep(0.82,1.0,max(color.r,max(color.g,color.b)))
-        *smoothstep(0.25,0.60,max(color.r,max(color.g,color.b))-min(color.r,min(color.g,color.b)));
+    let emitter = emits(color);
     let atmosphere = params.occlusion_shape.w;
-    var coverage = mix(0.18,0.88,params.sky.z);
-    if atmosphere >= 2.0 { coverage = cloud_at(world); }
-    let cloud = coverage*(1.0-emitter)*mix(1.0,0.35,night);
-    var lit = color*mix(vec3f(1.04,1.02,0.98),vec3f(0.66,0.71,0.79),cloud*mix(1.0,0.86,params.sky.z));
-    // The hour and the storm colour everything except what glows by itself.
-    let hour = params.daylight.rgb*mix(vec3f(1),vec3f(0.80,0.88,0.96),rain)*mix(vec3f(1),vec3f(1.0,0.86,0.66),sand);
-    lit *= mix(hour,vec3f(1),max(emitter,0.7*night));
-    lit += color*vec3f(0.75,0.85,1.10)*params.sky.w*(1.0-emitter);
+    var coverage = even_cover();
+    if atmosphere >= 2.0 && bare > 0.0 { coverage = mix(coverage,cloud_at(world),bare); }
+    var lit = under_sky(color,coverage,emitter);
     if rain > 0.0 && atmosphere >= 2.0 {
-        lit += vec3f(0.30,0.34,0.38)*luma(hour)*splashes(world.xz,rain,distance)*seen;
+        lit += vec3f(0.30,0.34,0.38)*luma(params.daylight.rgb)*0.87*splashes(world.xz,rain,distance)*seen*bare;
     }
 
     // Mist settles on low ground: exponential in height, integrated in closed
@@ -390,7 +400,7 @@ fn painted_light(color: vec3f, view_pos: vec3f) -> vec3f {
         thick += sand*(4.0+20.0*streak*streak);
     }
     let depth = 0.0008*column*distance*thick+0.00030*max(distance-420.0,0.0);
-    let air = (1.0-exp(-depth))*seen;
+    let air = (1.0-exp(-depth))*seen*bare;
 
     // March the lit fraction of the last stretch of air. Gaps between clouds
     // read as slanted shafts because each step samples along the sun ray.
@@ -411,8 +421,8 @@ fn painted_light(color: vec3f, view_pos: vec3f) -> vec3f {
         let sky = mix(day_air*params.daylight.rgb,vec3f(0.10,0.16,0.27),night);
         lit = mix(lit,sky+0.25*params.sky.w,air*mix(mix(0.45,1.0,open),1.0,max(sand,rain)));
     }
-    if rain > 0.0 { lit += vec3f(0.62,0.70,0.78)*0.22*luma(hour)*falling(dir,distance,rain,false)*seen; }
-    if snow > 0.0 { lit = mix(lit,vec3f(0.95,0.97,1.0)*max(luma(hour),0.3),saturate(0.85*falling(dir,distance,snow,true))*seen); }
+    if rain > 0.0 { lit += vec3f(0.62,0.70,0.78)*0.19*luma(params.daylight.rgb)*falling(dir,distance,rain,false)*seen; }
+    if snow > 0.0 { lit = mix(lit,vec3f(0.95,0.97,1.0)*max(luma(params.daylight.rgb),0.3),saturate(0.85*falling(dir,distance,snow,true))*seen); }
     let bolt = lightning(eye,dir,distance)*seen;
     lit += vec3f(0.72,0.82,1.0)*bolt;
     return painted_grade(lit);
@@ -438,8 +448,8 @@ fn resolve(pos: vec4f) -> Result {
         color *= 1.0-occlusion(uv,view_point(clip))*shadow;
     }
     if params.occlusion_shape.w > 0.0 {
-        if clip.z < 1.0 { color = painted_light(color,view_point(clip)); }
-        else { color = painted_grade(color); }
+        if clip.z < 1.0 { color = painted_light(color,view_point(clip),bare); }
+        else { color = painted_grade(mix(under_sky(color,even_cover(),emits(color)),color,bare)); }
     }
     if params.effects.y > 0.0 {
         let glow = blur(horizontal,uv,vec2f(0,1),false);

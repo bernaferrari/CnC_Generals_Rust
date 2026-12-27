@@ -62,6 +62,25 @@ impl GameLogic {
             }
     }
 
+    /// Buildings that keep fallout off the ground they stand on: center,
+    /// long axis and half size, with a pace of clean ground round the walls.
+    fn roofs_near(&self, from: Vec3, r: f32) -> Vec<(Vec2, Vec2, Vec2)> {
+        const APRON: f32 = 6.;
+        self.objects.registered_values()
+            .filter(|o| o.is_kind_of(KindOf::Structure) && o.is_alive() && !o.status.under_construction
+                && !o.is_kind_of(KindOf::Bridge) && !o.is_kind_of(KindOf::LandmarkBridge))
+            .filter_map(|o| {
+                let shape = o.geometry_info();
+                let half = Vec2::new(shape.major_radius,
+                    if shape.geom_type == super::HostGeometryType::Box { shape.minor_radius } else { shape.major_radius });
+                let at = o.get_position().xz();
+                // Lamp posts and fences shelter nothing.
+                (half.min_element() > 12. && at.distance(from.xz()) < r + half.length())
+                    .then(|| (at, Vec2::from_angle(o.get_orientation()), half + APRON))
+            })
+            .collect()
+    }
+
     /// Put a load on every surface around `from` that it can reach. `dose` is
     /// asked with the distance and with what already lies there.
     fn lay(&mut self, from: Vec3, r: f32, load: Deposit, by: Claim, dose: impl Fn(f32, f32) -> f32) {
@@ -80,6 +99,7 @@ impl GameLogic {
         let decks = (taints || matches!(load, Deposit::Wash))
             && self.pathfinding_system.grid.admitted_bridge_states_iter().any(|b| !b.2);
         let sky = from.y + if matches!(load, Deposit::Gas) { 6. } else { 400. };
+        let roofs = if matches!(load, Deposit::Fallout) { self.roofs_near(from, r) } else { Vec::new() };
         let from = from + Vec3::Y;
         let ground = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
         for z in -extent..=extent {
@@ -114,8 +134,17 @@ impl GameLogic {
                     continue;
                 }
                 let to = Vec3::new(p.x, site.height + 1., p.y);
-                // Fallout rains out of the cloud. No wall keeps it off the street
-                // behind, so it lies in a circle around the strike.
+                // Fallout rolls out with the blast and round what still stands.
+                // It misses the floor of a building and a strip in its lee, so
+                // the burnt ground ends at the walls instead of under them.
+                // Close to the strike it comes from straight above.
+                let back = -offset.normalize_or_zero() * SPAN;
+                if d > 0.5 * r && roofs.iter().any(|(at, along, half)| (0..3).any(|k| {
+                    let q = Vec2::new(along.x, -along.y).rotate(p + back * k as f32 - at).abs();
+                    q.x < half.x && q.y < half.y
+                })) {
+                    continue;
+                }
                 let open = middle || matches!(load, Deposit::Fallout) || *shelter.entry((x >> coarse, z >> coarse)).or_insert_with(|| {
                     air_cache.airflow_clear(&self.partition_manager, from, to, |_| true)
                         && self.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.45
