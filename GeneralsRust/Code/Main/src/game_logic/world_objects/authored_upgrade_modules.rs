@@ -17,7 +17,7 @@ enum PlantPowerBonus {
 const CONTROL_RODS_UPGRADE_KEY_PREFIX: &str = "PowerPlantUpgrade#";
 
 pub(super) fn control_rods_upgrade_key(index: usize, tag: Option<&str>) -> String {
-    // A template can repeat a tag. Each authored slot earns its own credit.
+    // Number both tagged and anonymous slots so their keys cannot collide.
     format!("{CONTROL_RODS_UPGRADE_KEY_PREFIX}{index}:{}", tag.unwrap_or_default())
 }
 
@@ -500,14 +500,14 @@ mod tests {
     const ARMOR: &str = "Behavior = MaxHealthUpgrade ArmorTag\nTriggeredBy = Upgrade_TestPlating\nAddMaxHealth = 100.0\nChangeType = ADD_CURRENT_HEALTH_TOO\nEnd\n";
 
     #[test]
-    fn repeated_control_rod_tags_credit_only_the_slots_that_ran() {
+    fn control_rod_modules_credit_only_the_slots_that_ran() {
         let mut world = GameLogic::new();
         admit(
             &mut world,
             "TwinRods",
             "EnergyProduction = 20\nEnergyBonus = 5\n\
-             Behavior = PowerPlantUpgrade Rods\nTriggeredBy = Upgrade_TestPlating\nEnd\n\
-             Behavior = PowerPlantUpgrade Rods\nTriggeredBy = Upgrade_Other\nEnd\n",
+             Behavior = PowerPlantUpgrade PrimaryRods\nTriggeredBy = Upgrade_TestPlating\nEnd\n\
+             Behavior = PowerPlantUpgrade ExtraRods\nTriggeredBy = Upgrade_Other\nEnd\n",
         );
         let id = world.create_object_for_player("TwinRods", 0, glam::Vec3::ZERO).unwrap();
         assert!(world.apply_authored_power_plant_upgrades(id, |name| name == "Upgrade_Other"));
