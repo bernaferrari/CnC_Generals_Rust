@@ -391,6 +391,119 @@ impl GameLogic {
         obj.cur_max_blocked_speed = 999_999.0;
     }
 
+    /// Blocked time advances even if the terrain has no usable locomotor.
+    fn select_march_locomotor(
+        obj: &mut Object,
+        cell: generals_sim::pathfinding::PathfindCellType,
+        store: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
+    ) -> bool {
+        obj.choose_good_locomotor_from_current_set(cell, store);
+        obj.tick_do_locomotor_blocked_frames();
+        if obj.selected_locomotor_definition.is_none() {
+            return false;
+        }
+        sync_locomotor_physics_options(obj);
+        true
+    }
+
+    /// A stationary pivot consumes the tick. A body with a minimum
+    /// speed must fly or drive forward while turning toward the bearing.
+    fn face_march_goal(
+        &mut self,
+        id: ObjectId,
+        tick: MarchTick,
+        cell: generals_sim::pathfinding::PathfindCellType,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<Option<AnglePositionGoal>> {
+        let Some(obj) = self.objects.get_mut(&id) else {
+            return Ok(None);
+        };
+        if !Self::select_march_locomotor(obj, cell, self.locomotor_definitions.receiving()) {
+            return Ok(None);
+        }
+        obj.final_position.cancel();
+        obj.maintain_pos_valid = false;
+        let angle = obj.locomotor_goal_angle;
+        let aim = Vec3::new(angle.p_cos(), 0., -angle.p_sin());
+        if obj.min_speed > 0. {
+            let step = obj.min_speed / generals_sim::time::LOGIC_FRAMES_PER_SECOND;
+            let position = obj.get_position() + aim * (2. * step);
+            obj.set_face_loco_frame(self.frame);
+            return Ok(Some(AnglePositionGoal {
+                position,
+                speed: obj.min_speed,
+            }));
+        }
+        let goal = obj.get_position() + aim * 1000.;
+        let max_turn = obj.effective_turn_rate() * tick.dt;
+        if self
+            .rotate_owned_pivot_with_effects(id, goal, max_turn, tick.pose_frame, effects)
+            .is_none()
+        {
+            return Ok(None);
+        }
+        let Some(obj) = self.objects.get_mut(&id) else {
+            return Ok(None);
+        };
+        obj.set_face_loco_frame(self.frame);
+        let height = obj.get_position().y;
+        if self.apply_owned_locomotor_z_with_effects(id, Some(height), tick.pose_frame, effects)?
+            && let Some(obj) = self.objects.get_mut(&id)
+        {
+            obj.stamp_airborne_target_from_locomotor();
+            Self::finish_blocked_speed(obj, false);
+        }
+        Ok(None)
+    }
+
+    fn stamp_route_model(
+        obj: &mut Object,
+        grid: &crate::game_logic::PathfindingGrid,
+        cell_type: generals_sim::pathfinding::PathfindCellType,
+        has_move_goal: bool,
+    ) {
+        let here = obj.get_position();
+        let cell = grid.world_to_grid(here);
+        let unpinched_cliff = cell_type == generals_sim::pathfinding::PathfindCellType::Cliff
+            && !grid.is_pinched(cell);
+        let in_move = obj.status.moving || has_move_goal;
+        if in_move && unpinched_cliff {
+            let climb = 1u128 << crate::game_logic::host_enum_table_residual::climbing_model_bit();
+            let rappel =
+                1u128 << crate::game_logic::host_enum_table_residual::rappelling_model_bit();
+            if obj.moving_backwards {
+                obj.model_condition_bits &= !climb;
+            } else {
+                obj.model_condition_bits &= !rappel;
+            }
+        }
+        if obj.num_frames_blocked > 7 {
+            // > 1/4 s blocked clears MODELCONDITION_MOVING only.
+            obj.clear_moving_model_bits();
+        } else if in_move {
+            obj.stamp_internal_move_cliff_model(unpinched_cliff);
+        }
+        if in_move
+            && !obj.movement.path.is_empty()
+            && obj.locomotor_goal_type != LocoGoalType::PositionExplicit
+            && obj.locomotor_goal_type != LocoGoalType::Angle
+        {
+            obj.set_locomotor_goal_position_on_path();
+        }
+    }
+
+    fn correct_ground_position(
+        obj: &mut Object,
+        grid: &crate::game_logic::PathfindingGrid,
+        frame: u32,
+    ) -> bool {
+        let surfaces = obj.ground_surfaces();
+        surfaces & generals_sim::pathfinding::SURFACE_AIR == 0
+            && !obj.allow_invalid_position
+            && !valid_movement_terrain_at(grid, surfaces, obj.get_position(), obj.pathfind_layer)
+            && try_fix_invalid_position_3x3(obj, grid, surfaces, frame)
+    }
+
     /// Interruptions, pivots, waiting and recovery can consume an entire
     /// tick without advancing a path. They still need the common commit.
     fn prepare_march(
@@ -402,8 +515,8 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<Option<MarchRoute>> {
         let MarchTick {
             pose_frame,
-            dt,
             enhanced,
+            ..
         } = tick;
         let MarchInputs {
             ground_y,
@@ -419,8 +532,6 @@ impl GameLogic {
         obj.physics_motion.clear_frame_landing_splat();
         if obj.is_disabled() {
             if obj.status.disabled_freefall {
-                // Release both the object and borrowed terrain view before original Body callbacks.
-                let _ = obj;
                 self.stamp_march_contact(id, ground_y, effects)?;
             } else {
                 obj.movement.velocity = Vec3::ZERO;
@@ -430,79 +541,21 @@ impl GameLogic {
         // C++ Locomotor.cpp:954-958 getIsStunned — no motive walk.
         // Leave velocity for PhysicsBehavior tumble / shock tick.
         if obj.is_shock_stunned() {
-            // Release both the object and borrowed terrain view before original Body callbacks.
-            let _ = obj;
             self.stamp_march_contact(id, ground_y, effects)?;
             return Ok(None);
         }
-        // C++ locoUpdate_moveTowardsPosition always applyMotiveForce(0)
-        // so collide/friction treat the unit as driven (Locomotor.cpp:1010-1014).
-        let mut angle_position_goal = None;
-        if obj.locomotor_goal_type == LocoGoalType::Angle {
-            obj.choose_good_locomotor_from_current_set(
-                cell_type,
-                self.locomotor_definitions.receiving(),
-            );
-            obj.tick_do_locomotor_blocked_frames();
-            // C++ doLocomotor still advances blocked bookkeeping
-            // when chooseGoodLocomotorFromCurrentSet leaves no
-            // current member, but member physics and movement are
-            // inside `if (m_curLocomotor)`.
-            if obj.selected_locomotor_definition.is_none() {
+        let angle_position_goal = if obj.locomotor_goal_type == LocoGoalType::Angle {
+            let Some(goal) = self.face_march_goal(id, tick, cell_type, effects)? else {
                 return Ok(None);
-            }
-            sync_locomotor_physics_options(obj);
-            obj.final_position.cancel();
-            obj.maintain_pos_valid = false;
-            if obj.min_speed > 0.0 {
-                // getMinSpeed is source dist/frame. Main's admitted
-                // minimum is units/sec; convert only this source local.
-                let distance = 2.0 * (obj.min_speed / 30.0);
-                let angle = obj.locomotor_goal_angle;
-                let position = obj.get_position()
-                    + Vec3::new(angle.p_cos() * distance, 0.0, -angle.p_sin() * distance);
-                angle_position_goal = Some(AnglePositionGoal {
-                    position,
-                    speed: obj.min_speed,
-                });
-                obj.set_face_loco_frame(self.frame);
-            } else {
-                let pos = obj.get_position();
-                let angle = obj.locomotor_goal_angle;
-                let goal = pos + Vec3::new(angle.p_cos() * 1000.0, 0.0, -angle.p_sin() * 1000.0);
-                // Source rotateTowardsPosition uses full maxTurnRate,
-                // not moveTowardsPositionWheels' speed turn factor.
-                let max_turn = obj.effective_turn_rate() * dt;
-                let _ = obj;
-                if self
-                    .rotate_owned_pivot_with_effects(id, goal, max_turn, pose_frame, effects)
-                    .is_none()
-                {
-                    return Ok(None);
-                }
-                obj = match self.objects.get_mut(&id) {
-                    Some(object) => object,
-                    None => return Ok(None),
-                };
-                obj.set_face_loco_frame(self.frame);
-                let face_goal_y = obj.get_position().y;
-                let z_goal = Some(face_goal_y);
-                let _ = obj;
-                if !self.apply_owned_locomotor_z_with_effects(id, z_goal, pose_frame, effects)? {
-                    return Ok(None);
-                }
-                obj = match self.objects.get_mut(&id) {
-                    Some(object) => object,
-                    None => return Ok(None),
-                };
-                obj.stamp_airborne_target_from_locomotor();
-                if obj.num_frames_blocked > 1 {
-                    obj.num_frames_blocked = 1;
-                }
-                obj.cur_max_blocked_speed = 999_999.0;
+            };
+            let Some(live) = self.objects.get_mut(&id) else {
                 return Ok(None);
-            }
-        }
+            };
+            obj = live;
+            Some(goal)
+        } else {
+            None
+        };
 
         if planted {
             obj.movement.velocity.x = 0.;
@@ -542,26 +595,14 @@ impl GameLogic {
             || !obj.height_treats_as_airborne(obj.get_position().y - ground_y - deck_drop);
         if obj.is_rappelling() {
             // C++ AIRappelState owns Z; handleBehaviorZ must not snap to Y=0.
-            // Release both the object and borrowed terrain view before original Body callbacks.
-            let _ = obj;
             self.stamp_march_contact(id, ground_y, effects)?;
             return Ok(None);
         }
 
-        // C++ doLocomotor: chooseGoodLocomotorFromCurrentSet then blocked bookkeeping.
-        if angle_position_goal.is_none() {
-            obj.choose_good_locomotor_from_current_set(
-                cell_type,
-                self.locomotor_definitions.receiving(),
-            );
-            obj.tick_do_locomotor_blocked_frames();
-            // Match AIUpdateInterface::doLocomotor: selection and
-            // blocked bookkeeping precede a nullable member gate;
-            // setPhysicsOptions and the remainder require a loco.
-            if obj.selected_locomotor_definition.is_none() {
-                return Ok(None);
-            }
-            sync_locomotor_physics_options(obj);
+        if angle_position_goal.is_none()
+            && !Self::select_march_locomotor(obj, cell_type, self.locomotor_definitions.receiving())
+        {
+            return Ok(None);
         }
         obj.is_blocked = false;
         if obj.waiting_for_path
@@ -579,7 +620,6 @@ impl GameLogic {
         if enhanced && obj.waiting_for_path && self.fieldcraft.room.marching(obj) {
             obj.movement.velocity = Vec3::Y * obj.movement.velocity.y;
             obj.invalidate_velocity_magnitude();
-            let _ = obj;
             self.apply_owned_locomotor_z_with_effects(id, None, pose_frame, effects)?;
             return Ok(None);
         }
@@ -608,7 +648,6 @@ impl GameLogic {
             && !obj.movement.path.is_empty()
             && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(obj)
         {
-            let _ = obj;
             let Some(lead) = self.ground_path_lead(id) else {
                 return Ok(None);
             };
@@ -626,89 +665,26 @@ impl GameLogic {
         if has_move_goal && !skip_loco_move {
             obj.apply_motive_force(glam::Vec3::ZERO, self.frame);
         }
-        let here = obj.get_position();
-        let cell = self.pathfinding_system.grid.world_to_grid(here);
-        let unpinched_cliff = cell_type == generals_sim::pathfinding::PathfindCellType::Cliff
-            && !self.pathfinding_system.grid.is_pinched(cell);
-        let in_move = obj.status.moving || has_move_goal;
-        if in_move && unpinched_cliff {
-            let climb = 1u128 << crate::game_logic::host_enum_table_residual::climbing_model_bit();
-            let rappel =
-                1u128 << crate::game_logic::host_enum_table_residual::rappelling_model_bit();
-            if obj.moving_backwards {
-                obj.model_condition_bits &= !climb;
-            } else {
-                obj.model_condition_bits &= !rappel;
-            }
-        }
-        if obj.num_frames_blocked > 7 {
-            // > 1/4 s blocked clears MODELCONDITION_MOVING only.
-            obj.clear_moving_model_bits();
-        } else if in_move {
-            obj.stamp_internal_move_cliff_model(unpinched_cliff);
-        }
-        if in_move
-            && !obj.movement.path.is_empty()
-            && obj.locomotor_goal_type != LocoGoalType::PositionExplicit
-            && obj.locomotor_goal_type != LocoGoalType::Angle
-        {
-            obj.set_locomotor_goal_position_on_path();
-        }
+        Self::stamp_route_model(obj, &self.pathfinding_system.grid, cell_type, has_move_goal);
         obj.apply_hover_over_water(underwater);
-        // C++ locoUpdate_moveTowardsPosition:968-977 — non-air invalid
-        // terrain runs fixInvalidPosition and returns (no 2D motive).
-        if has_move_goal && !skip_loco_move {
-            let surfaces = obj.ground_surfaces();
-            let air = (surfaces & generals_sim::pathfinding::SURFACE_AIR) != 0;
-            if !air && !obj.allow_invalid_position {
-                let pos = obj.get_position();
-                if !valid_movement_terrain_at(
-                    &self.pathfinding_system.grid,
-                    surfaces,
-                    pos,
-                    obj.pathfind_layer,
-                ) && try_fix_invalid_position_3x3(
-                    obj,
-                    &self.pathfinding_system.grid,
-                    surfaces,
-                    self.frame,
-                ) {
-                    let z_goal = None;
-                    let _ = obj;
-                    if !self
-                        .apply_owned_locomotor_z_with_effects(id, z_goal, pose_frame, effects)?
-                    {
-                        return Ok(None);
-                    }
-                    obj = match self.objects.get_mut(&id) {
-                        Some(object) => object,
-                        None => return Ok(None),
-                    };
-                    // Release both the object and borrowed terrain view before original Body callbacks.
-                    let _ = obj;
-                    self.stamp_march_contact(id, ground_y, effects)?;
-                    let Some(mut obj) = self.objects.get_mut(&id) else {
-                        return Ok(None);
-                    };
-                    Self::finish_blocked_speed(obj, blocked);
-                    return Ok(None);
+        // A terrain correction consumes this tick. A dying unit also
+        // needs vertical motion and contact, but releases its speed cap
+        // before the callbacks can inspect the body.
+        let corrected = has_move_goal
+            && !skip_loco_move
+            && Self::correct_ground_position(obj, &self.pathfinding_system.grid, self.frame);
+        if corrected || obj.host_skip_dead_locomotor() {
+            if !corrected {
+                Self::finish_blocked_speed(obj, blocked);
+            }
+            if self.apply_owned_locomotor_z_with_effects(id, None, pose_frame, effects)?
+                && self.objects.contains_key(&id)
+            {
+                self.stamp_march_contact(id, ground_y, effects)?;
+                if corrected && let Some(live) = self.objects.get_mut(&id) {
+                    Self::finish_blocked_speed(live, blocked);
                 }
             }
-        }
-        if obj.host_skip_dead_locomotor() {
-            Self::finish_blocked_speed(obj, blocked);
-            let z_goal = None;
-            let _ = obj;
-            if !self.apply_owned_locomotor_z_with_effects(id, z_goal, pose_frame, effects)? {
-                return Ok(None);
-            }
-            obj = match self.objects.get_mut(&id) {
-                Some(object) => object,
-                None => return Ok(None),
-            };
-            // Release both the object and borrowed terrain view before original Body callbacks.
-            let _ = obj;
-            self.stamp_march_contact(id, ground_y, effects)?;
             return Ok(None);
         }
 
