@@ -45,11 +45,18 @@ impl Object {
         max_turn
     }
 
+    /// Magnitude in world units per second squared. Keep the authored sign
+    /// for loading and saving. The speed gap determines the force direction.
+    pub(in crate::game_logic) fn braking_rate(&self) -> f32 {
+        self.braking.abs()
+    }
+
     /// How fast this body gets going and stops, per second squared. Authored
     /// rates move forty tons from rest to full speed in one tick. Heavy
     /// hulls take about a second, trucks less, and no two men step off alike.
     pub(in crate::game_logic) fn heft(&self, rules: MotionRules) -> (f32, f32) {
-        let authored = (self.effective_acceleration(), self.braking);
+        // Apply chassis limits to the braking magnitude regardless of the INI sign.
+        let authored = (self.effective_acceleration(), self.braking_rate());
         if !rules.enhanced() || self.ultra_accurate || self.contained_by.is_some() {
             return authored;
         }
@@ -831,7 +838,7 @@ impl Object {
         let velocity_frame = self.velocity_per_tick();
         let forward = self.get_transform_matrix().x_axis.truncate();
         let actual_frame = velocity_frame.dot(forward);
-        let braking_frame = self.braking / (FPS * FPS);
+        let braking_frame = self.braking_rate() / (FPS * FPS);
         if braking_frame > 0.0 && !self.no_slow_down_as_approaching_dest {
             let slow = calc_slow_down_dist(actual_frame, min_speed_frame, braking_frame);
             // AIUpdate already admitted getPathExtraDistance into this argument.
@@ -949,7 +956,7 @@ impl Object {
         let acceleration = if speed_delta > 0.0 {
             self.effective_acceleration()
         } else {
-            -self.braking.max(0.0)
+            -self.braking_rate()
         };
         let mut accel_force = mass * (acceleration / FPS);
         let max_force_needed = mass * speed_delta;
@@ -990,7 +997,7 @@ impl Object {
         let acceleration = if speed_delta > 0.0 {
             self.effective_acceleration()
         } else {
-            -self.braking.max(0.0)
+            -self.braking_rate()
         };
         let mut accel_force = mass * acceleration * frame_dt;
         let max_force_needed = mass * speed_delta;
@@ -1209,5 +1216,61 @@ impl crate::game_logic::GameLogic {
     ) -> Option<(PhysicsTurningType, f32)> {
         let max_turn = self.objects.get(&id)?.maximum_towards_turn(dt, self.motion_rules);
         self.rotate_owned_pivot_with_effects(id, goal, max_turn, frame, effects)
+    }
+}
+
+#[test]
+fn signed_braking_respects_chassis_and_walker_stopping_limits() {
+    let mut body = Object::new(ThingTemplate::new("BrakeProbe"), ObjectId(92), Team::USA);
+    body.movement.max_speed = 60.;
+    for appearance in [
+        LocomotorAppearance::Treads,
+        LocomotorAppearance::WheelsFour,
+        LocomotorAppearance::Motorcycle,
+        LocomotorAppearance::LegsTwo,
+    ] {
+        body.loco_appearance = appearance;
+        body.braking = 1800.;
+        let limit = body.heft(MotionRules::Enhanced).1;
+        assert!(limit > 0. && limit < 1800.);
+        body.braking = -1800.;
+        assert_eq!(body.heft(MotionRules::Enhanced).1, limit);
+        assert_eq!(body.braking, -1800., "preserve the authored value");
+        body.braking = -15.;
+        assert_eq!(body.heft(MotionRules::Enhanced).1, 15.);
+    }
+}
+
+#[test]
+fn hover_forward_and_thrust_brake_for_either_authored_sign() {
+    for rate in [-450., 450.] {
+        let mut body = Object::new(ThingTemplate::new("FlightBrake"), ObjectId(93), Team::USA);
+        body.movement.max_speed = 120.;
+        body.min_speed = 0.;
+        body.braking = rate;
+        let start = glam::Vec3::X * 90.;
+
+        body.set_physical_velocity(start);
+        body.apply_hover_maintain_brake(1);
+        assert_eq!(body.forward_speed_2d(), 75.);
+
+        body.set_physical_velocity(start);
+        body.apply_forward_speed_force(60., 1. / 30., 2);
+        assert_eq!(body.forward_speed_2d(), 75.);
+
+        body.set_physical_velocity(start);
+        let step = body.prepare_thrust_step(
+            glam::Vec3::X * 200.,
+            200.,
+            60.,
+            3,
+            false,
+            0.,
+            None,
+            &mut Default::default(),
+        );
+        let (_, acceleration_per_tick, _) = step.force.expect("above target speed");
+        assert_eq!(acceleration_per_tick, -0.5);
+        assert_eq!(body.braking, rate);
     }
 }

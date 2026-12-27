@@ -1,5 +1,13 @@
 # OTHER scheduled entry-force direction regression
 
+## Current Rust behavior
+
+The scheduled tests check the actual change in velocity against the entry
+heading and one tick of acceleration. A nearby slide uses the direction to
+the goal. Rotation, admission and friction are checked separately.
+
+## Historical extraction and comparison
+
 The public `tests/other_direction.rs` covers a Worker-only object admitted from an authored ground OTHER locomotor, then an ordinary scheduled fixed tick. Every case begins at exactly zero velocity. The intended correction concerns only the force direction retained across a turn. The current nonzero OTHER speed metric and sampling phase are separate unresolved behavior and are deliberately unchanged.
 
 ## Original authority and reproduction

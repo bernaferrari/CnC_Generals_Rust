@@ -1,5 +1,14 @@
 # Normal OTHER scheduled speed regression
 
+## Current Rust behavior
+
+Rust projects velocity onto the heading at the start of each step. The
+scheduled tests bound the impulse by the signed speed gap and the available
+acceleration or braking. They also check the selected heading, reflected
+motion, slide direction and friction.
+
+## Historical extraction and comparison
+
 The public `tests/other_speed.rs` covers thirteen immutable original-backed scenarios through the authored loader, Worker-only object admission, public pose/velocity/move setup, and one scheduled fixed tick. It distinguishes the signed component-product speed metric from ordinary dot projection, and independently distinguishes the entry sample from a sample after rotation. Cached entry force direction remains a separate obligation. The rested slide is only an unchanged-direction sentinel; nonzero slide speed is outside this slice.
 
 ## Original authority and replay

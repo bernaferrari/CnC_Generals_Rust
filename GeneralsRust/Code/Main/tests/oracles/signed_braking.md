@@ -1,5 +1,14 @@
 # Live signed braking force magnitude
 
+## Current Rust behavior
+
+The loader retains the authored sign, including signed zero. The controller
+uses the magnitude of the braking rate and takes the impulse direction from
+the signed speed gap. Scheduled tests check the resulting speed and distance
+for both signs, including exact stops at the goal speed.
+
+## Historical extraction and comparison
+
 This regression covers Main's ordinary public `GameLogic::update_with_dt` route
 through the scheduled host locomotor march, then the remaining physics phases.
 The production change is only the magnitude comparison in `movement_support.rs`:

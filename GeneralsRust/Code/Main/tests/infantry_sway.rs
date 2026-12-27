@@ -1,7 +1,6 @@
-//! Public fixed-tick infantry wander: authored INI -> admission -> movement.
-//! Phase expectations are extracted original C++ arithmetic with a documented
-//! host-seconds adapter. Gate expectations are source-derived, not execution of
-//! the original dispatcher. Explicit phase inputs do not test constructor RNG.
+//! One public tick of infantry wander. Only signed displacement along the
+//! entry heading advances gait. Keep the fixture's controlled phase inputs,
+//! authored admission, branch gates and heading checks.
 #[path = "common/physics_friction.rs"]
 mod physics_friction;
 
@@ -40,12 +39,20 @@ fn phase(object: &Object) -> (u32, u32, bool) {
         object.wander_offset_increasing,
     )
 }
+fn projected_speed(row: &[&str]) -> f32 {
+    let yaw = scalar(row[5]);
+    scalar(row[2]) * yaw.cos() - scalar(row[4]) * yaw.sin()
+}
+
 fn expected_phase(row: &[&str]) -> (u32, u32, bool) {
-    (
-        scalar(row[17]).to_bits(),
-        scalar(row[8]).to_bits(),
-        row[18] == "1",
-    )
+    let increasing = row[10] == "1";
+    let increment = scalar(row[8]);
+    let stride = projected_speed(row) * DT;
+    let step = increment * stride;
+    let angle = scalar(row[7]) + if increasing { step } else { -step };
+    let limit = std::f32::consts::FRAC_PI_8 * scalar(row[9]);
+    let next = if increasing { angle <= limit } else { angle < -limit };
+    (angle.to_bits(), increment.to_bits(), next)
 }
 fn active_guards(object: &Object, appearance: LocomotorAppearance) {
     assert_eq!(object.loco_appearance, appearance);
@@ -157,8 +164,8 @@ fn prepare_motion(
     assert!(object.status.moving);
     close(
         object.forward_speed_2d(),
-        scalar(row[15]),
-        "signed host forward speed",
+        projected_speed(row),
+        "velocity along the initial heading",
     );
     target
 }
@@ -178,14 +185,13 @@ fn assert_active_result(object: &Object, row: &[&str], before: Vec3, target: Vec
     assert_eq!(object.movement.target_position, Some(target));
     assert_eq!(object.num_frames_blocked, 0);
     assert_eq!(phase(object), expected_phase(row), "{} phase", row[1]);
-    let desired = scalar(row[19]);
+    let desired = scalar(row[6]) + f32::from_bits(expected_phase(row).0);
     close(object.get_orientation(), desired, "wander consumer heading");
     assert!(
         (object.get_orientation() - scalar(row[5])).abs() > 0.02,
         "positive turning witness"
     );
-    // Consumer guard for the existing host impulse/integration path; this is
-    // not an original C++ force oracle. The authored rates bound impulse to 1.
+    // Acceleration and braking are both 30 units/s² for one tick.
     let initial = Vec3::new(scalar(row[2]), scalar(row[3]), scalar(row[4]));
     let heading = Vec3::new(desired.cos(), 0.0, -desired.sin());
     let marched_velocity = physics_friction::marched_velocity(object, before);
@@ -264,7 +270,7 @@ fn vertical_velocity_does_not_contaminate_forward_speed() {
     active_case("vertical_contamination");
 }
 #[test]
-fn mixed_component_product_speed() {
+fn diagonal_stride_projects_both_axes() {
     active_case("mixed");
 }
 #[test]
@@ -447,7 +453,7 @@ fn skip_then_resume(gate: &str) {
     );
     close(
         object.get_orientation(),
-        scalar(input[19]),
+        scalar(input[6]) + f32::from_bits(expected_phase(&input).0),
         "resumed heading",
     );
     assert!(object.get_position().x > 0.1 && object.is_motive(frame));
@@ -489,7 +495,7 @@ fn stationary_phase_still_biases_heading() {
     active_case("stationary");
 }
 #[test]
-fn negative_heading_uses_component_products() {
+fn reflected_heading_keeps_the_same_stride() {
     active_case("negative_heading");
 }
 #[test]

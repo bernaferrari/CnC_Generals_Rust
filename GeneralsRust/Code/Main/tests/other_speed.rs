@@ -1,6 +1,6 @@
-//! Public scheduled normal OTHER speed: loader -> admission -> one fixed tick.
-//! Frozen unchanged original force-stage rows supply the expected impulse.
-//! Rotation is supplied in that extraction; this is not trajectory parity.
+//! An ordinary OTHER move samples the entry heading and velocity before
+//! rotating. A close slide instead drives toward the target. Check projected
+//! speed, acceleration, friction and displacement on the live scheduled tick.
 #[path = "common/physics_friction.rs"]
 mod physics_friction;
 
@@ -14,21 +14,6 @@ use glam::Vec3;
 
 const ORIGINAL: &str = include_str!("fixtures/other_speed_original.txt");
 const DT: f32 = 1.0 / 30.0;
-const NAMES: [&str; 13] = [
-    "axis_accel",
-    "metric_diagonal",
-    "metric_reflection",
-    "cancellation",
-    "negative_diagonal",
-    "negative_axis_control",
-    "timing_turn30",
-    "timing_reflect30",
-    "timing_turn90",
-    "timing_negative_turn30",
-    "masking_diagonal_turn",
-    "zero_turn_control",
-    "slide_zero_control",
-];
 
 fn scalar(hex: &str) -> f32 {
     f32::from_bits(u32::from_str_radix(hex, 16).unwrap())
@@ -129,7 +114,7 @@ fn active_guards(object: &Object, ultra: bool) {
     );
 }
 
-fn run_case(name: &str, assert_original_force: bool) {
+fn run_case(name: &str) -> Vec3 {
     let expected = row(name, "host-impulse");
     let raw = row(name, "raw-frame");
     let start = host_vector(&expected, 5);
@@ -244,40 +229,14 @@ fn run_case(name: &str, assert_original_force: bool) {
             "entry direction Z",
         );
         let entry_speed = object.forward_speed_2d();
-        close(
-            entry_speed,
-            scalar(expected[23]),
-            1.0e-5,
-            "original signed entry speed",
-        );
-        let entry_dot = initial.x * direction.x + initial.z * direction.y;
+        let entry_dot = initial.dot(host_vector(&expected, 13));
+        close(entry_speed, entry_dot, 1.0e-5, "signed entry projection");
         if name == "cancellation" {
-            assert_eq!(entry_dot, 0.0, "component products cancel exactly");
-            close(
-                entry_speed,
-                30.0,
-                1.0e-5,
-                "zero sign sum selects positive magnitude",
-            );
+            assert_eq!(entry_speed, 0., "purely lateral drift");
         } else if name.starts_with("negative_") || name == "timing_negative_turn30" {
-            assert!(
-                entry_speed < 0.0 && entry_dot < 0.0,
-                "negative input stays signed"
-            );
-            close(
-                entry_speed,
-                -30.0,
-                1.0e-5,
-                "negative original signed entry speed",
-            );
-        }
-        if name.starts_with("metric_") {
-            close(entry_speed, 30.0, 1.0e-5, "diagonal original speed");
-            assert!(entry_dot > 42.4 && entry_speed < object.movement.max_speed);
-            assert!(
-                entry_dot > object.movement.max_speed,
-                "dot would reverse the force sign"
-            );
+            assert!(entry_speed < 0., "reverse motion must retain its sign");
+        } else if name.starts_with("metric_") {
+            assert!(entry_speed > object.movement.max_speed, "diagonal overspeed");
         }
         assert!(!object.no_slow_down_as_approaching_dest);
         let slow = generals_main::game_logic::calc_slow_down_dist(
@@ -383,8 +342,7 @@ fn run_case(name: &str, assert_original_force: bool) {
         position.x.to_bits(),
         position.z.to_bits()
     );
-    // Freeze these independent baseline headings before editing production.
-    // Expected force is never derived from candidate direction or motion.
+    // Check rotation independently of the expected velocity change.
     close(
         yaw,
         scalar(expected[28]),
@@ -460,103 +418,81 @@ fn run_case(name: &str, assert_original_force: bool) {
             "later lateral friction is independently observable"
         );
     }
-    if assert_original_force {
-        let expected_velocity = host_vector(&expected, 35);
-        // Mat4/trig, f32 accumulation and friction reconstruction can differ by
-        // a few ULPs. Each intended baseline failure exceeds 0.4 host units.
-        close(
-            marched.x,
-            expected_velocity.x,
-            3.0e-5,
-            "original-adapted marched X",
-        );
-        close(
-            marched.z,
-            expected_velocity.z,
-            3.0e-5,
-            "original-adapted marched Z",
-        );
-        let expected_impulse = host_vector(&expected, 32);
-        close(
-            impulse.x,
-            expected_impulse.x,
-            3.0e-5,
-            "original-adapted impulse X",
-        );
-        close(
-            impulse.z,
-            expected_impulse.z,
-            3.0e-5,
-            "original-adapted impulse Z",
-        );
-        assert!(impulse.x * expected_impulse.x + impulse.z * expected_impulse.z > 0.0);
-        if !slide {
-            let entry = host_vector(&expected, 13);
-            close(
-                impulse.x * entry.z - impulse.z * entry.x,
-                0.0,
-                3.0e-5,
-                "force preserves independently frozen entry direction",
-            );
-        }
-    }
+    let entry = host_vector(&expected, 13);
+    let drive = if slide { (target - start).normalize() } else { entry };
+    let gap = scalar(expected[19]) - initial.dot(drive);
+    let expected_impulse = drive * gap.clamp(-scalar(expected[21]), scalar(expected[20]));
+    assert!(
+        impulse.abs_diff_eq(expected_impulse, 3.0e-5),
+        "{name}: {impulse:?} vs {expected_impulse:?}"
+    );
+    assert!(marched.abs_diff_eq(initial + expected_impulse, 3.0e-5));
+    assert!(impulse.dot(expected_impulse) > 0.);
+    close(
+        impulse.x * drive.z - impulse.z * drive.x,
+        0.0,
+        3.0e-5,
+        "force stays on the selected drive axis",
+    );
+    impulse
 }
 
 #[test]
 fn axis_positive_force_control() {
-    run_case("axis_accel", true);
+    run_case("axis_accel");
 }
 #[test]
-fn no_turn_diagonal_uses_component_speed() {
-    run_case("metric_diagonal", true);
+fn no_turn_diagonal_brakes_on_projected_speed() {
+    run_case("metric_diagonal");
 }
 #[test]
-fn reflected_diagonal_uses_component_speed() {
-    run_case("metric_reflection", true);
+fn reflected_diagonal_brakes_on_projected_speed() {
+    run_case("metric_reflection");
 }
 #[test]
-fn cancelling_products_keep_positive_speed() {
-    run_case("cancellation", true);
+fn pure_sideways_drift_allows_forward_acceleration() {
+    run_case("cancellation");
 }
 #[test]
-fn negative_diagonal_clamps_original_gap() {
-    run_case("negative_diagonal", true);
+fn negative_diagonal_clamps_at_target_speed() {
+    run_case("negative_diagonal");
 }
 #[test]
 fn negative_axis_clamp_control() {
-    run_case("negative_axis_control", true);
+    run_case("negative_axis_control");
 }
 #[test]
 fn thirty_degree_turn_samples_entry_speed() {
-    run_case("timing_turn30", true);
+    run_case("timing_turn30");
 }
 #[test]
 fn reflected_thirty_degree_turn_samples_entry_speed() {
-    run_case("timing_reflect30", true);
+    run_case("timing_reflect30");
 }
 #[test]
 fn ninety_degree_turn_samples_entry_speed() {
-    run_case("timing_turn90", true);
+    run_case("timing_turn90");
 }
 #[test]
 fn negative_thirty_degree_turn_samples_entry_speed() {
-    run_case("timing_negative_turn30", true);
+    run_case("timing_negative_turn30");
 }
 #[test]
-fn diagonal_to_axis_turn_does_not_mask_partial_metric_fix() {
-    run_case("masking_diagonal_turn", true);
+fn diagonal_to_axis_turn_brakes_along_entry_heading() {
+    run_case("masking_diagonal_turn");
 }
 #[test]
 fn zero_speed_turn_preserves_cached_direction() {
-    run_case("zero_turn_control", true);
+    run_case("zero_turn_control");
 }
 #[test]
 fn zero_speed_slide_preserves_direction_override() {
-    run_case("slide_zero_control", true);
+    run_case("slide_zero_control");
 }
 #[test]
-fn independently_frozen_headings_inputs_and_admission() {
-    for name in NAMES {
-        run_case(name, false);
-    }
+fn reflecting_the_heading_reflects_the_braking_impulse() {
+    let right = run_case("metric_diagonal");
+    let left = run_case("metric_reflection");
+    assert!(left.abs_diff_eq(Vec3::new(right.x, right.y, -right.z), 3.0e-5));
+    assert!(right.x < 0. && right.z < 0.);
 }

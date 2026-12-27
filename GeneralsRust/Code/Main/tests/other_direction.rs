@@ -1,6 +1,6 @@
-//! Public scheduled OTHER force direction from rest: loader -> admission -> tick.
-//! Frozen unchanged original force-stage rows supply the expected impulse.
-//! Rotation is supplied in that extraction; this is not trajectory parity.
+//! An ordinary OTHER move samples the entry heading and velocity before
+//! rotating. A close slide instead drives toward the target. Check projected
+//! speed, acceleration, friction and displacement on the live scheduled tick.
 #[path = "common/physics_friction.rs"]
 mod physics_friction;
 
@@ -14,17 +14,6 @@ use glam::Vec3;
 
 const ORIGINAL: &str = include_str!("fixtures/other_direction_original.txt");
 const DT: f32 = 1.0 / 30.0;
-const NAMES: [&str; 9] = [
-    "axis_nonzero",
-    "turn_90",
-    "turn_30",
-    "reflect_90",
-    "reflect_30",
-    "entry_reflect_90",
-    "slide_close",
-    "slide_close_flag_off",
-    "slide_far",
-];
 
 fn scalar(hex: &str) -> f32 {
     f32::from_bits(u32::from_str_radix(hex, 16).unwrap())
@@ -125,7 +114,7 @@ fn active_guards(object: &Object, ultra: bool) {
     );
 }
 
-fn run_case(name: &str, assert_original_force: bool) {
+fn run_case(name: &str) -> Vec3 {
     let expected = row(name, "host-impulse");
     let raw = row(name, "raw-frame");
     let start = host_vector(&expected, 5);
@@ -233,7 +222,7 @@ fn run_case(name: &str, assert_original_force: bool) {
         assert_eq!(
             object.forward_speed_2d(),
             0.0,
-            "zero isolates direction from the known OTHER speed metric gap"
+            "rest isolates the launch direction"
         );
         let requested =
             (-(target - start).normalize_or_zero().z).atan2((target - start).normalize_or_zero().x);
@@ -320,8 +309,7 @@ fn run_case(name: &str, assert_original_force: bool) {
         position.x.to_bits(),
         position.z.to_bits()
     );
-    // Freeze these independent baseline headings before editing production.
-    // Expected force is never derived from candidate direction or motion.
+    // Check rotation independently of the expected velocity change.
     close(
         yaw,
         scalar(expected[28]),
@@ -394,72 +382,66 @@ fn run_case(name: &str, assert_original_force: bool) {
             "slide friction is independently observable"
         );
     }
-    if assert_original_force {
-        let expected_velocity = host_vector(&expected, 35);
-        // Mat4/trig, f32 accumulation and friction reconstruction can differ by
-        // a few ULPs. Each intended baseline failure exceeds 0.4 host units.
-        close(
-            marched.x,
-            expected_velocity.x,
-            3.0e-5,
-            "original-adapted marched X",
+    let drive = if slide {
+        (target - start).normalize()
+    } else {
+        host_vector(&expected, 13)
+    };
+    let expected_velocity = drive * (90. * DT);
+    assert!(marched.abs_diff_eq(expected_velocity, 3.0e-5),
+        "{name}: {marched:?} vs {expected_velocity:?}");
+    assert!(marched.dot(drive) > 0.);
+    if name != "axis_nonzero" {
+        assert!(
+            friction.x.hypot(friction.z) > 0.01,
+            "lateral friction follows the launch"
         );
-        close(
-            marched.z,
-            expected_velocity.z,
-            3.0e-5,
-            "original-adapted marched Z",
-        );
-        let expected_impulse = host_vector(&expected, 32);
-        assert!(marched.x * expected_impulse.x + marched.z * expected_impulse.z > 0.0);
-        if name != "axis_nonzero" {
-            assert!(
-                friction.x.hypot(friction.z) > 0.01,
-                "corrected force retains distinct later lateral friction"
-            );
-        }
     }
+    marched
 }
 
 #[test]
 fn axis_positive_force_control() {
-    run_case("axis_nonzero", true);
+    run_case("axis_nonzero");
 }
 #[test]
 fn ninety_degree_turn_keeps_entry_force_direction() {
-    run_case("turn_90", true);
+    run_case("turn_90");
 }
 #[test]
 fn thirty_degree_turn_keeps_entry_force_direction() {
-    run_case("turn_30", true);
+    run_case("turn_30");
 }
 #[test]
 fn reflected_ninety_degree_target_keeps_entry_force_direction() {
-    run_case("reflect_90", true);
+    run_case("reflect_90");
 }
 #[test]
 fn reflected_thirty_degree_target_keeps_entry_force_direction() {
-    run_case("reflect_30", true);
+    run_case("reflect_30");
 }
 #[test]
 fn different_entry_direction_is_preserved() {
-    run_case("entry_reflect_90", true);
+    run_case("entry_reflect_90");
 }
 #[test]
 fn close_ultra_accurate_slide_overrides_entry_direction() {
-    run_case("slide_close", true);
+    run_case("slide_close");
 }
 #[test]
 fn nearby_target_without_ultra_accurate_uses_entry_direction() {
-    run_case("slide_close_flag_off", true);
+    run_case("slide_close_flag_off");
 }
 #[test]
 fn distant_ultra_accurate_target_uses_entry_direction() {
-    run_case("slide_far", true);
+    run_case("slide_far");
 }
 #[test]
-fn independently_frozen_heading_and_slide_admission_controls() {
-    for name in NAMES {
-        run_case(name, false);
-    }
+fn close_slide_redirects_the_launch_without_changing_its_strength() {
+    let slide = run_case("slide_close");
+    let normal = run_case("slide_close_flag_off");
+    let far = run_case("slide_far");
+    assert!(normal.abs_diff_eq(far, 3.0e-5));
+    assert!(!slide.abs_diff_eq(normal, 0.1));
+    close(slide.length(), normal.length(), 3.0e-5, "same launch speed");
 }

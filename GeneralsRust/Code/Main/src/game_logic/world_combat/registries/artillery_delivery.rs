@@ -657,7 +657,7 @@ impl GameLogic {
             } else {
                 Vec3::new(heading.x, 0.0, heading.y)
             };
-            let braking = object.braking;
+            let braking = object.braking_rate();
             let minimum_speed = object.min_speed;
             if !object.no_slow_down_as_approaching_dest
                 && distance

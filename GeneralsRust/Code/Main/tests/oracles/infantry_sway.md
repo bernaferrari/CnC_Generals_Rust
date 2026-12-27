@@ -1,5 +1,14 @@
 # Infantry wander: signed speed and admitted movement phase
 
+## Current Rust behavior
+
+Rust advances the gait by the signed distance traveled along the entry
+heading each tick. Sideways and vertical drift leave the phase unchanged.
+The scheduled tests also check that blocked movement preserves phase and
+that reversing direction continues from the prior step.
+
+## Historical extraction and comparison
+
 Implementation base: `5ad1b5dac509c7c2574250b9f9d00542ede9b652`, atop upstream
 `8360dbea5c9dc2bb8c19b900c951ec8dfbe8e84d`.
 

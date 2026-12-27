@@ -1,5 +1,13 @@
 # TWO_LEGS scheduled force regression
 
+## Current Rust behavior
+
+Rust measures signed speed along the entry heading, then applies the
+impulse along the turned heading. The tests check both quantities, including
+the walker's deterministic start time and stopping limit.
+
+## Historical extraction and comparison
+
 The public `tests/legs_force.rs` exercises loader, synthetic Worker-only admission, ordinary host authority, and an actual scheduled fixed tick. The fixture executes unchanged original `moveTowardsPositionLegs`, `getForwardSpeed2D`, force and motive helpers, and Euler velocity statements with explicitly supplied directions. It is an extracted force stage, not the original game or an original rotation/trajectory oracle.
 
 The five source files and fourteen extracted blocks are SHA-256 pinned in `source-pins.json`; the generator rejects changed pins or original bytes before compiling. Original bodies retain line directives. Rotation, object accessors and mass-one state are labelled harness stubs. Rotation records the requested angle and installs a supplied heading/direction. Width and minimum speed are zero, health is pristine, approach slowdown is disabled, and no dispatcher, terrain, collision, friction, gravity, RNG or save/load executes in the C++ harness.
