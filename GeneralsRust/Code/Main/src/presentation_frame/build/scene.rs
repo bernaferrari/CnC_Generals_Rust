@@ -1019,8 +1019,14 @@ impl<'a> Projection<'a> {
         );
         let world_velocity = obj.physical_velocity();
         #[cfg(feature = "game_client")]
-        let computed_surface_contact =
-            surface_contact(logic, obj, is_aircraft, is_structure, model_condition_bits, world_velocity);
+        let computed_surface_contact = surface_contact(
+            logic,
+            obj,
+            is_aircraft,
+            is_structure,
+            model_condition_bits,
+            world_velocity,
+        );
         let ocl_timer_seconds = if facts.supply_drop_zone {
             logic
                 .supply_drop_zones()
