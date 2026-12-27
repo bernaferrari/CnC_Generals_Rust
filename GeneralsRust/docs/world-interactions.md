@@ -14,12 +14,21 @@ The [physical profile](../Code/Main/src/game_logic/physical_profile.rs) exposes 
 
 | Situation | Who advances it | What the other systems may do |
 | --- | --- | --- |
+| A blast throws a soldier onto a bridge | [Shock](../Code/Main/src/game_logic/world_tick/shock.rs) adds the impulse. Normal motion applies gravity and sweeps the step. [Landing](../Code/Main/src/game_logic/object/physics_landing/contact.rs) decides contact, rebound and recovery. | Stun suppresses steering. It has no separate movement clock. Held passengers stay with the carrier and an anchored building can take damage without accumulating motion. |
 | A vehicle turns beside a building | The [locomotor](../Code/Main/src/game_logic/object/physics/locomotor.rs) checks the translation around the axle before publishing the turn. | The [march](../Code/Main/src/game_logic/world_tick/movement_support/march.rs) checks the forward step. A [deflection](../Code/Main/src/game_logic/world_tick/motion_sweep.rs) must also clear the grid before other drivers see the new path. |
 | A vehicle brushes a rock | The locomotor moves the vehicle. [WorldContacts](../Code/Main/src/game_logic/world_tick/world_contacts.rs) commits contact corrections after gathering all pairs. | [PhysicalProfile::couple](../Code/GameEngine/Sim/src/material.rs) transfers closing speed along the contact normal. Sideways speed survives. Spacing adjustments alone never give a vehicle momentum. |
 | An aircraft touches down | Jets and helicopters enter [the same crash handler](../Code/Main/src/game_logic/crash_skid.rs). The normal motion sweep owns translation. | The skid slows the wreck once per tick and remembers each victim through save and load. A wall can end a skid. Breakup pieces inherit a share of the speed. |
 | A wreck tips or rolls | A [rigid body](../Code/Main/src/game_logic/world_tick/loose_bodies.rs) integrates its box and rotation. Simpler props roll along the slope. | A hit can wake a resting body. Its host velocity mirrors the rigid body. Cover and intervening floors reduce or block the blast before the fuel and motion checks. |
 
 Local blasts gather unique IDs from occupied cells and include pending movers. Narrow checks still decide exposure and damage. Fire, pressure and aircraft wash use the same principle. Small workloads scan directly, and larger ones filter out distant sources before evaluating their influence. These filters retain source order so the simulation reproduces the same sums on reload.
+
+### Steering and collision
+
+[Steering](../Code/Main/src/game_logic/world_tick/crowd.rs) predicts fifteen directions in groups of four. A dense infantry column can use the local flow of walkers. A driver only checks for a narrow passage when a crossing pedestrian might require braking. A blocked soldier can try a short swept step, including on a scripted route. A reserved queue position still takes priority.
+
+[Travel](../Code/Main/src/game_logic/world_tick/motion_sweep.rs) tests the proposed step and any slide with one footprint. It caches blockers for slow movers within a pass. It also records each committed segment so that later movers can test for contact at the same fraction of the tick. A step longer than a body width must still see friendly traffic. A crowded cell can skip whole groups whose bounds miss the path, but it cannot sample away a possible collision.
+
+[Ground orders](../Code/Main/src/game_logic/world_tick/street_traffic.rs) can preserve a click inside the accepted cell. The approach must clear the grid and the footprint must fit. The search can still choose another cell beside a blocked destination. During arrival the final swept position becomes the parking position.
 
 ## How effects combine
 
@@ -193,12 +202,28 @@ The fire fingerprint ignores `burning_sound_active`. `FlammableUpdate::xfer` doe
 
 The vertical-collapse scenario compares the complete landscape, atmosphere and local navigation every tick for 120 ticks after restoring fragments in flight. The companion test `world_scenarios_collapse_rubble_cells_survive_reload` checks navigation immediately after reload and 240 frames later. The transient grid is rebuilt from saved `nav_released` state by `restamp_collapse_rubble_after_load`.
 
-`world_scenarios_crowded_enhanced_tick_cost` is an ignored measurement. Its scene is a flat 640-unit map with N movers crossing it, six burning stands of four pines and one collapsing hall. A `WorldEnvironment` observes every completed tick, the way the native host does. Run it from GeneralsRust:
+`world_scenarios_crowded_enhanced_tick_cost` is an ignored measurement. Its scene is a flat 640-unit map with N movers crossing it, six burning stands of four pines and one collapsing hall. A `WorldEnvironment` observes every completed tick, the way the native host does. From GeneralsRust, run three trials at each size and compare the medians.
 
+```sh
+python3 scripts/benchmark_traffic.py
 ```
-WORLD_SCENARIO_UNITS=400 cargo test -p generals_main --features gpui-menu,network --lib \
-  -- world_scenarios_crowded_enhanced_tick_cost --ignored --nocapture
+
+The [runner](../scripts/benchmark_traffic.py) builds the Main test executable with both Main and Sim at optimization level 2. It prints the binary path to standard error. Copy that binary before rebuilding a change. To compare with the saved build, run the following command.
+
+```sh
+python3 scripts/benchmark_traffic.py --baseline /tmp/old-main-tests --units 400 1024 --ticks 300
 ```
+
+Each line of JSON describes one crowd size. The runner alternates build order, reports the median of each timing statistic, adds up the ticks that exceeded 33.33 ms across all trials and rejects different progress counts or digests within a build. Older builds may omit some counts. Use `--binary` to reuse an existing test executable.
+
+To inspect individual routes on a single run, invoke the test binary from `Code/Main`.
+
+```sh
+RUST_MIN_STACK=16777216 WORLD_SCENARIO_UNITS=1024 WORLD_SCENARIO_TICKS=1500 WORLD_SCENARIO_TRACE=1 \
+  /path/to/main-tests --ignored --nocapture --test-threads=1 world_scenarios_crowded_enhanced_tick_cost
+```
+
+The crowd mirrors its starting positions through the center of the map. Displacement alone counts circling as movement. A second measurement counts units that have closed at least five map units or ended within five of the requested spot. A third counts active orders that have spent at least 90 ticks within six units of one position. Set `WORLD_SCENARIO_TRACE` to print those stalls and individual cases of insufficient progress. Compare digests between identical runs. Changes to steering or landing rules can intentionally change the final positions.
 
 Set `WORLD_SCENARIO_RULES=classic` to compare the same scene with the default Enhanced fixture, and `WORLD_SCENARIO_TICKS` to change the length (default 300). The synthetic map now has matching terrain, navigation and simulation bounds from 0 to 640. It uses a 40-unit partition cell by default. Set `WORLD_SCENARIO_CELL_SIZE=1` for an extreme visibility grid. Each run retains the full checksum at the native cadence.
 
@@ -208,7 +233,30 @@ Run `cargo test --locked -p generals_main --lib scattered_army_local_blast_match
 
 The visibility checksum still visits every cell every 100 ticks. One flag per 64 cells lets untouched blocks read the default counters from cache. Any unrestricted edit invalidates all flags. Restore derives them from the native counters, including changes invisible in the rendered fog. They are local optimization data and never enter the save or checksum.
 
-### Enhanced traffic with mixed walking-speed contacts
+### Traffic after unifying motion and parking
+
+These measurements compare the simulation before this pass (`146f653485`, with route counters added) and after (`a399aec477`). Both used an Apple M2 Max, Rust 1.99.1, the test profile above, a 40-unit partition and one test thread. Each row summarizes three 300-tick runs. Observations of the world, construction of the presentation frame and drawing on the GPU are outside the logic timer. These timings include the effect of the new paths taken by the units.
+
+| Movers | Build | Mean tick | Tick p95 | Tick p99 | Mean frame build | Ticks over 33.33 ms | State digest |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 400 | Before | 3.810 ms | 4.643 ms | 5.939 ms | 0.352 ms | 0 / 900 | `0a5d3db4a596466f` |
+| 400 | After | 3.069 ms | 3.605 ms | 3.889 ms | 0.342 ms | 0 / 900 | `fa3e3e9ecccf9942` |
+| 1,024 | Before | 10.736 ms | 12.652 ms | 13.267 ms | 0.963 ms | 0 / 900 | `d16d4064812d9249` |
+| 1,024 | After | 8.855 ms | 10.863 ms | 11.329 ms | 0.931 ms | 0 / 900 | `66358732dc7b488b` |
+
+All three repeats of each build and size produced the same digest. All 1,024 movers ended closer to the click after 300 ticks. Of those, 1,023 either gained five units or finished within five units of the click. At that moment 34 were stalled. This distinction matters because several units can make early progress and then jam at a crossing.
+
+The longer runs show how many orders finish near their intended spot. The neutral movers have no player formation assignments. The scenario measures their distance to the requested point, even when they have stopped.
+
+| Elapsed at 30 Hz | Within five units before | Within five units after | Stalled after |
+| --- | ---: | ---: | ---: |
+| 10 seconds | 7 | 15 | 34 |
+| 50 seconds | 102 | 523 | 31 |
+| 120 seconds | 139 | 799 | 46 |
+
+The final 120-second digest was `4b5ebf3bca23025d`. Some walkers still wait behind parked hulls in this formation. Stalls are counted at the end of each run, so different movers can contribute at different times. The separate `dense_traffic_tick_cost` intersection moved all 384 vehicles on both builds. Its p95 tick fell from 4.39 to 3.90 ms.
+
+### Earlier runs with only Sim optimized
 
 With only `generals-sim` optimized at level 2, all 400 movers advanced in each 300-tick run. Initial routing is timed separately. The new mixed contact rules changed the state digests. Both digests matched before and after the partition lookup and matrix checksum optimizations with those rules held fixed.
 
