@@ -1951,6 +1951,180 @@ fn radar_messages_freeze_into_presentation_events() {
 }
 
 #[test]
+fn production_preview_follows_visible_selection_and_clears_when_deselected() {
+    let mut world = GameLogic::new();
+    world.add_player(Player::new(0, Team::USA, "Local", true));
+    let mut builder = ThingTemplate::new("AmericaVehicleDozer");
+    builder
+        .set_health(100.)
+        .add_kind_of(KindOf::Dozer)
+        .add_kind_of(KindOf::Vehicle);
+    world.templates.insert(builder.name.clone(), builder);
+    let mut plant = ThingTemplate::new("AmericaPowerPlant");
+    plant.set_health(500.).add_kind_of(KindOf::Structure);
+    world.templates.insert(plant.name.clone(), plant);
+    let mut scout = ThingTemplate::new("Scout");
+    scout.set_health(50.).add_kind_of(KindOf::Infantry);
+    world.templates.insert(scout.name.clone(), scout);
+    let build = world
+        .create_object_for_player("AmericaVehicleDozer", 0, Vec3::ZERO)
+        .unwrap();
+    let scout = world
+        .create_object_for_player("Scout", 0, Vec3::X * 50.)
+        .unwrap();
+
+    world.get_player_mut(0).unwrap().selected_objects = vec![build];
+    let active = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    assert_eq!(active.can_make_producer_id, Some(build.0));
+    assert_eq!(active.can_make_cameos[0].template_name, "AmericaPowerPlant");
+    let missing = &active.can_make_cameos[1];
+    assert_eq!(missing.template_name, "AmericaBarracks");
+    assert!(!missing.available);
+    assert_eq!(missing.can_make, world.can_make_unit(build, "AmericaBarracks"));
+
+    for selection in [vec![], vec![scout], vec![build]] {
+        let hidden = selection.contains(&build);
+        world
+            .host_object_mut(build)
+            .unwrap()
+            .set_drawable_hidden(hidden);
+        world.get_player_mut(0).unwrap().selected_objects = selection;
+        let next = PresentationFrame::try_publish_into(
+            &mut world,
+            0,
+            None,
+            false,
+            Default::default(),
+            Some(&active),
+        )
+        .unwrap();
+        assert_eq!(next.can_make_producer_id, None);
+        assert!(next.can_make_cameos.is_empty());
+        assert!(!next.selected.contains(&build));
+    }
+    assert_eq!(active.can_make_producer_id, Some(build.0));
+}
+
+#[test]
+fn production_preview_bounds_legacy_candidates_without_a_command_set() {
+    use crate::game_logic::{BuildingData, BuildingType};
+    let mut world = GameLogic::new();
+    let mut factory = ThingTemplate::new("LegacyBarracks");
+    factory.set_health(100.).add_kind_of(KindOf::Structure);
+    world.templates.insert(factory.name.clone(), factory);
+    for n in (0..48).rev() {
+        let mut soldier = ThingTemplate::new(&format!("Soldier{n:02}"));
+        soldier.set_health(100.).add_kind_of(KindOf::Infantry);
+        world.templates.insert(soldier.name.clone(), soldier);
+    }
+    let id = world
+        .create_object("LegacyBarracks", Team::USA, Vec3::ZERO)
+        .unwrap();
+    let factory = world.host_object_mut(id).unwrap();
+    factory.status.selected = true;
+    factory.status.under_construction = false;
+    factory.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
+    let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    assert_eq!(frame.can_make_producer_id, Some(id.0));
+    assert_eq!(frame.can_make_cameos.len(), 32);
+    for (n, cameo) in frame.can_make_cameos.iter().enumerate() {
+        assert_eq!(cameo.template_name, format!("Soldier{n:02}"));
+        assert_eq!(
+            cameo.can_make,
+            world.can_make_unit(id, &cameo.template_name)
+        );
+    }
+}
+
+#[test]
+fn production_preview_uses_only_the_effective_command_set_in_slot_order() {
+    use crate::fixture_content::{FixtureObject, admit_fixture_content_with_actions};
+    use crate::game_logic::{BuildingData, BuildingType};
+
+    let mut world = GameLogic::new();
+    admit_fixture_content_with_actions(
+        &mut world,
+        &[
+            FixtureObject::new("AmericaBarracks")
+                .kind_of("STRUCTURE SELECTABLE")
+                .health(1000.)
+                .field("CommandSet = TrainSquad"),
+            FixtureObject::new("Scout").kind_of("INFANTRY").health(50.),
+            FixtureObject::new("Medic").kind_of("INFANTRY").health(50.),
+            FixtureObject::new("AmericaInfantryRanger")
+                .kind_of("INFANTRY")
+                .health(50.),
+        ],
+        &[],
+        "CommandButton TrainScout\n Command = UNIT_BUILD\n Object = Scout\nEnd\n\
+         CommandButton TrainMedic\n Command = UNIT_BUILD\n Object = Medic\nEnd\n\
+         CommandButton Halt\n Command = STOP\nEnd\n\
+         CommandSet TrainSquad\n 1 = TrainScout\n 3 = TrainMedic\n 5 = TrainScout\nEnd\n\
+         CommandSet NoTraining\n 1 = Halt\nEnd\n",
+    );
+    world.add_player(Player::new(0, Team::USA, "Local", true));
+    let id = world
+        .create_object_for_player("AmericaBarracks", 0, Vec3::ZERO)
+        .unwrap();
+    let barracks = world.host_object_mut(id).unwrap();
+    barracks.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
+    barracks.status.under_construction = false;
+    world.get_player_mut(0).unwrap().selected_objects = vec![id];
+    let active = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    assert_eq!(active.can_make_producer_id, Some(id.0));
+    assert!(
+        active
+            .can_make_cameos
+            .iter()
+            .map(|c| c.template_name.as_str())
+            .eq(["Scout", "Medic"])
+    );
+    for c in &active.can_make_cameos {
+        assert_eq!(c.can_make, world.can_make_unit(id, &c.template_name));
+    }
+
+    world
+        .host_object_mut(id)
+        .unwrap()
+        .set_command_set_override(Some("NoTraining".into()));
+    let paused = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    assert!(paused.can_make_cameos.is_empty());
+    assert_eq!(active.can_make_cameos.len(), 2);
+}
+
+#[test]
+fn infantry_pose_storage_is_sparse_and_preserves_a_falling_soldier() {
+    let mut world = GameLogic::new();
+    let mut soldier = ThingTemplate::new("Rifleman");
+    soldier.set_health(100.).add_kind_of(KindOf::Infantry);
+    world.templates.insert(soldier.name.clone(), soldier);
+    for n in 0..64 {
+        world
+            .create_object("Rifleman", Team::USA, Vec3::X * n as f32)
+            .unwrap();
+    }
+    let standing = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    assert_eq!(standing.objects.len(), 64);
+    assert_eq!(standing.object_poses.capacity(), 0);
+    let id = standing.objects[17].id;
+    let (soldier, partition) = world.host_object_and_partition_mut(id).unwrap();
+    let pose = soldier.get_transform_matrix() * glam::Mat4::from_rotation_x(0.5);
+    soldier.set_transform_matrix_with_partition_owner(pose, 1, &mut Default::default(), partition);
+    let falling = PresentationFrame::try_publish_into(
+        &mut world,
+        0,
+        None,
+        false,
+        Default::default(),
+        Some(&standing),
+    )
+    .unwrap();
+    assert_eq!(falling.object_poses.len(), 1);
+    assert_eq!(falling.object_poses[&id].matrix(), pose);
+    assert!(standing.object_poses.is_empty());
+}
+
+#[test]
 fn production_preview_skips_a_same_faction_rival_after_capture() {
     use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
     let mut world = GameLogic::new();
@@ -2224,6 +2398,49 @@ fn construction_completion_output_is_not_replayed_after_snapshot_restore() {
             .construction_events
             .has_pending(crate::game_logic::ObjectId(42))
     );
+}
+
+#[test]
+fn incremental_publish_reuses_survivors_after_a_retirement_and_checks_reused_ids() {
+    use crate::game_logic::Object;
+    let mut world = GameLogic::new();
+    let mut template = ThingTemplate::new("RosterInfantry");
+    template.set_health(100.).add_kind_of(KindOf::Infantry);
+    let unit = |id| Object::new(template.clone(), ObjectId(id), Team::USA);
+    for id in [3, 7, 9] {
+        world.add_object(unit(id));
+    }
+    let original = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    world.destroy_object(ObjectId(3)).unwrap();
+    world.process_destroy_list();
+    let survivors = PresentationFrame::try_publish_into(
+        &mut world,
+        0,
+        None,
+        false,
+        Default::default(),
+        Some(&original),
+    )
+    .unwrap();
+    assert_eq!(survivors.objects.len(), 2);
+    for (old, next) in original.objects[1..].iter().zip(&survivors.objects) {
+        assert!(next.shares_payload_with(old));
+    }
+
+    world.add_object(unit(3));
+    let renewed = PresentationFrame::try_publish_into(
+        &mut world,
+        0,
+        None,
+        false,
+        Default::default(),
+        Some(&original),
+    )
+    .unwrap();
+    assert_eq!(renewed.objects[0].id, ObjectId(3));
+    assert!(!renewed.objects[0].shares_payload_with(&original.objects[0]));
+    let fresh = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    assert_eq!(renewed.objects, fresh.objects);
 }
 
 #[test]

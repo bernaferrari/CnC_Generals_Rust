@@ -252,6 +252,52 @@ fn unowned_building_publishes_its_type_name_color_and_power() {
 }
 
 #[test]
+fn ownerless_fog_requires_an_unambiguous_local_house_across_publications() {
+    let mut world = world_with_player();
+    let id = spawn(&mut world, "INFANTRY SELECTABLE");
+    world.host_object_mut(id).unwrap().owner_player_id = None;
+    {
+        let handle = world.world_services.shroud();
+        let mut shroud = handle.lock().unwrap();
+        for viewer in [0, 1] {
+            shroud.mark_host_object_explored(viewer, id.0);
+        }
+        shroud.mark_host_vision_ready();
+    }
+    let unique = publish(&mut world);
+    assert_eq!(
+        actor(&unique, id).fow_visibility,
+        ObjectVisibility::FULLY_VISIBLE
+    );
+    assert!(unique.hud_minimap_units().iter().any(|row| row.0 == id));
+
+    world.add_player(Player::new(1, Team::USA, "Rival", false));
+    let mut prior = unique;
+    for (viewer, hidden) in [(0, false), (1, true), (1, false)] {
+        world
+            .host_object_mut(id)
+            .unwrap()
+            .set_drawable_hidden(hidden);
+        let next = PresentationFrame::try_publish_into(
+            &mut world,
+            viewer,
+            None,
+            false,
+            Default::default(),
+            Some(&prior),
+        )
+        .unwrap();
+        let fresh = PresentationFrame::try_publish(&mut world, viewer, None, false).unwrap();
+        assert_eq!(next.objects, fresh.objects);
+        assert_eq!(next.direct_host_drawables, fresh.direct_host_drawables);
+        assert_eq!(actor(&next, id).fow_visibility, ObjectVisibility::FOGGED);
+        assert!(!next.hud_minimap_units().iter().any(|row| row.0 == id));
+        assert_eq!(next.direct_host_drawables.is_empty(), hidden);
+        prior = next;
+    }
+}
+
+#[test]
 fn same_faction_fog_uses_the_receiving_viewer_and_exact_controller() {
     use generals_sim::object::ObjectShroudStatus;
 
@@ -271,6 +317,12 @@ fn same_faction_fog_uses_the_receiving_viewer_and_exact_controller() {
     assert_eq!(actor(&fogged, id).owner_player_id, Some(1));
     assert_eq!(actor(&fogged, id).fow_visibility, ObjectVisibility::FOGGED);
     assert_eq!(
+        actor(&fogged, id).drawable_shroud.raw_status,
+        super::PresentationObjectShroudStatus::Fogged
+    );
+    assert!(!fogged.hud_minimap_units().iter().any(|row| row.0 == id));
+    assert!(owner.hud_minimap_units().iter().any(|row| row.0 == id));
+    assert_eq!(
         actor(&owner, id).fow_visibility,
         ObjectVisibility::FULLY_VISIBLE
     );
@@ -281,10 +333,9 @@ fn same_faction_fog_uses_the_receiving_viewer_and_exact_controller() {
         .lock()
         .unwrap()
         .set_host_object_shroud_status(0, id.0, ObjectShroudStatus::Clear);
-    assert_eq!(
-        actor(&publish(&mut world), id).fow_visibility,
-        ObjectVisibility::FULLY_VISIBLE
-    );
+    let seen = publish(&mut world);
+    assert_eq!(actor(&seen, id).fow_visibility, ObjectVisibility::FULLY_VISIBLE);
+    assert!(seen.hud_minimap_units().iter().any(|row| row.0 == id));
     assert_eq!(actor(&fogged, id).fow_visibility, ObjectVisibility::FOGGED);
 }
 
