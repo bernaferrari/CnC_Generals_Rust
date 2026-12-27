@@ -2217,6 +2217,8 @@ impl GameClient {
         if let Some(images) = &mut self.receiving_ui_images {
             images.clear_gpu_textures();
         }
+        self.owned_world_animations.count_plates.clear();
+        self.owned_world_animations.images.clear_gpu_textures();
         self.ui_renderer = Some(renderer);
     }
     pub fn ui_renderer(&self) -> Option<&crate::gui::UIRenderer> {
