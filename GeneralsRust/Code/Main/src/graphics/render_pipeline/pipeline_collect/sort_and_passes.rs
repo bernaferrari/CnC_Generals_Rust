@@ -172,6 +172,9 @@ impl RenderPipeline {
                 }
             };
             item.casts_volume_shadow = scale.is_some();
+            item.shadow_rise = if item.construction_front.is_some_and(|f| f.1 & 255 == 1) {
+                self.sites.look(item.object_id).map_or(1., |s| s.1.walls.clamp(0., 1.))
+            } else { 1. };
             item.shadow_length_scale = scale.unwrap_or(0.0);
         }
     }

@@ -701,6 +701,9 @@ pub struct RenderItem {
     /// Seen only by the sun: it stands in for something that is drawn in
     /// pieces, whose own shape is known to the graphics card alone.
     pub(super) shadow_only: bool,
+    /// How much of its height throws a shadow yet: walls under construction
+    /// block the sun as far up as they are built.
+    pub(super) shadow_rise: f32,
 }
 
 /// Signed C++ Drawable color to add to object-scene lighting.
@@ -778,6 +781,7 @@ impl RenderItem {
             casts_volume_shadow: false,
             shadow_length_scale: 0.0,
             shadow_only: false,
+            shadow_rise: 1.,
         }
     }
 

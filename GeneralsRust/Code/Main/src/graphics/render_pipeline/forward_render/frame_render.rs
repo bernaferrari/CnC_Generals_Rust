@@ -334,6 +334,19 @@ impl ForwardPass {
                     }
                     continue;
                 }
+                let half_built = casts_shadow && item.shadow_rise < 0.999;
+                if half_built && item.shadow_rise > 0.03 {
+                    let mut walls = item.clone();
+                    let foot = Vec3::Y * item.world_matrix.w_axis.y;
+                    walls.world_matrix = Mat4::from_translation(foot)
+                        * Mat4::from_scale(Vec3::new(1., item.shadow_rise, 1.))
+                        * Mat4::from_translation(-foot) * item.world_matrix;
+                    walls.construction_front = None;
+                    if let Ok(Some(mesh)) = self.prepare_mesh_instance(graphics_system, &walls, lighting) {
+                        renderer.queue_shadow_caster(mesh);
+                    }
+                }
+                let casts_shadow = casts_shadow && !half_built;
                 if has_sprite_stack_handled && sprite_stack_handled[idx] {
                     if !is_ghost
                         && item.presentation_opacity > 0.01
