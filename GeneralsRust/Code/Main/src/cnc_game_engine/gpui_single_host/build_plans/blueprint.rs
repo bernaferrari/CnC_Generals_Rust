@@ -908,6 +908,12 @@ impl SavedPlans {
 }
 
 impl Schedule {
+    // A construction site keeps its identity when terrain height changes.
+    // Use the same key when saving, restoring and returning a lost builder's jobs.
+    fn site_key(name: &str, position: Vec3) -> (&str, u32, u32) {
+        (name, position.x.to_bits(), position.z.to_bits())
+    }
+
     /// Native Shift orders have already been restored in the original builder's
     /// queue. Only the factory's production list belongs in the schedule in
     /// that case. A legacy save has no queue and keeps all its deferred sites.
@@ -915,17 +921,14 @@ impl Schedule {
         if self.waiting.is_empty() {
             return;
         }
-        // Both records originate from the same click. Terrain height can
-        // change without moving the site in the construction grid.
         let queued: std::collections::HashSet<_> = builds
-            .map(|(name, _, p)| (name, p.x.to_bits(), p.z.to_bits()))
+            .map(|(name, _, p)| Self::site_key(name, p))
             .collect();
         if queued.is_empty() {
             return;
         }
         for (site, deadline) in self.waiting.extract_if(.., |(site, _)| {
-            let p = site.position;
-            queued.contains(&(site.building.template.as_str(), p.x.to_bits(), p.z.to_bits()))
+            queued.contains(&Self::site_key(&site.building.template, site.position))
         }) {
             if !site.jobs.is_empty() {
                 self.factories.push(ProductionPlan {
@@ -941,8 +944,10 @@ impl Schedule {
     fn take_unstarted(&mut self, name: &str, facing: f32, position: Vec3) -> Site {
         // A factory waiting in a builder's Shift queue also owns its future
         // production list. Restore that site once, with its orders attached.
-        let pending = self.factories.iter().position(|p| {
-            p.producer.is_none() && p.site.building.template == name && p.site.position == position
+        let key = Self::site_key(name, position);
+        let pending = self.factories.iter().position(|plan| {
+            plan.producer.is_none()
+                && Self::site_key(&plan.site.building.template, plan.site.position) == key
         });
         pending
             .map(|i| self.factories.remove(i).site)
@@ -1092,6 +1097,10 @@ fn blueprint_save_reunites_queued_factory_and_jobs_and_rejects_overwrites() {
         assert_eq!(loaded.schedule.factories[0].site, site);
         assert_eq!(loaded.schedule.factories[0].deadline, deadline);
     }
+    // Losing the builder after loading must return the original jobs,
+    // even if the ground under the queued site has moved.
+    assert_eq!(loaded.schedule.take_unstarted("Factory", 1., Vec3::X.with_y(4.)), site);
+    assert!(loaded.schedule.factories.is_empty());
     assert!(SavedPlans::read(&path, date, 2).is_none());
     std::fs::write(&path, b"second").unwrap();
     assert!(SavedPlans::read(&path, date, 1).is_none());
