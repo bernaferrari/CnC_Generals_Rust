@@ -198,9 +198,11 @@ fn second_attack_starts_after_first_raid_finishes() {
     order.observed_unit_ids.push(usa_unit);
     let mut team = AITeamQueue::new("USA_RangerSquad".into(), vec![order], false, 0);
     team.execute_actions = true;
+    install_ready_roster(&mut logic, 1, &mut team);
     ai.team_ready_queue.push_back(team);
-
-    ai.check_ready_teams(&mut logic, 1.0);
+    logic.ai_manager.ai_players.insert(1, ai);
+    logic.check_owned_ai_ready_teams(1);
+    let mut ai = logic.ai_manager.ai_players.remove(&1).unwrap();
     assert!(
         ai.team_ready_queue.is_empty(),
         "ready team must activate via setActive"
@@ -261,7 +263,12 @@ fn second_attack_starts_after_first_raid_finishes() {
         false,
         0,
     ));
-    ai.check_ready_teams(&mut logic, 2.0);
+    logic.host_object_mut(usa_unit).unwrap().unit_ai_runtime
+        .set_guard_phase(Some(generals_sim::object::ai::GuardPhase::Idle));
+    install_ready_roster(&mut logic, 1, ai.team_ready_queue.back_mut().unwrap());
+    logic.ai_manager.ai_players.insert(1, ai);
+    logic.check_owned_ai_ready_teams(1);
+    let ai = &logic.ai_manager.ai_players[&1];
     assert!(
         ai.activity_count > first_count,
         "second ready team setActive still counts as activity"

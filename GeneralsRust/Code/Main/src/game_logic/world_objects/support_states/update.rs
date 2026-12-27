@@ -211,10 +211,8 @@ impl GameLogic {
                         team,
                         owner_player_id,
                         position,
-                        target_id,
                         can_move,
                         selection_radius,
-                        is_alive,
                         dt,
                         effects,
                     )?;

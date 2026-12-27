@@ -213,10 +213,12 @@ mod tests {
             .lock()
             .unwrap()
             .replace_team_prototype(prototype);
-        world.frame = 1900;
-        world.check_owned_ai_ready_teams(1);
-        assert!(!active(&world, id));
-        assert_eq!(world.ai_manager.ai_players[&1].team_ready_queue.len(), 1);
+        for frame in [1899, 1900] {
+            world.frame = frame;
+            world.check_owned_ai_ready_teams(1);
+            assert!(!active(&world, id));
+            assert_eq!(world.ai_manager.ai_players[&1].team_ready_queue.len(), 1);
+        }
         world.frame = 1901;
         world.check_owned_ai_ready_teams(1);
         assert!(active(&world, id));

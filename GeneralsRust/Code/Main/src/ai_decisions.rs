@@ -2,25 +2,6 @@
 use crate::game_logic::*;
 use glam::Vec3;
 
-/// Game phase enumeration for build strategy decisions
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GamePhase {
-    Early, // 0-5 minutes: Basic units, economy focus
-    Mid,   // 5-15 minutes: Mixed forces, tech upgrades
-    Late,  // 15+ minutes: Advanced units, multiple attack groups
-}
-
-impl GamePhase {
-    /// Determine game phase from elapsed game time
-    pub fn from_time(game_time: f32) -> Self {
-        match game_time {
-            t if t < 300.0 => GamePhase::Early, // First 5 minutes
-            t if t < 900.0 => GamePhase::Mid,   // 5-15 minutes
-            _ => GamePhase::Late,               // After 15 minutes
-        }
-    }
-}
-
 /// Threat level assessment for a position
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ThreatAssessment {
@@ -374,144 +355,6 @@ impl AIDecisionSystem {
         AttackDecision::Attack
     }
 
-    /// Select which unit to produce based on game phase and team
-    /// Returns template name of unit to produce, or None if shouldn't produce
-    pub fn select_production_unit(
-        game_logic: &GameLogic,
-        team: Team,
-        game_phase: GamePhase,
-        player_id: u32,
-    ) -> Option<String> {
-        // Check if player has enough resources
-        let player = game_logic.get_player(player_id)?;
-
-        // Minimum resource threshold before producing units
-        let min_resources = match game_phase {
-            GamePhase::Early => 200,
-            GamePhase::Mid => 400,
-            GamePhase::Late => 600,
-        };
-
-        if player.resources.supplies < min_resources {
-            return None;
-        }
-
-        // Count existing military units for this team
-        let military_count = game_logic
-            .host_objects()
-            .registered_values()
-            .filter(|obj| obj.team == team && obj.is_alive() && obj.can_attack())
-            .count();
-
-        // Don't over-produce in early game
-        if game_phase == GamePhase::Early && military_count > 10 {
-            return None;
-        }
-
-        // Select unit based on team and game phase
-        match (team, game_phase) {
-            // USA units
-            (Team::USA, GamePhase::Early) => {
-                // Early game: Rangers and Humvees
-                if military_count % 3 == 0 {
-                    Some("USA_Humvee".to_string())
-                } else {
-                    Some("USA_Ranger".to_string())
-                }
-            }
-            (Team::USA, GamePhase::Mid) => {
-                // Mid game: Mix of Crusader tanks and infantry
-                if military_count % 4 == 0 {
-                    Some("USA_CrusaderTank".to_string())
-                } else if military_count % 4 == 1 {
-                    Some("USA_MissileDefender".to_string())
-                } else {
-                    Some("USA_Ranger".to_string())
-                }
-            }
-            (Team::USA, GamePhase::Late) => {
-                // Late game: Advanced units
-                if player.resources.supplies > 1500 {
-                    if military_count % 5 == 0 {
-                        Some("USA_PaladinTank".to_string())
-                    } else if military_count % 5 == 1 {
-                        Some("USA_Raptor".to_string())
-                    } else {
-                        Some("USA_CrusaderTank".to_string())
-                    }
-                } else {
-                    Some("USA_CrusaderTank".to_string())
-                }
-            }
-
-            // China units
-            (Team::China, GamePhase::Early) => {
-                // Early game: Red Guards
-                if military_count % 4 == 0 {
-                    Some("China_TankHunter".to_string())
-                } else {
-                    Some("China_RedGuard".to_string())
-                }
-            }
-            (Team::China, GamePhase::Mid) => {
-                // Mid game: Battlemaster tanks
-                if military_count % 3 == 0 {
-                    Some("China_BattlemasterTank".to_string())
-                } else {
-                    Some("China_RedGuard".to_string())
-                }
-            }
-            (Team::China, GamePhase::Late) => {
-                // Late game: Overlord tanks and aircraft
-                if player.resources.supplies > 1800 {
-                    if military_count % 5 == 0 {
-                        Some("China_OverlordTank".to_string())
-                    } else if military_count % 5 == 1 {
-                        Some("China_MiG".to_string())
-                    } else {
-                        Some("China_BattlemasterTank".to_string())
-                    }
-                } else {
-                    Some("China_BattlemasterTank".to_string())
-                }
-            }
-
-            // GLA units
-            (Team::GLA, GamePhase::Early) => {
-                // Early game: Cheap fast units
-                if military_count % 3 == 0 {
-                    Some("GLA_Technical".to_string())
-                } else {
-                    Some("GLA_Soldier".to_string())
-                }
-            }
-            (Team::GLA, GamePhase::Mid) => {
-                // Mid game: Scorpion tanks
-                if military_count % 3 == 0 {
-                    Some("GLA_ScorpionTank".to_string())
-                } else if military_count % 3 == 1 {
-                    Some("GLA_RPGTrooper".to_string())
-                } else {
-                    Some("GLA_Technical".to_string())
-                }
-            }
-            (Team::GLA, GamePhase::Late) => {
-                // Late game: Marauder tanks
-                if player.resources.supplies > 1300 {
-                    if military_count % 4 == 0 {
-                        Some("GLA_MarauderTank".to_string())
-                    } else {
-                        Some("GLA_ScorpionTank".to_string())
-                    }
-                } else {
-                    Some("GLA_ScorpionTank".to_string())
-                }
-            }
-
-            _ => None,
-        }
-    }
-
     /// Assess threat level at a position
     /// Returns ThreatAssessment with detailed threat information
     pub fn assess_threat(
@@ -647,13 +490,6 @@ impl AIDecisionSystem {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_game_phase_from_time() {
-        assert_eq!(GamePhase::from_time(100.0), GamePhase::Early);
-        assert_eq!(GamePhase::from_time(600.0), GamePhase::Mid);
-        assert_eq!(GamePhase::from_time(1000.0), GamePhase::Late);
-    }
 
     #[test]
     fn test_threat_assessment_empty() {

@@ -303,7 +303,9 @@ fn update_does_not_auto_fire_first_ready_special() {
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
     ai.enemy_player_id = Some(2);
     ai.is_active = true;
-    ai.update(&mut logic, 1.0);
+    logic.ai_manager.ai_players.insert(1, ai);
+    AIManager::update_owned(&mut logic, 1.0);
+    let mut ai = logic.ai_manager.ai_players.remove(&1).unwrap();
     logic.process_commands();
     assert_eq!(
         logic.special_power_strikes().strike_count(),

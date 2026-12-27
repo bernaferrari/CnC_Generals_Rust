@@ -1001,6 +1001,67 @@ fn check_ground_position_after_load(state: crate::game_logic::AIState) {
 }
 
 #[test]
+fn wide_goal_restore_uses_saved_motion_rules() {
+    use crate::save_load::{DecodedGameSave, SaveFileManager};
+    use generals_sim::world_rules::MotionRules;
+
+    if isolated("wide_goal_restore_uses_saved_motion_rules") {
+        return;
+    }
+    for (rules, shift) in [(MotionRules::Classic, 1), (MotionRules::Enhanced, 0)] {
+        let mut source = admitted_aircraft_world();
+        source.motion_rules = rules;
+        source.override_world_size(600.0, 600.0);
+        source.pathfinding_system.map_ready = true;
+        let id = source
+            .create_object("WideCollector", Team::USA, Vec3::new(70.0, 0.0, 70.0))
+            .unwrap();
+        let destination = Vec3::new(120.0, 0.0, 120.0);
+        let frame = source.frame;
+        let mover = source.host_object_mut(id).unwrap();
+        mover.movement.target_position = Some(destination);
+        mover.requested_destination = Some(destination);
+        mover.set_ai_state(
+            crate::game_logic::AIState::Moving,
+            frame,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        mover.set_status_moving(true);
+        mover.set_locomotor_goal_position_on_path();
+        source.register_path_goal_on_layer(id, destination, PathfindLayerEnum::Ground as u8);
+        let (x, y) = source.host_object(id).unwrap().pathfind_goal_cell;
+        assert!(x > 0 && y > 0);
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut manager = SaveFileManager::with_save_directory(dir.path());
+        manager.init().unwrap();
+        manager.quick_save(&source).unwrap();
+        let DecodedGameSave { snapshot, .. } = manager.load_game_snapshot("quicksave").unwrap();
+        let mut restored = admitted_aircraft_world();
+        restored.override_world_size(600.0, 600.0);
+        restored.pathfinding_system.map_ready = true;
+        restored.motion_rules = if rules.enhanced() {
+            MotionRules::Classic
+        } else {
+            MotionRules::Enhanced
+        };
+        manager.restore_game_snapshot(&snapshot, &mut restored).unwrap();
+        assert_eq!(restored.motion_rules, rules);
+        assert_eq!(restored.host_object(id).unwrap().pathfind_goal_cell, (x + shift, y + shift));
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                let claimed = (shift - 1..=shift).contains(&dx) && (shift - 1..=shift).contains(&dy);
+                assert_eq!(
+                    restored.pathfinding_ground_goal(GridPos::new(x + dx, y + dy)),
+                    claimed.then_some(id),
+                    "{rules:?} at ({dx}, {dy})"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn moving_ground_position_postload_uses_saved_cell_even_without_a_goal() {
     if isolated("moving_ground_position_postload_uses_saved_cell_even_without_a_goal") {
         return;
@@ -1023,6 +1084,7 @@ fn moving_ground_position_postload_uses_saved_cell_even_without_a_goal() {
     for goal in [(-1, -1), (x + 5, y + 5)] {
         world.host_object_mut(id).unwrap().pathfind_goal_cell = goal;
         let mut grid = world.pathfinding_system.grid.clone();
+        grid.courtesy = world.motion_rules.enhanced();
         grid.clear_dynamic_blocks();
         assert_eq!(grid.ground_position_unit(GridPos::new(x, y)), 0);
         grid.restore_path_goals(world.objects.read(), true);

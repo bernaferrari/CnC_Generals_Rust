@@ -65,6 +65,28 @@ fn ai_for_world(
     AIPlayer::new_with_team_factory(player_id, team, difficulty, logic.team_factory.clone())
 }
 
+/// Seed the actual factory and roster a delivered work order would have
+/// populated. Readiness itself only consults these live identities.
+fn install_ready_roster(world: &mut GameLogic, player: u32, node: &mut AITeamQueue) {
+    let mut factory = world.team_factory.lock().unwrap();
+    if factory.find_team_prototype(&node.name).is_none() {
+        factory.init_team_owned(node.name.clone().into(), "FixtureOwner".into(), false, None, Some(player)).unwrap();
+    }
+    let mut prototype = (*factory.find_team_prototype(&node.name).unwrap()).clone();
+    prototype.set_execute_actions_on_create(node.execute_actions);
+    factory.replace_team_prototype(prototype);
+    let team = factory.create_inactive_team_with_owned_effects(&node.name).unwrap().0;
+    drop(factory);
+    let mut team = team.write().unwrap();
+    node.team_id = Some(team.get_id());
+    for member in node.work_orders.iter().flat_map(|order| &order.observed_unit_ids) {
+        team.add_member(member.0);
+        let unit = world.host_object_mut(*member).unwrap();
+        unit.team_instance_id = node.team_id;
+        unit.team_instance_name = node.name.clone();
+    }
+}
+
 fn clear_player_team_prototypes(world: &GameLogic) {
     world.with_own_services(|| {
         let __arc_bind = gamelogic::player::player_list();

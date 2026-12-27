@@ -57,7 +57,9 @@ impl GameLogic {
         }
     }
 
-    pub(super) fn abort_capture_channel(
+    /// Both an aborted capture and a finished pack return an uncommanded actor
+    /// to idle. A replacement order has its own exit path that keeps its move.
+    pub(super) fn end_capture_channel(
         &mut self,
         object_id: ObjectId,
     ) -> generals_sim::GameLogicResult<()> {
@@ -75,34 +77,6 @@ impl GameLogic {
         }
         self.stop_lotus_prep_sound_loop(object_id);
         self.special_ability_set_pack_model(object_id, false, false, false);
-        // C++ shouldAbort: aiIdle(CMD_FROM_AI) then onExit. Pack-abort
-        // without a replacement order must leave the source Idle.
-        self.set_ai_state_decision_aware_for_ai(object_id, AIState::Idle)?;
-        self.hero_abilities.clear_capture_flash(object_id);
-        Ok(())
-    }
-
-    /// Complete C++ capture packing.  Ownership changes at the end of
-    /// preparation, but the source remains busy until PackTime has elapsed.
-    pub(super) fn finish_capture_channel(
-        &mut self,
-        object_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<()> {
-        if let Some(object) = self.objects.get_mut(&object_id) {
-            object.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                &mut self.queued_audio_events,
-            ));
-            object.ignored_obstacle_id = None;
-            object.capture_channel = None;
-            object.set_status_using_ability(false);
-            object.clear_target(&mut crate::game_logic::ObjectAudio::queue(
-                &mut self.queued_audio_events,
-            ));
-            clear_raising_flag_model(object);
-        }
-        self.stop_lotus_prep_sound_loop(object_id);
-        self.special_ability_set_pack_model(object_id, false, false, false);
-        // C++ handlePackingProcessing pack-complete → finishAbility → aiIdle.
         self.set_ai_state_decision_aware_for_ai(object_id, AIState::Idle)?;
         self.hero_abilities.clear_capture_flash(object_id);
         Ok(())

@@ -1,5 +1,5 @@
-use generals_sim::crate_pickup::power_plant_sabotage::power_sabotage_deadline;
 use super::*;
+use generals_sim::crate_pickup::power_plant_sabotage::power_sabotage_deadline;
 
 impl GameLogic {
     #[allow(clippy::too_many_arguments)]
@@ -9,10 +9,8 @@ impl GameLogic {
         team: Team,
         owner_player_id: Option<u32>,
         position: Vec3,
-        target_id: Option<ObjectId>,
         can_move: bool,
         selection_radius: f32,
-        is_alive: bool,
         dt: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
@@ -70,109 +68,75 @@ impl GameLogic {
             return Ok(());
         }
 
-        let Some((
-            target_position,
-            target_radius,
-            target_team,
-            target_alive,
-            target_is_vehicle,
-            target_is_structure,
-            target_is_airborne,
-            target_is_carbomb,
-            target_is_hijacked,
-            target_is_hacked,
-            target_is_unmanned,
-        )) = self.objects.get(&special_target_id).map(|target| {
-            (
-                target.get_position(),
-                target.selection_radius,
-                target.team,
-                target.is_alive(),
-                target.is_kind_of(KindOf::Vehicle),
-                target.is_kind_of(KindOf::Structure),
-                target.is_kind_of(KindOf::Aircraft) || target.status.airborne_target,
-                target.status.is_carbomb,
-                target.status.hijacked,
-                target.status.disabled_hacked,
-                target.status.disabled_unmanned,
-            )
-        })
-        else {
-            self.release_rejected_special(object_id, effects)?;
-            return Ok(());
+        // Snipe, disguise and car bomb recheck the same target rules used for
+        // command admission. The other abilities have their own contact gates.
+        use crate::game_logic::host_hero_abilities as hero;
+        use PendingSpecialAbility::*;
+        let target = match ability {
+            SnipeVehicle { .. } | DisguiseAsVehicle { .. } | CarBomb { .. } => {
+                self.approach_target(ability)
+            }
+            _ => self.objects.get(&special_target_id),
         };
-
-        // C++ SpecialAbilityDisguiseAsVehicle StartAbilityRange = 1e6
-        // residual: complete without approach walk.
-        let disguise_instant = matches!(ability, PendingSpecialAbility::DisguiseAsVehicle { .. });
-        let black_lotus_range = matches!(
-            ability,
-            PendingSpecialAbility::StealCashHack { .. }
-                | PendingSpecialAbility::DisableVehicleHack { .. }
-        );
-        let snipe_range = matches!(ability, PendingSpecialAbility::SnipeVehicle { .. });
-        let booby_trap_range = matches!(ability, PendingSpecialAbility::PlantBoobyTrap { .. });
-        let plant_range = matches!(
-            ability,
-            PendingSpecialAbility::PlantTimedDemoCharge { .. }
-                | PendingSpecialAbility::PlantRemoteDemoCharge { .. }
-        );
-        let leftover_busy = self.hero_abilities.ability_channel(object_id).is_some();
+        let Some(target) = target else {
+            return self.release_rejected_special(object_id, effects);
+        };
+        let target_position = target.get_position();
+        let channel_running = self.hero_abilities.ability_channel(object_id).is_some();
         let channel_kind = Self::special_ability_kind(ability);
-        // Recheck before walking or firing. Once a channel starts, its
-        // preparation checks handle cancellation and preserve pack timing.
-        let recheck_target = disguise_instant
-            || snipe_range
-            || matches!(ability, PendingSpecialAbility::CarBomb { .. });
-        if (recheck_target && self.approach_target(ability).is_none())
-            || (snipe_range && !self.ability_target_is_enemy(object_id, special_target_id))
-            || (!leftover_busy
-                && channel_kind.is_some_and(|kind| {
-                    !self.special_ability_relationship_allows_target(
-                        object_id,
-                        special_target_id,
-                        kind,
-                    )
-                }))
+        // Once a channel starts, preparation owns cancellation and pack timing.
+        if !channel_running
+            && channel_kind.is_some_and(|kind| {
+                !self.special_ability_relationship_allows_target(object_id, special_target_id, kind)
+            })
         {
-            self.release_rejected_special(object_id, effects)?;
-            return Ok(());
+            return self.release_rejected_special(object_id, effects);
         }
-        let out_of_start_range = if plant_range {
-            !self.special_ability_within_start_range(
+        let out_of_start_range = match ability {
+            // SpecialAbilityDisguiseAsVehicle has StartAbilityRange = 1e6.
+            DisguiseAsVehicle { .. } => false,
+            PlantTimedDemoCharge { .. } | PlantRemoteDemoCharge { .. } => !self
+                .special_ability_within_start_range(
+                    object_id,
+                    special_target_id,
+                    hero::PLANT_START_ABILITY_RANGE,
+                ),
+            StealCashHack { .. } | DisableVehicleHack { .. } => !self.lotus_within_start_range(
                 object_id,
                 special_target_id,
-                crate::game_logic::host_hero_abilities::PLANT_START_ABILITY_RANGE,
-            )
-        } else if black_lotus_range {
-            !self.lotus_within_start_range(
-                object_id,
-                special_target_id,
-                crate::game_logic::host_hero_abilities::BLACK_LOTUS_START_ABILITY_RANGE,
-            )
-        } else if snipe_range {
-            let Some(range) = self.objects.get(&object_id).and_then(|unit| unit.pilot_snipe_range())
-            else {
-                self.release_rejected_special(object_id, effects)?;
-                return Ok(());
-            };
-            !crate::game_logic::host_hero_abilities::snipe_in_killpilot_range(
-                range,
-                position,
-                selection_radius,
-                target_position,
-                target_radius,
-            )
-        } else if booby_trap_range {
-            position.distance(target_position)
-                > crate::game_logic::host_booby_trap::BOOBY_START_ABILITY_RANGE
-                    + selection_radius
-                    + target_radius
-        } else {
-            position.distance(target_position)
-                > selection_radius + target_radius + SPECIAL_ABILITY_RANGE_PADDING
+                hero::BLACK_LOTUS_START_ABILITY_RANGE,
+            ),
+            SnipeVehicle { .. } => {
+                if !self.ability_target_is_enemy(object_id, special_target_id) {
+                    return self.release_rejected_special(object_id, effects);
+                }
+                let Some(range) = self
+                    .objects
+                    .get(&object_id)
+                    .and_then(|unit| unit.pilot_snipe_range())
+                else {
+                    return self.release_rejected_special(object_id, effects);
+                };
+                !hero::snipe_in_killpilot_range(
+                    range,
+                    position,
+                    selection_radius,
+                    target_position,
+                    target.selection_radius,
+                )
+            }
+            PlantBoobyTrap { .. } => {
+                position.distance(target_position)
+                    > crate::game_logic::host_booby_trap::BOOBY_START_ABILITY_RANGE
+                        + selection_radius
+                        + target.selection_radius
+            }
+            _ => {
+                position.distance(target_position)
+                    > selection_radius + target.selection_radius + SPECIAL_ABILITY_RANGE_PADDING
+            }
         };
-        if !leftover_busy && !disguise_instant && out_of_start_range {
+        if !channel_running && out_of_start_range {
             if !can_move {
                 self.release_rejected_special(object_id, effects)?;
                 return Ok(());
@@ -205,130 +169,78 @@ impl GameLogic {
             return Ok(());
         }
 
-        // Hijack: the crate-collide gates are re-evaluated at contact —
-        // enemy relationship, vehicle KindOf, ImmuneToCapture, boat, drone,
-        // already hijacked, and occupied KINDOF_TRANSPORT. Fog is deliberately
-        // not re-tested here; it is only part of issue-time admission.
-        if matches!(ability, PendingSpecialAbility::Hijack { .. }) {
-            let reject = self
-                .objects
-                .get(&special_target_id)
-                .map(|target| self.hijack_execution_target_rejected(object_id, target))
-                .unwrap_or(true);
-            if reject {
-                self.release_rejected_special(object_id, effects)?;
-                return Ok(());
+        // A rejected crate contact or unmanned vehicle releases the whole
+        // order. Hijack rechecks occupancy and allegiance here, but not fog.
+        let release = match ability {
+            Hijack { .. } => self.hijack_execution_target_rejected(object_id, target),
+            // An existing hack may be refreshed.
+            DisableVehicleHack { .. } => target.status.disabled_unmanned,
+            Sabotage { .. } => {
+                !target.is_kind_of(KindOf::Structure)
+                    || !self.ability_target_is_enemy(object_id, special_target_id)
             }
+            _ => false,
+        };
+        if release {
+            return self.release_rejected_special(object_id, effects);
         }
 
-        // Disable vehicle hack: unmanned still matches ActionManager.
-        // Already-hacked is legal — C++ triggerAbilityEffect refreshes.
-        if matches!(ability, PendingSpecialAbility::DisableVehicleHack { .. }) && target_is_unmanned
-        {
-            self.release_rejected_special(object_id, effects)?;
-            return Ok(());
-        }
-
-        if matches!(ability, PendingSpecialAbility::Sabotage { .. }) {
-            let reject = !target_is_structure
-                || !self.ability_target_is_enemy(object_id, special_target_id);
-            if reject {
-                self.release_rejected_special(object_id, effects)?;
-                return Ok(());
-            }
-        }
-
-        // Burton timed/remote/Helix: leftover can_place_special_object_charge
-        // rejects dead / Bridge / BridgeTower. Tank Hunter TNT is the
-        // leftover Structure-or-(Vehicle && !Aircraft) arm — bridges legal.
-        if matches!(
-            ability,
-            PendingSpecialAbility::PlantTimedDemoCharge { .. }
-                | PendingSpecialAbility::PlantRemoteDemoCharge { .. }
-        ) {
-            let is_tank_hunter = self.objects.get(&object_id).is_some_and(|o| {
-                o.plays(crate::game_logic::Role::TankHunter)
-            });
-            let plant_ok = if is_tank_hunter {
-                crate::game_logic::host_hero_abilities::tank_hunter_tnt_target_ok(
-                    target_alive,
-                    target_is_structure,
-                    target_is_vehicle,
-                    target_is_airborne,
-                )
-            } else {
-                crate::game_logic::host_hero_abilities::charge_plant_target_ok(
-                    target_alive,
-                    self.objects
-                        .get(&special_target_id)
-                        .is_some_and(|t| t.is_kind_of(KindOf::Bridge)),
-                    self.objects
-                        .get(&special_target_id)
-                        .is_some_and(|t| t.is_kind_of(KindOf::BridgeTower)),
-                    target_is_structure,
-                    target_is_vehicle && !target_is_airborne,
-                )
-            };
-            if !plant_ok {
-                self.pending_special_abilities.remove(&object_id);
-                if let Some(obj) = self.objects.get_mut(&object_id) {
-                    obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
-                }
-                return Ok(());
-            }
-        }
-
-        // Black Lotus cash hack: enemy cash-generator structures only.
-        if matches!(ability, PendingSpecialAbility::StealCashHack { .. }) {
-            let is_cash_gen = self
-                .objects
-                .get(&special_target_id)
-                .map(|t| {
-                    crate::game_logic::host_hero_abilities::is_cash_hack_target(
-                        &t.template_name,
-                        t.is_kind_of(KindOf::SupplyCenter),
-                        t.is_kind_of(KindOf::FSSupplyCenter),
-                        t.is_kind_of(KindOf::FSBlackMarket),
-                        t.is_kind_of(KindOf::FSSupplyDropzone),
+        // These failures only clear the pending target. The channel still
+        // owns its exit, including the pack delay and any trigger objects.
+        let contact_allowed = match ability {
+            PlantTimedDemoCharge { .. } | PlantRemoteDemoCharge { .. } => {
+                let vehicle = target.is_kind_of(KindOf::Vehicle);
+                let structure = target.is_kind_of(KindOf::Structure);
+                let airborne = target.is_kind_of(KindOf::Aircraft) || target.status.airborne_target;
+                // ActionManager.cpp:1604-1609 permits Tank Hunter TNT on bridges.
+                if self
+                    .objects
+                    .get(&object_id)
+                    .is_some_and(|o| o.plays(crate::game_logic::Role::TankHunter))
+                {
+                    hero::tank_hunter_tnt_target_ok(target.is_alive(), structure, vehicle, airborne)
+                } else {
+                    hero::charge_plant_target_ok(
+                        target.is_alive(),
+                        target.is_kind_of(KindOf::Bridge),
+                        target.is_kind_of(KindOf::BridgeTower),
+                        structure,
+                        vehicle && !airborne,
                     )
-                })
-                .unwrap_or(false);
-            if !target_is_structure || !is_cash_gen {
-                self.pending_special_abilities.remove(&object_id);
-                if let Some(obj) = self.objects.get_mut(&object_id) {
-                    obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
                 }
-                return Ok(());
             }
-        }
-
-        // GLA Rebel BoobyTrap: allied/neutral structures only
-        // (C++ ActionManager.cpp:1610-1618).
-        if matches!(ability, PendingSpecialAbility::PlantBoobyTrap { .. }) {
-            use game_engine::common::game_common::Relationship;
-            let rel = match (
-                self.objects.get(&object_id),
-                self.objects.get(&special_target_id),
-            ) {
-                (Some(src), Some(tgt)) if self.has_object_ownership_provenance(src, tgt) => {
-                    self.object_relationship(src, tgt)
-                }
-                _ => Relationship::Neutral,
-            };
-            if !target_is_structure || !matches!(rel, Relationship::Neutral | Relationship::Allies)
-            {
-                self.pending_special_abilities.remove(&object_id);
-                if let Some(obj) = self.objects.get_mut(&object_id) {
-                    obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
-                }
-                return Ok(());
+            StealCashHack { .. } => {
+                target.is_kind_of(KindOf::Structure)
+                    && hero::is_cash_hack_target(
+                        &target.template_name,
+                        target.is_kind_of(KindOf::SupplyCenter),
+                        target.is_kind_of(KindOf::FSSupplyCenter),
+                        target.is_kind_of(KindOf::FSBlackMarket),
+                        target.is_kind_of(KindOf::FSSupplyDropzone),
+                    )
             }
+            PlantBoobyTrap { .. } => {
+                use game_engine::common::game_common::Relationship;
+                let rel = self
+                    .objects
+                    .get(&object_id)
+                    .filter(|src| self.has_object_ownership_provenance(src, target))
+                    .map_or(Relationship::Neutral, |src| {
+                        self.object_relationship(src, target)
+                    });
+                target.is_kind_of(KindOf::Structure)
+                    && matches!(rel, Relationship::Neutral | Relationship::Allies)
+            }
+            _ => true,
+        };
+        if !contact_allowed {
+            self.pending_special_abilities.remove(&object_id);
+            if let Some(obj) = self.objects.get_mut(&object_id) {
+                obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
+                    &mut self.queued_audio_events,
+                ));
+            }
+            return Ok(());
         }
 
         if let Some(kind) = channel_kind {
@@ -346,6 +258,22 @@ impl GameLogic {
             }
         }
 
+        // SpecialAbilityUpdate.cpp:1301-1325,1413. Probe once at trigger
+        // time, after preparation and sound, before creating any charge.
+        if matches!(
+            ability,
+            PlantTimedDemoCharge { .. } | PlantRemoteDemoCharge { .. } | PlantBoobyTrap { .. }
+        ) && self.probe_booby_at_target_with_effects(
+            object_id,
+            special_target_id,
+            team,
+            effects,
+        )? {
+            self.hero_abilities.take_ability_channel(object_id);
+            self.pending_special_abilities.remove(&object_id);
+            return Ok(());
+        }
+
         match ability {
             PendingSpecialAbility::Hijack { .. } => {
                 let is_hijacker = self.objects.get(&object_id).is_some_and(|unit| {
@@ -357,17 +285,8 @@ impl GameLogic {
                     self.release_rejected_special(object_id, effects)?;
                     return Ok(());
                 }
-                let Some(actor_birth) = self
-                    .objects
-                    .get(&object_id)
-                    .map(|object| std::sync::Arc::downgrade(&object.visual_draw_identity_token))
-                else {
-                    return Ok(());
-                };
-                let Some(target_birth) = self
-                    .objects
-                    .get(&special_target_id)
-                    .map(|object| std::sync::Arc::downgrade(&object.visual_draw_identity_token))
+                let Some((actor_birth, target_birth)) =
+                    self.ability_transfer_births(object_id, special_target_id)
                 else {
                     return Ok(());
                 };
@@ -490,236 +409,8 @@ impl GameLogic {
                 }
             }
             PendingSpecialAbility::Sabotage { .. } => {
-                // C++ Sabotage*CrateCollide: type-specific structure
-                // sabotage; saboteur consumed on success (mobile crate).
-                use crate::game_logic::host_saboteur::{
-                    SABOTEUR_STEAL_CASH_AMOUNT, SaboteurEffectKind, classify_sabotage_target,
-                    is_saboteur_template,
-                };
-                let target = self.objects.get(&special_target_id);
-                let source = self.objects.get(&object_id);
-                let effect = target.and_then(|t| {
-                    classify_sabotage_target(
-                        &t.template_name,
-                        t.is_kind_of(KindOf::FSPower),
-                        t.is_kind_of(KindOf::PowerPlant),
-                        t.is_kind_of(KindOf::FSSupplyCenter),
-                        t.is_kind_of(KindOf::SupplyCenter),
-                        t.is_kind_of(KindOf::FSBarracks),
-                        t.is_kind_of(KindOf::FSWarFactory),
-                        t.is_kind_of(KindOf::FSAirfield),
-                        t.is_kind_of(KindOf::FSSuperweapon),
-                        t.is_kind_of(KindOf::FSStrategyCenter),
-                        t.is_kind_of(KindOf::CommandCenter),
-                        t.is_kind_of(KindOf::FSInternetCenter),
-                        t.is_kind_of(KindOf::FSFake),
-                        t.is_kind_of(KindOf::FSSupplyDropzone),
-                        t.plays(crate::game_logic::Role::AircraftCarrier),
-                    )
-                });
-                let power_durations: Vec<_> = match effect {
-                    Some(SaboteurEffectKind::PowerPlant) => source
-                        .filter(|source| !source.status.no_collisions)
-                        .zip(target)
-                        .into_iter()
-                        .flat_map(|(source, target)| self.power_plant_sabotage_durations(source, target))
-                        .collect(),
-                    _ => Vec::new(),
-                };
-                let saboteur_ok = match effect {
-                    Some(SaboteurEffectKind::PowerPlant) => !power_durations.is_empty(),
-                    Some(kind) => source.is_some_and(|object| self.saboteur_supports_effect(object, kind)),
-                    None => source.is_some_and(|object| object.plays(crate::game_logic::Role::Saboteur)),
-                };
-                if saboteur_ok {
-                    if let Some(kind) = effect {
-                        let mut cash_stolen = 0u32;
-                        match kind {
-                            SaboteurEffectKind::PowerPlant => {
-                                // Object.cpp:2369–2389 walks the behaviors in order.
-                                // Each eligible power crate can refresh the deadline.
-                                for duration in power_durations {
-                                    self.try_infiltration_event(special_target_id);
-                                    self.do_sabotage_feedback_fx(special_target_id, kind);
-                                    self.try_eva_building_sabotaged(special_target_id);
-                                    if let Some(owner) = self
-                                        .objects
-                                        .get(&special_target_id)
-                                        .and_then(|target| self.player_owner_for_host_object(target))
-                                    {
-                                        let deadline = power_sabotage_deadline(self.frame, duration);
-                                        self.sabotage_player_power(owner, deadline);
-                                    }
-                                }
-                            }
-                            SaboteurEffectKind::SupplyCenter
-                            | SaboteurEffectKind::SupplyDropzone => {
-                                let steal_amount = self
-                                    .objects
-                                    .get(&object_id)
-                                    .and_then(|caster| match kind {
-                                        SaboteurEffectKind::SupplyDropzone => {
-                                            self.sabotage_supply_dropzone_steal_cash_amount(caster)
-                                        }
-                                        _ => self.sabotage_supply_center_steal_cash_amount(caster),
-                                    })
-                                    .unwrap_or(SABOTEUR_STEAL_CASH_AMOUNT);
-                                if matches!(kind, SaboteurEffectKind::SupplyDropzone) {
-                                    // C++ OCLUpdate::resetTimer
-                                    // (SabotageSupplyDropzoneCrateCollide.cpp:112-117).
-                                    self.supply_drop_zones
-                                        .reset_timer(special_target_id, self.frame);
-                                }
-                                // C++ other/obj getControllingPlayer() money,
-                                // never first same-faction slot.
-                                let from_player_id = self
-                                    .objects
-                                    .get(&special_target_id)
-                                    .and_then(|target| self.player_owner_for_host_object(target));
-                                let to_player_id = self
-                                    .objects
-                                    .get(&object_id)
-                                    .and_then(|caster| self.player_owner_for_host_object(caster));
-                                cash_stolen = match (from_player_id, to_player_id) {
-                                    (Some(from), Some(to)) => self.steal_cash_between_players(
-                                        from,
-                                        to,
-                                        steal_amount,
-                                    ),
-                                    _ => 0,
-                                };
-                            }
-                            SaboteurEffectKind::MilitaryFactory => {
-                                let duration = self
-                                    .objects
-                                    .get(&object_id)
-                                    .and_then(|caster| {
-                                        self.sabotage_military_factory_duration_frames(caster)
-                                    })
-                                    .unwrap_or(
-                                        crate::game_logic::host_saboteur::SABOTEUR_MILITARY_DURATION_FRAMES,
-                                    );
-                                let until = self.frame.saturating_add(duration);
-                                self.apply_owned_hacked_disabled(special_target_id, until);
-                            }
-                            SaboteurEffectKind::InternetCenter => {
-                                // C++ SabotageInternetCenterCrateCollide:
-                                // 1) disable SpyVisionUpdate on ALL team internet centers
-                                // 2) DISABLED_HACKED on the sabotaged center
-                                // 3) DISABLED_HACKED on contained hackers
-                                let duration = self
-                                    .objects
-                                    .get(&object_id)
-                                    .and_then(|caster| {
-                                        self.sabotage_internet_center_duration_frames(caster)
-                                    })
-                                    .unwrap_or(
-                                        crate::game_logic::host_saboteur::SABOTEUR_INTERNET_DURATION_FRAMES,
-                                    );
-                                let until = self.frame.saturating_add(duration);
-                                let (centers, hackers) = self
-                                    .apply_internet_center_sabotage(
-                                        special_target_id,
-                                        target_team,
-                                        until,
-                                    );
-                                self.saboteur
-                                    .record_internet_spy_vision_disable(centers, hackers);
-                            }
-                            SaboteurEffectKind::SuperweaponOrCommand => {
-                                // C++ SabotageSuperweaponCrateCollide: reset ALL
-                                // SpecialPowerModule interfaces via startPowerRecharge.
-                                // Host residual: object-level special power + strike
-                                // registry timers for this structure.
-                                let reset_ok =
-                                    self.apply_superweapon_sabotage_recharge(special_target_id);
-                                if reset_ok {
-                                    self.saboteur.record_superweapon_power_reset();
-                                }
-                            }
-                            SaboteurEffectKind::FakeBuilding => {
-                                // C++ SabotageFakeBuildingCrateCollide:
-                                // DAMAGE_UNRESISTABLE / DEATH_DETONATED for max health.
-                                let max_hp = self.objects.get(&special_target_id).map(|target| {
-                                    target.health.maximum.max(target.max_health).max(1.0)
-                                });
-                                let destroyed = if let Some(max_hp) = max_hp {
-                                    self.apply_settled_damage_owned_with_effects(
-                                        special_target_id,
-                                        max_hp,
-                                        Some(object_id),
-                                        crate::game_logic::combat::DamageType::Unresistable,
-                                        crate::game_logic::host_usa_pilot::HostDeathType::Detonated,
-                                        None,
-                                        effects,
-                                    )?
-                                } else {
-                                    false
-                                };
-                                if destroyed {
-                                    self.mark_object_for_destruction_with_effects(
-                                        special_target_id,
-                                        Some(team),
-                                        effects,
-                                    )?;
-                                    self.saboteur.record_fake_detonated();
-                                }
-                            }
-                        }
-                        self.admit_host_radar_disabled_edges(special_target_id);
-                        self.saboteur.record(kind, cash_stolen);
-                        if kind != SaboteurEffectKind::PowerPlant {
-                            self.try_infiltration_event(special_target_id);
-                            // C++ TheEva alerts the local victim. A supply center
-                            // uses CashStolen when the saboteur took money.
-                            if kind.steals_cash() && cash_stolen > 0 {
-                                if let Some(player) = self
-                                    .objects
-                                    .get(&object_id)
-                                    .and_then(|caster| self.player_owner_for_host_object(caster))
-                                    .and_then(|id| self.get_player_mut(id))
-                                {
-                                    player.add_money_earned(cash_stolen);
-                                }
-                                self.try_eva_cash_stolen(special_target_id);
-                                self.spawn_sabotage_cash_floating_texts(
-                                    object_id,
-                                    special_target_id,
-                                    cash_stolen,
-                                );
-                            } else {
-                                self.try_eva_building_sabotaged(special_target_id);
-                            }
-                            self.do_sabotage_feedback_fx(special_target_id, kind);
-                        }
-                        let msg =
-                            localization::localize("hud.saboteur.complete", "Building sabotaged");
-                        self.queue_radar_message_for_team(team, msg);
-                        // C++ CrateCollide: destroy saboteur (mobile crate).
-                        self.mark_destroyed_authority_aware(object_id, None);
-                        self.mark_object_for_destruction_with_effects(
-                            object_id,
-                            Some(team),
-                            effects,
-                        )?;
-                        self.saboteur.record_consumed();
-                    } else if let Some(obj) = self.objects.get_mut(&object_id) {
-                        // Fail-closed: non-matching structure — cancel residual.
-                        obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
-                            &mut self.queued_audio_events,
-                        ));
-                        obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                            &mut self.queued_audio_events,
-                        ));
-                    }
-                } else if let Some(obj) = self.objects.get_mut(&object_id) {
-                    // Fail-closed: non-saboteur cannot complete residual.
-                    obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
-                    obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
+                if !self.try_sabotage_structure(object_id, special_target_id, team, effects)? {
+                    self.clear_special_target_and_stop(object_id);
                 }
             }
             PendingSpecialAbility::SnipeVehicle { .. } => {
@@ -757,27 +448,9 @@ impl GameLogic {
                 );
                 let msg = localization::localize("hud.snipe.vehicle_unmanned", "Vehicle unmanned");
                 self.queue_radar_message_for_team(team, msg);
-                if let Some(obj) = self.objects.get_mut(&object_id) {
-                    obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
-                    obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
-                }
+                self.clear_special_target_and_stop(object_id);
             }
             PendingSpecialAbility::PlantTimedDemoCharge { .. } => {
-                // C++ triggerAbilityEffect checkAndDetonateBoobyTrap before plant.
-                if self.probe_booby_at_target_with_effects(
-                    object_id,
-                    special_target_id,
-                    team,
-                    effects,
-                )? {
-                    self.hero_abilities.take_ability_channel(object_id);
-                    self.pending_special_abilities.remove(&object_id);
-                    return Ok(());
-                }
                 // Burton / Tank Hunter TNT: plant sticky timed charge at target.
                 let is_tank_hunter = self
                     .objects
@@ -814,26 +487,9 @@ impl GameLogic {
                         localization::localize("hud.demo_charge.planted", "Demo charge planted");
                     self.queue_radar_message_for_team(team, msg);
                 }
-                if let Some(obj) = self.objects.get_mut(&object_id) {
-                    obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
-                    obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
-                }
+                self.clear_special_target_and_stop(object_id);
             }
             PendingSpecialAbility::PlantRemoteDemoCharge { .. } => {
-                if self.probe_booby_at_target_with_effects(
-                    object_id,
-                    special_target_id,
-                    team,
-                    effects,
-                )? {
-                    self.hero_abilities.take_ability_channel(object_id);
-                    self.pending_special_abilities.remove(&object_id);
-                    return Ok(());
-                }
                 // Burton residual: plant sticky remote charge (no auto-timer).
                 let charge_id = self.place_remote_demo_charge_with_effects(
                     team,
@@ -850,14 +506,7 @@ impl GameLogic {
                     );
                     self.queue_radar_message_for_team(team, msg);
                 }
-                if let Some(obj) = self.objects.get_mut(&object_id) {
-                    obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
-                    obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
-                }
+                self.clear_special_target_and_stop(object_id);
             }
             PendingSpecialAbility::StealCashHack { .. } => {
                 self.kill_special_objects_with_effects(object_id, effects);
@@ -899,14 +548,7 @@ impl GameLogic {
 
                     self.queue_radar_message_for_team(team, msg);
                 }
-                if let Some(obj) = self.objects.get_mut(&object_id) {
-                    obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
-                    obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
-                }
+                self.clear_special_target_and_stop(object_id);
             }
             PendingSpecialAbility::CarBomb { .. } => {
                 let is_terrorist = self.objects.get(&object_id).is_some_and(|unit| {
@@ -916,17 +558,8 @@ impl GameLogic {
                     self.pending_special_abilities.remove(&object_id);
                     return Ok(());
                 }
-                let Some(actor_birth) = self
-                    .objects
-                    .get(&object_id)
-                    .map(|object| std::sync::Arc::downgrade(&object.visual_draw_identity_token))
-                else {
-                    return Ok(());
-                };
-                let Some(target_birth) = self
-                    .objects
-                    .get(&special_target_id)
-                    .map(|object| std::sync::Arc::downgrade(&object.visual_draw_identity_token))
+                let Some((actor_birth, target_birth)) =
+                    self.ability_transfer_births(object_id, special_target_id)
                 else {
                     return Ok(());
                 };
@@ -1198,19 +831,7 @@ impl GameLogic {
                 self.queue_radar_message_for_team(team, msg);
             }
             PendingSpecialAbility::PlantBoobyTrap { .. } => {
-                // C++ triggerAbilityEffect SPECIAL_BOOBY_TRAP:
-                // checkAndDetonateBoobyTrap first; cancel if either dies;
-                // refuse a second plant while BOOBY_TRAPPED remains.
-                if self.probe_booby_at_target_with_effects(
-                    object_id,
-                    special_target_id,
-                    team,
-                    effects,
-                )? {
-                    self.hero_abilities.take_ability_channel(object_id);
-                    self.pending_special_abilities.remove(&object_id);
-                    return Ok(());
-                }
+                // An allied trap can survive the probe. Never double-plant.
                 let still_trapped = self
                     .objects
                     .get(&special_target_id)
@@ -1228,54 +849,37 @@ impl GameLogic {
                     }
                     return Ok(());
                 }
-                let (can_plant, ready) = self
-                    .objects
-                    .get(&object_id)
-                    .map(|_| {
-                        let planter_ok = self.object_may_plant_booby_trap(object_id);
-                        let ready = self.booby_trap.plant_ready(object_id, self.frame);
-                        (planter_ok, ready)
-                    })
-                    .unwrap_or((false, false));
-                if can_plant && ready && self.booby_trap.can_place_special_object(object_id) {
+                if self.object_may_plant_booby_trap(object_id)
+                    && self.booby_trap.plant_ready(object_id, self.frame)
+                    && self.booby_trap.can_place_special_object(object_id)
+                {
                     let geom = self
                         .objects
                         .get(&special_target_id)
-                        .map(|t| t.selection_radius.max(8.0))
-                        .unwrap_or(8.0);
-                    let _ = self.booby_trap.install(
-                        special_target_id,
-                        object_id,
-                        team,
-                        self.frame,
-                        geom,
-                        None,
-                    );
-                    if let Some(cid) = self.spawn_booby_trap_special_object_with_effects(
+                        .map_or(8.0, |target| target.selection_radius.max(8.0));
+                    // StickyBombUpdate owns attachment. A failed factory or a
+                    // replaced target must not consume the planter's reload.
+                    if let Some(charge) = self.spawn_booby_trap_special_object_with_effects(
                         object_id,
                         team,
                         special_target_id,
                         crate::game_logic::game_logic::StickyBombInitPosition::Target,
                         effects,
                     ) {
-                        self.booby_trap.set_charge_object(special_target_id, cid);
-                    } else {
-                        // C++ StickyBombUpdate sets the object bit
-                        // only after the charge object exists.
-                        let _ = self.booby_trap.take_plant(special_target_id);
+                        self.booby_trap.install(
+                            special_target_id,
+                            object_id,
+                            team,
+                            self.frame,
+                            geom,
+                            Some(charge),
+                        );
+                        let msg =
+                            localization::localize("hud.booby_trap.planted", "Booby trap planted");
+                        self.queue_radar_message_for_team(team, msg);
                     }
-                    let msg =
-                        localization::localize("hud.booby_trap.planted", "Booby trap planted");
-                    self.queue_radar_message_for_team(team, msg);
                 }
-                if let Some(obj) = self.objects.get_mut(&object_id) {
-                    obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
-                    obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
-                }
+                self.clear_special_target_and_stop(object_id);
             }
         }
 
@@ -1308,6 +912,201 @@ impl GameLogic {
         }
         Ok(())
     }
+
+    /// Resolve the Sabotage*CrateCollide behaviors at contact. An unsupported
+    /// target leaves the saboteur alive and the caller cancels its approach.
+    fn try_sabotage_structure(
+        &mut self,
+        object_id: ObjectId,
+        special_target_id: ObjectId,
+        team: Team,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<bool> {
+        use crate::game_logic::host_saboteur::{
+            SABOTEUR_INTERNET_DURATION_FRAMES, SABOTEUR_MILITARY_DURATION_FRAMES,
+            SABOTEUR_STEAL_CASH_AMOUNT, SaboteurEffectKind, classify_sabotage_target,
+        };
+        let (Some(source), Some(target)) = (
+            self.objects.get(&object_id),
+            self.objects.get(&special_target_id),
+        ) else {
+            return Ok(false);
+        };
+        let Some(kind) = classify_sabotage_target(
+            &target.template_name,
+            target.is_kind_of(KindOf::FSPower),
+            target.is_kind_of(KindOf::PowerPlant),
+            target.is_kind_of(KindOf::FSSupplyCenter),
+            target.is_kind_of(KindOf::SupplyCenter),
+            target.is_kind_of(KindOf::FSBarracks),
+            target.is_kind_of(KindOf::FSWarFactory),
+            target.is_kind_of(KindOf::FSAirfield),
+            target.is_kind_of(KindOf::FSSuperweapon),
+            target.is_kind_of(KindOf::FSStrategyCenter),
+            target.is_kind_of(KindOf::CommandCenter),
+            target.is_kind_of(KindOf::FSInternetCenter),
+            target.is_kind_of(KindOf::FSFake),
+            target.is_kind_of(KindOf::FSSupplyDropzone),
+            target.plays(crate::game_logic::Role::AircraftCarrier),
+        ) else {
+            return Ok(false);
+        };
+        let mut cash_stolen = 0;
+        match kind {
+            SaboteurEffectKind::PowerPlant => {
+                if source.status.no_collisions {
+                    return Ok(false);
+                }
+                // Freeze the eligible modules before the first callback changes the world.
+                let power_durations: Vec<_> = self
+                    .power_plant_sabotage_durations(source, target)
+                    .collect();
+                if power_durations.is_empty() {
+                    return Ok(false);
+                }
+                // Object.cpp:2369–2389 walks the behaviors in order.
+                // Each eligible power crate can refresh the deadline.
+                for duration in power_durations {
+                    self.try_infiltration_event(special_target_id);
+                    self.do_sabotage_feedback_fx(special_target_id, kind);
+                    self.try_eva_building_sabotaged(special_target_id);
+                    if let Some(owner) = self
+                        .objects
+                        .get(&special_target_id)
+                        .and_then(|target| self.player_owner_for_host_object(target))
+                    {
+                        let deadline = power_sabotage_deadline(self.frame, duration);
+                        self.sabotage_player_power(owner, deadline);
+                    }
+                }
+            }
+            _ if !self.saboteur_supports_effect(source, kind) => return Ok(false),
+            SaboteurEffectKind::SupplyCenter | SaboteurEffectKind::SupplyDropzone => {
+                let steal_amount = match kind {
+                    SaboteurEffectKind::SupplyDropzone => {
+                        let amount = self.sabotage_supply_dropzone_steal_cash_amount(source);
+                        // SabotageSupplyDropzoneCrateCollide.cpp:112-117 resets the OCL timer first.
+                        self.supply_drop_zones
+                            .reset_timer(special_target_id, self.frame);
+                        amount
+                    }
+                    _ => self.sabotage_supply_center_steal_cash_amount(source),
+                }
+                .unwrap_or(SABOTEUR_STEAL_CASH_AMOUNT);
+                // Same-faction players may have different controllers.
+                if let (Some(from), Some(to)) = (
+                    self.player_owner_for_host_object(target),
+                    self.player_owner_for_host_object(source),
+                ) {
+                    cash_stolen = self.steal_cash_between_players(from, to, steal_amount);
+                }
+            }
+            SaboteurEffectKind::MilitaryFactory => {
+                let duration = self
+                    .sabotage_military_factory_duration_frames(source)
+                    .unwrap_or(SABOTEUR_MILITARY_DURATION_FRAMES);
+                self.apply_owned_hacked_disabled(
+                    special_target_id,
+                    self.frame.saturating_add(duration),
+                );
+            }
+            SaboteurEffectKind::InternetCenter => {
+                // Disable team spy vision, then the center and its contained hackers.
+                let duration = self
+                    .sabotage_internet_center_duration_frames(source)
+                    .unwrap_or(SABOTEUR_INTERNET_DURATION_FRAMES);
+                let until = self.frame.saturating_add(duration);
+                let target_team = target.team;
+                let (centers, hackers) =
+                    self.apply_internet_center_sabotage(special_target_id, target_team, until);
+                self.saboteur
+                    .record_internet_spy_vision_disable(centers, hackers);
+            }
+            SaboteurEffectKind::SuperweaponOrCommand => {
+                // C++ SabotageSuperweaponCrateCollide: reset ALL
+                // SpecialPowerModule interfaces via startPowerRecharge.
+                // Host residual: object-level special power + strike
+                // registry timers for this structure.
+                let reset_ok = self.apply_superweapon_sabotage_recharge(special_target_id);
+                if reset_ok {
+                    self.saboteur.record_superweapon_power_reset();
+                }
+            }
+
+            SaboteurEffectKind::FakeBuilding => {
+                let max_hp = target.health.maximum.max(target.max_health).max(1.0);
+                if self.apply_settled_damage_owned_with_effects(
+                    special_target_id,
+                    max_hp,
+                    Some(object_id),
+                    crate::game_logic::combat::DamageType::Unresistable,
+                    crate::game_logic::host_usa_pilot::HostDeathType::Detonated,
+                    None,
+                    effects,
+                )? {
+                    self.mark_object_for_destruction_with_effects(
+                        special_target_id,
+                        Some(team),
+                        effects,
+                    )?;
+                    self.saboteur.record_fake_detonated();
+                }
+            }
+        }
+        self.admit_host_radar_disabled_edges(special_target_id);
+        self.saboteur.record(kind, cash_stolen);
+        if kind != SaboteurEffectKind::PowerPlant {
+            self.try_infiltration_event(special_target_id);
+            // C++ TheEva alerts the local victim. A supply center
+            // uses CashStolen when the saboteur took money.
+            if kind.steals_cash() && cash_stolen > 0 {
+                if let Some(player) = self
+                    .objects
+                    .get(&object_id)
+                    .and_then(|caster| self.player_owner_for_host_object(caster))
+                    .and_then(|id| self.get_player_mut(id))
+                {
+                    player.add_money_earned(cash_stolen);
+                }
+                self.try_eva_cash_stolen(special_target_id);
+                self.spawn_sabotage_cash_floating_texts(object_id, special_target_id, cash_stolen);
+            } else {
+                self.try_eva_building_sabotaged(special_target_id);
+            }
+            self.do_sabotage_feedback_fx(special_target_id, kind);
+        }
+        let msg = localization::localize("hud.saboteur.complete", "Building sabotaged");
+        self.queue_radar_message_for_team(team, msg);
+        // C++ CrateCollide: destroy saboteur (mobile crate).
+        self.mark_destroyed_authority_aware(object_id, None);
+        self.mark_object_for_destruction_with_effects(object_id, Some(team), effects)?;
+        self.saboteur.record_consumed();
+
+        Ok(true)
+    }
+
+    fn clear_special_target_and_stop(&mut self, id: ObjectId) {
+        if let Some(actor) = self.objects.get_mut(&id) {
+            let mut audio = crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events);
+            actor.clear_target(&mut audio);
+            actor.stop_moving(&mut audio);
+        }
+    }
+
+    // Team transfer callbacks can replace either object under the same ID.
+    fn ability_transfer_births(
+        &self,
+        actor: ObjectId,
+        target: ObjectId,
+    ) -> Option<(std::sync::Weak<()>, std::sync::Weak<()>)> {
+        let birth = |id| {
+            self.objects
+                .get(&id)
+                .map(|o| std::sync::Arc::downgrade(&o.visual_draw_identity_token))
+        };
+        Some((birth(actor)?, birth(target)?))
+    }
+
     /// Finish the original snipe after its synchronous death callbacks. A
     /// replacement at the same numeric ID is not the victim of that order.
     fn finish_sniped_vehicle(&mut self, id: ObjectId, birth: Option<&std::sync::Weak<()>>) {
@@ -1337,6 +1136,96 @@ impl GameLogic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_booby_trap_spawn_does_not_record_a_plant() {
+        use crate::game_logic::Player;
+
+        let mut world = GameLogic::new();
+        let mut owner = Player::new(0, Team::GLA, "Owner", true);
+        owner.add_completed_upgrade("Upgrade_TestBoobyTrap");
+        let ini = r#"
+Object Planter
+  KindOf = INFANTRY SELECTABLE
+  Body = ActiveBody BodyTag
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+  Behavior = SpecialAbilityUpdate AbilityTag
+    SpecialPowerTemplate = SpecialAbilityBoobyTrap
+  End
+  Behavior = UnpauseSpecialPowerUpgrade UnpauseTag
+    SpecialPowerTemplate = SpecialAbilityBoobyTrap
+    TriggeredBy = Upgrade_TestBoobyTrap
+  End
+End
+Object Shelter
+  KindOf = STRUCTURE IMMOBILE SELECTABLE
+  Body = ActiveBody BodyTag
+    MaxHealth = 1000
+    InitialHealth = 1000
+  End
+End
+Object BoobyTrap
+  KindOf = IMMOBILE BOOBY_TRAP
+  Body = ActiveBody BodyTag
+    MaxHealth = 1
+    InitialHealth = 1
+  End
+  Behavior = StickyBombUpdate Sticky
+  End
+End
+"#;
+        world
+            .admit_object_ini_sources([("plant.ini".into(), ini.into())])
+            .unwrap();
+        world.add_player(owner);
+        let actor = world
+            .create_object_for_player("Planter", 0, Vec3::ZERO)
+            .unwrap();
+        let target_id = world
+            .create_object_for_player("Shelter", 0, Vec3::X)
+            .unwrap();
+        assert!(world.object_may_plant_booby_trap(actor));
+        let plant = |world: &mut GameLogic| {
+            world
+                .pending_special_abilities
+                .insert(actor, PendingSpecialAbility::PlantBoobyTrap { target_id });
+            world
+                .tick_special_ability_support_state(
+                    actor,
+                    Team::GLA,
+                    Some(0),
+                    Vec3::ZERO,
+                    true,
+                    1.0,
+                    1.0 / 30.0,
+                    &mut Default::default(),
+                )
+                .unwrap();
+        };
+
+        // The actor and the module are admitted, but the factory has no charge.
+        assert!(world.ensure_host_spawn_template("BoobyTrap"));
+        let charge = world.templates.remove("BoobyTrap").unwrap();
+        let message = world.last_radar_message_text().map(str::to_owned);
+        plant(&mut world);
+        assert!(!world.pending_special_abilities.contains_key(&actor));
+        assert!(!world.objects.get(&target_id).unwrap().status.booby_trapped);
+        assert_eq!(world.booby_trap.active_count(), 0);
+        assert_eq!(world.booby_trap.plants_total, 0);
+        assert!(world.booby_trap.plant_ready(actor, world.frame));
+        assert_eq!(world.last_radar_message_text(), message.as_deref());
+
+        // Restore just the template and retry in the very same frame.
+        world.templates.insert("BoobyTrap".into(), charge);
+        plant(&mut world);
+        let planted = world.booby_trap.plant(target_id).unwrap();
+        assert!(planted.charge_object_id.is_some());
+        assert!(world.objects.get(&target_id).unwrap().status.booby_trapped);
+        assert_eq!(world.booby_trap.plants_total, 1);
+        assert!(!world.booby_trap.plant_ready(actor, world.frame));
+    }
 
     #[test]
     fn snipe_completion_does_not_neutralize_replacement_or_other_world() {

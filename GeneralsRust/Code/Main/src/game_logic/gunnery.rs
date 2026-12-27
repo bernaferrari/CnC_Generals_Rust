@@ -20,7 +20,7 @@ pub(crate) const ROUND_TICKS: u32 = 40;
 const MOST: usize = 400;
 
 /// One round fired, in world space with Y up.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Round {
     pub from: Vec3,
     pub to: Vec3,
@@ -46,7 +46,7 @@ impl Round {
 
 /// Energy released at one point: propellant at a muzzle or a warhead going off.
 /// The renderer sizes the smoke, fire and dust from it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Charge {
     pub at: Vec3,
     pub tick: u32,
@@ -55,7 +55,7 @@ pub(crate) struct Charge {
     pub kind: ChargeKind,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum ChargeKind { Gun, Rocket, Blast }
 
 /// Ticks a point of a trail is remembered.
@@ -189,7 +189,7 @@ impl Object {
 }
 
 /// A building that was brought down.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Fall {
     pub id: ObjectId,
     pub at: Vec3,
@@ -201,7 +201,7 @@ pub(crate) struct Fall {
 }
 
 /// A hit that cost a standing building health: the point, and what is left.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Knock {
     pub id: ObjectId,
     pub at: Vec3,
