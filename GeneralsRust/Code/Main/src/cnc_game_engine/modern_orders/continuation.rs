@@ -1,6 +1,7 @@
 //! Unissued Shift orders belong to the native player. The simulation already
 //! saves active paths and tasks. Replaying either here would issue them twice.
 use super::{CommandType, GameCommand, GameLogic, PlannedOrder, PlannedOrders, Vec3, order_point};
+use crate::save_load::snapshot::command_data::{CommandBudget, MAX_COMMANDS, referenced_object};
 use serde::{Deserialize, Serialize};
 
 /// Keep the frozen click for targets hidden by fog. Gesture state, animation
@@ -8,14 +9,12 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(in crate::cnc_game_engine) struct SavedPlans(Vec<(GameCommand, Vec3)>);
 
-const MAX_ORDERS: usize = 16_384;
-const MAX_MEMBERS: usize = 65_536;
-const MAX_PLAN_ITEMS: usize = 1_048_576;
-
 impl PlannedOrders {
     /// Borrow the waiting commands in order. Bulk queries need only one
     /// traversal, including while the simulation owns the live queue.
-    pub(in crate::cnc_game_engine) fn waiting_commands(&self) -> impl Iterator<Item = &GameCommand> {
+    pub(in crate::cnc_game_engine) fn waiting_commands(
+        &self,
+    ) -> impl Iterator<Item = &GameCommand> {
         self.entries.iter().map(|entry| &entry.command)
     }
 }
@@ -34,55 +33,23 @@ impl SavedPlans {
     /// Called on both capture and detached decode, before replacing the world.
     pub(in crate::cnc_game_engine) fn validate(&self) -> Result<(), String> {
         use CommandType::*;
-        if self.0.len() > MAX_ORDERS {
+        if self.0.len() > MAX_COMMANDS {
             return Err("too many planned orders".into());
         }
-        let mut items = 0_usize;
-        let mut seen = std::collections::HashSet::new();
+        let mut budget = CommandBudget::default();
         for (command, point) in &self.0 {
             // Use the same list of queueable commands as input admission.
             if !point.is_finite() || order_point(&command.command_type, *point) != Some(*point) {
                 return Err("invalid planned order or click".into());
             }
-            seen.clear();
-            let actors = &command.selected_units;
-            if actors.is_empty()
-                || actors.len() > MAX_MEMBERS
-                || actors.iter().any(|&id| !seen.insert(id))
+            if command.selected_units.is_empty() || !budget.admit(command) {
+                return Err("invalid or oversized planned command".into());
+            }
+            if let DozerConstruct { template_name, .. }
+            | DozerConstructLineFacing { template_name, .. } = &command.command_type
+                && template_name.is_empty()
             {
-                return Err("invalid planned order selection".into());
-            }
-            items += actors.len();
-            match &command.command_type {
-                MoveTo { waypoints, .. } => {
-                    if waypoints.len() > MAX_MEMBERS || waypoints.iter().any(|p| !p.is_finite()) {
-                        return Err("invalid planned route".into());
-                    }
-                    // MoveTo installs a separate route for every actor.
-                    items = items.saturating_add(actors.len().saturating_mul(waypoints.len()));
-                }
-                DozerConstruct {
-                    template_name,
-                    orientation,
-                    ..
-                }
-                | DozerConstructLineFacing {
-                    template_name,
-                    orientation,
-                    ..
-                } => {
-                    if template_name.is_empty()
-                        || template_name.len() > 4096
-                        || !orientation.is_finite()
-                        || matches!(&command.command_type, DozerConstructLineFacing { end, .. } if !end.is_finite())
-                    {
-                        return Err("invalid planned construction".into());
-                    }
-                }
-                _ => {}
-            }
-            if items > MAX_PLAN_ITEMS {
-                return Err("planned order queue exceeds the input budget".into());
+                return Err("missing planned construction template".into());
             }
         }
         Ok(())
@@ -91,7 +58,6 @@ impl SavedPlans {
     /// Resolve saved identities against the admitted roster, never the world
     /// being replaced. A lost member should not cancel the rest of its group.
     pub(in crate::cnc_game_engine) fn restore(self, world: &GameLogic) -> PlannedOrders {
-        use CommandType::*;
         let mut orders = PlannedOrders::default();
         for (mut command, point) in self.0 {
             if !world.is_local_player(command.player_id) {
@@ -99,14 +65,7 @@ impl SavedPlans {
             }
             // A target that disappeared while its order waited must not be
             // resolved later against a reused object ID.
-            if let AttackObject { target_id }
-            | ForceAttackObject { target_id }
-            | Repair { target_id }
-            | ResumeConstruction { target_id }
-            | GetRepaired { target_id }
-            | GetHealed { target_id } = &command.command_type
-                && world.host_object(*target_id).is_none()
-            {
+            if referenced_object(&command).is_some_and(|id| world.host_object(id).is_none()) {
                 continue;
             }
             command.selected_units.retain(|&id| {
@@ -125,6 +84,7 @@ impl SavedPlans {
 mod tests {
     use super::*;
     use crate::game_logic::{KindOf, Object, ObjectId, Player, Team, ThingTemplate};
+    use crate::save_load::snapshot::command_data::{MAX_GROUP, MAX_ITEMS};
 
     fn world() -> GameLogic {
         let mut world = GameLogic::new();
@@ -164,8 +124,12 @@ mod tests {
         use crate::cnc_game_engine::selection::pending_worker_jobs;
         let mut world = world();
         let mut plans = PlannedOrders::default();
-        let task = CommandType::Repair { target_id: ObjectId(9) };
-        world.command_queue.push_back(order(&[7], task.clone()).command);
+        let task = CommandType::Repair {
+            target_id: ObjectId(9),
+        };
+        world
+            .command_queue
+            .push_back(order(&[7], task.clone()).command);
         plans.entries.push(order(&[7, 8], task.clone()));
         plans.entries.push(order(&[8], task.clone()));
         let mut foreign = order(&[7, 8], task);
@@ -254,7 +218,7 @@ mod tests {
 
     #[test]
     fn planned_orders_budget_includes_each_movers_route() {
-        let count = MAX_PLAN_ITEMS / MAX_MEMBERS;
+        let count = MAX_ITEMS / MAX_GROUP;
         let ids: Vec<_> = (1..=count as u32).collect();
         let route = |points| {
             let entry = order(
@@ -266,8 +230,8 @@ mod tests {
             );
             SavedPlans(vec![(entry.command, entry.point)])
         };
-        assert!(route(MAX_MEMBERS - 1).validate().is_ok());
-        assert!(route(MAX_MEMBERS).validate().is_err());
+        assert!(route(MAX_GROUP - 1).validate().is_ok());
+        assert!(route(MAX_GROUP).validate().is_err());
     }
 
     #[test]
@@ -302,7 +266,7 @@ mod tests {
         let mut invalid = saved.clone();
         invalid.0[0].0.selected_units.push(ObjectId(7));
         assert!(invalid.validate().is_err());
-        let oversized = SavedPlans(vec![saved.0[0].clone(); MAX_ORDERS + 1]);
+        let oversized = SavedPlans(vec![saved.0[0].clone(); MAX_COMMANDS + 1]);
         assert!(oversized.validate().is_err());
     }
 }
