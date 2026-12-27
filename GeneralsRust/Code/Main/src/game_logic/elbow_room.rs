@@ -69,6 +69,9 @@ pub(crate) struct ElbowRoom {
     /// Drivers told to go for a man, and whom.
     #[serde(default)]
     pub(super) rams: BTreeMap<ObjectId, ObjectId>,
+    /// Target-first index for the two-driver limit on mass attack orders.
+    #[serde(default)]
+    pub(super) ram_claims: std::collections::BTreeSet<(ObjectId, ObjectId)>,
     /// Until when somebody of a group waits for those ahead of him to be off.
     #[serde(default)]
     lingers: BTreeMap<ObjectId, u32>,

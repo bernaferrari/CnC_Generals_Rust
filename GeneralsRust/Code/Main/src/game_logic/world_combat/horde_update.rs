@@ -24,7 +24,71 @@ struct HordeMember {
     scan_due: bool,
 }
 
+// Make a single snapshot of the positions. A bin spans the largest
+// possible interaction, so even a large authored radius visits nine bins.
+// Count only until the bonus is earned. In a completely packed bin rotate
+// the sample by actor and frame, bounding even a failed kind/owner filter.
+#[derive(Default)]
+struct HordeGrid {
+    side: f32,
+    bins: game_engine::common::fast_hash::FxHashMap<(i32, i32), Vec<usize>>,
+}
+
+impl HordeGrid {
+    const WINDOW: usize = 64;
+
+    fn cell(&self, unit: &HordeScanUnit) -> (i32, i32) {
+        ((unit.x / self.side).floor() as i32, (unit.z / self.side).floor() as i32)
+    }
+
+    fn build(members: &[HordeMember]) -> Self {
+        let radius = members.iter().map(|m| m.scan.sphere_radius).fold(0., f32::max);
+        let reach = members.iter().map(|m| m.rules.min_dist).fold(0., f32::max);
+        let mut grid = Self { side: (reach + radius * 2.).max(1.), ..Default::default() };
+        for (i, member) in members.iter().enumerate() {
+            let key = grid.cell(&member.scan);
+            grid.bins.entry(key).or_default().push(i);
+        }
+        grid
+    }
+
+    fn nearby(&self, unit: &HordeScanUnit, seed: usize) -> impl Iterator<Item = usize> + '_ {
+        let (x,z) = self.cell(unit);
+        [(0,0),(-1,0),(1,0),(0,-1),(0,1),(-1,-1),(1,-1),(-1,1),(1,1)]
+            .into_iter()
+            .filter_map(move |(dx,dz)| self.bins.get(&(x.checked_add(dx)?, z.checked_add(dz)?)))
+            .flat_map(move |bin| {
+                crate::game_logic::partition_manager::crowd_slices(bin, seed, Self::WINDOW)
+                    .into_iter().flatten().copied()
+            })
+    }
+}
+
 impl GameLogic {
+    fn horde_scan(&self, members: &[HordeMember], grid: &HordeGrid, states: &[bool], i: usize) -> (bool, bool) {
+        let me = &members[i];
+        let mut needed = me.rules.min_count.saturating_sub(1);
+        if needed <= 0 { return (true, true); }
+        let mut honorary = false;
+        let seed = me.id.0.wrapping_mul(0x9e37_79b9).wrapping_add(self.frame) as usize;
+        for j in grid.nearby(&me.scan, seed) {
+            let other = &members[j];
+            if i == j || me.off_map != other.off_map
+                || (me.rules.exact_match && me.template_name != other.template_name)
+                || !generals_sim::stealth_detector::detector_accepts_kindof(
+                    other.kind_of, me.rules.kind_of_mask, 0)
+                || distance_from_bounding_sphere_3d(&me.scan, &other.scan) >= me.rules.min_dist
+                || (me.rules.allies_only &&
+                    !self.horde_allies_only(me.owner, me.team, other.owner, other.team))
+            { continue; }
+            needed -= 1;
+            if needed == 0 { return (true, true); }
+            honorary |= states[j] && distance_2d(me.scan.x, me.scan.z, other.scan.x, other.scan.z)
+                <= me.rules.rub_off_radius;
+        }
+        (honorary, false)
+    }
+
     /// One logic frame of every live authored `HordeUpdate` module.
     pub(crate) fn update_horde_modules(&mut self) {
         let wake_frame = self.frame;
@@ -81,57 +145,16 @@ impl GameLogic {
             return;
         }
 
-        // C++ scans each Object when that module updates; it does not compute
-        // one synchronized blob-wide membership generation. Precompute only the
-        // immutable geometry/filter candidate lists, then resolve true/honorary
-        // state in object-update order below. A rub-off source therefore uses
-        // the source's freshly updated state when it updated earlier this frame
-        // and its prior state when it has not scanned yet, exactly like reading
-        // the other Object's HordeUpdateInterface during the C++ scan.
-        // Only members whose module scan is due this frame consume candidates;
-        // with none due there is no O(N²) distance scan work at all (C++ scans
-        // neighbors only inside the module update it is due for).
-        let any_due = members.iter().any(|member| member.scan_due);
-        let mut scan_candidates: Vec<Vec<(usize, f32)>> = if any_due {
-            vec![Vec::new(); members.len()]
-        } else {
-            Vec::new()
-        };
-        for i in 0..members.len() {
-            if !members[i].scan_due {
-                continue;
-            }
-            for j in 0..members.len() {
-                if i == j {
-                    continue;
-                }
-                let (me, other) = (&members[i], &members[j]);
-                let dist = distance_from_bounding_sphere_3d(&me.scan, &other.scan);
-                // PartitionManager.cpp:910-929 compares squared distances with
-                // strict `<`; a boundary exactly at Radius is outside the scan.
-                if dist < me.rules.min_dist
-                    && (!me.rules.exact_match || me.template_name == other.template_name)
-                    && generals_sim::stealth_detector::detector_accepts_kindof(
-                        other.kind_of,
-                        me.rules.kind_of_mask,
-                        0,
-                    )
-                    && (!me.rules.allies_only
-                        || self.horde_allies_only(me.owner, me.team, other.owner, other.team))
-                    && me.off_map == other.off_map
-                {
-                    scan_candidates[i].push((
-                        j,
-                        distance_2d(me.scan.x, me.scan.z, other.scan.x, other.scan.z),
-                    ));
-                }
-            }
-        }
+        // Keep original update order for true vs honorary membership.
+        // Sleeping hordes never allocate a grid.
+        let grid = members.iter().any(|m| m.scan_due).then(|| HordeGrid::build(&members));
         let mut true_states: Vec<bool> = members.iter().map(|m| m.true_horde_member).collect();
 
         let draw_icon = self.get_draw_icon_ui();
         let frame = self.frame;
         for (member_index, member) in members.iter().enumerate() {
+            let membership = grid.as_ref().filter(|_| member.scan_due)
+                .map(|grid| self.horde_scan(&members, grid, &true_states, member_index));
             let morale = self.owner_morale_upgrades(member.owner);
             let (_awake, due, was, now, true_member) = {
                 let Some(object) = self.objects.get_mut(&member.id) else {
@@ -155,18 +178,7 @@ impl GameLogic {
                 let mut now = was;
                 let mut true_member = object.horde_true_member;
                 if due {
-                    let candidates = &scan_candidates[member_index];
-                    // iter->getCount() >= m_minCount - 1. Negative/zero counts
-                    // therefore join without requiring any neighbor (C++).
-                    if candidates.len() as i64 >= i64::from(member.rules.min_count) - 1 {
-                        now = true;
-                        true_member = true;
-                    } else {
-                        now = candidates.iter().any(|(other_index, center_dist)| {
-                            true_states[*other_index] && *center_dist <= member.rules.rub_off_radius
-                        });
-                        true_member = false;
-                    }
+                    (now, true_member) = membership.expect("wake and scan share the same frame");
                     object.horde_true_member = true_member;
                 }
                 (awake, due, was, now, true_member)
@@ -761,4 +773,17 @@ End
         assert!(!in_horde(&world, ids[0]));
     }
 
+}
+
+#[test]
+fn horde_grid_limits_failed_scans_and_includes_the_far_side_of_a_boundary() {
+    let mut grid = HordeGrid { side: 100., ..Default::default() };
+    grid.bins.insert((0, 0), (0..2000).collect());
+    grid.bins.insert((-1, -1), vec![2000]);
+    grid.bins.insert((0, 2), vec![2001]);
+    let unit = HordeScanUnit::xz(0., 0., true);
+    let indices = grid.nearby(&unit, 1999).collect::<Vec<_>>();
+    assert_eq!(indices.len(), 65);
+    assert_eq!(&indices[..2], &[1999, 0]);
+    assert_eq!(indices.last(), Some(&2000));
 }

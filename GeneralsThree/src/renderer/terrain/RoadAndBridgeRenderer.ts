@@ -95,6 +95,7 @@ export class RoadAndBridgeRenderer {
         void this.textures.load(texture, { repeat: true, srgb: true }).then((tex) => {
           if (token !== this.buildToken || !tex) return;
           mat.map = tex;
+          mat.needsUpdate = true;
         });
       }
     }

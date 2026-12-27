@@ -169,7 +169,7 @@ export class CombatDebris {
     const solid = new THREE.MeshStandardMaterial({
       roughness: .86, vertexColors: true, transparent: true, depthWrite: false,
     });
-    if (!standard) projectShroud(solid, fow);
+    projectShroud(solid, fow);
     this.fragments = new Fragments('blast-fragments', new THREE.IcosahedronGeometry(1, 0), solid, 1536);
     this.flecks = airParticles('field-motes', 'mote', 768, standard);
     this.rays = airParticles('fallout-tracks', 'track', 1400, standard);

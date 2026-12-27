@@ -1,3 +1,4 @@
+import { liveTextures } from './scripts/live-textures.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
@@ -57,7 +58,7 @@ function localPacksPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [localPacksPlugin()],
+  plugins: [localPacksPlugin(), liveTextures(bridgePort)],
   server: {
     port: 5173,
     strictPort: false,

@@ -86,7 +86,9 @@ fn sunk(a: (Vec2, f32, Vec2), b: (Vec2, f32, Vec2)) -> f32 {
 
 pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
     if name == "--pileup" {
-        for count in [1000, 1200, 2000] { pileup(count)?; }
+        for opposed in [false, true] {
+            for count in [1000, 1200, 2000] { pileup(count, opposed)?; }
+        }
         return Ok("Pileup contact checks complete.".into());
     }
     if name == "--stress" {
@@ -127,14 +129,20 @@ fn field() -> Result<GameLogic, String> {
 
 // Stress the actual partition pass without pathfinding, orders or rendering.
 // One spawn point makes every pair a potential contact in the same bucket.
-fn pileup(count: usize) -> Result<(), String> {
+fn pileup(count: usize, opposed: bool) -> Result<(), String> {
     let mut world = field()?;
     let player = world.local_player_id().ok_or("nobody plays")?;
+    let foe = world.get_players().keys().copied().filter(|&id| id != player &&
+        world.player_relationship(player, id) == game_engine::common::game_common::Relationship::Enemies)
+        .min().ok_or("no enemy")?;
     let mut at = Vec3::new(1200., 0., 1100.);
     at.y = world.terrain_ground_height_at(at).unwrap_or_default();
     let ids = world.with_own_services_mut(|w| {
-        (0..count).map(|_| w.create_object_for_player_with_effects(MAN, player, at, None, &mut Default::default())
-            .ok_or("missing infantry")).collect::<Result<Vec<_>, _>>()
+        (0..count).map(|i| {
+            let owner = if opposed && i % 2 == 1 { foe } else { player };
+            w.create_object_for_player_with_effects(MAN, owner, at, None, &mut Default::default())
+                .ok_or("missing infantry")
+        }).collect::<Result<Vec<_>, _>>()
     })?;
     // This benchmark bypasses the normal movement tick which samples
     // terrain support before physical separation.
@@ -148,7 +156,8 @@ fn pileup(count: usize) -> Result<(), String> {
     let pairs = world.tick_work.contacts - before;
     let moved = ids.iter().filter(|&&id| world.host_object(id).is_some_and(|o|
         o.get_position().xz().distance_squared(at.xz()) > 0.001)).count();
-    println!("pileup {count} units, {pairs} contacts including scenery, {moved} separating, {elapsed:.2} ms");
+    let label = if opposed { "opposed" } else { "friendly" };
+    println!("{label} pileup {count} units, {pairs} contacts including scenery, {moved} separating, {elapsed:.2} ms");
     if moved == 0 || pairs > count * 16 {
         return Err("Crowded contact pass stalled or exceeded its linear budget".into());
     }

@@ -271,13 +271,17 @@ impl TraceCell {
         SegmentGroup::append(&mut groups[usize::from(pedestrian)], i, mid, extent);
     }
 
-    fn candidates(&self, skip: Option<(u32, u8)>, pedestrian: bool) -> impl Iterator<Item = &SegmentGroup> {
+    fn candidates(&self, skip: Option<(u32, u8)>, pedestrian: bool, seed: usize) -> impl Iterator<Item = &SegmentGroup> {
         // A single vehicle in another cell must not cause every pair
         // of walking traces to visit one another again.
         std::iter::once(&self.common).chain(self.ranks.iter()
             .filter(move |(rank, _)| Some(*rank) != skip)
             .map(|(_, groups)| groups))
-            .flat_map(move |groups| groups.iter().take(if pedestrian { 1 } else { 2 }).flatten())
+            .flat_map(move |groups| groups.iter().take(if pedestrian { 1 } else { 2 }))
+            // Sixteen SIMD groups cover 64 trajectories per layer and
+            // owner. Different movers sample different congested lanes.
+            .flat_map(move |band| crate::game_logic::partition_manager::crowd_slices(band, seed, 16))
+            .flatten()
     }
 }
 
@@ -521,7 +525,7 @@ impl TravelPass {
         for (_, segments) in columns.flat_map(|(_, column)| {
             column.range(band(mid.z - range.z)..=band(mid.z + range.z))
         }) {
-            for index in segments.candidates(skip, pedestrian).flat_map(|group| group.overlaps(mid, extent)) {
+            for index in segments.candidates(skip, pedestrian, o.id.0.wrapping_add(world.frame) as usize).flat_map(|group| group.overlaps(mid, extent)) {
                 let prev = &self.segments[index];
                 if pedestrian && prev.pedestrian { continue; }
                 let Some(other) = world.objects.get(&prev.id) else {
@@ -1028,7 +1032,16 @@ impl GameLogic {
                     Exclusion::Shove(_) => false,
                 } { return; }
             }
-            partition.visit_reachable::<false>(rows, bounds.position, bounds.radius, &mut accept);
+            // Keep projectiles and classic single-object probes exact.
+            // The crowd pass checks every small obstacle list in full.
+            if rows.len() > 64 && ground.is_some() && self.motion_rules.enhanced() && !fast {
+                let seed = o.id.0.wrapping_mul(0x9e37_79b9).wrapping_add(self.frame.wrapping_mul(64)) as usize;
+                for part in crate::game_logic::partition_manager::crowd_slices(rows, seed, 64) {
+                    partition.visit_reachable::<false>(part, bounds.position, bounds.radius, &mut accept);
+                }
+            } else {
+                partition.visit_reachable::<false>(rows, bounds.position, bounds.radius, &mut accept);
+            }
         });
         if (airborne || owner.is_some()) && travel.with_y(0.).length_squared() > 0.0001 {
             let owner = self.world_services.terrain();
@@ -1264,11 +1277,21 @@ mod tests {
         cell.add(None, false, 2000, Vec3::ZERO, Vec3::ONE);
         cell.add(Some((2, 0)), false, 2001, Vec3::ZERO, Vec3::ONE);
         cell.add(Some((1, 1)), false, 2002, Vec3::ZERO, Vec3::ONE);
-        let indices = |skip| cell.candidates(skip, false)
+        let indices = |skip| cell.candidates(skip, false, 0)
             .flat_map(|group| group.overlaps(Vec3::ZERO, Vec3::ONE)).collect::<Vec<_>>();
         assert_eq!(indices(Some((1, 0))), [2000, 2001, 2002]);
-        assert_eq!(indices(None).len(), 2003);
-        assert_eq!(cell.candidates(None, true).count(), 3);
+        assert_eq!(indices(None).len(), 64 + 3);
+        assert_eq!(cell.candidates(None, true, 0).count(), 3);
+    }
+
+    #[test]
+    fn opposing_traces_rotate_a_fixed_number_of_simd_groups() {
+        let mut cell = TraceCell::default();
+        for i in 0..2000 { cell.add(Some((2, 0)), false, i, Vec3::ZERO, Vec3::ONE); }
+        let crossing = |seed| cell.candidates(Some((1, 0)), false, seed)
+            .flat_map(|group| group.overlaps(Vec3::ZERO, Vec3::ONE)).collect::<Vec<_>>();
+        assert_eq!(crossing(0), (0..64).collect::<Vec<_>>());
+        assert_eq!(crossing(499), (1996..2000).chain(0..60).collect::<Vec<_>>());
     }
 
     #[test]

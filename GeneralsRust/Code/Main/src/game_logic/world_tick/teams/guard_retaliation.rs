@@ -229,12 +229,39 @@ impl GameLogic {
         inner > 0.0 && dx * dx + dz * dz > inner * inner
     }
 
+    // A burst of hits can request a search per victim in one tick. Sample
+    // before sorting, and cover exceptional ranges with a rotating slice of
+    // the registered roster. Every accepted target still goes through the
+    // caller's live distance, diplomacy and weapon tests.
+    pub(in crate::game_logic) fn nearby_combatants(
+        &self, center: glam::Vec3, radius: f32, source: ObjectId,
+    ) -> Vec<ObjectId> {
+        let seed = source.0.wrapping_mul(0x9e37_79b9)
+            .wrapping_add(self.frame.wrapping_mul(23)) as usize;
+        let partition = &self.partition_manager;
+        let mut rows = Vec::new();
+        partition.combat_neighbors(center, radius.min(512.), seed, &mut rows);
+        if radius > 256. || partition.registered_count() != self.objects.registered_len() {
+            for part in crate::game_logic::partition_manager::crowd_slices(self.objects.ordered_ids(), seed, 128) {
+                rows.extend(part.iter().map(|id| id.0));
+            }
+        }
+        rows.sort_unstable();
+        rows.dedup();
+        let mut ids: Vec<_> = rows.into_iter().map(ObjectId).collect();
+        ids.sort_unstable_by_key(|id| std::cmp::Reverse(self.objects.registration_rank(id)));
+        ids
+    }
+
     /// Keep the registration tie break even across cells. Objects moving
     /// before partition maintenance must be checked at their current pose.
-    fn retaliation_candidates(&self, center: glam::Vec3, range: f32) -> Vec<ObjectId> {
+    fn retaliation_candidates(&self, center: glam::Vec3, range: f32, source: ObjectId) -> Vec<ObjectId> {
         let partition = &self.partition_manager;
         let (lo, hi) = self.world_bounds();
         let radius = range.abs() + 0.02;
+        if self.motion_rules.enhanced() && self.objects.registered_len() >= 512 {
+            return self.nearby_combatants(center, radius, source);
+        }
         if self.objects.registered_len() < 64
             || partition.registered_count() != self.objects.registered_len()
             || center.x - radius < lo.x
@@ -280,7 +307,7 @@ impl GameLogic {
         let hijack_guard = me.thing().template.hijack_guard;
         let radius_sq = inner * inner;
         let mut best: Option<(ObjectId, f32)> = None;
-        for cid in &self.retaliation_candidates(anchor, inner) {
+        for cid in &self.retaliation_candidates(anchor, inner, unit_id) {
             let Some(cand) = self.objects.get(cid) else {
                 continue;
             };
@@ -461,7 +488,7 @@ impl GameLogic {
         };
         let range = self.retaliate_friends_radius + vradius;
         let range_sq = range * range;
-        let mut candidates = self.retaliation_candidates(vpos, range);
+        let mut candidates = self.retaliation_candidates(vpos, range, victim_id);
         candidates.retain(|id| {
             let Some(o) = self.objects.get(id) else {
                 return false;
@@ -750,11 +777,33 @@ fn retaliation_includes_incoming_movers_in_registration_order_before_cell_commit
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
-    assert_eq!(logic.retaliation_candidates(center, 80.), [near]);
+    assert_eq!(logic.retaliation_candidates(center, 80., near), [near]);
     logic.set_fixture_object_position(incoming, center + glam::Vec3::X * 20.);
-    assert_eq!(logic.retaliation_candidates(center, 80.), [incoming, near]);
+    assert_eq!(logic.retaliation_candidates(center, 80., near), [incoming, near]);
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
-    assert_eq!(logic.retaliation_candidates(center, 80.), [incoming, near]);
+    assert_eq!(logic.retaliation_candidates(center, 80., near), [incoming, near]);
+}
+
+#[test]
+fn edge_hits_do_not_wake_an_entire_army_or_rescan_every_pending_move() {
+    use crate::game_logic::{KindOf, Player, Team};
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.override_world_size(2048., 2048.);
+    world.add_player(Player::new(1, Team::USA, "Guard", true));
+    let mut infantry = crate::game_logic::ThingTemplate::new("Watch");
+    infantry.add_kind_of(KindOf::Infantry).set_health(100.);
+    world.templates.insert(infantry.name.clone(), infantry);
+    let at = glam::Vec3::new(10., 0., 10.);
+    for _ in 0..1000 {
+        world.create_object_for_player("Watch", 1, at).unwrap();
+    }
+    let first = world.retaliation_candidates(at, 120., ObjectId(1));
+    assert!(!first.is_empty() && first.len() <= 24 * 4 + 64 + 128);
+    assert!(first.windows(2).all(|ids| world.objects.registration_rank(&ids[0])
+        > world.objects.registration_rank(&ids[1])));
+    world.frame += 1;
+    assert_ne!(first, world.retaliation_candidates(at, 120., ObjectId(1)));
 }

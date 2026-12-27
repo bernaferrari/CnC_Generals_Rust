@@ -18,6 +18,7 @@ struct OwnedWorldAnimations {
     instances: std::collections::BTreeMap<u64, WorldAnimationPlayback>,
     host_epoch: Option<u64>,
     promotion_template: Option<String>,
+    count_plates: HashMap<usize, Arc<wgpu::TextureView>>,
     paused: bool,
     logic_frame: u32,
 }
@@ -46,6 +47,7 @@ impl OwnedWorldAnimations {
             instances: std::collections::BTreeMap::new(),
             host_epoch: None,
             promotion_template: None,
+            count_plates: HashMap::new(),
             paused: false,
             logic_frame: 0,
         }
@@ -381,8 +383,8 @@ impl WorldAnimationPlayback {
     }
 }
 
-/// A promotion can extend the remaining time, never enqueue another
-/// revolution. The turn containing the last gain counts as the first.
+/// Enhanced only. Keep one phase across overlapping gains. The latest gain
+/// refreshes the group lifetime once, regardless of how many units joined.
 #[derive(Debug, Clone, Copy)]
 struct PromotionSpin {
     start: u32,
@@ -394,11 +396,34 @@ impl PromotionSpin {
         Self { start, count: 1 }
     }
 
-    fn remaining(self, last: u32, now: u32, period: u32) -> u32 {
+    // Let a group settle face-on for half a second, fading over the last
+    // third of a second. The stock 4 x 21 + 15 ticks fit the 120-tick birth.
+    const SETTLE: u32 = 15;
+
+    fn turn_end(self, last: u32, period: u32) -> u32 {
         let turn_start = last - last.saturating_sub(self.start) % period;
-        turn_start
-            .saturating_add(period.saturating_mul(2))
+        let turns = if self.count > 1 { 4 } else { 2 };
+        turn_start.saturating_add(period.saturating_mul(turns))
+    }
+
+    fn remaining(self, last: u32, now: u32, period: u32) -> u32 {
+        let settle = if self.count > 1 { Self::SETTLE } else { 0 };
+        self.turn_end(last, period)
+            .saturating_add(settle)
             .saturating_sub(now)
+    }
+
+    fn sample(self, last: u32, now: u32, definition: &WorldAnimationDefinition) -> (u32, f32) {
+        let period = definition.period();
+        let remaining = self.remaining(last, now, period);
+        let age = now.saturating_sub(self.start);
+        let frame = age % period / u32::from(definition.delay.max(1));
+        if self.count == 1 {
+            return (frame, (remaining as f32 / 6.).min(1.));
+        }
+        let frame = if remaining <= Self::SETTLE { 0 } else { frame };
+        let t = (remaining as f32 / 10.).min(1.);
+        (frame, t * t * (3. - 2. * t))
     }
 }
 
@@ -419,7 +444,9 @@ impl OwnedWorldAnimations {
         rect: crate::gui::ui_renderer::UIRect,
         period: u32,
     ) {
-        let Some(state) = self.instances.get_mut(&event.identity) else { return };
+        let Some(state) = self.instances.get_mut(&event.identity) else {
+            return;
+        };
         if state.expired || rect.width <= 0. || rect.height <= 0. {
             return;
         }
@@ -432,13 +459,11 @@ impl OwnedWorldAnimations {
             return;
         }
         for badge in groups.iter_mut() {
-            let other = badge.rect;
-            if rect.x < other.x + other.width
-                && other.x < rect.x + rect.width
-                && rect.y < other.y + other.height
-                && other.y < rect.y + rect.height
-            {
-                badge.spin.start = badge.spin.start.min(state.spin.start);
+            if rect.intersects(&badge.rect) {
+                // A gain during the face-on hold resumes from that pose.
+                let end = state.spin.turn_end(event.spawn_frame, period);
+                let held = badge.event.spawn_frame.saturating_sub(end);
+                badge.spin.start = badge.spin.start.min(state.spin.start.saturating_add(held));
                 badge.spin.count = badge.spin.count.saturating_add(state.spin.count);
                 state.expired = true;
                 return;
@@ -457,20 +482,29 @@ impl OwnedWorldAnimations {
         zoom: f32,
         renderer: &mut crate::gui::ui_renderer::UIRenderer,
     ) {
-        for PromotionBadge { event, mut rect, spin } in groups {
-            let Some(definition) = self.definitions.get(&event.template) else { continue };
-            let Some(state) = self.instances.get_mut(&event.identity) else { continue };
+        for PromotionBadge {
+            event,
+            mut rect,
+            spin,
+        } in groups
+        {
+            let Some(definition) = self.definitions.get(&event.template) else {
+                continue;
+            };
+            let Some(state) = self.instances.get_mut(&event.identity) else {
+                continue;
+            };
             state.spin = spin;
             let period = definition.period();
             let age = self.logic_frame.saturating_sub(spin.start);
-            let remaining = spin.remaining(event.spawn_frame, self.logic_frame, period);
-            let alpha = state.alpha.min(remaining as f32 / 6.);
-            let index = (age % period) / u32::from(definition.delay.max(1));
+            let (index, opacity) = spin.sample(event.spawn_frame, self.logic_frame, definition);
+            let alpha = state.alpha.min(opacity);
             state.current =
                 ((index + u32::from(event.initial_frame)) % definition.frames.len() as u32) as u16;
             // Limit lift on long chains so the counter stays by its source.
-            rect.y -= rect.height * 0.30 * (age as f32 / period as f32).min(1.0);
-            if !self.draw(
+            let lift = (age as f32 / period as f32).min(1.);
+            rect.y -= (rect.height * 0.30 * lift * (2. - lift)).round();
+            self.draw(
                 event,
                 rect.x + rect.width * 0.5,
                 rect.y + rect.height * 0.5,
@@ -478,26 +512,81 @@ impl OwnedWorldAnimations {
                 alpha,
                 self.logic_frame,
                 renderer,
-            ) || spin.count < 2
-            {
-                continue;
-            }
-            let label = spin.count.to_string();
-            let size = (rect.height * 0.34).clamp(9.0, 22.0);
-            let at = glam::Vec2::new(rect.x + rect.width * 0.78, rect.y + rect.height * 0.56);
-            let shadow = [0.07, 0.04, 0.01, alpha];
-            let gold = [1.0, 0.92, 0.38, alpha];
-            let _ = renderer.draw_text_simple_named(
-                &label,
-                at + glam::Vec2::splat(1.5),
-                size,
-                shadow,
-                "Arial",
-                true,
             );
-            let _ = renderer.draw_text_simple_named(&label, at, size, gold, "Arial", true);
+            // A missing or edge-on sprite must never blink the count off.
+            if spin.count > 1 {
+                let label = promotion_count_layout(rect, spin.count, alpha, renderer.screen_size());
+                let digits = label.text.len();
+                let plate = self
+                    .count_plates
+                    .entry(digits)
+                    .or_insert_with(|| promotion_count_plate(renderer, digits));
+                renderer.draw_textured_rect(
+                    label.bounds,
+                    plate.clone(),
+                    [1., 1., 1., alpha],
+                    None,
+                    0.,
+                );
+                if let Err(error) = renderer.draw_text_with_font(&label, "Arial", true, 0.) {
+                    log::warn!("Could not draw promotion count: {error}");
+                }
+            }
         }
     }
+}
+
+fn promotion_count_layout(
+    rect: crate::gui::ui_renderer::UIRect,
+    count: u32,
+    alpha: f32,
+    screen: (u32, u32),
+) -> crate::gui::ui_renderer::TextLayout {
+    use crate::gui::ui_renderer::{TextAlignment, TextLayout, UIRect, VerticalAlignment};
+    let text = count.to_string();
+    // Size against the full sprite cell, independent of the spinning artwork.
+    let minimum = (screen.1 as f32 / 60.).clamp(22., 36.);
+    let height = (rect.height * 0.58).clamp(minimum, 40.).round();
+    let width = (height * (1. + 0.45 * (text.len() - 1) as f32)).round();
+    let x = (rect.x + rect.width * 0.94 - height * 0.5).round();
+    let y = (rect.y + rect.height * 0.08 - height * 0.5).round();
+    TextLayout {
+        text,
+        font_size: (height * 0.70).round(),
+        color: [1., 0.96, 0.79, alpha],
+        bounds: UIRect::new(
+            x.clamp(0., (screen.0 as f32 - width).max(0.)),
+            y.clamp(0., (screen.1 as f32 - height).max(0.)),
+            width,
+            height,
+        ),
+        alignment: TextAlignment::Center,
+        vertical_alignment: VerticalAlignment::Middle,
+        word_wrap: false,
+        single_line: true,
+    }
+}
+
+// One antialiased dark capsule with a thin gold rim per digit length. Its
+// texture is independent of the number, zoom, and fade opacity.
+fn promotion_count_plate(renderer: &UIRenderer, digits: usize) -> Arc<wgpu::TextureView> {
+    let height = 40;
+    let width = height + 18 * (digits as u32 - 1);
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let x = x as f32 + 0.5;
+            let dx = x - x.clamp(20., width as f32 - 20.);
+            let dy = y as f32 - 19.5;
+            let inset = 20. - dx.hypot(dy);
+            let rim = (3. - inset).clamp(0., 1.);
+            for (dark, gold) in [(22., 255.), (25., 204.), (28., 87.)] {
+                pixels.push((dark + (gold - dark) * rim) as u8);
+            }
+            pixels.push((255. * inset.clamp(0., 1.)) as u8);
+        }
+    }
+    renderer.create_texture_from_rgba(width, height, &pixels)
 }
 
 impl WorldAnimationDefinition {
@@ -560,19 +649,20 @@ mod owned_world_animation_tests {
         result
     }
     #[test]
-    fn fifty_promotions_share_two_turns_and_repeated_draws_do_not_recount() {
+    fn fifty_promotions_share_four_turns_and_repeated_draws_do_not_recount() {
         use crate::gui::ui_renderer::UIRect;
         let mut owner = owner(21);
         owner.promotion_template = Some(event().template);
-        let mut events = (1..=50)
+        let events = (1..=50)
             .map(|identity| Event {
                 identity,
                 spawn_frame: if identity == 1 { 100 } else { 113 },
+                duration: 4.,
                 ..event()
             })
+            .rev()
             .collect::<Vec<_>>();
-        events.reverse();
-        for now in [113, 113, 119, 141, 142] {
+        for now in [113, 113, 119, 141, 142, 183, 184, 198, 199] {
             owner.logic_frame = now;
             let mut groups = Vec::new();
             for e in &events {
@@ -581,7 +671,7 @@ mod owned_world_animation_tests {
                     owner.group_promotion(&mut groups, e, rect, 21);
                 }
             }
-            if now == 142 {
+            if now == 199 {
                 assert!(groups.is_empty());
                 continue;
             }
@@ -593,12 +683,76 @@ mod owned_world_animation_tests {
     }
 
     #[test]
-    fn gain_during_second_turn_finishes_that_turn_and_one_more() {
-        let spin = PromotionSpin::new(100);
-        assert_eq!(spin.remaining(113, 113, 21), 8 + 21);
-        assert_eq!(spin.remaining(130, 130, 21), 12 + 21);
-        assert_eq!(spin.remaining(130, 163, 21), 0);
-        assert_eq!(spin.remaining(142, 142, 21), 42);
+    fn single_gain_keeps_two_turns_and_group_lands_face_on_before_fading() {
+        let def = definition(21, 1, Anim2DMode::Loop);
+        let single = PromotionSpin::new(100);
+        assert_eq!(single.sample(100, 141, &def).0, 20);
+        assert_eq!(single.remaining(100, 142, def.period()), 0);
+        let group = PromotionSpin { count: 2, ..single };
+        for age in 0..84 {
+            assert_eq!(group.sample(100, 100 + age, &def), (age % 21, 1.));
+        }
+        assert_eq!(group.sample(100, 184, &def), (0, 1.));
+        assert_eq!(group.sample(100, 194, &def), (0, 0.5));
+        assert_eq!(group.sample(100, 199, &def), (0, 0.));
+    }
+
+    #[test]
+    fn joining_a_group_preserves_its_phase_and_refreshes_a_fading_count() {
+        use crate::gui::ui_renderer::UIRect;
+        let def = definition(21, 1, Anim2DMode::Loop);
+        for (now, frame) in [(130, 9), (194, 0)] {
+            let mut owner = owner(21);
+            let old = Event {
+                duration: 4.,
+                ..event()
+            };
+            let new = Event {
+                identity: 2,
+                spawn_frame: now,
+                ..old.clone()
+            };
+            owner.observe_owner(1, now, false, &[new.clone(), old.clone()]);
+            owner.prepare_draw(&old, now).unwrap();
+            owner.instances.get_mut(&1).unwrap().spin.count = 2;
+            owner.prepare_draw(&new, now).unwrap();
+            let mut groups = Vec::new();
+            for e in [&new, &old] {
+                owner.group_promotion(
+                    &mut groups,
+                    e,
+                    UIRect::new(20., 40., 32., 32.),
+                    def.period(),
+                );
+            }
+            let spin = groups[0].spin;
+            assert_eq!(spin.count, 3);
+            assert_eq!(spin.sample(now, now, &def), (frame, 1.));
+            assert_eq!(spin.sample(now, now + 1, &def), (frame + 1, 1.));
+        }
+    }
+
+    #[test]
+    fn count_sits_at_the_upper_right_and_grows_to_fit_digits_inside_the_screen() {
+        use crate::gui::ui_renderer::{TextAlignment, UIRect, VerticalAlignment};
+        let cell = UIRect::new(100., 100., 32., 32.);
+        let badge = promotion_count_layout(cell, 2, 1., (1920, 1080)).bounds;
+        assert!(badge.contains(cell.x + cell.width, cell.y));
+        assert!(badge.x > cell.x + cell.width * 0.5);
+        assert!(badge.y + badge.height < cell.y + cell.height * 0.5);
+
+        let rect = UIRect::new(1900., -4., 32., 32.);
+        let layout = |n| promotion_count_layout(rect, n, 0.5, (1920, 1080));
+        let one = layout(2);
+        let many = layout(123);
+        assert!(many.bounds.width > one.bounds.width);
+        assert_eq!(many.bounds.height, one.bounds.height);
+        assert_eq!(many.bounds.x + many.bounds.width, 1920.);
+        assert_eq!(many.bounds.y, 0.);
+        assert_eq!(many.text, "123");
+        assert_eq!(many.color[3], 0.5);
+        assert_eq!(many.alignment, TextAlignment::Center);
+        assert_eq!(many.vertical_alignment, VerticalAlignment::Middle);
     }
 
     #[test]
