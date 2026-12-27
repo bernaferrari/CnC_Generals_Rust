@@ -4,8 +4,6 @@
 //! observes the completed pose; it does not select or step another world.
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
-use crate::game_logic::host_artillery_barrage_flight::HostArtilleryBarrageFlightData;
-use generals_game_domain::math::PortableMath as _;
 use generals_sim::object::locomotor::FinalPosition;
 use generals_sim::pathfinding::PathfindLayerEnum;
 
@@ -26,7 +24,9 @@ pub(super) fn movement_terrain<'a>(
 mod arrival;
 mod march;
 mod path_goals;
+mod preparation;
 mod repath;
+mod travel;
 
 use super::motion_sweep::TravelPass;
 
@@ -47,12 +47,18 @@ struct MarchInputs {
     planted: bool,
 }
 
+/// A projected point and its path cursor always refer to the same leg.
+/// Facing at minimum speed has its own temporary goal, outside the path.
+enum MarchTarget {
+    Angle(AnglePositionGoal),
+    Ground(path_goals::GroundLead),
+    Direct,
+}
+
 /// A route stays valid across terrain and locomotor callbacks only after
 /// the controller and the support layer have accepted this tick's inputs.
 struct MarchRoute {
-    angle_position_goal: Option<AnglePositionGoal>,
-    ground_path_lead: Option<Vec3>,
-    ground_progress: Option<crate::game_logic::pathfinding::PathCursor>,
+    target: MarchTarget,
     allow_2d_motive: bool,
     blocked: bool,
 }
@@ -158,132 +164,17 @@ struct AnglePositionGoal {
     position: Vec3,
     speed: f32,
 }
-/// Skip `Object::set_locomotor_physics_options` when none of the three fields
-/// it can write would change (bitwise for floats, avoiding `-0.0`/`NaN` drift).
-#[inline]
-fn sync_locomotor_physics_options(obj: &mut Object) {
-    let (extra_2d_friction, apply_airborne_friction) = match obj.locomotor_definition() {
-        Some(definition) => (
-            definition.extra_2d_friction,
-            definition.apply_2d_friction_when_airborne,
-        ),
-        None => (0.0, false),
-    };
-    let expected_extra = generals_sim::physics_motion::PhysicsMotionState::locomotor_extra_friction(
-        extra_2d_friction,
-        obj.ultra_accurate,
-    );
-    if !matches!(obj.loco_appearance, LocomotorAppearance::Other)
-        && obj.physics_motion.apply_friction_2d_when_airborne == apply_airborne_friction
-        && obj.physics_motion.extra_friction.to_bits() == expected_extra.to_bits()
-    {
-        return;
-    }
-    obj.set_locomotor_physics_options();
-}
 
 impl GameLogic {
-    fn sample_locomotor_march_inputs(
-        &self,
-        id: ObjectId,
-        obj: &Object,
-        enhanced: bool,
-    ) -> Option<MarchInputs> {
-        if obj.is_kind_of(KindOf::Immobile)
-            || obj
+    // Authored flight controllers own both route selection and movement.
+    // Replanning for those units can overwrite a live drop or barrage.
+    fn uses_march_controller(&self, id: ObjectId, obj: &Object) -> bool {
+        !obj.is_kind_of(KindOf::Immobile)
+            && !obj
                 .artillery_barrage_transport
                 .as_ref()
-                .is_some_and(|state| HostArtilleryBarrageFlightData::uses_wing_physics(state))
-            || self.authored_paradrop_owns_motion(id, obj)
-        {
-            return None;
-        }
-        let pos = obj.get_position();
-        let smooth = matches!(
-            obj.loco_behavior_z,
-            LocomotorBehaviorZ::SmoothRelativeToHighestLayer
-        );
-        let (gy, underwater) = if smooth {
-            let ground = movement_terrain(
-                &self.world_services,
-                &self.pathfinding_system.grid,
-                self.terrain.as_ref(),
-            )
-            .raw_ground(pos, obj.ground_height);
-            (ground, self.is_underwater_at(pos))
-        } else {
-            let (land, _, underwater) = self.terrain_surface_and_underwater_at(pos);
-            (land.unwrap_or(obj.ground_height), underwater)
-        };
-        let ahead_y = if matches!(obj.loco_appearance, LocomotorAppearance::Climber) {
-            if let Some(tgt) = obj.movement.target_position {
-                let dx = tgt.x - pos.x;
-                let dz = tgt.z - pos.z;
-                let dlen = (dx * dx + dz * dz).sqrt();
-                let ahead = if dlen > 0.001 {
-                    Vec3::new(pos.x + dx / dlen, pos.y, pos.z + dz / dlen)
-                } else {
-                    pos
-                };
-                self.terrain_height_at(ahead).unwrap_or(pos.y)
-            } else {
-                pos.y
-            }
-        } else {
-            pos.y
-        };
-        let layer = obj.pathfind_layer;
-        let cell_type = self.pathfinding_system.grid.locomotor_cell_type(pos, layer);
-        // C++ Locomotor.cpp:1000-1003. DECK_HEIGHT_OFFSET lowers the
-        // airborne sample by the producer's landing deck before both tests.
-        let deck_drop = if obj.core.object_status_bits != 0
-            && obj.producer_id.is_some()
-            && obj.has_object_status_bit("DECK_HEIGHT_OFFSET")
-        {
-            obj.producer_id
-                .and_then(|pid| self.objects.get(&pid))
-                .and_then(|producer| {
-                    producer
-                        .thing()
-                        .template
-                        .parking_place
-                        .as_ref()
-                        .map(|pp| pp.landing_deck_height_offset)
-                })
-                .unwrap_or(0.0)
-        } else {
-            0.0
-        };
-        // A nested aim/fire state can outlive its victim or precede
-        // pursuit by a tick. Only suspend a real route for a viable
-        // shot. Use the attack machine's slot, leech and sight rules.
-        let planted = enhanced
-            && obj.is_kind_of(KindOf::Infantry)
-            && obj.status.attacking
-            && (obj.status.moving
-                || obj.movement.target_position.is_some()
-                || !obj.movement.path.is_empty())
-            && matches!(obj.ai_state(), AIState::AttackMoving | AIState::Attacking)
-            && matches!(
-                obj.attack_substate(),
-                AttackSubState::AimAtTarget | AttackSubState::FireWeapon
-            )
-            && !obj.has_temporary_ai_move()
-            && !obj.is_significantly_above_terrain()
-            && obj.target.is_some_and(|target| {
-                self.objects
-                    .get(&target)
-                    .is_some_and(|victim| victim.is_alive())
-                    && !self.out_of_weapon_range_object(id, target)
-            });
-        Some(MarchInputs {
-            ground_y: gy,
-            climber_ahead_y: ahead_y,
-            cell_type,
-            underwater,
-            deck_drop,
-            planted,
-        })
+                .is_some_and(|flight| flight.uses_wing_physics())
+            && !self.authored_paradrop_owns_motion(id, obj)
     }
 
     #[cfg(test)]
@@ -391,558 +282,6 @@ impl GameLogic {
         obj.cur_max_blocked_speed = 999_999.0;
     }
 
-    /// Blocked time advances even if the terrain has no usable locomotor.
-    fn select_march_locomotor(
-        obj: &mut Object,
-        cell: generals_sim::pathfinding::PathfindCellType,
-        store: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
-    ) -> bool {
-        obj.choose_good_locomotor_from_current_set(cell, store);
-        obj.tick_do_locomotor_blocked_frames();
-        if obj.selected_locomotor_definition.is_none() {
-            return false;
-        }
-        sync_locomotor_physics_options(obj);
-        true
-    }
-
-    /// A stationary pivot consumes the tick. A body with a minimum
-    /// speed must fly or drive forward while turning toward the bearing.
-    fn face_march_goal(
-        &mut self,
-        id: ObjectId,
-        tick: MarchTick,
-        cell: generals_sim::pathfinding::PathfindCellType,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<Option<AnglePositionGoal>> {
-        let Some(obj) = self.objects.get_mut(&id) else {
-            return Ok(None);
-        };
-        if !Self::select_march_locomotor(obj, cell, self.locomotor_definitions.receiving()) {
-            return Ok(None);
-        }
-        obj.final_position.cancel();
-        obj.maintain_pos_valid = false;
-        let angle = obj.locomotor_goal_angle;
-        let aim = Vec3::new(angle.p_cos(), 0., -angle.p_sin());
-        if obj.min_speed > 0. {
-            let step = obj.min_speed / generals_sim::time::LOGIC_FRAMES_PER_SECOND;
-            let position = obj.get_position() + aim * (2. * step);
-            obj.set_face_loco_frame(self.frame);
-            return Ok(Some(AnglePositionGoal {
-                position,
-                speed: obj.min_speed,
-            }));
-        }
-        let goal = obj.get_position() + aim * 1000.;
-        let max_turn = obj.effective_turn_rate() * tick.dt;
-        if self
-            .rotate_owned_pivot_with_effects(id, goal, max_turn, tick.pose_frame, effects)
-            .is_none()
-        {
-            return Ok(None);
-        }
-        let Some(obj) = self.objects.get_mut(&id) else {
-            return Ok(None);
-        };
-        obj.set_face_loco_frame(self.frame);
-        let height = obj.get_position().y;
-        if self.apply_owned_locomotor_z_with_effects(id, Some(height), tick.pose_frame, effects)?
-            && let Some(obj) = self.objects.get_mut(&id)
-        {
-            obj.stamp_airborne_target_from_locomotor();
-            Self::finish_blocked_speed(obj, false);
-        }
-        Ok(None)
-    }
-
-    fn stamp_route_model(
-        obj: &mut Object,
-        grid: &crate::game_logic::PathfindingGrid,
-        cell_type: generals_sim::pathfinding::PathfindCellType,
-        has_move_goal: bool,
-    ) {
-        let here = obj.get_position();
-        let cell = grid.world_to_grid(here);
-        let unpinched_cliff = cell_type == generals_sim::pathfinding::PathfindCellType::Cliff
-            && !grid.is_pinched(cell);
-        let in_move = obj.status.moving || has_move_goal;
-        if in_move && unpinched_cliff {
-            let climb = 1u128 << crate::game_logic::host_enum_table_residual::climbing_model_bit();
-            let rappel =
-                1u128 << crate::game_logic::host_enum_table_residual::rappelling_model_bit();
-            if obj.moving_backwards {
-                obj.model_condition_bits &= !climb;
-            } else {
-                obj.model_condition_bits &= !rappel;
-            }
-        }
-        if obj.num_frames_blocked > 7 {
-            // > 1/4 s blocked clears MODELCONDITION_MOVING only.
-            obj.clear_moving_model_bits();
-        } else if in_move {
-            obj.stamp_internal_move_cliff_model(unpinched_cliff);
-        }
-        if in_move
-            && !obj.movement.path.is_empty()
-            && obj.locomotor_goal_type != LocoGoalType::PositionExplicit
-            && obj.locomotor_goal_type != LocoGoalType::Angle
-        {
-            obj.set_locomotor_goal_position_on_path();
-        }
-    }
-
-    fn correct_ground_position(
-        obj: &mut Object,
-        grid: &crate::game_logic::PathfindingGrid,
-        frame: u32,
-    ) -> bool {
-        let surfaces = obj.ground_surfaces();
-        surfaces & generals_sim::pathfinding::SURFACE_AIR == 0
-            && !obj.allow_invalid_position
-            && !valid_movement_terrain_at(grid, surfaces, obj.get_position(), obj.pathfind_layer)
-            && try_fix_invalid_position_3x3(obj, grid, surfaces, frame)
-    }
-
-    /// Interruptions, pivots, waiting and recovery can consume an entire
-    /// tick without advancing a path. They still need the common commit.
-    fn prepare_march(
-        &mut self,
-        id: ObjectId,
-        tick: MarchTick,
-        inputs: MarchInputs,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<Option<MarchRoute>> {
-        let MarchTick {
-            pose_frame,
-            enhanced,
-            ..
-        } = tick;
-        let MarchInputs {
-            ground_y,
-            cell_type,
-            underwater,
-            deck_drop,
-            planted,
-            ..
-        } = inputs;
-        let Some(mut obj) = self.objects.get_mut(&id) else {
-            return Ok(None);
-        };
-        obj.physics_motion.clear_frame_landing_splat();
-        if obj.is_disabled() {
-            if obj.status.disabled_freefall {
-                self.stamp_march_contact(id, ground_y, effects)?;
-            } else {
-                obj.set_physical_velocity(Vec3::ZERO);
-            }
-            return Ok(None);
-        }
-        // C++ Locomotor.cpp:954-958 getIsStunned — no motive walk.
-        // Leave velocity for PhysicsBehavior tumble / shock tick.
-        if obj.is_shock_stunned() {
-            self.stamp_march_contact(id, ground_y, effects)?;
-            return Ok(None);
-        }
-        let angle_position_goal = if obj.locomotor_goal_type == LocoGoalType::Angle {
-            let Some(goal) = self.face_march_goal(id, tick, cell_type, effects)? else {
-                return Ok(None);
-            };
-            let Some(live) = self.objects.get_mut(&id) else {
-                return Ok(None);
-            };
-            obj = live;
-            Some(goal)
-        } else {
-            None
-        };
-
-        if planted {
-            obj.scrub_velocity_2d(0.);
-            obj.set_status_moving(false);
-            return Ok(None);
-        }
-
-        let has_move_goal = angle_position_goal.is_some()
-            || obj.movement.target_position.is_some()
-            || !obj.movement.path.is_empty();
-        // C++ POSITION/ANGLE goals clear m_doFinalPosition.
-        // NONE is the only case that may keep the slide.
-        if has_move_goal && obj.locomotor_goal_type != LocoGoalType::None {
-            obj.final_position.cancel();
-        }
-        let skip_loco_move = angle_position_goal.is_none()
-            && obj.waiting_for_path
-            && obj.movement.path.is_empty()
-            && obj.locomotor_goal_type == LocoGoalType::PositionOnPath;
-        // Restore the movement bit for the retained march. Both
-        // the path follower and the animation bank consume it.
-        if enhanced
-            && has_move_goal
-            && !skip_loco_move
-            && !obj.status.moving
-            && obj.is_kind_of(KindOf::Infantry)
-            && matches!(obj.ai_state(), AIState::AttackMoving | AIState::Moving)
-        {
-            obj.set_status_moving(true);
-        }
-        // C++ Locomotor.cpp:1055 — treatAsAirborne skips appearance
-        // 2D motive only. handleBehaviorZ, IS_BRAKING, braking cheat,
-        // path advance, hover OVER_WATER, and arrival still run.
-        let allow_2d_motive = obj.allows_airborne_motive_force()
-            || !obj.height_treats_as_airborne(obj.get_position().y - ground_y - deck_drop);
-        if obj.is_rappelling() {
-            // C++ AIRappelState owns Z; handleBehaviorZ must not snap to Y=0.
-            self.stamp_march_contact(id, ground_y, effects)?;
-            return Ok(None);
-        }
-
-        if angle_position_goal.is_none()
-            && !Self::select_march_locomotor(obj, cell_type, self.locomotor_definitions.receiving())
-        {
-            return Ok(None);
-        }
-        obj.is_blocked = false;
-        if obj.waiting_for_path
-            && obj.movement.path.is_empty()
-            && obj.locomotor_goal_type == LocoGoalType::PositionOnPath
-        {
-            // C++ returns UPDATE_SLEEP_FOREVER before the airborne
-            // stamp and the blocked-speed reset (AIUpdate.cpp:2161).
-            return Ok(None);
-        }
-        // AIUpdate.cpp:2185-2189 projects the raw/optimized path
-        // once, then updates the layer before the locomotor runs.
-        // A redirect can wait behind an entire preceding army.
-        // The old route must not finish or steer in the meantime.
-        if enhanced && obj.waiting_for_path && self.fieldcraft.room.marching(obj) {
-            obj.set_physical_velocity(Vec3::Y * obj.physical_velocity().y);
-            self.apply_owned_locomotor_z_with_effects(id, None, pose_frame, effects)?;
-            return Ok(None);
-        }
-        let mut ground_path_lead = None;
-        let mut ground_progress = None;
-        // Follow the actual clearance corners. A projected lead
-        // beyond a turn can sit across a cliff from the driver.
-        if enhanced
-            && angle_position_goal.is_none()
-            && self.fieldcraft.room.marching(obj)
-            && !obj.waiting_for_path
-            && obj.locomotor_goal_type == LocoGoalType::PositionOnPath
-            && obj.movement.path_cursor.previous().is_some()
-            && obj
-                .movement
-                .path
-                .nodes()
-                .iter()
-                .all(|n| n.layer == Some(PathfindLayerEnum::Ground as u8))
-        {
-            ground_progress = Some(obj.movement.path_cursor);
-            ground_path_lead = obj.movement.current_path_position();
-        } else if angle_position_goal.is_none()
-            && !obj.host_skip_dead_locomotor()
-            && obj.locomotor_goal_type == LocoGoalType::PositionOnPath
-            && !obj.movement.path.is_empty()
-            && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(obj)
-        {
-            let Some(lead) = self.ground_path_lead(id) else {
-                return Ok(None);
-            };
-            ground_path_lead = Some(lead.point);
-            ground_progress = lead.progress;
-            if let Some(layer) = lead.layer {
-                self.set_owned_pathfinder_layer(id, layer);
-            }
-            obj = match self.objects.get_mut(&id) {
-                Some(object) => object,
-                None => return Ok(None),
-            };
-        }
-        let blocked = angle_position_goal.is_none() && obj.num_frames_blocked > 0;
-        if has_move_goal && !skip_loco_move {
-            obj.apply_motive_force(glam::Vec3::ZERO, self.frame);
-        }
-        Self::stamp_route_model(obj, &self.pathfinding_system.grid, cell_type, has_move_goal);
-        obj.apply_hover_over_water(underwater);
-        // A terrain correction consumes this tick. A dying unit also
-        // needs vertical motion and contact, but releases its speed cap
-        // before the callbacks can inspect the body.
-        let corrected = has_move_goal
-            && !skip_loco_move
-            && Self::correct_ground_position(obj, &self.pathfinding_system.grid, self.frame);
-        if corrected || obj.host_skip_dead_locomotor() {
-            if !corrected {
-                Self::finish_blocked_speed(obj, blocked);
-            }
-            if self.apply_owned_locomotor_z_with_effects(id, None, pose_frame, effects)?
-                && self.objects.contains_key(&id)
-            {
-                self.stamp_march_contact(id, ground_y, effects)?;
-                if corrected && let Some(live) = self.objects.get_mut(&id) {
-                    Self::finish_blocked_speed(live, blocked);
-                }
-            }
-            return Ok(None);
-        }
-
-        Ok(Some(MarchRoute {
-            angle_position_goal,
-            ground_path_lead,
-            ground_progress,
-            allow_2d_motive,
-            blocked,
-        }))
-    }
-
-    /// Advance the cursor once, then drive or hold position. A true result
-    /// requests a fresh terrain sample at the final position.
-    fn advance_march(
-        &mut self,
-        id: ObjectId,
-        tick: MarchTick,
-        inputs: MarchInputs,
-        route: MarchRoute,
-        outcome: &mut MarchOutcome,
-        travel_pass: &mut TravelPass,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<bool> {
-        let MarchTick {
-            pose_frame,
-            dt,
-            enhanced,
-        } = tick;
-        let MarchInputs {
-            ground_y,
-            climber_ahead_y,
-            deck_drop,
-            ..
-        } = inputs;
-        let MarchRoute {
-            angle_position_goal,
-            ground_path_lead,
-            ground_progress,
-            allow_2d_motive,
-            ..
-        } = route;
-        let Some(mut obj) = self.objects.get_mut(&id) else {
-            return Ok(false);
-        };
-        let z_motive = matches!(
-            obj.loco_behavior_z,
-            LocomotorBehaviorZ::SurfaceRelativeHeight
-                | LocomotorBehaviorZ::SmoothRelativeToHighestLayer
-                | LocomotorBehaviorZ::AbsoluteHeight
-                | LocomotorBehaviorZ::FixedSurfaceRelativeHeight
-                | LocomotorBehaviorZ::FixedAbsoluteHeight
-                | LocomotorBehaviorZ::RelativeToGroundAndBuildings
-        ) || matches!(
-            obj.loco_appearance,
-            LocomotorAppearance::Hover | LocomotorAppearance::Wings
-        );
-        // C++ moveTowardsPositionClimb latches FLAG_CLIMBING on real
-        // goal Z (host Y). Flattening that Y made dz==0 so CLIMBER
-        // never slowed or reversed (Locomotor.cpp:1711-1739).
-        let keep_goal_y = z_motive
-            || matches!(obj.loco_appearance, LocomotorAppearance::Climber)
-            || obj.host_uses_close_enough_dist_3d();
-        let close_enough = obj.host_close_enough_dist();
-
-        // C++ advances the waypoint at most once per frame; the
-        // post-integration advance below is suppressed when the
-        // top-of-loop projection advance already consumed
-        // waypoints.
-        let mut advanced_index_this_frame = false;
-        // C++ moveTowardsPositionLegs compares goalPos.z before the
-        // XZ march flattens it (Locomotor.cpp:1596-1598).
-        let mut raw_goal_y: Option<f32> = None;
-        if angle_position_goal.is_none()
-            && !obj.movement.path.is_empty()
-            && obj.movement.path_cursor.current().is_some()
-        {
-            let current_pos = obj.get_position();
-            // C++ Path::computePointOnPath (AIPathfind.cpp:769-860)
-            // advances the closest segment by forward projection —
-            // the lead points past node[i], so gating the index on
-            // a node radius stalled corner-cutting units in
-            // stop-go loops. Advance while the projection is past
-            // node[i]; arrival is a separate final-goal check.
-            let advanced = ground_progress.unwrap_or_else(|| {
-                Self::advance_path_index_by_projection(
-                    &obj.movement.path,
-                    obj.movement.path_cursor,
-                    current_pos,
-                )
-            });
-            if advanced != obj.movement.path_cursor {
-                obj.movement.path_cursor = advanced;
-                obj.refresh_follow_path_extra_distance();
-                advanced_index_this_frame = true;
-            }
-
-            // Arrival is only the final goal node: locomotor
-            // close-enough distance to the last node, with the C++
-            // ground sanity refusing to plant when 2D to it exceeds
-            // 4*PATHFIND_CELL_SIZE (AIStates.cpp:1887-1904).
-            if !obj.movement.has_next_path_node()
-                && let Some(&last) = obj.movement.path.last()
-            {
-                if generals_sim::object::path_progression::evaluate_final_path_arrival(
-                    obj.host_locomotor_distance_to_goal(current_pos, last),
-                    close_enough,
-                    horiz(current_pos, last),
-                    z_motive,
-                ) {
-                    let _ = obj;
-                    self.arrive_at_path_end(id, tick, ground_y, outcome, travel_pass, effects)?;
-                    return Ok(false);
-                }
-            }
-
-            // Flight ignores obstacles and heads to the final node.
-            let lead = ground_path_lead
-                .or_else(|| obj.movement.path.last().copied())
-                .unwrap_or(current_pos);
-            let mut target = lead;
-            raw_goal_y = Some(lead.y);
-            // Ground locos keep XZ march; Z-motive / Climber keep lead Y
-            // so preferredHeight can rise and climb can latch on dz.
-            if !keep_goal_y {
-                target.y = current_pos.y;
-            }
-            obj.movement.target_position = Some(target);
-        }
-
-        if let Some(target_pos) = angle_position_goal
-            .map(|goal| goal.position)
-            .or(obj.movement.target_position)
-        {
-            let dt = if enhanced && angle_position_goal.is_none() {
-                dt * self.fieldcraft.room.march_scale(obj)
-            } else {
-                dt
-            };
-            let goal = MarchGoal {
-                target_pos,
-                angle_position_goal,
-                raw_goal_y,
-                close_enough,
-                z_motive,
-                keep_goal_y,
-                advanced_index_this_frame,
-                allow_2d_motive,
-                ground_y,
-                deck_drop,
-                climber_ahead_y,
-                dt,
-                pose_frame,
-            };
-            if !self.march_toward_goal(id, goal, outcome, travel_pass, effects)? {
-                return Ok(false);
-            }
-            obj = match self.objects.get_mut(&id) {
-                Some(object) => object,
-                None => return Ok(false),
-            };
-        } else {
-            let current = obj.get_position();
-            let on_ground =
-                !obj.is_above_terrain() && obj.pathfind_layer == PathfindLayerEnum::Ground as u8;
-            let ground_height = obj.ground_height;
-            let settled = obj.final_position.advance(current, on_ground, |position| {
-                movement_terrain(
-                    &self.world_services,
-                    &self.pathfinding_system.grid,
-                    self.terrain.as_ref(),
-                )
-                .raw_ground(position, ground_height)
-            });
-            if let Some(position) = settled {
-                let _ = obj;
-                let position = self.sweep_locomotor_step(id, position, true, travel_pass);
-                if !self.publish_travel_position(id, position, pose_frame, effects) {
-                    return Ok(false);
-                }
-                obj = match self.objects.get_mut(&id) {
-                    Some(object) => object,
-                    None => return Ok(false),
-                };
-            }
-            // C++ maintainCurrentPosition: appearance, then one Z update.
-            let _ = obj;
-            if !self.work_the_site(id, dt, travel_pass, effects)
-                && !self.maintain_owned_locomotor_appearance_with_effects(
-                    id,
-                    dt,
-                    pose_frame,
-                    travel_pass,
-                    effects,
-                )
-            {
-                return Ok(false);
-            }
-            obj = match self.objects.get_mut(&id) {
-                Some(object) => object,
-                None => return Ok(false),
-            };
-            let z_goal = obj.maintain_pos.map(|p| p.y);
-            let _ = obj;
-            if !self.apply_owned_locomotor_z_with_effects(id, z_goal, pose_frame, effects)? {
-                return Ok(false);
-            }
-            obj = match self.objects.get_mut(&id) {
-                Some(object) => object,
-                None => return Ok(false),
-            };
-        }
-        // C++ AIUpdate.cpp:2270. Clamp from this frame's locomotor
-        // `blocked` local, not the collision flag cleared at :2125.
-        Self::finish_blocked_speed(obj, outcome.blocked);
-        Ok(true)
-    }
-
-    fn arrive_at_path_end(
-        &mut self,
-        id: ObjectId,
-        tick: MarchTick,
-        ground_y: f32,
-        outcome: &mut MarchOutcome,
-        travel_pass: &mut TravelPass,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
-        let Some(obj) = self.objects.get_mut(&id) else {
-            return Ok(());
-        };
-        if obj.resume_after_yield() {
-            return Ok(());
-        }
-        obj.movement.path_cursor.advance(&obj.movement.path);
-        obj.note_waypoint_path_arrival();
-        let transport = obj.transport_movement();
-        let (evacuate, exit) = (transport.pending_evacuate, transport.pending_exit);
-        if !self.finish_route(
-            id,
-            tick,
-            arrival::Arrival::Projected,
-            outcome,
-            travel_pass,
-            effects,
-        ) {
-            return Ok(());
-        }
-        if evacuate && let Some(obj) = self.objects.get_mut(&id) {
-            obj.unit_ai_runtime.update_transport_movement(|movement| {
-                movement.pending_evacuate = true;
-                movement.pending_exit = exit;
-            });
-        }
-        if self.apply_owned_locomotor_z_with_effects(id, None, tick.pose_frame, effects)?
-            && self.objects.contains_key(&id)
-        {
-            self.stamp_march_contact(id, ground_y, effects)?;
-        }
-        Ok(())
-    }
-
     /// Contact callbacks may remove the actor. Observe radar edges before
     /// and after contact and re-read the actor before issuing follow-ups.
     fn commit_march(
@@ -953,35 +292,13 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.admit_host_radar_disabled_edges(id);
-        if restamp_after_move {
-            // C++ PhysicsUpdate.cpp:739-743 samples getLayerHeight on the
-            // post-integrate position and adds the carrier deck.
-            let sample = self.objects.get(&id).map(|obj| {
-                (
-                    obj.get_position(),
-                    obj.ground_height,
-                    obj.has_object_status_bit("DECK_HEIGHT_OFFSET"),
-                    obj.producer_id,
-                )
-            });
-            if let Some((pos, fallback, deck, producer)) = sample {
-                let mut gy = self.terrain_height_at(pos).unwrap_or(fallback);
-                if deck {
-                    if let Some(pid) = producer {
-                        if let Some(extra) = self.objects.get(&pid).and_then(|carrier| {
-                            carrier
-                                .thing()
-                                .template
-                                .parking_place
-                                .as_ref()
-                                .map(|pp| pp.landing_deck_height_offset)
-                        }) {
-                            gy += extra;
-                        }
-                    }
-                }
-                self.stamp_march_contact(id, gy, effects)?;
-            }
+        if restamp_after_move && let Some(obj) = self.objects.get(&id) {
+            // Sample after travel. The mover may have changed carrier or layer.
+            let terrain = self
+                .terrain_height_at(obj.get_position())
+                .unwrap_or(obj.ground_height);
+            let ground = self.physics_ground_y_with_deck(obj, terrain);
+            self.stamp_march_contact(id, ground, effects)?;
         }
         self.admit_host_radar_disabled_edges(id);
         if let Some(goal) = outcome.plant_goal {
@@ -1007,17 +324,6 @@ impl GameLogic {
             }
         }
         Ok(())
-    }
-
-    /// C++ tracks the path by closest segment with forward projection
-    /// (AIPathfind.cpp:769-860): intermediate nodes have no arrival radius —
-    /// only the final goal uses closeEnoughDist (AIStates.cpp:1885-1904).
-    fn advance_path_index_by_projection(
-        path: &crate::game_logic::pathfinding::PathRoute,
-        cursor: crate::game_logic::pathfinding::PathCursor,
-        pos: Vec3,
-    ) -> crate::game_logic::pathfinding::PathCursor {
-        generals_sim::object::path_progression::advance_path_cursor_by_projection(path, cursor, pos)
     }
 
     #[cfg(test)]

@@ -1135,12 +1135,22 @@ impl GameLogic {
             .unwrap_or(0.0)
     }
 
-    /// C++ PhysicsUpdate.cpp:739-743 groundZ += getCarrierDeckHeight when DECK_HEIGHT_OFFSET.
-    pub(crate) fn physics_ground_y_with_deck(&self, obj: &Object, terrain_y: f32) -> f32 {
-        if !obj.has_object_status_bit("DECK_HEIGHT_OFFSET") {
-            return terrain_y;
+    /// Both the airborne test and the post-travel contact use the same
+    /// effective deck. Landing audio can query the carrier even before
+    /// the aircraft is attached to its deck.
+    pub(super) fn movement_deck_offset(&self, obj: &Object) -> Option<f32> {
+        if obj.core.object_status_bits == 0
+            || obj.producer_id.is_none()
+            || !obj.has_object_status_bit("DECK_HEIGHT_OFFSET")
+        {
+            return None;
         }
-        terrain_y + self.carrier_deck_height_for(obj)
+        Some(self.carrier_deck_height_for(obj))
+    }
+
+    pub(crate) fn physics_ground_y_with_deck(&self, obj: &Object, terrain_y: f32) -> f32 {
+        self.movement_deck_offset(obj)
+            .map_or(terrain_y, |offset| terrain_y + offset)
     }
 
     pub(crate) fn dispatch_physics_ground_collide_with_effects(

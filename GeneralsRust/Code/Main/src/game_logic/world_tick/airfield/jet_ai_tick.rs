@@ -369,14 +369,7 @@ impl GameLogic {
             }
             let pos = jet.get_position();
             if !force_touchdown {
-                let mut ground = jet.ground_height;
-                if let Some(pid) = jet.producer_id {
-                    if let Some(af) = self.objects.get(&pid) {
-                        if let Some(pp) = af.thing().template.parking_place.as_ref() {
-                            ground += pp.landing_deck_height_offset;
-                        }
-                    }
-                }
+                let ground = jet.ground_height + self.carrier_deck_height_for(jet);
                 // C++ `zPos - zSlop <= groundZ`
                 if pos.y - JET_WHEEL_SCREECH_Z_SLOP > ground {
                     return;
