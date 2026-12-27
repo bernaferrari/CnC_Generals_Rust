@@ -43,28 +43,21 @@ fn check_queued_teams_disbands_expired_incomplete_team() {
         .templates
         .insert("AmericaInfantryRanger".into(), ranger_t);
     let ranger = logic
-        .create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO)
+        .create_object_for_player("AmericaInfantryRanger", 1, Vec3::ZERO)
         .expect("ranger");
-    if let Some(obj) = logic.host_object_mut(ranger) {
-        obj.owner_player_id = Some(1);
-        obj.team_instance_name = "HQ_9_Disband".into();
-    }
-
-    let mut inst_id = None;
-    {
+    let inst_id = {
         let mut tf = logic.team_factory.lock().expect("world team factory");
         let mut proto = generals_sim::team::TeamPrototype::new("HQ_9_Disband".into());
         proto.set_initial_idle_frames(30);
         tf.replace_team_prototype(proto);
-        if let Some(team) = tf.create_inactive_team("HQ_9_Disband") {
-            if let Ok(mut tg) = team.write() {
-                tg.add_member(ranger.0);
-                inst_id = Some(tg.get_id());
-            }
-        }
-    }
+        let team = tf.create_inactive_team("HQ_9_Disband").expect("raising squad");
+        Some(team.read().unwrap().get_id())
+    };
 
     let mut ai = ai_for_world(&logic, 1, Team::USA, AIDifficulty::Medium);
+    // A name alone leaves the new recruit registered with its default squad.
+    ai.assign_host_unit_to_team(&mut logic, ranger, inst_id, "HQ_9_Disband");
+    assert_eq!(logic.host_object(ranger).unwrap().team_instance_id, inst_id);
     let mut order = AIWorkOrder::new("AmericaInfantryRanger".into(), 2, 100);
     order.num_completed = 0;
     order.observed_unit_ids.push(ranger);

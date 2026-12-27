@@ -18,6 +18,12 @@ const FIREARM: &str = "AllianceSaveWeapon";
 const WEAPON_SPEED: f32 = 1_000.0;
 
 fn world() -> GameLogic {
+    // Small arms roll for both accuracy and wound size. A direct armor-piercing
+    // hit isolates the exact one-shot health delta used by the hostility tests.
+    world_with_ammunition(DamageType::ArmorPiercing)
+}
+
+fn world_with_ammunition(ammunition: DamageType) -> GameLogic {
     let objects = format!(
         r"Object {ATTACKER}
   KindOf = SELECTABLE CAN_ATTACK ATTACK_NEEDS_LINE_OF_SIGHT VEHICLE
@@ -45,7 +51,7 @@ End"
     weapon.attack_range = 100.0;
     weapon.weapon_speed = WEAPON_SPEED;
     weapon.min_weapon_speed = WEAPON_SPEED;
-    weapon.damage_type = DamageType::SmallArms;
+    weapon.damage_type = ammunition;
     let content = generals_main::assets::ReceivingStartupContent::from_sources(
         [("AllianceSaveObjects.ini".into(), objects)],
         Default::default(),
@@ -215,13 +221,15 @@ fn info() -> SaveGameInfo {
     }
 }
 
-fn round_trip(explicit: bool) {
-    let label = if explicit {
+fn round_trip(explicit: bool, ammunition: DamageType) {
+    let label = if ammunition == DamageType::SmallArms {
+        "small_arms"
+    } else if explicit {
         "explicit_map"
     } else {
         "alliance_only"
     };
-    let mut source = world();
+    let mut source = world_with_ammunition(ammunition);
     for (id, team) in [(0, Team::USA), (1, Team::GLA)] {
         let mut p = Player::new(id, team, label, id == 0);
         if explicit {
@@ -285,19 +293,27 @@ fn round_trip(explicit: bool) {
         json!(expected)
     );
     let shots = expected.last().unwrap()["sequence"].as_u64().unwrap();
-    assert!(shots > 0, "untouched control must discharge");
+    assert_eq!(shots, 1, "untouched control must discharge once");
+    assert_eq!(expected[0]["sequence"], json!(0));
     for row in &expected {
-        assert_eq!(
-            row["health"].as_f64().unwrap(),
-            240.0 - 25.0 * row["sequence"].as_u64().unwrap() as f64
-        );
-        if row["sequence"].as_u64().unwrap() > 0 {
+        let sequence = row["sequence"].as_u64().unwrap();
+        let health = row["health"].as_f64().unwrap();
+        if ammunition == DamageType::SmallArms && sequence > 0 {
+            // The fixture's seeded bullet hits. Its exact rolled damage must
+            // survive the file round trip, checked in the full trace below.
+            assert_eq!(row["damage_type"], json!("Some(Bullet)"));
+            assert!(health > 0.0 && health < 240.0);
+            assert_ne!(health, 215.0, "the control must exercise bullet spread");
+        } else {
+            assert_eq!(health, 240.0 - 25.0 * sequence as f64);
+        }
+        if sequence > 0 {
             assert_eq!(row["marker_frame"], row["processed_frame"]);
             assert_eq!(row["slot"], json!(0));
         }
     }
     drop(source);
-    let mut restored = world();
+    let mut restored = world_with_ammunition(ammunition);
     manager.load_game(label, &mut restored).unwrap();
     let after = checkpoint(&restored, attacker, target);
     let actual = continuation(&mut restored, attacker, target);
@@ -315,11 +331,16 @@ fn round_trip(explicit: bool) {
 
 #[test]
 fn alliance_only_real_file_continuation() {
-    round_trip(false);
+    round_trip(false, DamageType::ArmorPiercing);
 }
 #[test]
 fn explicit_map_real_file_positive_control() {
-    round_trip(true);
+    round_trip(true, DamageType::ArmorPiercing);
+}
+
+#[test]
+fn small_arms_real_file_continuation_repeats_the_rolled_hit() {
+    round_trip(false, DamageType::SmallArms);
 }
 
 /// Retain this compiled pre-fix reader with the old writer's actual .sav bytes.

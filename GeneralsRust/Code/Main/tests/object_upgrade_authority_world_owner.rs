@@ -21,6 +21,10 @@ fn saved_garrison_teams(snapshot: &WorldSnapshot) -> Vec<u32> {
     }).collect()
 }
 
+// Map admission installs its own sides. Keep both test controllers separate
+// from them throughout capture, script callbacks and both restores.
+const OLD_OWNER: u32 = 4;
+const NEW_OWNER: u32 = 5;
 const OBJECT_GRANT: &str = "Upgrade_OXFR_ObjectGrantedPlayerTyped";
 const OBJECT_CREATE_GRANT: &str = "Upgrade_ObjectCreatedGrant";
 const OLD_OWNER_RESEARCH: &str = "Upgrade_OldOwnerResearch";
@@ -95,12 +99,10 @@ fn world(root: &std::path::Path, label: &str) -> (GameLogic, ObjectId, String) {
         game.load_map(map_path.to_str().unwrap()),
         "authored MapGrantTarget and receiving Map.ini should admit"
     );
-    game.add_player(Player::new(1, Team::USA, "OldOwner", true).with_script_identity("OldOwner"));
-    game.add_player(
-        Player::new(2, Team::China, "NewOwner", false).with_script_identity("NewOwner"),
-    );
+    game.add_player(Player::new(OLD_OWNER, Team::USA, "OldOwner", true).with_script_identity("OldOwner"));
+    game.add_player(Player::new(NEW_OWNER, Team::China, "NewOwner", false).with_script_identity("NewOwner"));
     let building_id = game
-        .create_object_for_player(&identity_building, 1, glam::Vec3::new(30.0, 0.0, 30.0))
+        .create_object_for_player(&identity_building, OLD_OWNER, glam::Vec3::new(30.0, 0.0, 30.0))
         .expect("create building for GOTS save witness");
     {
         let building_object = game.host_object_mut(building_id).unwrap();
@@ -109,7 +111,7 @@ fn world(root: &std::path::Path, label: &str) -> (GameLogic, ObjectId, String) {
         building_object.building_data = Some(Box::new(building));
     }
     let master_id = game
-        .create_object_for_player(&master, 1, glam::Vec3::new(50.0, 0.0, 50.0))
+        .create_object_for_player(&master, OLD_OWNER, glam::Vec3::new(50.0, 0.0, 50.0))
         .expect("create receiving authored master");
     game.host_object_mut(master_id).unwrap().name = master;
     (game, master_id, child)
@@ -150,7 +152,7 @@ fn run_object_grant(game: &mut GameLogic, master: &str) {
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = game.with_own_services(ScriptEngine::new_in_published_world).unwrap();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
@@ -201,16 +203,16 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
     );
 
     receiving
-        .get_player_mut(1)
+        .get_player_mut(OLD_OWNER)
         .unwrap()
         .completed_upgrades
         .insert(OLD_OWNER_RESEARCH.into());
-    peer.get_player_mut(1)
+    peer.get_player_mut(OLD_OWNER)
         .unwrap()
         .completed_upgrades
         .insert(OLD_OWNER_RESEARCH.into());
     receiving
-        .get_player_mut(2)
+        .get_player_mut(NEW_OWNER)
         .unwrap()
         .completed_upgrades
         .insert(NEW_OWNER_RESEARCH.into());
@@ -234,10 +236,10 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
 
     assert!(
         receiving
-            .transfer_object_to_player(receiving_id, 2)
+            .transfer_object_to_player(receiving_id, NEW_OWNER)
             .unwrap()
     );
-    assert!(peer.transfer_object_to_player(peer_id, 2).unwrap());
+    assert!(peer.transfer_object_to_player(peer_id, NEW_OWNER).unwrap());
     // The peer's old owner has the stale former-player research, but its
     // receiving owner does not. Re-granting the Object upgrade invokes the
     // same Object::updateUpgradeModules path as NamedReceiveUpgrade; only the
@@ -250,7 +252,10 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
     );
     assert!(children(&peer, "PeerUpgradeMaster").is_empty());
 
-    receiving.process_player_create_team(1, 3, &[receiving_id]);
+    receiving.process_player_create_team(OLD_OWNER, 3, &[receiving_id]);
+    assert!(receiving.player_hotkey_squad_ids(OLD_OWNER, 3).is_empty());
+    receiving.process_player_create_team(NEW_OWNER, 3, &[receiving_id]);
+    assert_eq!(receiving.player_hotkey_squad_ids(NEW_OWNER, 3), [receiving_id]);
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&receiving).unwrap();
     assert_eq!(saved_garrison_teams(&snapshot).len(), 1);
@@ -276,7 +281,7 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
             .original_team_instance_id,
         Some(saved_garrison_teams(&snapshot)[0])
     );
-    assert_eq!(restored.player_hotkey_squad_ids(1, 3), [receiving_id]);
+    assert_eq!(restored.player_hotkey_squad_ids(NEW_OWNER, 3), [receiving_id]);
     assert!(
         restored
             .host_object(restored_id)
@@ -308,7 +313,7 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
         Some(saved_garrison_teams(&snapshot)[0])
     );
     assert_eq!(
-        direct_restored.player_hotkey_squad_ids(1, 3),
+        direct_restored.player_hotkey_squad_ids(NEW_OWNER, 3),
         [receiving_id]
     );
     assert!(

@@ -906,356 +906,133 @@ fn possible_destination_uses_the_receivers_aircraft_goal_rules() {
     );
 }
 
-#[test]
-fn core_bridge_line_uses_the_deck_then_falls_back_to_blocked_ground() {
-    let services = gamelogic::system::engine_stores::new_world_services();
-    gamelogic::system::engine_stores::with_world_services(&services, || {
-    use generals_sim::pathfinding::{GridCoord, PathfindCellType, PathfindLayerEnum};
-    use gamelogic::ai::pathfind_complete::{PathfindingSystem as CorePathfinder, SURFACE_GROUND};
-    let mut finder = CorePathfinder::new(20, 20);
-    let layer = PathfindLayerEnum::from_u32(
-        finder.add_bridge((GridCoord::new(5, 4), GridCoord::new(11, 6))),
+// Host coordinates are Y-up. Both banks are connected only by this deck.
+fn stamp_crossing(grid: &mut PathfindingGrid, destroyed: bool) {
+    grid.stamp_bridge_deck(
+        Vec3::new(20.0, 20.0, 40.0),
+        Vec3::new(20.0, 20.0, 60.0),
+        Vec3::new(90.0, 20.0, 40.0),
+        Vec3::new(90.0, 20.0, 60.0),
+        destroyed,
+        &PathfindingGround::Flat(0.0),
     );
-    for x in 5..=11 {
-        for y in 3..=7 {
-            finder.set_cell_type(
-                &Vec3::new(x as f32 * 10.0 + 5.0, y as f32 * 10.0 + 5.0, 0.0),
-                PathfindCellType::Obstacle,
-            );
+}
+
+fn crossing_grid() -> PathfindingGrid {
+    use generals_sim::pathfinding::PathfindCellType;
+    let mut grid = PathfindingGrid::new(120.0, 120.0, 10.0);
+    for y in 0..12 {
+        for x in 3..8 {
+            grid.set_cell_type(GridPos::new(x, y), PathfindCellType::Impassable);
         }
     }
-    let start = Vec3::new(75.0, 55.0, 0.0);
-    let end = Vec3::new(85.0, 55.0, 0.0);
-    finder.set_cell_type(&start, PathfindCellType::Clear);
-    finder.set_cell_type(&end, PathfindCellType::Clear);
-    finder.refresh_pinched_for_positions(&[start, end]);
-    assert_eq!(
-        finder.get_cell_type_at_layer(&start, PathfindLayerEnum::Ground),
-        Some(PathfindCellType::Impassable)
-    );
-    assert!(!finder.is_line_passable_for_surfaces_on_layer(
-        &start,
-        &end,
-        SURFACE_GROUND,
-        PathfindLayerEnum::Ground,
-        None
-    ));
-    assert!(finder.is_line_passable_for_surfaces_on_layer(
-        &start,
-        &end,
-        SURFACE_GROUND,
-        layer,
-        None
-    ));
-    finder.set_cell_type_at_layer(&start, layer, PathfindCellType::Impassable);
-    assert!(!finder.is_line_passable_for_surfaces_on_layer(
-        &start,
-        &end,
-        SURFACE_GROUND,
-        layer,
-        None
-    ));
-    });
+    stamp_crossing(&mut grid, false);
+    grid.rebuild_path_zones();
+    grid
 }
 
 #[test]
-fn core_bridge_changes_recalculate_zones_before_draining_the_queue() {
-    let services = gamelogic::system::engine_stores::new_world_services();
-    gamelogic::system::engine_stores::with_world_services(&services, || {
-    use generals_sim::pathfinding::{GridCoord, PathfindCellType, PathfindLayerEnum};
-    use gamelogic::ai::pathfind_complete::{PathfindingSystem as CorePathfinder, SURFACE_GROUND};
-    let mut finder = CorePathfinder::new(20, 20);
-    let layer = finder.add_bridge((GridCoord::new(5, 4), GridCoord::new(11, 6)));
-    let mut peer = CorePathfinder::new(20, 20);
-    assert_eq!(
-        peer.add_bridge((GridCoord::new(5, 4), GridCoord::new(11, 6))),
-        layer
-    );
-    for y in 0..20 {
-        let barrier = Vec3::new(85.0, y as f32 * 10.0 + 5.0, 0.0);
-        finder.set_cell_type(&barrier, PathfindCellType::Impassable);
-        peer.set_cell_type(&barrier, PathfindCellType::Impassable);
-    }
-    finder.new_map_from_classified_cells();
-    peer.new_map_from_classified_cells();
-    let path_layer = PathfindLayerEnum::from_u32(layer);
-    let line_start = Vec3::new(65.0, 55.0, 0.0);
-    let line_end = Vec3::new(85.0, 55.0, 0.0);
-    let west = Vec3::new(25.0, 55.0, 0.0);
-    let east = Vec3::new(135.0, 55.0, 0.0);
-    assert!(finder.zones_connected_for_surfaces(SURFACE_GROUND, &west, &east));
-    assert!(finder.zone_interacts_with_bridge(GridCoord::new(5, 4)));
-    let extent = Some(generals_game_domain::primitives::Region3D::new(
-        Vec3::ZERO,
-        Vec3::new(200.0, 200.0, 0.0),
-    ));
-
-    // Repeating the existing state must not dirty zones or delay work.
-    finder.set_bridge_destroyed(layer, false);
-    assert!(finder.queue_for_path(1));
-    let mut calls = 0;
-    assert_eq!(
-        finder
-            .process_queue_with_owner(1, extent, |_, _| {
-                calls += 1;
-                Ok(true)
-            })
-            .unwrap(),
-        1
-    );
-    assert_eq!(calls, 1);
-
-    for destroyed in [true, false] {
-        assert!(finder.queue_for_path(1));
-        finder.set_bridge_destroyed(layer, destroyed);
-        assert_eq!(
-            finder
-                .process_queue_with_owner(1, extent, |_, _| {
-                    calls += 1;
-                    Ok(true)
-                })
-                .unwrap(),
-            0
-        );
-        assert_eq!(
-            finder.zone_interacts_with_bridge(GridCoord::new(5, 4)),
-            !destroyed
-        );
-        assert_eq!(
-            finder.zones_connected_for_surfaces(SURFACE_GROUND, &west, &east),
-            !destroyed
-        );
-        assert!(peer.zones_connected_for_surfaces(SURFACE_GROUND, &west, &east));
-        assert_eq!(
-            finder.is_line_passable_for_surfaces_on_layer(
-                &line_start,
-                &line_end,
-                SURFACE_GROUND,
-                path_layer,
-                None
-            ),
-            !destroyed
-        );
-        assert!(peer.is_line_passable_for_surfaces_on_layer(
-            &line_start,
-            &line_end,
-            SURFACE_GROUND,
-            path_layer,
-            None
-        ));
-        assert_eq!(
-            finder
-                .process_queue_with_owner(1, extent, |_, _| {
-                    calls += 1;
-                    Ok(true)
-                })
-                .unwrap(),
-            1
-        );
-    }
-    assert_eq!(calls, 3);
-    });
-}
-
-#[test]
-fn core_possible_candidate_uses_bridge_cell_and_zone() {
-    let services = gamelogic::system::engine_stores::new_world_services();
-    gamelogic::system::engine_stores::with_world_services(&services, || {
-    use generals_sim::pathfinding::{GridCoord, PathfindCellType, PathfindLayerEnum};
-    use gamelogic::ai::pathfind_complete::{
-        PathfindingSystem as CorePathfinder, SURFACE_AIR, SURFACE_GROUND,
+fn bridge_line_uses_the_deck_and_falls_back_to_ground_outside_it() {
+    use generals_sim::pathfinding::{PathfindCellType, PathfindLayerEnum, SURFACE_GROUND};
+    let mut grid = crossing_grid();
+    let layer = grid.first_bridge_layer_id().unwrap();
+    // A bend forces the optimizer to test visibility on the anchor layer.
+    let points = [
+        Vec3::new(35.0, 20.0, 55.0),
+        Vec3::new(55.0, 20.0, 45.0),
+        Vec3::new(75.0, 20.0, 55.0),
+    ];
+    let route = |grid: &PathfindingGrid, layer| {
+        grid.optimize_ground_path_ex_layered(
+            &points, &[layer; 3], SURFACE_GROUND, false, None, 0,
+            &PathfindingGround::Flat(0.0),
+        ).coords()
     };
-    let mut owner = CorePathfinder::new(20, 20);
-    let mut peer = CorePathfinder::new(20, 20);
-    let bounds = (GridCoord::new(5, 4), GridCoord::new(11, 6));
-    let layer_id = owner.add_bridge(bounds);
-    assert_eq!(peer.add_bridge(bounds), layer_id);
-    for x in 5..=11 {
-        for y in 4..=6 {
-            owner.set_cell_type(
-                &Vec3::new(x as f32 * 10.0 + 5.0, y as f32 * 10.0 + 5.0, 0.0),
-                PathfindCellType::Impassable,
-            );
-        }
+    assert_eq!(route(&grid, layer), [points[0], points[2]]);
+    assert_eq!(route(&grid, PathfindLayerEnum::Ground as u8), points);
+    let outside = GridPos::new(5, 9);
+    assert_eq!(grid.layer_cell_type(layer, outside), None);
+    let deck = PathfindLayerEnum::from_u32(layer.into());
+    assert_eq!(grid.resolved_cell_type(deck, outside), PathfindCellType::Impassable);
+    grid.set_cell_type(outside, PathfindCellType::Clear);
+    assert!(grid.cell_passable_for_layer(outside, deck, SURFACE_GROUND, false));
+    stamp_crossing(&mut grid, true);
+    assert_eq!(route(&grid, layer), points);
+}
+
+#[test]
+fn bridge_zone_rebuild_preserves_waiters_and_the_other_world() {
+    use generals_sim::pathfinding::{PathRequest, PathSchedule, SURFACE_GROUND};
+    let mut grid = crossing_grid();
+    let peer = crossing_grid();
+    let west = Vec3::new(15.0, 0.0, 55.0);
+    let east = Vec3::new(105.0, 0.0, 55.0);
+    let mut schedule = PathSchedule::default();
+    assert!(grid.quick_path_exists(west, east));
+    for (frame, destroyed) in [(2, true), (302, false)] {
+        assert!(schedule.queue(PathRequest {
+            unit_id: ObjectId(1),
+            start: west,
+            destination: east,
+            waypoints: vec![east],
+            follow_path_appends: Vec::new(),
+            aircraft: false,
+            surfaces: SURFACE_GROUND,
+            is_crusher: false,
+            ignore_obstacle: None,
+            adjust_destinations: true,
+        }));
+        stamp_crossing(&mut grid, destroyed);
+        schedule.mark_zones_dirty();
+        schedule.note_logic_frame(frame - 1);
+        assert!(!schedule.calculate_zones_if_due(|| panic!("early zone rebuild")));
+        schedule.note_logic_frame(frame);
+        assert!(schedule.calculate_zones_if_due(|| grid.rebuild_path_zones()));
+        assert_eq!(grid.quick_path_exists(west, east), !destroyed);
+        assert!(peer.quick_path_exists(west, east));
+        assert!(!schedule.calculate_zones_if_due(|| panic!("duplicate zone rebuild")));
+        let waiting = schedule.pop().unwrap();
+        assert_eq!(waiting.unit_id, ObjectId(1));
+        assert_eq!(waiting.waypoints, [east]);
+        assert!(schedule.pop().is_none());
     }
-    owner.new_map_from_classified_cells();
-    peer.new_map_from_classified_cells();
-    let layer = PathfindLayerEnum::from_u32(layer_id);
-    let bridge_zone = owner.bridge_by_layer_id(layer_id).unwrap().zone;
-    assert_ne!(bridge_zone, 0);
-    let pos = Vec3::new(75.0, 55.0, 0.0);
+}
+
+#[test]
+fn possible_candidate_uses_bridge_cell_and_zone() {
+    use generals_sim::pathfinding::{PathfindCellType, PathfindLayerEnum, SURFACE_AIR, SURFACE_GROUND};
+    let mut owner = crossing_grid();
+    let peer = crossing_grid();
+    let layer = PathfindLayerEnum::from_u32(owner.first_bridge_layer_id().unwrap().into());
+    let bank = owner.path_zone(GridPos::new(1, 5));
+    assert_ne!(bank, 0);
+    let cell = GridPos::new(5, 5);
+    let candidate = |grid: &PathfindingGrid, zone, surfaces, layer| {
+        let mut dest = Vec3::ZERO;
+        let accepted = grid.check_for_possible(
+            false, zone, true, surfaces, cell, layer, &mut dest, false,
+            &PathfindingGround::Flat(0.0),
+        );
+        if !accepted {
+            assert_eq!(dest, Vec3::ZERO);
+        }
+        accepted.then_some(dest)
+    };
+    let deck = Some(Vec3::new(55.0, 20.0, 55.0));
+    assert_eq!(candidate(&owner, bank, SURFACE_GROUND, layer), deck);
+    assert_eq!(candidate(&owner, 0, SURFACE_GROUND, layer), None);
+    assert_eq!(candidate(&owner, bank, SURFACE_GROUND, PathfindLayerEnum::Ground), None);
+    owner.set_cell_type(cell, PathfindCellType::Clear);
+    stamp_crossing(&mut owner, true);
+    assert_eq!(candidate(&owner, 1, SURFACE_AIR, layer), None);
     assert_eq!(
-        owner.get_cell_type_at_layer(&pos, layer),
-        Some(PathfindCellType::Clear)
+        candidate(&owner, 1, SURFACE_AIR, PathfindLayerEnum::Ground),
+        Some(Vec3::new(55.0, 0.0, 55.0)),
     );
-    assert_eq!(
-        owner.get_cell_type_at_layer(&pos, PathfindLayerEnum::Ground),
-        Some(PathfindCellType::Impassable)
-    );
-    let mut dest = Vec3::ZERO;
-    assert!(owner.check_for_possible(
-        false,
-        bridge_zone,
-        true,
-        SURFACE_GROUND,
-        7,
-        5,
-        layer,
-        &mut dest,
-        false,
-        |_, _, sampled_layer| {
-            assert_eq!(sampled_layer as u32, layer_id);
-            0.0
-        },
-    ));
-    let mut wrong_zone = Vec3::ZERO;
-    assert!(!owner.check_for_possible(
-        false,
-        0,
-        true,
-        SURFACE_GROUND,
-        7,
-        5,
-        layer,
-        &mut wrong_zone,
-        false,
-        |_, _, _| 0.0,
-    ));
-    let mut wrong = Vec3::ZERO;
-    assert!(!owner.check_for_possible(
-        false,
-        bridge_zone,
-        true,
-        SURFACE_GROUND,
-        7,
-        5,
-        PathfindLayerEnum::Ground,
-        &mut wrong,
-        false,
-        |_, _, _| 0.0,
-    ));
-    let mut peer_dest = Vec3::ZERO;
-    assert!(peer.check_for_possible(
-        false,
-        1,
-        true,
-        SURFACE_AIR,
-        7,
-        5,
-        layer,
-        &mut peer_dest,
-        false,
-        |_, _, _| 0.0,
-    ));
-    let mut repeated = Vec3::ZERO;
-    assert!(owner.check_for_possible(
-        false,
-        bridge_zone,
-        true,
-        SURFACE_GROUND,
-        7,
-        5,
-        layer,
-        &mut repeated,
-        false,
-        |_, _, _| 0.0,
-    ));
-    assert_eq!(repeated, dest);
-    let line_start = Vec3::new(65.0, 55.0, 0.0);
-    let line_end = Vec3::new(85.0, 55.0, 0.0);
-    assert!(owner.is_line_passable_for_surfaces_on_layer(
-        &line_start,
-        &line_end,
-        SURFACE_GROUND,
-        layer,
-        None
-    ));
-    owner.set_bridge_destroyed(layer_id, true);
-    owner.set_cell_type(&pos, PathfindCellType::Clear);
-    let mut destroyed = Vec3::ZERO;
-    assert!(!owner.check_for_possible(
-        false,
-        1,
-        true,
-        SURFACE_AIR,
-        7,
-        5,
-        layer,
-        &mut destroyed,
-        false,
-        |_, _, _| 0.0,
-    ));
-    assert!(!owner.is_line_passable_for_surfaces_on_layer(
-        &line_start,
-        &line_end,
-        SURFACE_GROUND,
-        layer,
-        None
-    ));
-    assert!(peer.is_line_passable_for_surfaces_on_layer(
-        &line_start,
-        &line_end,
-        SURFACE_GROUND,
-        layer,
-        None
-    ));
-    let mut peer_after_destroy = Vec3::ZERO;
-    assert!(peer.check_for_possible(
-        false,
-        1,
-        true,
-        SURFACE_AIR,
-        7,
-        5,
-        layer,
-        &mut peer_after_destroy,
-        false,
-        |_, _, _| 0.0,
-    ));
-    owner.set_bridge_destroyed(layer_id, false);
-    let mut repaired = Vec3::ZERO;
-    assert!(owner.check_for_possible(
-        false,
-        1,
-        true,
-        SURFACE_AIR,
-        7,
-        5,
-        layer,
-        &mut repaired,
-        false,
-        |_, _, _| 0.0,
-    ));
-    assert!(owner.is_line_passable_for_surfaces_on_layer(
-        &line_start,
-        &line_end,
-        SURFACE_GROUND,
-        layer,
-        None
-    ));
-    owner.set_cell_type_at_layer(&pos, layer, PathfindCellType::Impassable);
-    owner.set_cell_type(&pos, PathfindCellType::Clear);
-    assert_eq!(
-        owner.get_cell_type_at_layer(&pos, layer),
-        Some(PathfindCellType::Clear)
-    );
-    let mut fallback = Vec3::ZERO;
-    assert!(
-        owner.check_for_possible(
-            false,
-            1,
-            true,
-            SURFACE_AIR,
-            7,
-            5,
-            layer,
-            &mut fallback,
-            false,
-            |_, _, _| 0.0,
-        ),
-        "an impassable layer slot falls back to the clear ground cell"
-    );
-    });
+    assert_eq!(candidate(&peer, bank, SURFACE_GROUND, layer), deck);
+    stamp_crossing(&mut owner, false);
+    owner.rebuild_path_zones();
+    assert_eq!(candidate(&owner, bank, SURFACE_GROUND, layer), deck);
 }
 
 #[test]
@@ -1266,7 +1043,7 @@ fn possible_candidate_maps_uninitialized_zone_for_unrestricted_locomotors() {
     };
     let ground = PathfindingGround::Flat(0.0);
     let grid = PathfindingGrid::new(200.0, 200.0, 10.0);
-    let core = gamelogic::ai::pathfind_complete::PathfindingSystem::new(20, 20);
+    let finder = PathfindingSystem::new(200.0, 200.0);
     let candidate = GridPos::new(6, 2);
     assert_eq!(grid.path_zone(candidate), 0);
     for surfaces in [SURFACE_AIR, SURFACE_GROUND | SURFACE_WATER | SURFACE_CLIFF] {
@@ -1283,19 +1060,19 @@ fn possible_candidate_maps_uninitialized_zone_for_unrestricted_locomotors() {
             &ground
         ));
         assert_eq!(grid.world_to_grid(dest), candidate);
-        let mut core_dest = Vec3::ZERO;
-        assert!(core.check_for_possible(
+        let mut system_dest = Vec3::ZERO;
+        assert!(finder.check_for_possible(
             false,
             1,
             true,
             surfaces,
-            candidate.x,
-            candidate.y,
+            candidate,
             PathfindLayerEnum::Ground,
-            &mut core_dest,
+            &mut system_dest,
             false,
-            |_, _, _| 0.0,
+            &ground,
         ));
+        assert_eq!(system_dest, dest);
         assert_eq!(
             gamelogic::path::PathfindZoneManager::new().get_effective_zone(surfaces, false, 0),
             1
@@ -1318,97 +1095,40 @@ fn possible_candidate_maps_uninitialized_zone_for_unrestricted_locomotors() {
         &ground
     ));
     assert_eq!(dest, Vec3::ZERO);
-    let mut core_dest = Vec3::ZERO;
-    assert!(!core.check_for_possible(
+    let mut system_dest = Vec3::ZERO;
+    assert!(!finder.check_for_possible(
         false,
         1,
         true,
         SURFACE_GROUND,
-        candidate.x,
-        candidate.y,
+        candidate,
         PathfindLayerEnum::Ground,
-        &mut core_dest,
+        &mut system_dest,
         false,
-        |_, _, _| 0.0,
+        &ground,
     ));
 }
 
 #[test]
-fn core_possible_candidate_samples_receiving_terrain_only_after_acceptance() {
-    use generals_sim::pathfinding::PathfindLayerEnum;
-    use gamelogic::ai::pathfind_complete::{PathfindingSystem, SURFACE_AIR, SURFACE_GROUND};
-    use std::cell::Cell;
-
-    let owner = PathfindingSystem::new(20, 20);
-    let peer = PathfindingSystem::new(20, 20);
-    let calls = Cell::new(0);
-    let mut first = Vec3::ZERO;
-    let mut second = Vec3::ZERO;
-    let sample = |height| {
-        move |x: f32, y: f32, layer: gamelogic::common::PathfindLayerEnum| {
-            assert_eq!((x, y), (65.0, 25.0));
-            assert_eq!(layer as u32, PathfindLayerEnum::Ground as u32);
-            height
-        }
+fn possible_candidate_uses_receiving_terrain_and_preserves_rejected_destination() {
+    use generals_sim::pathfinding::{PathfindLayerEnum, SURFACE_AIR, SURFACE_GROUND};
+    let owner = PathfindingSystem::new(200.0, 200.0);
+    let peer = PathfindingSystem::new(200.0, 200.0);
+    let mut dest = Vec3::ZERO;
+    let check = |finder: &PathfindingSystem, surfaces, height, dest: &mut Vec3| {
+        finder.check_for_possible(
+            false, 1, true, surfaces, GridPos::new(6, 2), PathfindLayerEnum::Ground,
+            dest, false, &PathfindingGround::Flat(height),
+        )
     };
-    assert!(owner.check_for_possible(
-        false,
-        1,
-        true,
-        SURFACE_AIR,
-        6,
-        2,
-        PathfindLayerEnum::Ground,
-        &mut first,
-        false,
-        sample(17.0)
-    ));
-    assert!(peer.check_for_possible(
-        false,
-        1,
-        true,
-        SURFACE_AIR,
-        6,
-        2,
-        PathfindLayerEnum::Ground,
-        &mut second,
-        false,
-        sample(93.0)
-    ));
-    assert_eq!((first.z, second.z), (17.0, 93.0));
-    assert!(!owner.check_for_possible(
-        false,
-        1,
-        true,
-        SURFACE_GROUND,
-        6,
-        2,
-        PathfindLayerEnum::Ground,
-        &mut first,
-        false,
-        |_, _, _| {
-            calls.set(calls.get() + 1);
-            0.0
-        }
-    ));
-    assert_eq!(
-        calls.get(),
-        0,
-        "rejected candidates must not sample terrain"
-    );
-    assert!(owner.check_for_possible(
-        false,
-        1,
-        true,
-        SURFACE_AIR,
-        6,
-        2,
-        PathfindLayerEnum::Ground,
-        &mut first,
-        false,
-        sample(17.0)
-    ));
-    assert_eq!(first.z, 17.0);
+    assert!(check(&owner, SURFACE_AIR, 17.0, &mut dest));
+    assert_eq!(dest, Vec3::new(65.0, 17.0, 25.0));
+    assert!(check(&peer, SURFACE_AIR, 93.0, &mut dest));
+    assert_eq!(dest, Vec3::new(65.0, 93.0, 25.0));
+    assert!(!check(&owner, SURFACE_GROUND, 17.0, &mut dest));
+    assert_eq!(dest, Vec3::new(65.0, 93.0, 25.0));
+    assert!(check(&owner, SURFACE_AIR, 17.0, &mut dest));
+    assert_eq!(dest, Vec3::new(65.0, 17.0, 25.0));
 }
 
 #[test]
