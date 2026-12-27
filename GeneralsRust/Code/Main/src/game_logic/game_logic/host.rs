@@ -306,9 +306,9 @@ pub struct GameLogic {
     /// baselines, while pre-save transient cues must not replay after load.
     pub(super) weapon_discharge_log:
         crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeLog,
-    /// People in and out of damaged buildings. Passing state, never saved.
+    /// Occupants and delayed effects of damaged buildings. Saved with their deadlines.
     pub(in crate::game_logic) crews: crate::game_logic::crew::Crews,
-    /// What each soldier in a fight is up to. Passing state, never saved.
+    /// What each soldier in a fight is up to.
     pub(crate) fieldcraft: crate::game_logic::fieldcraft::Fieldcraft,
     /// Crates from the sky, and who holds the ground around them.
     pub(crate) air_drops: crate::game_logic::air_drops::AirDrops,
@@ -320,17 +320,17 @@ pub struct GameLogic {
     /// What went wrong in this match and was left behind.
     pub(crate) faults: crate::game_logic::faults::Faults,
     pub(in crate::game_logic) hazard_hum: crate::game_logic::hazard_hum::HazardHum,
-    /// Bullets still in the air or in the dust. Shown, never saved.
+    /// Recent and pending rounds, also heard by bystanders.
     pub(crate) rounds: Vec<crate::game_logic::gunnery::Round>,
     /// Heavy shells on their way down: when, whose and where. Less than half a second, never saved.
     pub(in crate::game_logic) falling: Vec<(u32, ObjectId, Vec3)>,
-    /// Recent muzzle and warhead energy, for the renderer.
+    /// Recent muzzle and warhead energy, including blasts heard by bystanders.
     pub(crate) charges: Vec<crate::game_logic::gunnery::Charge>,
     /// Paths of rocket motors. Presentation only, never saved.
     pub(crate) wakes: Vec<crate::game_logic::gunnery::Flown>,
-    /// Hits on standing buildings in the last second. Presentation only, never saved.
+    /// Building hits used to determine whether a collapse ignites stored fuel.
     pub(crate) knocks: Vec<crate::game_logic::gunnery::Knock>,
-    /// Buildings that died and the tick they did. Presentation only, never saved.
+    /// Recent collapses, including those that replace authored debris and survivors.
     pub(crate) falls: Vec<crate::game_logic::gunnery::Fall>,
     /// Runtime-only world identity so recycled ObjectIds cannot inherit a stale plan.
     pub(in crate::game_logic) visual_world_epoch: u64,
@@ -716,10 +716,11 @@ pub struct GameLogic {
     /// RadarVanPing object residual closed; fail-closed vs grid decal GPU path.
     pub(crate) radar_scans: crate::game_logic::host_radar_scan::HostRadarScanRegistry,
 
-    /// Host SpySatellite FOW temporary-reveal.
-    /// SpySatellitePing object residual closed; fail-closed vs GridDecal GPU path.
     pub(crate) spy_drones: crate::game_logic::host_spy_drone::HostSpyDroneRegistry,
     pub(crate) spy_satellites: crate::game_logic::host_spy_satellite::HostSpySatelliteRegistry,
+    /// Draw handles are local to this world and are never transferred by a save.
+    #[cfg(feature = "game_client")]
+    pub(crate) spy_grid_decals: crate::game_logic::host_spy_satellite::SpyGridRoster,
     /// Host America Countermeasures (aircraft flare diversion).
     /// CountermeasureFlare SpecialObject spawn residual closed.
     pub(crate) countermeasures:

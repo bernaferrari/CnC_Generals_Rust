@@ -377,6 +377,8 @@ impl GameLogic {
             hellfire_drone_attaches: 0,
             radar_scans: crate::game_logic::host_radar_scan::HostRadarScanRegistry::new(),
             spy_satellites: crate::game_logic::host_spy_satellite::HostSpySatelliteRegistry::new(),
+            #[cfg(feature = "game_client")]
+            spy_grid_decals: Default::default(),
             spy_drones: crate::game_logic::host_spy_drone::HostSpyDroneRegistry::new(),
             countermeasures:
                 generals_sim::combat::countermeasures::CountermeasuresRegistry::new(),
@@ -1136,6 +1138,10 @@ impl GameLogic {
         #[cfg(test)] { self.hellfire_drone_attaches = 0; }
         self.radar_scans.clear();
         self.spy_satellites.clear();
+        #[cfg(feature = "game_client")]
+        {
+            self.spy_grid_decals = Default::default();
+        }
         self.spy_drones.clear();
         self.countermeasures.clear();
         self.hero_abilities.clear();
