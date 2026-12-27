@@ -233,18 +233,48 @@ impl AudioManager {
         }
     }
 
-    pub(super) fn event_volume_sliders(&self, event: &AudioEventRts) -> MilesVolumeSliders {
-        let Some(owner) = event.owned_script_volumes else {
-            return self.miles_volume_sliders();
-        };
-        MilesVolumeSliders {
-            music_volume: self.system_music_volume * owner.music,
-            speech_volume: self.system_speech_volume * owner.speech,
-            sound_volume: self.system_sound_volume * owner.sound,
-            sound_3d_volume: self.system_sound_3d_volume * owner.sound_3d,
-            global_min_range: self.audio_settings.global_min_range as f32,
-            global_max_range: self.audio_settings.global_max_range as f32,
+    /// The menu and the match share a listener, even when different
+    /// producers issued their music handles.
+    pub fn music_muted_for_instance(&self, instance: &AudioInstance) -> bool {
+        let owner = instance.downgrade();
+        self.muted_music_instances.iter().any(|other| other.ptr_eq(&owner))
+    }
+
+    /// Keep the track timeline and any script pause intact. Future tracks
+    /// read the same preference when they reach the playback device.
+    pub fn set_music_muted_for_instance(&mut self, instance: &AudioInstance, muted: bool) {
+        let owner = instance.downgrade();
+        self.muted_music_instances.retain(|other| other.strong_count() != 0 && !other.ptr_eq(&owner));
+        if muted {
+            self.muted_music_instances.push(owner);
         }
+        for event in self.active_audio_events.values() {
+            if event.belongs_to_instance(instance) && event_matches_audio_affect(event, AudioAffect::Music) {
+                self.adjust_playing_volume(event);
+            }
+        }
+    }
+
+    pub(super) fn music_muted(muted: &[Weak<()>], event: &AudioEventRts) -> bool {
+        !muted.is_empty()
+            && event.event_info.as_ref().is_some_and(|info| info.sound_type == AudioType::Music)
+            && event.receiving_instance.as_ref().is_some_and(|owner| {
+                muted.iter().any(|other| other.ptr_eq(owner))
+            })
+    }
+
+    pub(super) fn event_volume_sliders(&self, event: &AudioEventRts) -> MilesVolumeSliders {
+        let mut sliders = self.miles_volume_sliders();
+        if let Some(owner) = event.owned_script_volumes {
+            sliders.music_volume = self.system_music_volume * owner.music;
+            sliders.speech_volume = self.system_speech_volume * owner.speech;
+            sliders.sound_volume = self.system_sound_volume * owner.sound;
+            sliders.sound_3d_volume = self.system_sound_3d_volume * owner.sound_3d;
+        }
+        if Self::music_muted(&self.muted_music_instances, event) {
+            sliders.music_volume = 0.;
+        }
+        sliders
     }
 
     /// C++ `MilesAudioManager::getEffectiveVolume`.

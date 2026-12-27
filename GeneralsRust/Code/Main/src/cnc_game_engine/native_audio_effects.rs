@@ -633,14 +633,27 @@ mod music_completion_tests {
     struct MusicPlaybackLog {
         starts: Vec<u32>,
         stops: Vec<u32>,
+        gains: Vec<(u32, f32)>,
+        resumes: Vec<u32>,
     }
 
     struct RecordingBackend(Arc<Mutex<MusicPlaybackLog>>);
 
     impl SoundPlaybackHook for RecordingBackend {
         fn play(&self, event: &AudioEventRts) -> Result<(), String> {
-            self.0.lock().unwrap().starts.push(event.get_playing_handle());
+            let mut log = self.0.lock().unwrap();
+            let handle = event.get_playing_handle();
+            log.starts.push(handle);
+            if let Some(sliders) = event.playback_slider_observation()
+                && event.get_audio_event_info().is_some_and(|info| info.sound_type == AudioType::Music)
+            {
+                log.gains.push((handle, sliders.music_volume));
+            }
             Ok(())
+        }
+
+        fn set_sink_volume(&self, handle: u32, volume: f32) {
+            self.0.lock().unwrap().gains.push((handle, volume));
         }
 
         fn stop(&self, handle: u32) {
@@ -648,7 +661,9 @@ mod music_completion_tests {
         }
 
         fn pause(&self, _: u32) {}
-        fn resume(&self, _: u32) {}
+        fn resume(&self, handle: u32) {
+            self.0.lock().unwrap().resumes.push(handle);
+        }
         fn is_playing(&self, _: u32) -> bool {
             true
         }
@@ -789,6 +804,82 @@ mod music_completion_tests {
             )
             .unwrap();
         *service.receipts.last().unwrap()
+    }
+
+    #[test]
+    fn music_hotkey_mutes_only_this_listener_and_keeps_pauses_and_pending_effects() {
+        use crate::subsystem_manager::AudioManagerSubsystem;
+        use generals_game_domain::audio::AudioAffect;
+
+        let (device, playback) = recording_device();
+        let mut audio = AudioManagerSubsystem::new();
+        audio.bind_common_audio_device(Arc::clone(&device));
+        let own = audio.audio_instance().clone();
+        let peer = AudioInstance::default();
+        let play = |name: &str, instance: &AudioInstance| {
+            device.lock().unwrap().add_audio_event_for_instance(
+                &AudioEventRts::with_event_name(name),
+                &AudioSubmissionLocality::without_player(),
+                instance,
+            )
+        };
+        let track = play("Shell", &own);
+        let other = play("Shell", &peer);
+        {
+            let mut mixer = device.lock().unwrap();
+            mixer.process_request_list();
+            mixer.pause_owned_audio(&[track], AudioAffect::Music);
+        }
+        let click = play("GUIClick", &own);
+        audio.toggle_music();
+        let next = play("Game_USA_11", &own);
+        {
+            let mut mixer = device.lock().unwrap();
+            mixer.process_request_list();
+            mixer.adjust_owned_playing_volume(&[track], "Shell", 0.4);
+        }
+        let gain = |id| {
+            playback.lock().unwrap().gains.iter().rev()
+                .find(|(handle, _)| *handle == id).unwrap().1
+        };
+        assert_eq!(gain(track), 0.);
+        assert_eq!(gain(next), 0.);
+        assert!(gain(other) > 0.);
+        assert!(playback.lock().unwrap().starts.contains(&click));
+        audio.toggle_music();
+        assert!(gain(track) > 0. && gain(next) > 0.);
+        let log = playback.lock().unwrap();
+        assert!(log.resumes.is_empty() && log.stops.is_empty());
+        assert_eq!(log.gains.iter().filter(|(id, _)| *id == other).count(), 1);
+    }
+
+    #[test]
+    fn music_hotkey_and_queued_controls_respect_disabled_channels() {
+        use crate::subsystem_manager::AudioManagerSubsystem;
+        use generals_game_domain::audio::AudioAffect;
+
+        let (device, _) = recording_device();
+        let mut audio = AudioManagerSubsystem::new();
+        audio.bind_common_audio_device(Arc::clone(&device));
+        let own = audio.audio_instance().clone();
+        let muted = || device.lock().unwrap().music_muted_for_instance(&own);
+        let queue = |audio: &mut AudioManagerSubsystem, name: &str| {
+            audio.queue_event(crate::game_logic::AudioEventRequest::new(name));
+            audio.update_receiving_audio(None, &mut Default::default()).unwrap();
+        };
+        queue(&mut audio, "MusicDisable");
+        assert!(muted());
+        queue(&mut audio, "MusicEnable");
+        assert!(!muted());
+        audio.apply_startup_channel_flags(true, false, true, true, true);
+        audio.toggle_music();
+        assert!(!muted());
+        audio.apply_startup_channel_flags(true, true, true, true, true);
+        device.lock().unwrap().set_on(false, AudioAffect::Music);
+        audio.toggle_music();
+        queue(&mut audio, "MusicEnable");
+        assert!(!device.lock().unwrap().is_on(AudioAffect::Music));
+        assert!(!muted());
     }
 
     #[test]
