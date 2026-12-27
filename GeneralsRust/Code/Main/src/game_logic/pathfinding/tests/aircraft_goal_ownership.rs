@@ -649,11 +649,10 @@ fn authored_aircraft_save_load_continues_owned_goal_changes() {
             loaded.loco_appearance, original.loco_appearance,
             "current immutable locomotor definition must be resolved after load"
         );
-        let (x, y) = original.pathfind_goal_cell;
+        assert_ne!(original.pathfind_goal_cell, (-1, -1));
         assert_eq!(
-            loaded.pathfind_goal_cell,
-            (x + 1, y + 1),
-            "native load reconstructs even-footprint goals from saved cell centers",
+            loaded.pathfind_goal_cell, original.pathfind_goal_cell,
+            "loading a wide aircraft must preserve the exact goal anchor",
         );
     }
     let loaded = &restored.objects[&wings];

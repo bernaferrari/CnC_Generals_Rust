@@ -2,6 +2,26 @@
 use super::*;
 
 impl PathfindingGrid {
+    /// A wide unit can overlap the map even with its center outside it.
+    /// Only the exact unset pair has no footprint. Clip the half-open
+    /// ranges before visiting cells, including at saturated coordinates.
+    #[inline]
+    fn footprint_ranges(
+        &self,
+        cell: (i32, i32),
+        radius: i32,
+        centered: bool,
+    ) -> [std::ops::Range<i32>; 2] {
+        if cell == (-1, -1) {
+            return [0..0, 0..0];
+        }
+        let above = radius + i32::from(centered);
+        let axis = |coordinate: i32, limit: i32| {
+            coordinate.saturating_sub(radius).max(0)..coordinate.saturating_add(above).min(limit)
+        };
+        [axis(cell.0, self.width), axis(cell.1, self.height)]
+    }
+
     /// Apply the original `Pathfinder::updatePos` transition. The AI owner
     /// retains the returned cell; a layer change removes its old layer first.
     pub fn update_path_position_cell(
@@ -28,14 +48,11 @@ impl PathfindingGrid {
     fn stamp_path_position_cell(&mut self, footprint: &PathPositionFootprint, cell: GridPos) {
         let (radius, center) = Self::radius_and_center(footprint.radius, self.grid_size);
         let layer = PathfindLayerEnum::from_u32(footprint.layer as u32);
-        let above = radius + i32::from(center);
         let mut changes = FootprintOccupancyChanges::new();
-        for x in (cell.x - radius)..(cell.x + above) {
-            for y in (cell.y - radius)..(cell.y + above) {
+        let [xs, ys] = self.footprint_ranges((cell.x, cell.y), radius, center);
+        for x in xs {
+            for y in ys.clone() {
                 let pos = GridPos::new(x, y);
-                if !self.is_valid_pos(pos) {
-                    continue;
-                }
                 if layer != PathfindLayerEnum::Ground {
                     changes.record(self.replace_occupancy_slot(pos, false, footprint.unit_id, layer));
                 }
@@ -58,17 +75,15 @@ impl PathfindingGrid {
         old: (i32, i32),
         layer: u8,
     ) {
-        if old.0 < 0 || old.1 < 0 {
+        if old == (-1, -1) {
             return;
         }
         let (radius, center) = Self::radius_and_center(radius, self.grid_size);
-        let above = radius + i32::from(center);
         let mut removed = 0;
-        for x in (old.0 - radius)..(old.0 + above) {
-            for y in (old.1 - radius)..(old.1 + above) {
-                let Some(idx) = self.bit_index(GridPos::new(x, y)) else {
-                    continue;
-                };
+        let [xs, ys] = self.footprint_ranges(old, radius, center);
+        for x in xs {
+            for y in ys.clone() {
+                let idx = y as usize * self.width as usize + x as usize;
                 if self.occ_pos_unit[idx] == unit_id {
                     self.occ_pos_unit[idx] = 0;
                     removed += 1;
@@ -329,7 +344,6 @@ impl PathfindingGrid {
     /// Apply an explicitly owned C++ updateGoal transition.
     pub fn update_path_goal_cell(&mut self, update: PathGoalUpdate) -> (i32, i32) {
         let (radius, center) = Self::radius_and_center(update.radius, self.grid_size);
-        let above = radius + i32::from(center);
         let cell = self.cell_for_unit_position(update.goal, center);
         if update.old_cell == (cell.x, cell.y) && update.old_layer == update.new_layer {
             return update.old_cell;
@@ -342,12 +356,10 @@ impl PathfindingGrid {
         );
         let layer = PathfindLayerEnum::from_u32(update.new_layer as u32);
         let mut changes = FootprintOccupancyChanges::new();
-        for x in (cell.x - radius)..(cell.x + above) {
-            for y in (cell.y - radius)..(cell.y + above) {
+        let [xs, ys] = self.footprint_ranges((cell.x, cell.y), radius, center);
+        for x in xs {
+            for y in ys.clone() {
                 let pos = GridPos::new(x, y);
-                if !self.is_valid_pos(pos) {
-                    continue;
-                }
                 if update.new_on_ground {
                     changes.record(self.replace_occupancy_slot(
                         pos, true, update.unit_id, PathfindLayerEnum::Ground,
@@ -386,21 +398,15 @@ impl PathfindingGrid {
         old: (i32, i32),
         layer: u8,
     ) {
-        // C++ removeGoal clears the saved actor cell, but only visits the
-        // previous footprint when both coordinates were nonnegative.
-        if old.0 < 0 || old.1 < 0 {
+        if old == (-1, -1) {
             return;
         }
         let (radius, center) = Self::radius_and_center(selection_radius, self.grid_size);
-        let clear_radius = radius.max(1);
-        let clear_above = clear_radius + i32::from(center);
+        let [xs, ys] = self.footprint_ranges(old, radius.max(1), center);
         let mut removed = 0;
-        for x in (old.0 - clear_radius)..(old.0 + clear_above) {
-            for y in (old.1 - clear_radius)..(old.1 + clear_above) {
-                let pos = GridPos::new(x, y);
-                let Some(idx) = self.bit_index(pos) else {
-                    continue;
-                };
+        for x in xs {
+            for y in ys.clone() {
+                let idx = y as usize * self.width as usize + x as usize;
                 if self.occ_goal_unit[idx] == unit_id {
                     self.occ_goal_unit[idx] = 0;
                     removed += 1;
@@ -445,9 +451,9 @@ impl PathfindingGrid {
         }
         let (radius, center) = Self::radius_and_center(selection_radius, self.grid_size);
         let cell = self.cell_for_unit_position(goal, center);
-        let above = radius + i32::from(center);
-        for x in (cell.x - radius)..(cell.x + above) {
-            for y in (cell.y - radius)..(cell.y + above) {
+        let [xs, ys] = self.footprint_ranges((cell.x, cell.y), radius, center);
+        for x in xs {
+            for y in ys.clone() {
                 self.stamp_aircraft_goal_cell(GridPos::new(x, y), unit_id);
             }
         }
@@ -472,7 +478,7 @@ impl PathfindingGrid {
     /// Ground movers (including unmanned helipad aircraft) reserve ground goals.
     /// The footprint is derived on demand; it is never published into Core AI.
     #[cfg(test)]
-    fn aircraft_goal_footprint(&self, obj: &Object) -> Option<(GridPos, i32, i32)> {
+    fn aircraft_goal_footprint(&self, obj: &Object) -> Option<[std::ops::Range<i32>; 2]> {
         if !obj.is_alive()
             || obj.is_kind_of(KindOf::Immobile)
             || Self::is_doing_ground_movement(obj)
@@ -486,8 +492,7 @@ impl PathfindingGrid {
         }
         let (radius, center) =
             Self::radius_and_center(obj.geometry_info().bounding_circle_radius(), self.grid_size);
-        let cell = GridPos::new(x, y);
-        Some((cell, radius, radius + i32::from(center)))
+        Some(self.footprint_ranges((x, y), radius, center))
     }
 
     /// Current grid claims, excluding the seeker's own reservation.
@@ -539,21 +544,22 @@ impl PathfindingGrid {
                 // Object::xfer may already have claimed this cell before
                 // restoring the saved layer. Replaying that pose on the
                 // bridge would block two independent routes with one actor.
-                if self.is_valid_pos(cell) && self.ground_position_unit(cell) != object.id.0 {
+                if (x, y) != (-1, -1) && self.ground_position_unit(cell) != object.id.0 {
                     let footprint = self.path_position_footprint(object);
                     self.stamp_path_position_cell(&footprint, cell);
                 }
             }
             let position = if moving {
                 let (x, y) = object.pathfind_goal_cell;
-                if x < 0 || y < 0 {
+                if (x, y) == (-1, -1) {
                     continue;
                 }
-                // C++ rebuilds a position at the saved cell's center, then
-                // updateAircraftGoal applies this object's centering rule.
+                // Invert the same centering rule used to stamp the original
+                // footprint. A wide unit straddles its anchor cell's corner.
                 let corner = self.cell_corner_xz(GridPos::new(x, y));
-                let half = self.grid_size * 0.5;
-                Vec3::new(corner.x + half, 0.0, corner.y + half)
+                let (_, centered) = Self::radius_and_center(radius, self.grid_size);
+                let offset = if centered { self.grid_size * 0.5 } else { 0.0 };
+                Vec3::new(corner.x + offset, 0.0, corner.y + offset)
             } else {
                 // An idle AI instead registers its current object position.
                 object.get_position()
@@ -632,11 +638,11 @@ impl PathfindingGrid {
     /// C++ `Pathfinder::updateAircraftGoal`, on the driving grid only.
     #[cfg(test)]
     pub(in super::super) fn stamp_aircraft_goal_from_object(&mut self, obj: &Object) {
-        let Some((cell, radius, num_above)) = self.aircraft_goal_footprint(obj) else {
+        let Some([xs, ys]) = self.aircraft_goal_footprint(obj) else {
             return;
         };
-        for i in (cell.x - radius)..(cell.x + num_above) {
-            for j in (cell.y - radius)..(cell.y + num_above) {
+        for i in xs {
+            for j in ys.clone() {
                 self.stamp_aircraft_goal_cell(GridPos::new(i, j), obj.id.0);
             }
         }

@@ -5,6 +5,10 @@ use generals_main::game_logic::{
 use generals_main::save_load::SnapshotBuilder;
 use glam::Vec3;
 
+// The map loader owns the built-in sides. Admit an independent, controllable
+// player for the walkers and aircraft in each receiving world.
+const MOVEMENT_OWNER: u32 = 4;
+
 #[test]
 fn registered_movement_updates_only_its_receiving_session_position_cells() {
     use generals_main::game_logic::pathfinding::GridPos;
@@ -27,7 +31,7 @@ fn registered_movement_updates_only_its_receiving_session_position_cells() {
     let mut ids = Vec::new();
     for world in &mut worlds {
         let id = world
-            .create_object_for_player("RetryWalker", 1, Vec3::new(100.0, 0.0, 100.0))
+            .create_object_for_player("RetryWalker", MOVEMENT_OWNER, Vec3::new(100.0, 0.0, 100.0))
             .unwrap();
         let actor = world.host_object_mut(id).unwrap();
         actor.cur_locomotor_name = Some("RetryWalk".into());
@@ -109,7 +113,7 @@ fn small_boundary_crossing_waits_for_qualifying_position_reaction_in_each_world(
     let mut worlds = [world(&map), world(&map)];
     let ids: Vec<_> = worlds.iter_mut().map(|world| {
         let id = world.create_object_for_player(
-            "RetryWalker", 1, Vec3::new(90.0, 0.0, 100.0),
+            "RetryWalker", MOVEMENT_OWNER, Vec3::new(90.0, 0.0, 100.0),
         ).unwrap();
         let object = world.host_object_mut(id).unwrap();
         object.cur_locomotor_name = Some("RetryWalk".into());
@@ -149,7 +153,7 @@ fn world(map: &std::path::Path) -> GameLogic {
     ]).unwrap();
     world.start_new_game(GameMode::SinglePlayer).unwrap();
     assert!(world.load_map(map.to_str().unwrap()));
-    world.add_player(Player::new(1, Team::USA, "Owner", true));
+    world.add_player(Player::new(MOVEMENT_OWNER, Team::USA, "Owner", true));
     world
 }
 
@@ -166,7 +170,7 @@ fn aircraft_world(map: &std::path::Path) -> GameLogic {
     ]).unwrap();
     world.start_new_game(GameMode::SinglePlayer).unwrap();
     assert!(world.load_map(map.to_str().unwrap()));
-    world.add_player(Player::new(1, Team::USA, "Owner", true));
+    world.add_player(Player::new(MOVEMENT_OWNER, Team::USA, "Owner", true));
     world
 }
 
@@ -209,9 +213,16 @@ fn collision_unstack_uses_each_worlds_receiver_ignore_after_snapshot() {
     let mut worlds = [world(&map), world(&map)];
     let mut ids = Vec::new();
     for world in &mut worlds {
-        let first = world.create_object_for_player("RetryWalker", 1, position).unwrap();
-        let second = world.create_object_for_player("RetryWalker", 1, position).unwrap();
-        let reserving = world.create_object_for_player("RetryWalker", 1, Vec3::new(150.0, 0.0, 100.0)).unwrap();
+        // Same-owner walkers separate through crowd steering. Distinct
+        // controllers exercise the explicit collision unstack orders here.
+        const OTHER_OWNER: u32 = 5;
+        use game_engine::common::game_common::Relationship;
+        world.add_player(Player::new(OTHER_OWNER, Team::China, "Other", true));
+        world.get_player_mut(OTHER_OWNER).unwrap().set_map_relationship(MOVEMENT_OWNER, Relationship::Allies);
+        world.get_player_mut(MOVEMENT_OWNER).unwrap().set_map_relationship(OTHER_OWNER, Relationship::Allies);
+        let first = world.create_object_for_player("RetryWalker", MOVEMENT_OWNER, position).unwrap();
+        let second = world.create_object_for_player("RetryWalker", OTHER_OWNER, position).unwrap();
+        let reserving = world.create_object_for_player("RetryWalker", MOVEMENT_OWNER, Vec3::new(150.0, 0.0, 100.0)).unwrap();
         world.host_object_mut(reserving).unwrap().is_final_goal = true;
         assert!(world.assign_unit_path_exact(reserving, position, &[]));
         for id in [first, second] {
@@ -258,9 +269,9 @@ fn idle_victim_reserves_its_cell_before_queued_attack_fallback() {
     std::fs::write(&map, data.into_ckmp_bytes()).unwrap();
     let goal = Vec3::new(155.0, 0.0, 105.0);
     let mut world = world(&map);
-    let attacker = world.create_object_for_player("RetryWalker", 1, Vec3::new(105.0, 0.0, 105.0)).unwrap();
-    let victim = world.create_object_for_player("RetryWalker", 1, goal).unwrap();
-    let reserved = world.create_object_for_player("RetryWalker", 1, Vec3::new(200.0, 0.0, 100.0)).unwrap();
+    let attacker = world.create_object_for_player("RetryWalker", MOVEMENT_OWNER, Vec3::new(105.0, 0.0, 105.0)).unwrap();
+    let victim = world.create_object_for_player("RetryWalker", MOVEMENT_OWNER, goal).unwrap();
+    let reserved = world.create_object_for_player("RetryWalker", MOVEMENT_OWNER, Vec3::new(200.0, 0.0, 100.0)).unwrap();
     world.host_object_mut(reserved).unwrap().is_final_goal = true;
     assert!(world.assign_unit_path_exact(reserved, goal, &[]));
     world.host_object_mut(attacker).unwrap().ignored_obstacle_id = Some(reserved);
@@ -445,10 +456,10 @@ fn ground_goal_lifecycle_uses_live_geometry_in_each_world() {
     let start = Vec3::new(100.0, 0.0, 100.0);
     let goal = Vec3::new(150.0, 0.0, 100.0);
     let id = owner
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     let peer_id = peer
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     assert_eq!(id, peer_id);
     for world in [&mut owner, &mut peer] {
@@ -491,7 +502,7 @@ fn ground_goal_lifecycle_uses_live_geometry_in_each_world() {
         .geometry_info
         .major_radius = 1.0;
     let other = owner
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     owner.host_object_mut(other).unwrap().is_final_goal = true;
     assert!(owner.assign_unit_path_exact(other, goal, &[]));
@@ -553,10 +564,10 @@ fn aircraft_goal_lifecycle_uses_live_geometry_in_each_world() {
     let start = Vec3::new(100.0, 0.0, 100.0);
     let goal = Vec3::new(150.0, 0.0, 100.0);
     let id = owner
-        .create_object_for_player("RetryFlyer", 1, start)
+        .create_object_for_player("RetryFlyer", MOVEMENT_OWNER, start)
         .unwrap();
     let peer_id = peer
-        .create_object_for_player("RetryFlyer", 1, start)
+        .create_object_for_player("RetryFlyer", MOVEMENT_OWNER, start)
         .unwrap();
     assert_eq!(id, peer_id);
     for world in [&mut owner, &mut peer] {
@@ -615,7 +626,7 @@ fn aircraft_goal_lifecycle_uses_live_geometry_in_each_world() {
 }
 
 #[test]
-fn off_grid_ground_goal_edge_follows_original_removal_and_load_boundaries() {
+fn off_grid_ground_goal_releases_the_edge_before_and_after_save() {
     use generals_main::game_logic::pathfinding::GridPos;
     let directory = tempfile::tempdir().unwrap();
     let map = directory.path().join("OffGridGoal.map");
@@ -644,10 +655,10 @@ fn off_grid_ground_goal_edge_follows_original_removal_and_load_boundaries() {
     let start = Vec3::new(100.0, 0.0, 100.0);
     let goal = Vec3::new(-10.0, 0.0, 50.0);
     let id = owner
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     let peer_id = peer
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     assert_eq!(id, peer_id);
     for world in [&mut owner, &mut peer] {
@@ -657,30 +668,24 @@ fn off_grid_ground_goal_edge_follows_original_removal_and_load_boundaries() {
     }
     let edge = GridPos::new(0, 3);
     assert_eq!(owner.pathfinding_ground_goal(edge), Some(id));
-    assert!(owner.unit_command_tighten_to(id, Vec3::new(190.0, 0.0, 190.0)));
-    assert_eq!(owner.host_object(id).unwrap().pathfind_goal_cell, (-1, -1));
-    assert_eq!(
-        owner.pathfinding_ground_goal(edge),
-        Some(id),
-        "C++ removeGoal skips off-grid cell cleanup"
-    );
-    assert_eq!(peer.pathfinding_ground_goal(edge), Some(id));
     let builder = SnapshotBuilder::new();
-    let snapshot = builder.create_world_snapshot(&owner).unwrap();
+    let active = builder.create_world_snapshot(&owner).unwrap();
     let mut restored = world(&map);
-    builder
-        .restore_from_snapshot(&snapshot, &mut restored)
-        .unwrap();
-    assert_eq!(
-        restored.pathfinding_ground_goal(edge),
-        None,
-        "a cleared saved goal does not reconstruct the edge"
-    );
+    restored.templates.get_mut("RetryWalker").unwrap().geometry_info.major_radius = 20.0;
+    builder.restore_from_snapshot(&active, &mut restored).unwrap();
+    for session in [&mut owner, &mut restored] {
+        assert_eq!(session.host_object(id).unwrap().pathfind_goal_cell, (-1, 5));
+        assert_eq!(session.pathfinding_ground_goal(edge), Some(id));
+        assert!(session.unit_command_tighten_to(id, Vec3::new(190.0, 0.0, 190.0)));
+        assert_eq!(session.host_object(id).unwrap().pathfind_goal_cell, (-1, -1));
+        assert_eq!(session.pathfinding_ground_goal(edge), None);
+    }
+    let cleared = builder.create_world_snapshot(&owner).unwrap();
+    builder.restore_from_snapshot(&cleared, &mut restored).unwrap();
+    assert_eq!(restored.pathfinding_ground_goal(edge), None);
+    assert_eq!(peer.pathfinding_ground_goal(edge), Some(id));
     peer.reset();
     assert_eq!(peer.pathfinding_ground_goal(edge), None);
-    assert_eq!(owner.pathfinding_ground_goal(edge), Some(id));
-    owner.reset();
-    assert_eq!(owner.pathfinding_ground_goal(edge), None);
 }
 
 #[test]
@@ -715,10 +720,10 @@ fn possible_destination_uses_the_receiving_worlds_wide_unit_footprint() {
     }
     let start = Vec3::new(30.0, 0.0, 30.0);
     let owner_id = owner
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     let peer_id = peer
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     assert_eq!(owner_id, peer_id);
     // Model a stale selection cache while the live Thing geometry remains 6.
@@ -770,10 +775,10 @@ fn possible_destination_interleaves_receiver_policies_across_worlds_and_restore(
     let mut worlds = [aircraft_world(&map), aircraft_world(&map)];
     let mut ids = Vec::new();
     for world in &mut worlds {
-        let ground = world.create_object_for_player("RetryGroundUnit", 1, Vec3::new(60.0, 0.0, 100.0)).unwrap();
-        let ignored = world.create_object_for_player("RetryGroundUnit", 1, Vec3::new(70.0, 0.0, 100.0)).unwrap();
-        let aircraft = world.create_object_for_player("RetryFlyer", 1, Vec3::new(80.0, 0.0, 100.0)).unwrap();
-        let reservation = world.create_object_for_player("RetryGroundUnit", 1, Vec3::new(90.0, 0.0, 100.0)).unwrap();
+        let ground = world.create_object_for_player("RetryGroundUnit", MOVEMENT_OWNER, Vec3::new(60.0, 0.0, 100.0)).unwrap();
+        let ignored = world.create_object_for_player("RetryGroundUnit", MOVEMENT_OWNER, Vec3::new(70.0, 0.0, 100.0)).unwrap();
+        let aircraft = world.create_object_for_player("RetryFlyer", MOVEMENT_OWNER, Vec3::new(80.0, 0.0, 100.0)).unwrap();
+        let reservation = world.create_object_for_player("RetryGroundUnit", MOVEMENT_OWNER, Vec3::new(90.0, 0.0, 100.0)).unwrap();
         world.host_object_mut(reservation).unwrap().is_final_goal = true;
         assert!(world.assign_unit_path_exact(reservation, goal, &[]));
         mark_unit_moving(world, reservation);
@@ -820,10 +825,10 @@ fn possible_destination_uses_the_receiving_actors_own_goal() {
     let start = Vec3::new(100.0, 0.0, 100.0);
     let goal = Vec3::new(150.0, 0.0, 100.0);
     let a = owner
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     let b = peer
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     assert_eq!(a, b);
     for world in [&mut owner, &mut peer] {
@@ -831,7 +836,7 @@ fn possible_destination_uses_the_receiving_actors_own_goal() {
         assert!(world.assign_unit_path_exact(a, goal, &[]));
     }
     let other = peer
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     peer.host_object_mut(other).unwrap().is_final_goal = true;
     assert!(peer.assign_unit_path_exact(other, goal, &[]));
@@ -889,10 +894,10 @@ fn loading_ground_ai_rebuilds_idle_and_moving_goals_in_receiving_session() {
     let mut ids = Vec::new();
     for world in [&mut source, &mut peer] {
         let idle = world
-            .create_object_for_player("RetryWalker", 1, idle_pos)
+            .create_object_for_player("RetryWalker", MOVEMENT_OWNER, idle_pos)
             .unwrap();
         let moving = world
-            .create_object_for_player("RetryWideWalker", 1, moving_pos)
+            .create_object_for_player("RetryWideWalker", MOVEMENT_OWNER, moving_pos)
             .unwrap();
         ids.push((idle, moving));
     }
@@ -939,13 +944,13 @@ fn loading_ground_ai_rebuilds_idle_and_moving_goals_in_receiving_session() {
     );
     let moving_actor = restored.host_object(moving).unwrap();
     assert!(moving_actor.host_ai_is_moving());
-    assert_eq!(moving_actor.pathfind_goal_cell, (saved.0 + 1, saved.1 + 1));
+    assert_eq!(moving_actor.pathfind_goal_cell, saved, "load must not shift a wide footprint");
     assert_eq!(
         moving_actor.pathfind_goal_layer,
         moving_actor.pathfind_layer
     );
     assert_eq!(
-        restored.pathfinding_ground_goal(GridPos::new(saved.0 + 1, saved.1 + 1)),
+        restored.pathfinding_ground_goal(GridPos::new(saved.0, saved.1)),
         Some(moving)
     );
     assert_eq!(peer.pathfinding_ground_goal(GridPos::new(10, 10)), None);
@@ -972,10 +977,10 @@ fn current_and_destination_layers_survive_snapshot_independently_per_session() {
     let mut peer = world(&map);
     let position = Vec3::new(100.0, 0.0, 100.0);
     let id = source
-        .create_object_for_player("RetryWalker", 1, position)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, position)
         .unwrap();
     assert_eq!(
-        peer.create_object_for_player("RetryWalker", 1, position)
+        peer.create_object_for_player("RetryWalker", MOVEMENT_OWNER, position)
             .unwrap(),
         id
     );
@@ -1020,7 +1025,7 @@ fn current_and_destination_layers_survive_snapshot_independently_per_session() {
 }
 
 #[test]
-fn loading_moving_wide_aircraft_recomputes_goal_from_saved_cell_center() {
+fn loading_moving_wide_aircraft_preserves_exact_saved_footprint() {
     use generals_main::game_logic::pathfinding::{GridPos, PathfindingGrid};
 
     let directory = tempfile::tempdir().unwrap();
@@ -1042,10 +1047,10 @@ fn loading_moving_wide_aircraft_recomputes_goal_from_saved_cell_center() {
     let mut peer = aircraft_world(&map);
     let position = Vec3::new(100.0, 0.0, 100.0);
     let id = source
-        .create_object_for_player("RetryWideFlyer", 1, position)
+        .create_object_for_player("RetryWideFlyer", MOVEMENT_OWNER, position)
         .unwrap();
     let peer_id = peer
-        .create_object_for_player("RetryWideFlyer", 1, position)
+        .create_object_for_player("RetryWideFlyer", MOVEMENT_OWNER, position)
         .unwrap();
     assert_eq!(id, peer_id);
     let (radius, centered) =
@@ -1067,28 +1072,21 @@ fn loading_moving_wide_aircraft_recomputes_goal_from_saved_cell_center() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
     assert!(restored.host_object(id).unwrap().host_ai_is_moving());
-    let expected = (saved.0 + 1, saved.1 + 1);
-    assert_eq!(
-        restored.host_object(id).unwrap().pathfind_goal_cell,
-        expected
-    );
-    assert_eq!(
-        restored.pathfinding_aircraft_goal(GridPos::new(expected.0, expected.1)),
-        Some(id)
-    );
-    assert_eq!(
-        restored.pathfinding_aircraft_goal(GridPos::new(saved.0 - 1, saved.1 - 1)),
-        None
-    );
-    assert_eq!(source.host_object(id).unwrap().pathfind_goal_cell, saved);
-    assert_eq!(
-        peer.pathfinding_aircraft_goal(GridPos::new(expected.0, expected.1)),
-        None
-    );
+    assert_eq!(restored.host_object(id).unwrap().pathfind_goal_cell, saved);
+    assert_eq!(source.pathfinding_aircraft_goal(GridPos::new(saved.0, saved.1)), Some(id));
+    // Check both edges and the surrounding empty cells. Recomputing the
+    // footprint from the cell center shifts a wide aircraft by one cell.
+    for x in saved.0 - 2..=saved.0 + 2 {
+        for y in saved.1 - 2..=saved.1 + 2 {
+            let cell = GridPos::new(x, y);
+            assert_eq!(restored.pathfinding_aircraft_goal(cell), source.pathfinding_aircraft_goal(cell));
+            assert_eq!(peer.pathfinding_aircraft_goal(cell), None);
+        }
+    }
 }
 
 #[test]
-fn loading_idle_aircraft_registers_its_current_position_in_its_own_grid() {
+fn loading_idle_aircraft_does_not_invent_a_goal_before_its_first_tick() {
     use generals_main::game_logic::pathfinding::GridPos;
 
     let directory = tempfile::tempdir().unwrap();
@@ -1110,10 +1108,10 @@ fn loading_idle_aircraft_registers_its_current_position_in_its_own_grid() {
     let mut peer = aircraft_world(&map);
     let position = Vec3::new(100.0, 0.0, 100.0);
     let id = source
-        .create_object_for_player("RetryFlyer", 1, position)
+        .create_object_for_player("RetryFlyer", MOVEMENT_OWNER, position)
         .unwrap();
     let peer_id = peer
-        .create_object_for_player("RetryFlyer", 1, position)
+        .create_object_for_player("RetryFlyer", MOVEMENT_OWNER, position)
         .unwrap();
     assert_eq!(id, peer_id);
     let actor = source.host_object(id).unwrap();
@@ -1130,11 +1128,9 @@ fn loading_idle_aircraft_registers_its_current_position_in_its_own_grid() {
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
-    assert_eq!(
-        restored.host_object(id).unwrap().pathfind_goal_cell,
-        (10, 10)
-    );
-    assert_eq!(restored.pathfinding_aircraft_goal(cell), Some(id));
+    assert_eq!(restored.host_object(id).unwrap().pathfind_goal_cell, (-1, -1));
+    assert_eq!(source.pathfinding_aircraft_goal(cell), None);
+    assert_eq!(restored.pathfinding_aircraft_goal(cell), None);
     assert_eq!(peer.pathfinding_aircraft_goal(cell), None);
 }
 
@@ -1161,16 +1157,16 @@ fn aircraft_goal_overwrite_survives_rebuild_without_reviving_previous_owner() {
     let mut ids = Vec::new();
     for world in [&mut owner, &mut peer] {
         let low = world
-            .create_object_for_player("RetryFlyer", 1, Vec3::new(100.0, 0.0, 100.0))
+            .create_object_for_player("RetryFlyer", MOVEMENT_OWNER, Vec3::new(100.0, 0.0, 100.0))
             .unwrap();
         let high = world
-            .create_object_for_player("RetryFlyer", 1, Vec3::new(110.0, 0.0, 100.0))
+            .create_object_for_player("RetryFlyer", MOVEMENT_OWNER, Vec3::new(110.0, 0.0, 100.0))
             .unwrap();
         let ground_a = world
-            .create_object_for_player("RetryGroundUnit", 1, Vec3::new(250.0, 0.0, 250.0))
+            .create_object_for_player("RetryGroundUnit", MOVEMENT_OWNER, Vec3::new(250.0, 0.0, 250.0))
             .unwrap();
         let ground_b = world
-            .create_object_for_player("RetryGroundUnit", 1, Vec3::new(260.0, 0.0, 250.0))
+            .create_object_for_player("RetryGroundUnit", MOVEMENT_OWNER, Vec3::new(260.0, 0.0, 250.0))
             .unwrap();
         ids.push((low, high, ground_a, ground_b));
     }
@@ -1196,9 +1192,8 @@ fn aircraft_goal_overwrite_survives_rebuild_without_reviving_previous_owner() {
         mark_unit_moving(world, high);
     }
 
-    // C++ xfers objects in their saved list order and schedules each AI
-    // loadPostProcess immediately after reading that object's modules.
-    // Loading prepends the object list, so post-process order is its reverse.
+    // The last claimant wins, even with identical object IDs and positions.
+    // Replaying the object list in either order would lose one of these cases.
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
     let mut restored = aircraft_world(&map);
@@ -1212,7 +1207,7 @@ fn aircraft_goal_overwrite_survives_rebuild_without_reviving_previous_owner() {
     builder
         .restore_from_snapshot(&peer_snapshot, &mut restored_peer)
         .unwrap();
-    assert_eq!(restored_peer.pathfinding_aircraft_goal(cell), Some(low));
+    assert_eq!(restored_peer.pathfinding_aircraft_goal(cell), Some(high));
     assert_eq!(peer.pathfinding_aircraft_goal(cell), Some(high));
 
     assert!(owner.assign_unit_path(ground_a, Vec3::new(300.0, 0.0, 250.0), &[]));
@@ -1270,10 +1265,10 @@ fn removed_ground_goal_does_not_return_when_occupancy_is_rebuilt() {
     let start = Vec3::new(100.0, 0.0, 100.0);
     let goal = Vec3::new(150.0, 0.0, 100.0);
     let id = owner
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     let peer_id = peer
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     assert_eq!(id, peer_id);
     for world in [&mut owner, &mut peer] {
@@ -1321,7 +1316,7 @@ fn removed_ground_goal_does_not_return_when_occupancy_is_rebuilt() {
 
     let mut layered = world(&map);
     let layered_id = layered
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     let actor = layered.host_object_mut(layered_id).unwrap();
     actor.pathfind_goal_cell = (15, 10);
@@ -1393,10 +1388,10 @@ fn aircraft_registered_goal_is_owned_by_its_session_and_survives_save() {
     let mut peer = aircraft_world(&map);
     let start = Vec3::new(100.0, 0.0, 100.0);
     let id = owner
-        .create_object_for_player("RetryFlyer", 1, start)
+        .create_object_for_player("RetryFlyer", MOVEMENT_OWNER, start)
         .unwrap();
     let peer_id = peer
-        .create_object_for_player("RetryFlyer", 1, start)
+        .create_object_for_player("RetryFlyer", MOVEMENT_OWNER, start)
         .unwrap();
     assert_eq!(id, peer_id);
     for world in [&mut owner, &mut peer] {
@@ -1484,7 +1479,7 @@ fn aircraft_registered_goal_is_owned_by_its_session_and_survives_save() {
 
     let mut cancelled = aircraft_world(&map);
     let cancelled_id = cancelled
-        .create_object_for_player("RetryFlyer", 1, start)
+        .create_object_for_player("RetryFlyer", MOVEMENT_OWNER, start)
         .unwrap();
     cancelled
         .host_object_mut(cancelled_id)
@@ -1525,10 +1520,10 @@ fn delayed_request_runs_on_its_actor_deadline_after_save_and_interleaving() {
     let mut restored = world(&map);
     let mut other = world(&map);
     let id = original
-        .create_object_for_player("RetryWalker", 1, Vec3::new(100.0, 0.0, 100.0))
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, Vec3::new(100.0, 0.0, 100.0))
         .unwrap();
     let other_id = other
-        .create_object_for_player("RetryWalker", 1, Vec3::new(100.0, 0.0, 100.0))
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, Vec3::new(100.0, 0.0, 100.0))
         .unwrap();
     assert_eq!(id, other_id);
     original.set_current_frame(10);
@@ -1548,7 +1543,7 @@ fn delayed_request_runs_on_its_actor_deadline_after_save_and_interleaving() {
     // C++ queueForPath ignores an ID that is already queued. In particular,
     // retrying it must not discard FollowPath goals added to that request.
     let queued = other
-        .create_object_for_player("RetryWalker", 1, Vec3::new(200.0, 0.0, 100.0))
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, Vec3::new(200.0, 0.0, 100.0))
         .unwrap();
     let first = Vec3::new(200.0, 0.0, 150.0);
     let appended = Vec3::new(250.0, 0.0, 150.0);
@@ -1625,7 +1620,7 @@ fn queued_search_uses_the_current_owners_locomotor_surfaces() {
     let mut ids = Vec::new();
     for world in [&mut ground, &mut changed] {
         let id = world
-            .create_object_for_player("RetryWalker", 1, start)
+            .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
             .unwrap();
         assert!(world.assign_unit_path(id, goal, &[]));
         assert!(world.host_object(id).unwrap().waiting_for_path);
@@ -1707,10 +1702,10 @@ fn tighten_continuation_is_actor_owned_and_survives_pending_save() {
     let mut restored = world(&map);
     let mut peer = world(&map);
     let id = original
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     let peer_id = peer
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     assert_eq!(id, peer_id);
     original.host_object_mut(id).unwrap().pathfind_goal_cell = (3, 3);
@@ -1793,7 +1788,7 @@ fn tighten_path_throttle_survives_save() {
     let builder = SnapshotBuilder::new();
     let mut throttled = world(&map);
     let throttled_id = throttled
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     throttled.set_current_frame(10);
     throttled
@@ -1843,7 +1838,7 @@ fn aircraft_tighten_queues_approach_and_retries_on_quick_path() {
     // flying path. The switch happens when doPathfind resolves the actor.
     let mut flying = world(&map);
     let flying_id = flying
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     let aircraft = flying.host_object_mut(flying_id).unwrap();
     aircraft.object_type = generals_main::game_logic::ObjectType::Aircraft;
@@ -1890,14 +1885,14 @@ fn disabled_tighten_retains_its_request_kind_across_save() {
     // across save/load; waking it must not turn the approach into a move.
     let mut disabled = world(&map);
     let disabled_id = disabled
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     disabled
         .host_object_mut(disabled_id)
         .unwrap()
         .set_status_disabled_emp(true);
     let ignored_obstacle = disabled
-        .create_object_for_player("RetryWalker", 1, Vec3::new(250.0, 0.0, 250.0))
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, Vec3::new(250.0, 0.0, 250.0))
         .unwrap();
     disabled
         .host_object_mut(disabled_id)
@@ -1941,7 +1936,7 @@ fn ordinary_move_replaces_pending_tighten_state() {
     // both commands project to the host's Moving state.
     let mut interrupted = world(&map);
     let interrupted_id = interrupted
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     assert!(interrupted.unit_command_tighten_to(interrupted_id, Vec3::new(100.0, 0.0, 150.0)));
     // An ultra-accurate move keeps adjustment disabled; a stale tighten
@@ -1976,14 +1971,14 @@ fn tighten_blocked_retry_and_lock_are_owned_and_survive_restore() {
     let builder = SnapshotBuilder::new();
     let mut peer = world(&map);
     let peer_id = peer
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
 
     // The tighten state owns one blocked retry. It is independent of a
     // same-ID peer and survives a save between the first and second block.
     let mut stuck = world(&map);
     let stuck_id = stuck
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     assert_eq!(stuck_id, peer_id);
     assert!(stuck.unit_command_tighten_to(stuck_id, Vec3::new(100.0, 0.0, 300.0)));
@@ -2171,7 +2166,7 @@ fn temporary_ai_move_over_tighten_state_can_be_restored() {
     // owned continuation must still be accepted by save/load.
     let mut overlay = world(&map);
     let overlay_id = overlay
-        .create_object_for_player("RetryWalker", 1, start)
+        .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     assert!(overlay.unit_command_tighten_to(overlay_id, Vec3::new(100.0, 0.0, 300.0)));
     overlay.update_with_dt(1.0 / 30.0);

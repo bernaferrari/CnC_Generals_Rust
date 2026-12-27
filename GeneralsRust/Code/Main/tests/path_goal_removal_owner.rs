@@ -1,7 +1,7 @@
-//! C++ Pathfinder::removeGoal clears only this unit's reservations.
+//! A route change clears only the unit's own reservations, even at a map edge.
 use generals_main::game_logic::object::{LOCO_SURFACE_AIR, LocomotorAppearance};
 use generals_main::game_logic::pathfinding::{
-    GridPos, PathGoalUpdate, PathfindingGrid, PathfindingGround,
+    GridPos, PathGoalUpdate, PathPositionFootprint, PathfindingGrid, PathfindingGround,
 };
 use generals_main::game_logic::{
     GameLogic, KindOf, ObjectId, ObjectType, Player, Team, ThingTemplate,
@@ -148,34 +148,71 @@ fn overlapping_aircraft_goals_belong_to_the_last_registered_actor() {
 }
 
 #[test]
-fn removing_an_off_grid_aircraft_goal_keeps_its_edge_until_reset() {
-    let mut world = GameLogic::new();
-    world.add_player(Player::new(0, Team::USA, "Owner", true));
-    let id = aircraft(&mut world, Vec3::new(-10.0, 0.0, 50.0));
-    let actor = world.host_object_mut(id).unwrap();
-    actor.selection_radius = 20.0;
-    actor.pathfind_goal_cell = (-1, 5);
-    let mut grid = PathfindingGrid::new(200.0, 200.0, 10.0);
-    grid.update_aircraft_goal_cell(id.0, 20.0, (-1, -1), 0, Vec3::new(-10.0, 0.0, 50.0), true);
-    grid.update_dynamic_obstacles(world.host_objects(), &PathfindingGround::Flat(0.0));
-    let cell = GridPos::new(0, 5);
-    assert_eq!(grid.goal_aircraft(cell), id.0);
-    grid.clear_path_goal_square(id.0, 20.0, (-1, 5), 1);
-    assert_eq!(
-        grid.goal_aircraft(cell),
-        id.0,
-        "C++ removeGoal skips cells when either old coordinate is negative"
-    );
-    grid.clear_dynamic_blocks();
-    assert_eq!(
-        grid.goal_aircraft(cell),
-        0,
-        "timeline reset clears the old reservation"
-    );
+fn ground_position_and_aircraft_claims_clip_and_clear_at_every_map_edge() {
+    let mut grid = PathfindingGrid::new(200.0, 120.0, 10.0);
+    let (w, h) = (grid.width(), grid.height());
+    let footprint = PathPositionFootprint { unit_id: 11, radius: 20., layer: 1, on_ground: true };
+    for ((x, y), (ex, ey)) in [
+        ((-1, 5), (0, 5)),
+        ((5, -1), (5, 0)),
+        ((w, 5), (w - 1, 5)),
+        ((5, h), (5, h - 1)),
+    ] {
+        let goal = Vec3::new(x as f32 * 10., 0., y as f32 * 10.);
+        let edge = GridPos::new(ex, ey);
+        let position = grid.update_path_position_cell(&footprint, (-1, -1), goal);
+        let aircraft = grid.update_aircraft_goal_cell(22, 20., (-1, -1), 1, goal, true);
+        let ground = grid.update_ground_goal_cell(33, 20., false, (-1, -1), goal);
+        assert_eq!(position, (x, y));
+        assert_eq!(aircraft, (x, y));
+        assert_eq!(ground, (x, y));
+        assert_eq!(grid.ground_position_unit(edge), 11);
+        assert_eq!(grid.goal_aircraft(edge), 22);
+        assert_eq!(grid.ground_goal_unit(edge), 33);
+        grid.clear_path_position_square(11, 20., position, 1);
+        grid.clear_path_goal_square(22, 20., aircraft, 1);
+        assert_eq!(grid.ground_position_unit(edge), 0);
+        assert_eq!(grid.goal_aircraft(edge), 0);
+        assert_eq!(grid.ground_goal_unit(edge), 33, "ground and aircraft owners differ");
+        grid.clear_ground_goal_square(33, 20., ground);
+        assert_eq!(grid.ground_goal_unit(edge), 0);
+    }
 }
 
 #[test]
-fn off_grid_ground_goal_replacement_keeps_only_its_own_old_edge() {
+fn unset_corner_neither_claims_nor_clears_real_cells() {
+    let mut grid = PathfindingGrid::new(200., 200., 10.);
+    let corner = GridPos::new(0, 0);
+    let unset = Vec3::new(-10., 0., -10.);
+    let previous = Vec3::new(80., 0., 80.);
+    let old = grid.update_ground_goal_cell(11, 20., false, (-1, -1), previous);
+    grid.update_aircraft_goal_cell(22, 20., (-1, -1), 1, previous, true);
+    let footprint = PathPositionFootprint { unit_id: 33, radius: 20., layer: 1, on_ground: true };
+    grid.update_path_position_cell(&footprint, (-1, -1), previous);
+    assert_eq!(grid.update_ground_goal_cell(11, 20., false, old, unset), (-1, -1));
+    assert_eq!(grid.update_aircraft_goal_cell(22, 20., old, 1, unset, true), (-1, -1));
+    assert_eq!(grid.update_path_position_cell(&footprint, old, unset), (-1, -1));
+    for cell in [corner, GridPos::new(8, 8)] {
+        assert_eq!(grid.ground_goal_unit(cell), 0);
+        assert_eq!(grid.goal_aircraft(cell), 0);
+        assert_eq!(grid.ground_position_unit(cell), 0);
+    }
+
+    grid.update_ground_goal_cell(11, 20., false, (-1, -1), Vec3::ZERO);
+    grid.update_aircraft_goal_cell(22, 20., (-1, -1), 1, Vec3::ZERO, true);
+    grid.update_path_position_cell(&footprint, (-1, -1), Vec3::ZERO);
+    for invalid in [(-1, -1), (i32::MIN, 0), (0, i32::MAX)] {
+        grid.clear_ground_goal_square(11, 20., invalid);
+        grid.clear_path_goal_square(22, 20., invalid, 1);
+        grid.clear_path_position_square(33, 20., invalid, 1);
+    }
+    assert_eq!(grid.ground_goal_unit(corner), 11);
+    assert_eq!(grid.goal_aircraft(corner), 22);
+    assert_eq!(grid.ground_position_unit(corner), 33);
+}
+
+#[test]
+fn off_grid_ground_goal_replacement_preserves_newer_owners_and_other_worlds() {
     let mut grid = PathfindingGrid::new(200.0, 200.0, 10.0);
     let mut peer = PathfindingGrid::new(200.0, 200.0, 10.0);
     let off_grid = Vec3::new(-10.0, 0.0, 50.0);
@@ -193,8 +230,8 @@ fn off_grid_ground_goal_replacement_keeps_only_its_own_old_edge() {
     grid.update_ground_goal_cell(11, 20.0, false, (-1, 5), Vec3::new(40.0, 0.0, 50.0));
     assert_eq!(
         grid.ground_goal_unit(edge),
-        11,
-        "replacing an off-grid goal must retain the old edge"
+        0,
+        "replacing an off-grid goal must release the old edge"
     );
     assert_eq!(
         grid.ground_goal_unit(center),
@@ -212,21 +249,18 @@ fn off_grid_ground_goal_replacement_keeps_only_its_own_old_edge() {
 }
 
 #[test]
-fn removing_a_goal_with_negative_y_keeps_its_ground_edge() {
-    let mut grid = PathfindingGrid::new(200.0, 200.0, 10.0);
-    let off_grid = Vec3::new(50.0, 0.0, -10.0);
-    assert_eq!(
-        grid.update_ground_goal_cell(11, 20.0, false, (-1, -1), off_grid),
-        (5, -1)
-    );
+fn replacing_an_off_grid_aircraft_goal_keeps_overlapping_claims() {
+    let mut grid = PathfindingGrid::new(200., 200., 10.);
+    let off_grid = Vec3::new(50., 0., -10.);
+    let old = grid.update_aircraft_goal_cell(11, 20., (-1, -1), 1, off_grid, true);
+    assert_eq!(old, (5, -1));
+    grid.update_aircraft_goal_cell(22, 1., (-1, -1), 1, Vec3::new(50., 0., 0.), true);
     let edge = GridPos::new(3, 0);
-    assert_eq!(grid.ground_goal_unit(edge), 11);
-    grid.clear_ground_goal_square(11, 20.0, (5, -1));
-    assert_eq!(
-        grid.ground_goal_unit(edge),
-        11,
-        "negative y has the same original removal guard"
-    );
+    assert_eq!(grid.goal_aircraft(edge), 11);
+    grid.update_aircraft_goal_cell(11, 20., old, 1, Vec3::new(90., 0., 90.), true);
+    assert_eq!(grid.goal_aircraft(edge), 0);
+    assert_eq!(grid.goal_aircraft(GridPos::new(5, 0)), 22);
+    assert_eq!(grid.goal_aircraft(GridPos::new(9, 9)), 11);
 }
 
 #[test]
@@ -384,7 +418,7 @@ fn ignored_goal_keeps_its_owner_and_tracks_the_receiving_player() {
     grid.update_dynamic_obstacles(world.host_objects(), &ground);
     assert!(allied_goal_seen_by(&mut grid, &mut world, cell, 0, generals_sim::pathfinding::PathfindLayerEnum::Ground));
 
-    world.host_object_mut(id).unwrap().owner_player_id = Some(1);
+    assert!(world.transfer_object_to_player(id, 1).unwrap());
     grid.update_dynamic_obstacles(world.host_objects(), &ground);
     assert!(!allied_goal_seen_by(&mut grid, &mut world, cell, 0, generals_sim::pathfinding::PathfindLayerEnum::Ground));
     assert!(allied_goal_seen_by(&mut grid, &mut world, cell, 1, generals_sim::pathfinding::PathfindLayerEnum::Ground));
