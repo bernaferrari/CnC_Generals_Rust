@@ -103,6 +103,48 @@ fn touch(first: &mut Lanes, px: &Lanes, py: &Lanes, vx: &Lanes, vy: &Lanes, reac
     }
 }
 
+// The two discs used to predict moving traffic leave the corners of
+// parked armor exposed. Clip infantry headings against the actual box
+// before a soldier walks into that blind spot and the sweep stops him.
+// The ray starts at the origin in the vehicle's local coordinate system.
+fn parked_contact(center: Vec2, half: Vec2, velocity: Vec2) -> f32 {
+    let mut enter = f32::NEG_INFINITY;
+    let mut exit = f32::INFINITY;
+    for i in 0..2 {
+        let v = velocity[i];
+        if v.abs() < 1e-5 {
+            if center[i].abs() >= half[i] { return f32::INFINITY; }
+            continue;
+        }
+        let mid = center[i] / v;
+        let span = half[i] / v.abs();
+        enter = enter.max(mid - span);
+        exit = exit.min(mid + span);
+    }
+    if exit <= enter.max(0.) { return f32::INFINITY; }
+    if enter < 0. {
+        // Already inside the comfort margin. Allow an outward or
+        // tangential step along the nearest face.
+        let depth = half - center.abs();
+        let axis = usize::from(depth.y < depth.x);
+        return if velocity[axis] * center[axis] > 0. { 0. } else { f32::INFINITY };
+    }
+    enter
+}
+
+#[test]
+fn infantry_steer_clear_of_corners_but_can_leave_the_margin() {
+    let half = Vec2::new(15., 9.);
+    let tank = Vec2::new(25., 8.);
+    assert_eq!(parked_contact(tank, half, Vec2::X * 5.), 2.);
+    assert!(parked_contact(tank, half, -Vec2::X).is_infinite());
+    assert!(parked_contact(Vec2::new(25., 10.), half, Vec2::X).is_infinite());
+    let edge = Vec2::new(14., 0.);
+    assert_eq!(parked_contact(edge, half, Vec2::X), 0.);
+    assert!(parked_contact(edge, half, Vec2::Y).is_infinite());
+    assert!(parked_contact(edge, half, -Vec2::X).is_infinite());
+}
+
 #[derive(Default)]
 struct FootBin {
     center: Vec2,
@@ -213,7 +255,7 @@ impl Crowd {
     // Bound steering work even for an impossible spawn with hundreds
     // of bodies at one point. Keep exact collision and terrain queries
     // separate. Cycle the window by mover so one rank cannot dominate it.
-    fn rank_near(&self, me: &Body, reach: f32) -> impl Iterator<Item = &Body> {
+    pub(super) fn rank_near(&self, me: &Body, reach: f32) -> impl Iterator<Item = &Body> {
         const WINDOW: usize = 64;
         let (lo, hi) = (cell(me.at - reach), cell(me.at + reach));
         let seed = me.id.0 as usize;
@@ -278,7 +320,11 @@ impl Crowd {
         // A pressure gradient should separate lanes, never reverse the
         // whole rank just because another column is thicker.
         let offset = (push * 2.4).clamp_length_max(0.85);
-        let advance = (throttle + offset.dot(forward)).max(0.32);
+        // In a packed crossing, summing all the braking suggestions
+        // can erase the entire stride before the contact pass even runs.
+        // Use the most restrictive leader for speed and reserve the
+        // pressure field primarily for choosing a lane.
+        let advance = (throttle + 0.45 * offset.dot(forward)).max(0.55);
         let drift = (1.45 * bend + offset.dot(side)).clamp(-0.88, 0.88);
         let velocity = (forward * advance + side * drift).clamp_length_max(1.);
         Some(Vec3::new(velocity.x, 0., velocity.y))
@@ -382,7 +428,7 @@ impl Sight<'_> {
         if me.man && left > 28. && o.ai_state() == AIState::AttackMoving
             && crowd.cells.get(&cell(me.at)).is_some_and(|ids| ids.len() >= 8)
             && ((!crowd.foot.is_empty() && !crowd.mixed.contains(&cell(me.at)))
-                || crowd.near(me.at, 24.).all(|b| b.man || b.at.distance_squared(me.at) > 24. * 24.))
+                || crowd.rank_near(&me, 24.).all(|b| b.man || b.at.distance_squared(me.at) > 24. * 24.))
             && let Some(v) = crowd.rank_course(o, Vec3::new(want.x, 0., want.y))
         {
             return Some(Plan { course: Some(Course {
@@ -426,7 +472,9 @@ impl Sight<'_> {
             && stalled;
         // Friends in the way who would move if asked.
         let mut asked: Vec<(f32, ObjectId, bool)> = Vec::new();
-        for peer in crowd.near(at, look + me.half + me.radius + crowd.widest + 20.) {
+        let passage_goal = o.requested_destination.filter(|_| me.man && o.ai_state() == AIState::Moving)
+            .map(|p| p.xz());
+        for peer in crowd.rank_near(&me, look + me.half + me.radius + crowd.widest + 20.) {
             if peer.id == me.id || peer.layer != me.layer { continue; }
             let to = peer.at - at;
             let ahead = to.dot(want);
@@ -477,12 +525,27 @@ impl Sight<'_> {
             let vx: Lanes = std::array::from_fn(|i| dx[i] * pace - peer.going.x);
             let vy: Lanes = std::array::from_fn(|i| dy[i] * pace - peer.going.y);
             let mut first = [f32::INFINITY; LANES];
-            for theirs in [peer.half, -peer.half].into_iter().take(if peer.man { 1 } else { 2 }) {
-                let disc = to + peer.axis * theirs;
-                for mine in [me.half, -me.half].into_iter().take(if me.man { 1 } else { 2 }) {
-                    let px: Lanes = std::array::from_fn(|i| disc.x - dx[i] * mine);
-                    let py: Lanes = std::array::from_fn(|i| disc.y - dy[i] * mine);
-                    touch(&mut first, &px, &py, &vx, &vy, reach);
+            // Use tight corner clearance when parking among the tanks.
+            // For a column passing through, the rounded prediction leaves
+            // room for the next person to follow. The exact sweep guards
+            // the physical hull in both cases.
+            if me.man && !peer.man && !peer.moving
+                && !passage_goal.is_some_and(|goal| goal.distance_squared(peer.at) > 90. * 90.)
+            {
+                let local = |v: Vec2| Vec2::new(v.dot(peer.axis), v.dot(peer.axis.perp()));
+                let center = local(to);
+                let half = Vec2::new(peer.half + reach, reach);
+                for i in 0..LANES {
+                    first[i] = parked_contact(center, half, local(Vec2::new(vx[i], vy[i])));
+                }
+            } else {
+                for theirs in [peer.half, -peer.half].into_iter().take(if peer.man { 1 } else { 2 }) {
+                    let disc = to + peer.axis * theirs;
+                    for mine in [me.half, -me.half].into_iter().take(if me.man { 1 } else { 2 }) {
+                        let px: Lanes = std::array::from_fn(|i| disc.x - dx[i] * mine);
+                        let py: Lanes = std::array::from_fn(|i| disc.y - dy[i] * mine);
+                        touch(&mut first, &px, &py, &vx, &vy, reach);
+                    }
                 }
             }
             for i in 0..LANES {
@@ -574,6 +637,9 @@ impl GameLogic {
         for id in ids {
             let Some(o) = self.objects.get(id).filter(|o| o.movement.has_next_path_node() && GroundRole::active(o).is_some()
                 && o.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8) else { continue };
+            // A retry may have deliberately routed around parked armor.
+            // Preserve its bends until the unit is moving freely again.
+            if self.fieldcraft.room.stalled(*id, self.frame) { continue; }
             let man = o.is_kind_of(KindOf::Infantry);
             let at = o.get_position();
             let m = &o.movement;

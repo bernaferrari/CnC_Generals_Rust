@@ -154,7 +154,7 @@ impl GameLogic {
                 let way = ways[i]?;
                 // Alone there is nothing to settle: it takes somebody to queue
                 // with, or somebody coming the other way.
-                let met = crowd.near(me.at, 2. * SIGHT).any(|p| p.id != me.id && p.owner == me.owner && !p.man && p.moving
+                let met = crowd.rank_near(me, 2. * SIGHT).any(|p| p.id != me.id && p.owner == me.owner && !p.man && p.moving
                     && crowd.places.get(&p.id).and_then(|&k| ways[k as usize])
                         .is_some_and(|theirs| theirs.dot(way) < -0.3 || p.at.distance_squared(me.at) < 80. * 80.));
                 if !met { return None; }

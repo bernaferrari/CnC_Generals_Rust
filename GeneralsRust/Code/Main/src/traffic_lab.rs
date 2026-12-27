@@ -5,7 +5,8 @@
 //! drove through what, how much of the way was wasted, and the cost.
 //! `traffic_lab <scene> [picture.png]`; without a scene it lists them.
 //! `traffic_lab --check` checks every ordinary order, including reinforcements,
-//! against a single 20-second budget. Use --stress for the three mass crossings.
+//! against a single 20-second budget. Use --stress for the three mass crossings
+//! or --pileup for 1,000 to 2,000 infantry spawned on the exact same point.
 
 use crate::command_executor::CommandExecutor;
 use crate::game_logic::{AIState, GameLogic, KindOf, ObjectId};
@@ -84,6 +85,10 @@ fn sunk(a: (Vec2, f32, Vec2), b: (Vec2, f32, Vec2)) -> f32 {
 }
 
 pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
+    if name == "--pileup" {
+        for count in [1000, 1200, 2000] { pileup(count)?; }
+        return Ok("Pileup contact checks complete.".into());
+    }
     if name == "--stress" {
         for scene in CROSSINGS {
             println!("{}", measure(scene, None)?.0);
@@ -108,7 +113,7 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
     Ok(measure(scene, picture)?.0)
 }
 
-fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), String> {
+fn field() -> Result<GameLogic, String> {
     let definitions = crate::parallel_harness::RetailWorldDefinitions::load().map_err(|e| format!("{e:?}"))?;
     let mut world = definitions.boot_skirmish_world()?;
     world.with_own_services_mut(|world| -> Result<(), String> {
@@ -117,6 +122,41 @@ fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), Strin
         world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
         Ok(())
     })?;
+    Ok(world)
+}
+
+// Stress the actual partition pass without pathfinding, orders or rendering.
+// One spawn point makes every pair a potential contact in the same bucket.
+fn pileup(count: usize) -> Result<(), String> {
+    let mut world = field()?;
+    let player = world.local_player_id().ok_or("nobody plays")?;
+    let mut at = Vec3::new(1200., 0., 1100.);
+    at.y = world.terrain_ground_height_at(at).unwrap_or_default();
+    let ids = world.with_own_services_mut(|w| {
+        (0..count).map(|_| w.create_object_for_player_with_effects(MAN, player, at, None, &mut Default::default())
+            .ok_or("missing infantry")).collect::<Result<Vec<_>, _>>()
+    })?;
+    // This benchmark bypasses the normal movement tick which samples
+    // terrain support before physical separation.
+    for &id in &ids {
+        world.host_object_mut(id).ok_or("missing infantry")?.set_ground_height_residual(at.y, true);
+    }
+    let before = world.tick_work.contacts;
+    let start = Instant::now();
+    world.update_owned_partition_with_effects(&mut Default::default()).map_err(|e| format!("{e:?}"))?;
+    let elapsed = start.elapsed().as_secs_f64() * 1000.;
+    let pairs = world.tick_work.contacts - before;
+    let moved = ids.iter().filter(|&&id| world.host_object(id).is_some_and(|o|
+        o.get_position().xz().distance_squared(at.xz()) > 0.001)).count();
+    println!("pileup {count} units, {pairs} contacts including scenery, {moved} separating, {elapsed:.2} ms");
+    if moved == 0 || pairs > count * 16 {
+        return Err("Crowded contact pass stalled or exceeded its linear budget".into());
+    }
+    Ok(())
+}
+
+fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), String> {
+    let mut world = field()?;
     let player = world.local_player_id().ok_or("nobody plays")?;
     let foe = world.get_players().keys().copied().filter(|&id| id != player && world.player_relationship(player, id) == game_engine::common::game_common::Relationship::Enemies).min().ok_or("no enemy")?;
     if let Some(Gate(x, z, wide)) = scene.gate {
@@ -216,17 +256,26 @@ fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), Strin
     spikes.sort_by(|a, b| b.1.total_cmp(&a.1));
     eprintln!("longest: {}", spikes.iter().take(14).map(|(tick, ms)| format!("{tick}={ms:.0}")).collect::<Vec<_>>().join(" "));
     busy.sort_by(f64::total_cmp);
-    let goals = FormationGoals::new(&actors);
-    let (report, passed) = score(scene, &actors, &goals, cost / f64::from(scene.ticks), worst);
-    let moving = actors.iter().filter(|a| a.track.last().is_some_and(|t| t.2)).count();
+    // A hostile casualty has no parking order. Score the entire friendly
+    // formation through the final tick, retaining opponents in the drawing.
+    let (friendly, opponents) = actors.split_at(actors.iter().position(|a|
+        scene.squads[a.squad].0.starts_with('-')).unwrap_or(actors.len()));
+    assert!(opponents.iter().all(|a| scene.squads[a.squad].0.starts_with('-')));
+    let goals = FormationGoals::new(friendly);
+    let (report, passed) = score(scene, friendly, &goals, cost / f64::from(scene.ticks), worst);
+    let moving = friendly.iter().filter(|a| a.track.last().is_some_and(|t| t.2)).count();
     let at_twenty = scene.orders[0].0 as usize + 20 * 30 - 1;
-    let moving_at_twenty = actors.iter().filter(|a| a.track.get(at_twenty).is_some_and(|t| t.2)).count();
+    let moving_at_twenty = friendly.iter().filter(|a| a.track.get(at_twenty).is_some_and(|t| t.2)).count();
     let late = samples.iter().rev().take(60).sum::<f64>() / 60.;
     samples.sort_unstable_by(f64::total_cmp);
     let p95 = samples[(samples.len() * 95).div_ceil(100) - 1];
     let report = format!("{report}, p95 {p95:.2}, last 60 {late:.2} | orders {orders_ms:.2} ms | moving {moving} (at 20s {moving_at_twenty}) | quarter {:.2} median {:.2} p99 {:.2} | waited for a route {:.2}s each, last at {:.1}s",
         busy[busy.len() / 4], busy[busy.len() / 2], busy[busy.len() * 99 / 100],
         waiting as f64 / 30. / actors.len() as f64, f64::from(last_wait) / 30.);
+    let report = if opponents.is_empty() { report } else {
+        let remaining = opponents.iter().filter(|a| world.host_object(a.id).is_some_and(|o| o.is_alive())).count();
+        format!("{report} | enemies remaining {remaining}/{}", opponents.len())
+    };
     if tail {
         for (squad, s) in scene.squads.iter().enumerate() {
             let of: Vec<_> = actors.iter().filter(|a| a.squad == squad).collect();

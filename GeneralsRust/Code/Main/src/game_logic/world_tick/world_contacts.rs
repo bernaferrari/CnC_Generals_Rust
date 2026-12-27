@@ -9,6 +9,7 @@ use generals_sim::pathfinding::PathfindLayerEnum;
 
 /// World units per tick that crowded friends drift apart.
 const ELBOW: f32 = 0.3;
+const MARCH_LIMIT: f32 = 1.8;
 
 #[derive(Default)]
 pub(super) struct WorldContacts {
@@ -113,7 +114,10 @@ fn separation(a: &Object, b: &Object, delta: Vec3) -> Vec3 {
     if a.id.0 > b.id.0 {
         return -separation(b, a, -delta);
     }
-    Hull::of(a).separation(Hull::of(b), delta)
+    let push = Hull::of(a).separation(Hull::of(b), delta);
+    // Identical boxes have no preferred side. A fixed normal cancels
+    // on every interior member of a symmetric neighbourhood.
+    if delta.length_squared() < 1e-6 { coincident_axis(a.id, b.id) * push.length() } else { push }
 }
 
 fn air_separation(a: &Object, b: &Object, delta: Vec3) -> Vec3 {
@@ -206,7 +210,7 @@ impl WorldContacts {
             && separate_traffic(world, a, b)
         {
             let push = match (&left, &right) {
-                (Walker(r), Walker(s)) => delta.normalize_or_zero() * (r + s - delta.length()).max(0.),
+                (Walker(r), Walker(s)) => delta.try_normalize().unwrap_or_else(|| coincident_axis(a.id, b.id)) * (r + s - delta.length()).max(0.),
                 (Walker(r), Chassis) => -Hull::of(b).push_disc(-delta, *r),
                 _ => separation(a, b, delta),
             };
@@ -236,7 +240,7 @@ impl WorldContacts {
                 let rolling = world.fieldcraft.room.marching(a)
                     && a.owner_player_id.is_some() && a.owner_player_id == b.owner_player_id
                     && world.fieldcraft.room.marching(b);
-                self.split(a, b, separation(a, b, delta), if rolling { 1.8 } else { 0.8 });
+                self.split(a, b, separation(a, b, delta), if rolling { MARCH_LIMIT } else { 0.8 });
             }
             (Walker(r), Walker(s)) => {
                 let overlap = r + s - delta.length();
@@ -309,6 +313,9 @@ impl WorldContacts {
         // Skip a whole field of friendly ranks when no foreign hull or
         // structure can touch the gun. A mixed cell always falls through.
         let mut cells = WalkerCells::default();
+        let mut patches = crate::game_logic::partition_manager::ContactPatches::default();
+        let mut nearby = Vec::new();
+        let mut correction_cells = WalkerCells::default();
         for a in active {
             let ranks = world.fieldcraft.room.in_rank(a);
             let shape = TrafficShape::new(Hull::of(a), a);
@@ -321,7 +328,7 @@ impl WorldContacts {
                 && (z0..=z1).all(|z| (x0..=x1).all(|x| partition.cell_slice(x,z)
                     .is_none_or(|rows| rows.is_empty() || cells.ranks_only(world, a, (x,z), rows))))
             { continue; }
-            partition.visit_distinct_sweep_candidates(pos - radius, pos + radius, |id| {
+            let mut check = |id| {
                 if id == a.id.0 {
                     return;
                 }
@@ -358,22 +365,43 @@ impl WorldContacts {
                     return;
                 }
                 if yields {
-                    self.split_attachment(world, a, b, push);
+                    self.split_attachment(world, a, b, push, &mut correction_cells);
                 } else {
                     self.add(a, -push, 0.8);
                 }
-            });
+            };
+            // A gun can span several cells. Share the hull contact budget
+            // in crowded patches and keep the original ID order for ties.
+            if world.objects.registered_len() >= 256 && x1.saturating_sub(x0) < 16
+                && z1.saturating_sub(z0) < 16 && world.traffic_class(a).is_some()
+            {
+                nearby.clear();
+                for z in z0..=z1 {
+                    for x in x0..=x1 {
+                        let Some(rows) = partition.cell_slice(x,z) else { continue };
+                        if ranks && cells.ranks_only(world, a, (x,z), rows) { continue; }
+                        patches.visit((x,z), rows, a.id.0,
+                            |id| world.traffic_class(world.objects.get(&ObjectId(id))?),
+                            |slice| nearby.extend(slice.iter().map(|row| row.id)));
+                    }
+                }
+                nearby.sort_unstable();
+                nearby.dedup();
+                for &id in &nearby { check(id); }
+            } else {
+                partition.visit_distinct_sweep_candidates(pos - radius, pos + radius, check);
+            }
         }
     }
 
     // Keep the mass split whenever possible. Only probe the escape routes
     // after a real penetration, and transfer blocked travel to the free side.
-    fn split_attachment(&mut self, world: &GameLogic, a: &Object, b: &Object, push: Vec3) {
+    fn split_attachment(&mut self, world: &GameLogic, a: &Object, b: &Object, push: Vec3, cells: &mut WalkerCells) {
         const LIMIT: f32 = 0.8;
         let distance = push.length().min(LIMIT);
         let axis = push.normalize();
-        let available = |o: &Object, direction: Vec3| {
-            let end = world.correction_endpoint(o, direction * distance, false, &mut WalkerCells::default());
+        let mut available = |o: &Object, direction: Vec3| {
+            let end = world.correction_endpoint(o, direction * distance, false, cells);
             (end - o.get_position()).dot(direction).clamp(0., distance)
         };
         let share = generals_sim::material::mobile_yield_share(a.physics_get_mass(), b.physics_get_mass());
@@ -551,6 +579,22 @@ impl GameLogic {
             if leg.length_squared() > 0.0001 {
                 let redirected = (leg + correction.with_y(0.)).clamp_length_max(leg.length());
                 correction = (redirected - leg).with_y(correction.y);
+            }
+        }
+        // Two moving ranks can each push back harder than a whole
+        // stride. Deflect excess braking to the driver's passing side
+        // instead of repeatedly undoing the same forward step. Keep the
+        // total displacement cap and sweep it against walls and enemies.
+        if change.limit == MARCH_LIMIT && matches!(body, Body::Chassis) && self.fieldcraft.room.marching(o)
+            && let Some(forward) = o.movement.velocity.with_y(0.).try_normalize()
+        {
+            let speed = o.movement.velocity.with_y(0.).length();
+            let braking = -correction.dot(forward);
+            let excess = braking - (0.5 * speed * generals_sim::time::LOGIC_FRAME_TIMESTEP).max(0.35);
+            if excess > 0. {
+                let side = Vec3::new(-forward.z, 0., forward.x);
+                let hand = if correction.dot(side) < -0.08 { -1. } else { 1. };
+                correction = (correction + excess * (forward + side * hand)).clamp_length_max(change.limit);
             }
         }
         let grid = &self.pathfinding_system.grid;

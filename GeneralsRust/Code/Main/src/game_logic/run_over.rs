@@ -95,6 +95,53 @@ impl Object {
     }
 }
 
+/// Query only the pedestrians a driver could hit. A convoy crossing its
+/// own infantry visits one owner entry per patch, regardless of density.
+/// Other owners still pass through the full relationship and bumper tests.
+#[derive(Default)]
+struct FootTraffic {
+    patches: game_engine::common::fast_hash::FxHashMap<(i32, i32, u8), Vec<(Option<u32>, Vec<u32>)>>,
+}
+
+impl FootTraffic {
+    fn cell(p: Vec2) -> (i32, i32) {
+        let p = (p / 64.).floor();
+        (p.x as i32, p.y as i32)
+    }
+
+    fn survey(world: &GameLogic) -> Self {
+        let mut field = Self::default();
+        for (_, o) in world.objects.registered() {
+            if !o.walks_about() { continue; }
+            let (x, z) = Self::cell(o.get_position().xz());
+            let patch = field.patches.entry((x, z, o.pathfind_layer)).or_default();
+            let i = patch.iter().position(|(owner, _)| *owner == o.owner_player_id)
+                .unwrap_or_else(|| {
+                    patch.push((o.owner_player_id, Vec::new()));
+                    patch.len() - 1
+                });
+            patch[i].1.push(o.id.0);
+        }
+        field
+    }
+
+    fn nearby(&self, driver: &Object, at: Vec2, reach: f32, ids: &mut Vec<u32>) {
+        ids.clear();
+        let (x0, z0) = Self::cell(at - reach);
+        let (x1, z1) = Self::cell(at + reach);
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                let Some(patch) = self.patches.get(&(x, z, driver.pathfind_layer)) else { continue };
+                for (owner, members) in patch {
+                    if owner.is_none() || *owner != driver.owner_player_id {
+                        ids.extend_from_slice(members);
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct Hit { driver: ObjectId, man: ObjectId, at: Vec2, blow: Vec2, speed: f32, share: f32 }
 
 impl GameLogic {
@@ -133,6 +180,8 @@ impl GameLogic {
             rams.retain(|id, man| self.objects.get(id).is_some_and(|o| o.is_alive() && o.target == Some(*man)));
             self.fieldcraft.room.rams = rams;
         }
+        let mut pedestrians = None;
+        let mut near = Vec::new();
         let (mut hits, mut shoves, mut jumps) = (Vec::new(), Vec::new(), Vec::new());
         for (_, o) in self.objects.registered() {
             let v = o.movement.velocity.xz();
@@ -141,9 +190,15 @@ impl GameLogic {
             let hull = Bumper::of(o);
             let step = v * dt;
             let warning = if speed > SCARY { speed * 0.95 } else { 0. };
-            let mut near = self.partition_manager.ids_in_radius(hull.at.x, hull.at.y, hull.half.length() + warning + 6.);
+            let reach = hull.half.length() + warning + 6.;
+            if self.objects.registered_len() >= 256 && reach <= 512. {
+                pedestrians.get_or_insert_with(|| FootTraffic::survey(self))
+                    .nearby(o, hull.at, reach, &mut near);
+            } else {
+                near = self.partition_manager.ids_in_radius(hull.at.x, hull.at.y, reach);
+            }
             near.sort_unstable();
-            for raw in near {
+            for &raw in &near {
                 let Some(man) = self.objects.get(&ObjectId(raw)).filter(|m| m.walks_about() && m.pathfind_layer == o.pathfind_layer) else { continue };
                 let p = man.get_position().xz();
                 let local = hull.local(p);
@@ -288,6 +343,19 @@ mod tests {
 
     fn alive(world: &GameLogic, men: &[ObjectId]) -> Vec<bool> {
         men.iter().map(|id| world.objects.get(id).is_some_and(Object::is_alive)).collect()
+    }
+
+    #[test]
+    fn convoy_queries_skip_own_infantry_and_keep_opponents_on_the_same_layer() {
+        let (mut world, driver, ids) = field(MotionRules::Enhanced, 25., 1, &[[15., 0.], [15., 1.]]);
+        let other_layer = world.objects[&driver].pathfind_layer.wrapping_add(1);
+        world.objects.get_mut(&ids[1]).unwrap().pathfind_layer = other_layer;
+        for _ in 0..256 {
+            world.create_object_for_player("Man", 0, Vec3::new(312., 0., 300.)).unwrap();
+        }
+        let mut near = Vec::new();
+        FootTraffic::survey(&world).nearby(&world.objects[&driver], Vec2::splat(300.), 50., &mut near);
+        assert_eq!(near, [ids[0].0]);
     }
 
     #[test]

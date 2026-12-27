@@ -380,6 +380,28 @@ impl GameLogic {
         self.update_owned_partition_with_effects_inner(effects)
     }
 
+    // Only ordinary ground traffic may share friendly contact work.
+    // Crates, boarding, reclamation, trains and weapon triggers must see
+    // the original pair even when surrounded by hundreds of soldiers.
+    pub(super) fn traffic_class(&self, o: &Object) -> Option<crate::game_logic::partition_manager::TrafficClass> {
+        use super::contact_policy::GroundRole;
+        let owner = o.owner_player_id?;
+        let role = GroundRole::active(o)?;
+        if !matches!(o.ai_state(), AIState::Moving | AIState::AttackMoving | AIState::Idle | AIState::Attacking)
+            || o.ignored_obstacle_id.is_some() || o.contained_by.is_some()
+            || o.is_kind_of(KindOf::Projectile) || o.is_kind_of(KindOf::Structure)
+            || o.is_kind_of(KindOf::Hulk) || o.status.no_collisions
+            || o.status.destroyed || o.status.disabled_unmanned
+            || o.authored_crate_collides().is_some()
+            || o.get_template().veterancy_crate_collide.is_some()
+            || o.get_template().receiving_client_template.as_ref().is_some_and(|t| t.has_fire_weapon_collide)
+            || self.host_money_crates.contains(o.id) || self.railroad.get(o.id).is_some()
+        {
+            return None;
+        }
+        Some((owner, o.pathfind_layer, role == GroundRole::Walker))
+    }
+
     fn update_owned_partition_with_effects_inner(
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -393,6 +415,20 @@ impl GameLogic {
             return Ok(0);
         }
         let mut contacts = std::mem::take(&mut self.partition_contacts_scratch);
+        // Gather large formations from one immutable set of current
+        // poses. No callback runs between stamping and gathering. Small
+        // groups and classic rules retain interleaved maintenance.
+        let large = self.motion_rules.enhanced() && self.objects.registered_len() >= 256;
+        let batch = large && self.partition_manager.many_dirty();
+        let mut patches = crate::game_logic::partition_manager::ContactPatches::default();
+        if batch {
+            let objects = &self.objects;
+            self.partition_manager.refresh_moving_cells(|id| {
+                let o = &objects[&ObjectId(id)];
+                let at = o.get_position();
+                (at.x, at.z, super::collide_dispatch::host_object_footprint(o))
+            });
+        }
         while let Some(dirty) = self.partition_manager.take_next_receiving_dirty() {
             let id = ObjectId(dirty.object_id);
             let object = self.objects.get(&id).expect(
@@ -404,9 +440,10 @@ impl GameLogic {
             );
             if dirty.update_cells {
                 let position = object.get_position();
-                let footprint = super::collide_dispatch::host_object_footprint(object);
-                self.partition_manager
-                    .register_object_geometry(id.0, position.x, position.z, footprint);
+                if !batch {
+                    let footprint = super::collide_dispatch::host_object_footprint(object);
+                    self.partition_manager.register_object_geometry(id.0, position.x, position.z, footprint);
+                }
                 let (changed, cell) = self
                     .partition_manager
                     .scalar_cell_observation(id.0, position.x, position.z);
@@ -432,6 +469,8 @@ impl GameLogic {
                     bounds.position,
                     bounds.radius,
                     &mut contacts,
+                    batch.then_some(&mut patches),
+                    |other| self.traffic_class(objects.get(&ObjectId(other))?),
                     |other| {
                         let other_object = objects.get(&ObjectId(other))?;
                         bounds.may_touch(other_object).then_some(other_object)

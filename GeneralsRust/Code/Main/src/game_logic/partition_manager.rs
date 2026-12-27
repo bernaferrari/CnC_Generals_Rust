@@ -12,7 +12,7 @@ mod partition_continuation;
 mod partition_dirty;
 mod partition_ghosts;
 mod partition_scalars;
-pub(in crate::game_logic) use partition_contacts::ContactBatch;
+pub(in crate::game_logic) use partition_contacts::{ContactBatch, ContactPatches, TrafficClass};
 pub(crate) use partition_continuation::PartitionContinuation;
 use partition_dirty::{PartitionObject, PartitionWork, PendingCells};
 
@@ -417,7 +417,7 @@ impl PartitionManager {
     // the scalar expression's operation order and NaN fallthrough. Pending
     // motion can bring a rejected row back into reach before the COI pass.
     #[inline]
-    fn visit_reachable<'a, const REVERSE: bool>(
+    pub(super) fn visit_reachable<'a, const REVERSE: bool>(
         &'a self, rows: &'a [CellOccupant], center: glam::Vec3, radius: f32,
         visit: &mut impl FnMut(&'a CellOccupant),
     ) {
@@ -458,21 +458,6 @@ impl PartitionManager {
                 visit(row);
             }
         }
-    }
-
-    pub(super) fn visit_swept_contacts(
-        &self, from: glam::Vec3, to: glam::Vec3, padding: f32,
-        center: glam::Vec3, radius: f32,
-        mut skip: impl FnMut(i32, i32, &[CellOccupant]) -> bool,
-        mut visit: impl FnMut(&CellOccupant),
-    ) {
-        self.for_each_swept_segment_cell(from, to, padding, |cx, cz| {
-            if let Some(rows) = self.cell_slice(cx, cz)
-                && !skip(cx, cz, rows)
-            {
-                self.visit_reachable::<false>(rows, center, radius, &mut visit);
-            }
-        });
     }
 
     /// Iterate every occupied cell (dense row-major, then overflow) exactly
@@ -637,6 +622,60 @@ impl PartitionManager {
             }
         };
         self.register_object_geometry(id, x, z, fp);
+    }
+
+    pub(super) fn many_dirty(&self) -> bool {
+        self.dirty.len() >= 32
+    }
+
+    /// In a large movement pass the same bucket may be rewritten hundreds
+    /// of times. Stable deletion of all movers followed by appending them
+    /// in dirty order produces the same final membership as rotating each
+    /// mover to the back, with one compaction per affected bucket.
+    pub(super) fn refresh_moving_cells(
+        &mut self,
+        mut pose: impl FnMut(u32) -> (f32, f32, HostPartitionFootprint),
+    ) {
+        let mut touched = FxHashSet::<(i32, i32)>::default();
+        let mut moved = Vec::new();
+        for dirty in self.dirty_objects().filter(|d| d.update_cells) {
+            let id = dirty.object_id;
+            let module = &self.object_cells[&id];
+            touched.extend(module.cells.iter().copied());
+            moved.push(id);
+        }
+        for key in touched {
+            if let Some(slot) = self.dense_slot(key.0, key.1) {
+                let list = &mut self.dense_cells[slot];
+                let occupied = !list.is_empty();
+                list.retain(|row| !self.pending_cell_updates.contains(row.id));
+                if occupied && list.is_empty() { self.occupied_dense_cells -= 1; }
+            } else if let Some(list) = self.overflow_cells.get_mut(&key) {
+                list.retain(|row| !self.pending_cell_updates.contains(row.id));
+                if list.is_empty() { self.overflow_cells.remove(&key); }
+            }
+        }
+        // The dirty queue pops from the end. Module identity and the dirty
+        // bits must survive until the ordinary scalar maintenance callbacks.
+        let mut reindex = false;
+        for id in moved.into_iter().rev() {
+            let (x, z, fp) = pose(id);
+            let scratch = std::mem::take(&mut self.footprint_scratch);
+            let keys = self.footprint_cells(x, z, fp, scratch);
+            let occupant = CellOccupant::of(id, x, z, fp);
+            for &key in &keys { self.push_cell_occupant(key, occupant); }
+            let bounds = cell_bounds(&keys);
+            let module = self.object_cells.get_mut(&id).expect("attached moving object");
+            self.footprint_scratch = std::mem::replace(&mut module.cells, keys);
+            module.footprint_stamp = Some(PartitionFootprintStamp::new(x, z, fp));
+            if module.cell_bounds != bounds {
+                // Avoid N ordered vector insertions on initial placement.
+                reindex |= module.cell_bounds.is_some() != bounds.is_some();
+                module.cell_bounds = bounds;
+                if !reindex { self.index_module_bounds(id, bounds); }
+            }
+        }
+        if reindex { self.reindex_module_bounds(); }
     }
 
     /// C++ `PartitionData::updateCellsTouched` — stamp every overlapping cell.
