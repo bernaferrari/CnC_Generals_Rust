@@ -373,7 +373,8 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         let grain = stone_grain(q) + 0.36 * stone_grain(3.1 * q);
         let height = saturate(offset.y * select(0.18, 0.06, finish == 3u));
         let edge = 0.71 + 0.43 * grain - 0.24 * height - 1.04 * age;
-        if edge <= 0. { discard; }
+        // Heaps settle into the ground whole. They only turn grey.
+        if edge <= 0. && finish != 3u { discard; }
         let ash = vec3f(0.17, 0.155, 0.138) * (1. + 0.48 * grain + 0.25 * saturate(normal.y));
         paint = mix(paint, ash, smoothstep(0., 0.46, age) * (1. - smoothstep(0., 0.62, edge)));
         emissive *= 1. - age;

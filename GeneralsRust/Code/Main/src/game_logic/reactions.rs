@@ -116,8 +116,8 @@ impl GameLogic {
                 let kind = DamageType::HazardCleanup;
                 let Some(o) = self.objects.get(&id) else { continue };
                 let away = o.get_position().xz().distance(at.xz());
-                let loss = if away < 20. { 6. + 8. * energy } else { 0. }
-                    .max(0.002 * (1. + energy) * o.health.maximum);
+                let loss = if away < 20. { 2. + 3. * energy } else { 0. }
+                    .max(0.0006 * (1. + energy) * o.health.maximum);
                 let context = super::object::DamageHitContext::new(None, None, kind);
                 self.apply_owned_damage_with_effects(
                     id, loss, None, kind,
@@ -312,7 +312,8 @@ mod tests {
         };
         let (poisoned, cloud) = run(false);
         let (burned, left) = run(true);
-        assert!(cloud > 0.3 && left < 0.2, "{cloud} {left}");
+        // A thin haze is left, too starved of air to burn.
+        assert!(cloud > 0.3 && left < 0.4 * cloud, "{cloud} {left}");
         assert!(burned < poisoned - 10., "{burned} {poisoned}");
     }
 

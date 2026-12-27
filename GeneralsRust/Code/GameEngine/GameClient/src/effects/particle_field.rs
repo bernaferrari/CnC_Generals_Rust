@@ -27,6 +27,8 @@ pub(super) struct Field {
     pub radius: f32,
     /// Grows without limit as sources stack. The look saturates.
     pub load: f32,
+    /// Keeps the folds of one bank in place while it moves or grows.
+    pub seed: u32,
 }
 
 impl Taint {
@@ -81,7 +83,7 @@ impl Field {
             smooth(0., 0.3, u) * (1. - smooth(0.6, 1., u)) * p.size * p.size
         }).sum::<f32>() * 3. / (radius * radius);
         let at = system.position();
-        at.is_finite().then_some(Self { taint, at, radius, load })
+        at.is_finite().then_some(Self { taint, at, radius, load, seed: seed(at) })
     }
 
     /// Fuel flies out from the bomb, so the droplets say how far it has come.
@@ -93,7 +95,7 @@ impl Field {
             load += 0.02;
         }
         let radius = far.clamp(8., 110.);
-        at.is_finite().then_some(Self { taint: Taint::Fuel, at, radius, load })
+        at.is_finite().then_some(Self { taint: Taint::Fuel, at, radius, load, seed: seed(at) })
     }
 
     /// Pulses of one weapon land on the same spot and are one bank.
@@ -117,11 +119,65 @@ impl Field {
     fn strength(&self) -> f32 { 1. - (-1.6 * self.load).exp() }
 
     fn chance(&self, i: usize, lane: u32) -> f32 {
-        let mut h = self.at.x.to_bits() ^ self.at.y.to_bits().rotate_left(13)
-            ^ (i as u32).wrapping_mul(0x9e37_79b9) ^ lane.wrapping_mul(0x85eb_ca6b);
+        let mut h = self.seed ^ (i as u32).wrapping_mul(0x9e37_79b9) ^ lane.wrapping_mul(0x85eb_ca6b);
         h = (h ^ (h >> 15)).wrapping_mul(0x2c1b_3c6d);
         h = (h ^ (h >> 12)).wrapping_mul(0x297a_2d39);
         (h ^ (h >> 15)) as f32 / u32::MAX as f32
+    }
+}
+
+fn seed(at: Vec3) -> u32 { at.x.to_bits() ^ at.y.to_bits().rotate_left(13) }
+
+/// Banks as they hang in the air. The emitters say where poison comes from.
+/// When one stops, what it gave off does not go with it: it thins, spreads and
+/// leaves on the wind.
+#[derive(Clone, Debug, Default)]
+pub struct GasBanks {
+    list: Vec<Field>,
+    time: f32,
+}
+
+impl GasBanks {
+    pub fn is_empty(&self) -> bool { self.list.is_empty() }
+
+    /// Move on to `time` and put the banks in the place of their sources.
+    pub(super) fn follow(&mut self, sources: &mut Vec<Field>, time: f32, wind: Vec2) {
+        let dt = time - self.time;
+        self.time = time;
+        // Another match, or a jump in time: nothing to carry over.
+        if !(0. ..2.).contains(&dt) { self.list.clear(); }
+        let dt = dt.clamp(0., 2.);
+        let toward = |rate: f32| 1. - (-dt / rate).exp();
+        let mut fed = vec![false; self.list.len()];
+        sources.retain(|s| {
+            // A flame eats sprayed fuel at once.
+            if s.taint == Taint::Fuel { return true; }
+            let near = self.list.iter().enumerate()
+                .filter(|(i, b)| !fed[*i] && b.taint == s.taint && b.at.distance(s.at) < 0.7 * b.radius.max(s.radius))
+                .min_by(|a, b| a.1.at.distance_squared(s.at).total_cmp(&b.1.at.distance_squared(s.at))).map(|(i, _)| i);
+            if let Some(i) = near {
+                let b = &mut self.list[i];
+                fed[i] = true;
+                b.at = b.at.lerp(s.at, toward(1.2));
+                b.radius += (s.radius - b.radius) * toward(1.2);
+                b.load += (s.load - b.load) * toward(if s.load > b.load { 0.5 } else { 2.5 });
+            } else {
+                self.list.push(Field { load: 0., ..*s });
+                fed.push(true);
+            }
+            false
+        });
+        let wind = wind.clamp_length_max(12.);
+        let mut fed = fed.into_iter();
+        self.list.retain_mut(|b| {
+            if fed.next() == Some(true) { return true; }
+            // More than this only made it look as thick as it could.
+            b.load = b.load.min(1.6) * (-dt / 3.).exp();
+            b.radius = (b.radius * (1. + 0.05 * dt)).min(170.);
+            b.at += (wind * (0.45 * dt)).extend(0.);
+            b.load > 0.02 && b.at.is_finite()
+        });
+        sources.extend(self.list.iter().copied());
     }
 }
 
@@ -216,8 +272,26 @@ mod tests {
     }
 
     #[test]
+    fn a_bank_outlives_its_source_and_thins_without_a_jump() {
+        let source = Field { taint: Taint::Toxin, at: Vec3::ZERO, radius: 50., load: 4., seed: 7 };
+        let mut banks = GasBanks::default();
+        let mut last = 0.;
+        for i in 0..600 {
+            let mut now = if i < 180 { vec![source] } else { Vec::new() };
+            banks.follow(&mut now, i as f32 / 60., Vec2::X * 4.);
+            let show = now.first().map_or(0., Field::strength);
+            assert!((show - last).abs() < 0.2, "{i}: {last} to {show}");
+            if i == 170 { assert!(show > 0.95); }
+            if i == 300 { assert!(show > 0.4 && now[0].at.x > 1.); }
+            last = show;
+        }
+        for i in 600..1200 { banks.follow(&mut Vec::new(), i as f32 / 60., Vec2::ZERO); }
+        assert!(banks.is_empty());
+    }
+
+    #[test]
     fn pulses_on_one_spot_are_one_bank() {
-        let one = Field { taint: Taint::Toxin, at: Vec3::ZERO, radius: 50., load: 0.3 };
+        let one = Field { taint: Taint::Toxin, at: Vec3::ZERO, radius: 50., load: 0.3, seed: 1 };
         let mut kept = Vec::new();
         one.join(&mut kept);
         Field { at: Vec3::X * 5., ..one }.join(&mut kept);

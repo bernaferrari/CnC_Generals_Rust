@@ -165,6 +165,10 @@ impl NativeParticleFrame {
     }
 
     /// Enhanced only: smoke follows energy and damage.
+    pub(crate) fn hang_banks(&mut self, banks: &mut game_client::effects::particle_renderer::GasBanks, time: f32, wind: glam::Vec2) {
+        self.scene.hang_banks(banks, time, wind);
+    }
+
     pub(crate) fn weigh(
         &mut self,
         charges: &[game_client::effects::particle_renderer::Charge],

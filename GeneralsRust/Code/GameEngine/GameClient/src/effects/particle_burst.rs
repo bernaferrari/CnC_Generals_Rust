@@ -118,7 +118,7 @@ impl BurstKind {
             Self::Muzzle if size < SMALL_ARMS => 0.14,
             Self::Muzzle => 1.5 * slow,
             Self::Hit => 1.1 * slow,
-            Self::Flash => 1.5,
+            Self::Flash => 2.8,
             Self::Great | Self::Atomic => 7.8,
             Self::Napalm => 11. * (size / 40.).sqrt().clamp(0.35, 1.),
         }

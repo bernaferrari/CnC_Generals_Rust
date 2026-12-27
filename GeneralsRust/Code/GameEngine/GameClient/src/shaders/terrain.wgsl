@@ -519,7 +519,7 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
         // Char follows the blast but breaks up at its rim.
         if memory.a > 0.0 {
             let soot = smoothstep(0.08, 0.55, memory.a + 0.3 * mottle + 0.12 * grain) * memory.a;
-            stone = mix(stone, stone * vec3f(0.2, 0.19, 0.18), (0.85 - 0.30 * sand) * soot);
+            stone = mix(stone, stone * vec3f(0.2, 0.19, 0.18), (0.85 - 0.30 * max(sand, rock)) * soot);
             // Dry ash gathers on cool burned surfaces and washes out in rain.
             let ash = smoothstep(0.02, 0.42, grain * 0.68 + mottle + 0.45 * pocket)
                 * soot * (1. - saturate(memory.r + memory.g)) * (1. - hard);

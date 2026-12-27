@@ -21,6 +21,7 @@ mod wake;
 pub use wake::Wake;
 #[path = "particle_field.rs"]
 mod field;
+pub use field::GasBanks;
 #[path = "particle_ashfall.rs"]
 mod ashfall;
 #[path = "particle_worksite.rs"]
@@ -119,6 +120,11 @@ impl ParticleRenderFrame {
         self.fields.retain(|f| f.taint != field::Taint::Fuel || !bursts.iter().any(|b| {
             b.kind == BurstKind::Great && b.at.distance_squared(f.at) < f.radius.max(b.size).powi(2)
         }));
+    }
+
+    /// Poison hangs in the air on its own once its source has given it off.
+    pub fn hang_banks(&mut self, banks: &mut GasBanks, time: f32, wind: glam::Vec2) {
+        if self.gas.is_some() { banks.follow(&mut self.fields, time, wind); }
     }
 
     /// Smoke from damaged machines joins the shared medium.

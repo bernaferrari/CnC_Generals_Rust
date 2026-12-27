@@ -1061,6 +1061,7 @@ impl CnCGameEngine {
                     let seconds = (draw_tick as f32 - lag) * generals_sim::time::LOGIC_FRAME_TIMESTEP;
                     let wind = step_fx.as_deref().map_or(scene.world_env.terrain_motion, |s| s.motion).wind();
                     frame.weigh(&self.gunfire.charges, &self.gunfire.hulls, &self.gunfire.wakes(draw_tick, lag), draw_tick, lag, wind);
+                    frame.hang_banks(&mut self.gunfire.banks, seconds, wind);
                     frame.add_worksites(
                         &self.gunfire.sites(draw_tick),
                         seconds,
