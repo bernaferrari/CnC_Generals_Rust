@@ -391,55 +391,14 @@ impl GameLogic {
         }
     }
 
-    pub(in crate::game_logic) fn derrick_joined_team(&mut self, id: ObjectId) {
-        if self.objects.get(&id).is_some_and(|o| o.plays(crate::game_logic::Role::OilDerrick)) {
-            self.oil_derricks.mark_neutral_owner(id);
-            self.observe_derrick_owner(id);
-        }
-    }
-
-    /// Player.cpp:1039-1048 and AutoDepositUpdate.cpp:96-118. This also
-    /// observes ownership changes made directly by map and scenario code.
-    pub(in crate::game_logic) fn observe_derrick_owner(&mut self, id: ObjectId) {
-        use crate::game_logic::host_oil_derrick::{
-            HostAutoDepositFloatingText, LEGACY_OIL_DERRICK_AUTO_DEPOSIT, auto_deposit_values,
-        };
-        let Some(object) = self.objects.get(&id).filter(|o| o.plays(crate::game_logic::Role::OilDerrick)) else {
-            return;
-        };
-        let values = auto_deposit_values(object.get_template(), LEGACY_OIL_DERRICK_AUTO_DEPOSIT);
-        let interval = values.deposit_interval_frames;
-        self.oil_derricks.ensure_scheduled(id, self.frame, interval);
-        let Some(owner) = object.owner_player_id.filter(|owner| {
-            object.team != Team::Neutral && self.players.contains_key(owner)
-        }) else {
-            self.oil_derricks.mark_neutral_owner(id);
-            return;
-        };
-        if !self.oil_derricks.note_non_neutral_gain(id, owner) {
-            return;
-        }
-        self.oil_derricks.reschedule_after_capture(id, self.frame, interval);
-        let bonus = self.oil_derricks.try_capture_bonus(id, values.initial_capture_bonus.max(0) as u32);
-        if bonus == 0 {
-            return;
-        }
-        let pos = object.get_position();
-        if let Some((player, events)) = self.player_and_economy_events_mut(owner) {
-            player.credit_supplies(bonus, events);
-            player.add_money_earned(bonus);
-            let color = player.color_rgb;
-            // The one-off award is centred and ignores stealth. Only the
-            // periodic income display uses random footprint displacement.
-            if self.get_draw_icon_ui() {
-                self.oil_derricks.record_floating_text(HostAutoDepositFloatingText::new(
-                    id, pos, bonus, color, self.frame, true,
-                ));
-            }
-        }
-    }
-
     #[cfg(test)]
+    /// Tech Oil Derrick residual cash (AutoDepositUpdate residual).
+    ///
+    /// Retail CivilianBuilding.ini TechOilDerrick:
+    /// DepositAmount=200, DepositTiming=12000 ms → 360 logic frames @ 30 FPS,
+    /// InitialCaptureBonus=1000 once when first non-neutral owned,
+    /// UpgradedBoost SupplyLines +20, floating cash text residual.
+    /// Fail-closed: not full InGameUI GPU draw (STEALTHED local display gate residual closed).
     pub(in super::super) fn update_oil_derrick_deposits(&mut self) {
         use crate::game_logic::host_oil_derrick::is_oil_derrick_template;
         let derrick_ids: Vec<ObjectId> = self
@@ -455,7 +414,7 @@ impl GameLogic {
 
     pub(in super::super) fn update_oil_derrick_deposits_for(&mut self, derrick_ids: &[ObjectId]) {
         use crate::game_logic::host_oil_derrick::{
-            HostAutoDepositFloatingText, LEGACY_OIL_DERRICK_AUTO_DEPOSIT,
+            AutoDepositValues, HostAutoDepositFloatingText, LEGACY_OIL_DERRICK_AUTO_DEPOSIT,
             OIL_DERRICK_SUPPLY_LINES_BOOST, OIL_DERRICK_SUPPLY_LINES_UPGRADE,
             auto_deposit_upgraded_supply_boost, auto_deposit_values,
             is_legal_oil_derrick_income_source,
@@ -474,30 +433,49 @@ impl GameLogic {
         if derrick_ids.is_empty() {
             return;
         }
-        for &derrick_id in derrick_ids {
-            self.observe_derrick_owner(derrick_id);
-            let Some(object) = self.objects.get(&derrick_id) else { continue };
-            if !object.is_alive() || object.is_disabled() {
+        // Snapshot the small set of live oil derricks (typically 0..8 per map).
+        let derricks: Vec<(
+            ObjectId,
+            Team,
+            Option<u32>,
+            Vec3,
+            bool,
+            bool,
+            bool,
+            bool,
+            AutoDepositValues,
+        )> = derrick_ids
+            .iter()
+            .filter_map(|&id| {
+                let obj = self.objects.get(&id)?;
+                let alive = obj.is_alive();
+                let constructed = obj.is_constructed() && !obj.status.under_construction;
+                Some((
+                    id,
+                    obj.team,
+                    obj.owner_player_id,
+                    obj.get_position(),
+                    alive,
+                    constructed,
+                    obj.status.stealthed,
+                    obj.status.detected,
+                    auto_deposit_values(obj.get_template(), LEGACY_OIL_DERRICK_AUTO_DEPOSIT),
+                ))
+            })
+            .collect();
+
+        for (derrick_id, team, object_owner, pos, alive, constructed, stealthed, detected, values) in
+            derricks
+        {
+            let is_neutral = team == Team::Neutral;
+            if is_neutral {
+                self.oil_derricks.mark_neutral_owner(derrick_id);
+            }
+            if !is_legal_oil_derrick_income_source(alive, constructed, is_neutral, false) {
                 continue;
             }
-            let values = auto_deposit_values(object.get_template(), LEGACY_OIL_DERRICK_AUTO_DEPOSIT);
-            let interval = values.deposit_interval_frames;
-            if frame < self.oil_derricks.ensure_scheduled(derrick_id, frame, interval) {
-                continue;
-            }
-            let owner_player_id = self.player_owner_for_host_object(object);
-            let constructed = object.is_constructed() && !object.status.under_construction;
-            if owner_player_id.is_none() || !is_legal_oil_derrick_income_source(
-                true, constructed, object.team == Team::Neutral, false,
-            ) {
-                // The first due update arms capture eligibility even on a
-                // neutral derrick. A disabled module never reaches this point.
-                self.oil_derricks.try_deposit(derrick_id, frame, interval, 0, 0);
-                continue;
-            }
-            let pos = object.get_position();
-            let stealthed = object.status.stealthed;
-            let detected = object.status.detected;
+
+            let owner_player_id = self.player_owner_for_event(object_owner, team);
             let player_color = owner_player_id
                 .and_then(|player_id| self.players.get(&player_id))
                 .map(|player| player.color_rgb)
@@ -521,6 +499,73 @@ impl GameLogic {
             });
             use crate::game_logic::host_oil_derrick::should_display_stealthed_floating_cash;
             let show_float = should_display_stealthed_floating_cash(stealthed, detected, is_local);
+            let interval = values.deposit_interval_frames;
+
+            // C++ awardInitialCaptureBonus always resets depositOnFrame on
+            // becomingTeamMember(yes), even when InitialCaptureBonus is spent.
+            let owner_key = owner_player_id.unwrap_or(u32::MAX);
+            if self
+                .oil_derricks
+                .note_non_neutral_gain(derrick_id, owner_key)
+            {
+                self.oil_derricks
+                    .reschedule_after_capture(derrick_id, frame, interval);
+            }
+            // InitialCaptureBonus residual: first non-neutral ownership only.
+            let capture_bonus_amount = values.initial_capture_bonus.max(0) as u32;
+            let bonus = self
+                .oil_derricks
+                .try_capture_bonus(derrick_id, capture_bonus_amount);
+            if bonus > 0 {
+                if let Some(player_id) = owner_player_id {
+                    if let Some((player, economy_events)) =
+                        self.player_and_economy_events_mut(player_id)
+                    {
+                        player.credit_supplies(bonus, economy_events);
+                        // C++ AutoDepositUpdate.cpp:103 addMoneyEarned(initialCaptureBonus).
+                        player.add_money_earned(bonus);
+                    }
+                }
+            }
+            if bonus > 0 && self.get_draw_icon_ui() {
+                // Capture bonus floating text is not STEALTH-gated in C++ (award path).
+                // Structure geometry scatter residual still applies (KINDOF_STRUCTURE).
+                use crate::game_logic::host_oil_derrick::{
+                    OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS, structure_floating_text_scatter,
+                };
+                let radius = self
+                    .objects
+                    .get(&derrick_id)
+                    .map(|o| o.selection_radius.max(OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS))
+                    .unwrap_or(OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS);
+                let (dx, dz) = structure_floating_text_scatter(
+                    derrick_id.0.wrapping_add(frame).wrapping_add(1),
+                    radius,
+                    radius,
+                );
+                let float_pos = Vec3::new(pos.x + dx, pos.y, pos.z + dz);
+                self.oil_derricks.record_geometry_scatter();
+                self.oil_derricks
+                    .record_floating_text(HostAutoDepositFloatingText::new(
+                        derrick_id,
+                        float_pos,
+                        bonus,
+                        player_color,
+                        frame,
+                        true,
+                    ));
+            }
+
+            // C++ GameLogic.cpp:3715-3718: skip AutoDepositUpdate while disabled;
+            // freeze depositOnFrame (ensure schedule, do not try_deposit).
+            let disabled = self
+                .objects
+                .get(&derrick_id)
+                .is_some_and(|obj| obj.is_disabled());
+            let next_deposit = self.oil_derricks.ensure_scheduled(derrick_id, frame, interval);
+            if disabled || frame < next_deposit {
+                continue;
+            }
 
             // AutoDepositUpdate re-arms its schedule before the DepositAmount
             // gate. ActualMoney controls only the credit; moneyAmount still
