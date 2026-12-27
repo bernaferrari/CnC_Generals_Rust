@@ -118,7 +118,9 @@ impl GameLogic {
             return;
         }
         let Some(unit) = self.objects.get(&id) else { return };
-        if GroundRole::active(unit).is_none() {
+        // A repair pad or factory can issue the departure before the
+        // locomotor resumes. Eligibility here must match the installer.
+        if GroundRole::of(unit).is_none() {
             return;
         }
         let grid = &self.pathfinding_system.grid;
