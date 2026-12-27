@@ -49,10 +49,16 @@ def main():
             for archive in archives:
                 if not os.getenv(variable) or not (Path(os.environ[variable]) / "Data" / archive).is_file():
                     parser.error(f"Set {variable} to the directory containing Data/{archive}")
-    run("generals-sim", "", ["pathfinding::", "environment::blast::", "fire_spread::residual_heat_", "airflow::tests::", "surface_motion::tests::", "environment::tests::", "material::tests::", "world_rules::tests::"])
+    run("generals-sim", "", [
+        "pathfinding::", "environment::blast::", "environment::atmosphere::",
+        "fire_spread::residual_heat_", "airflow::tests::", "surface_motion::tests::",
+        "environment::tests::", "material::tests::", "world_rules::tests::",
+    ])
     run("generals_main", "gpui-menu,network", [
         "partition_manager::", "render_limit::tests::", "fire_and_flammability::", "world_combat::fire_spread::tests::",
         "projectile_callback_owner_tests::", "contact_geometry::", "motion_sweep::", "world_contacts::", "world_tick::movement::tests::",
+        "game_logic::atmosphere::tests::", "game_logic::reactions::tests::",
+        "world_tick::shock::scheduling_tests::", "team_guard_at_an_off_grid_post",
         "live_flight_tests::", "aircraft_goal_ownership::", "physics_visual_host_tests::",
         "landing_checks_ground_goals_without_the_previous_routes_ignore",
         "shell_named_exit_orders_a_busy_airborne_chinook_to_land_before_riders_exit",
@@ -64,7 +70,8 @@ def main():
         "world_save::bridge_owner_tests::", "partition_grid_owner_tests::", "physics_death_phase_tests::",
         "authored_helicopter_keeps_blade_and_contact_callbacks_on_the_same_tick_after_restore",
         "authored_slow_death_flight_continues_through_save_and_first_landing",
-        "authored_slow_death_sinking_infantry_uses_original_shadow_and_decal_transition",
+        "a_dead_mans_ground_decal_fades_the_same_after_loading",
+        "enhanced_slow_death_leaves_a_body_that_never_sinks_or_fades",
         "physics_world_snapshot_continues_collision_bounce_and_motion",
         "saved_pending_motive_force_and_braking_continue_in_public_world_frames",
         "malformed_physics_world_load_preserves_live_receiver_and_peer",
@@ -80,7 +87,7 @@ def main():
             "retail_ground_surface_keeps_beach_and_paving_in_the_saved_world",
             "retail_shell_battleship_keeps_hull_orientation_while_bombarding",
             "retail_artillery_releases_authored_shells_and_damages_the_target",
-            "lone_eagle_church_route", "retail_shell_transport_wake",
+            "lone_eagle_church_route", "lone_eagle_snow_departure", "retail_shell_transport_wake",
             "retail_shell_beach_motion", "retail_shell_uses_size_for_decorative_stone_contacts",
             "retail_shell_flung_infantry_keep_shadow_until_sinking",
             "retail_shell_chinook_unloads_all_four_riders_before_script_deletes_it",

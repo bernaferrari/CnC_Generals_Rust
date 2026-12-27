@@ -14,6 +14,7 @@ The [physical profile](../Code/Main/src/game_logic/physical_profile.rs) exposes 
 
 | Situation | Who advances it | What the other systems may do |
 | --- | --- | --- |
+| A vehicle turns beside a building | The [locomotor](../Code/Main/src/game_logic/object/physics/locomotor.rs) checks the translation around the axle before publishing the turn. | The [march](../Code/Main/src/game_logic/world_tick/movement_support/march.rs) checks the forward step. A [deflection](../Code/Main/src/game_logic/world_tick/motion_sweep.rs) must also clear the grid before other drivers see the new path. |
 | A vehicle brushes a rock | The locomotor moves the vehicle. [WorldContacts](../Code/Main/src/game_logic/world_tick/world_contacts.rs) commits contact corrections after gathering all pairs. | [PhysicalProfile::couple](../Code/GameEngine/Sim/src/material.rs) transfers closing speed along the contact normal. Sideways speed survives. Spacing adjustments alone never give a vehicle momentum. |
 | An aircraft touches down | Jets and helicopters enter [the same crash handler](../Code/Main/src/game_logic/crash_skid.rs). The normal motion sweep owns translation. | The skid slows the wreck once per tick and remembers each victim through save and load. A wall can end a skid. Breakup pieces inherit a share of the speed. |
 | A wreck tips or rolls | A [rigid body](../Code/Main/src/game_logic/world_tick/loose_bodies.rs) integrates its box and rotation. Simpler props roll along the slope. | A hit can wake a resting body. Its host velocity mirrors the rigid body. Cover and intervening floors reduce or block the blast before the fuel and motion checks. |
@@ -202,6 +203,8 @@ WORLD_SCENARIO_UNITS=400 cargo test -p generals_main --features gpui-menu,networ
 Set `WORLD_SCENARIO_RULES=classic` to compare the same scene with the default Enhanced fixture, and `WORLD_SCENARIO_TICKS` to change the length (default 300). The synthetic map now has matching terrain, navigation and simulation bounds from 0 to 640. It uses a 40-unit partition cell by default. Set `WORLD_SCENARIO_CELL_SIZE=1` for an extreme visibility grid. Each run retains the full checksum at the native cadence.
 
 The two sweep visitors in [PartitionManager](../Code/Main/src/game_logic/partition_manager.rs) share a live index. Local boxes read cell lists. Wider boxes scan sorted body bounds and check partial overlaps against actual occupied cells, since rotated hulls can leave empty corners. Only callers requiring distinct IDs in order pay for sorting local results.
+
+Run `cargo test --locked -p generals_main --lib scattered_army_local_blast_matches_exhaustive_candidates -- --nocapture` to compare local queries with a full scan. In the 1,024-wreck fixture, 128 blasts examined 1,127 candidates out of 131,072 possible checks and returned the same hits. This measures how much work the query avoids. Frame time also includes motion, callbacks, AI and rendering.
 
 The visibility checksum still visits every cell every 100 ticks. One flag per 64 cells lets untouched blocks read the default counters from cache. Any unrestricted edit invalidates all flags. Restore derives them from the native counters, including changes invisible in the rendered fog. They are local optimization data and never enter the save or checksum.
 

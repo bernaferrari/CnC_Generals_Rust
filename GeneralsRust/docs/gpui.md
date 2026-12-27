@@ -1,6 +1,6 @@
 # Comparing GPUI and WND on desktop
 
-From `GeneralsRust`, build the debug binary with your retail assets configured. The default features include networking.
+From `GeneralsRust`, build the desktop binary with your retail assets configured. The default feature set includes the game client. This command also enables GPUI and networking.
 
 ```sh
 cargo +1.100.0 build --locked -p generals_main --bin generals --features gpui-menu,network
