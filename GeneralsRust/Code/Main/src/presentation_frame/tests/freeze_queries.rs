@@ -2609,3 +2609,43 @@ fn group_shortcuts_follow_player_ownership_even_in_a_mirror_match() {
         owned,
     );
 }
+
+#[test]
+fn visible_inventory_keeps_every_seat_and_updates_beyond_the_first_page() {
+    use crate::game_logic::{BuildingData, KindOf, ObjectId, Team, ThingTemplate, buildings::BuildingType};
+    let mut logic = crate::game_logic::GameLogic::new();
+    let mut template = ThingTemplate::new("LargeGarrison");
+    template.set_health(300.).add_kind_of(KindOf::Structure);
+    logic.templates.insert(template.name.clone(), template);
+    let id = logic.create_object("LargeGarrison", Team::USA, glam::Vec3::ZERO).unwrap();
+    let mut building = BuildingData::new(BuildingType::Bunker);
+    building.max_garrison = 64;
+    building.garrisoned_units = (10..50).map(ObjectId).collect();
+    logic.host_object_mut(id).unwrap().building_data = Some(Box::new(building));
+    let first = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    let old = first.objects.by_id(id).unwrap();
+    assert_eq!(old.occupant_count, 40);
+    assert_eq!(old.garrisoned_units.len(), 40);
+    logic.host_object_mut(id).unwrap().building_data.as_mut().unwrap().garrisoned_units[39] = ObjectId(50);
+    let next = PresentationFrame::try_publish_into(&mut logic, 0, None, false, Default::default(), Some(&first)).unwrap();
+    assert_eq!(old.garrisoned_units.last(), Some(&ObjectId(49)));
+    assert_eq!(next.objects.by_id(id).unwrap().garrisoned_units.last(), Some(&ObjectId(50)));
+}
+
+#[test]
+fn frozen_velocity_uses_world_seconds_on_every_axis() {
+    use crate::game_logic::{KindOf, LocomotorAppearance, Team, ThingTemplate};
+    use glam::Vec3;
+    let mut logic = crate::game_logic::GameLogic::new();
+    let mut template = ThingTemplate::new("VelocityProbe");
+    template.add_kind_of(KindOf::Infantry).set_health(100.);
+    logic.templates.insert("VelocityProbe".into(), template);
+    let id = logic.create_object("VelocityProbe", Team::USA, Vec3::ZERO).unwrap();
+    let obj = logic.host_object_mut(id).unwrap();
+    obj.loco_appearance = LocomotorAppearance::LegsTwo;
+    obj.movement.velocity = Vec3::new(3., 2., 4.);
+    let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    let row = frame.objects.iter().find(|o| o.id == id).unwrap();
+    assert_eq!(row.velocity, Vec3::new(3., 60., 4.));
+    assert_eq!(super::super::build::draw_speed_squared(row.velocity), 3625.);
+}

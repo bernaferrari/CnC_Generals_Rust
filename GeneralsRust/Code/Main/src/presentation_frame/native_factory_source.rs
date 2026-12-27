@@ -30,7 +30,7 @@ impl GameLogic {
         local_player_id: u32,
     ) -> Result<crate::game_logic::NativeFactoryDrawableSource, String> {
         use crate::game_logic::{KindOf, VeterancyLevel};
-        use game_client::core::game_client::{PresentationDrawPhysics, PresentationDrawableSync};
+        use game_client::core::game_client::PresentationDrawableSync;
         let object = self
             .host_object(id)
             .ok_or_else(|| format!("factory Object {} disappeared before Drawable birth", id.0))?;
@@ -85,10 +85,8 @@ impl GameLogic {
         let health = self
             .host_authoritative_health(id)
             .unwrap_or(object.health.current);
-        let velocity = object.movement.velocity;
-        let acceleration = object.previous_acceleration();
-        let speed_squared =
-            velocity.x * velocity.x + velocity.z * velocity.z + velocity.y * velocity.y;
+        let velocity = object.physical_velocity();
+        let speed_squared = super::build::draw_speed_squared(velocity);
         let frame = self.get_current_frame() as u32;
         let (bomb_type, bomb_seconds) = super::build::freeze_sticky_bomb_overlay(object, frame);
         let (ammo_total, ammo_full) = object.get_ammo_pip_showing_info().unwrap_or((0, 0));
@@ -119,21 +117,7 @@ impl GameLogic {
             module_admission: receiving.client_admission(),
             receiving_science_player: science,
             draw_indicator_color: indicator,
-            draw_physics: PresentationDrawPhysics {
-                speed: speed_squared.sqrt(),
-                vel_x: velocity.x,
-                vel_y: velocity.z,
-                accel_x: acceleration.x,
-                accel_y: acceleration.z,
-                is_motive: object.is_motive(frame),
-                airborne: object.is_above_terrain(),
-                turning: match object.physics_turning {
-                    crate::game_logic::object::PhysicsTurningType::TurnNegative => -1.0,
-                    crate::game_logic::object::PhysicsTurningType::TurnNone => 0.0,
-                    crate::game_logic::object::PhysicsTurningType::TurnPositive => 1.0,
-                },
-                ..Default::default()
-            },
+            draw_physics: super::build::draw_physics(self, object, velocity, speed_squared),
             draw_velocity_magnitude_squared: speed_squared,
             draw_logic_frame: frame,
             object_id: id.0,

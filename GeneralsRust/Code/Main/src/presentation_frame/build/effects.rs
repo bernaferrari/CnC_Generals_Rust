@@ -1,0 +1,256 @@
+//! Projectile visuals and one-shot event delivery for a single publication.
+use super::*;
+
+pub(super) fn freeze_projectile_streams(logic: &GameLogic) -> Vec<PresentationProjectileStream> {
+    // GunfireTracker::hoses renders enhanced streams. Skip the simulation
+    // snapshot entirely, including the copy of every stream's points.
+    if logic.motion_rules.enhanced() {
+        return Vec::new();
+    }
+    logic
+        .projectile_stream_snapshot()
+        .into_iter()
+        .map(|(shooter_id, stream_name, points, target_id)| {
+            let authored = logic
+                .receiving_module_content
+                .as_ref()
+                .and_then(|content| content.admitted_template(&stream_name))
+                .and_then(|template| {
+                    template.draw_modules().iter().find_map(|entry| {
+                        let guard = entry.data.read();
+                        guard
+                            .as_any()
+                            .downcast_ref::<gamelogic::object::draw::W3DProjectileStreamDrawModuleData>()
+                            .map(|data| {
+                                (
+                                    data.texture_name.as_str().to_string(),
+                                    data.width,
+                                    data.tile_factor,
+                                    data.scroll_rate,
+                                )
+                            })
+                    })
+                });
+            let (texture_name, width, tile_factor, scroll_rate) = match authored {
+                Some((tex, w, tf, sr)) => (tex, Some(w), Some(tf), Some(sr)),
+                None => (String::new(), None, None, None),
+            };
+            PresentationProjectileStream {
+                shooter_id,
+                stream_name,
+                points: points.into_iter().map(|p| (p.x, p.y, p.z)).collect(),
+                target_id,
+                texture_name,
+                width,
+                tile_factor,
+                scroll_rate,
+            }
+        })
+        .collect()
+}
+
+pub(super) fn freeze_weapon_lasers(logic: &GameLogic) -> Vec<PresentationLaserBeam> {
+    let active_lasers = logic.active_weapon_lasers();
+    let mut laser_beams = Vec::with_capacity(active_lasers.len());
+    // Weapon.ini LaserName residual beams (combat fire path).
+    if !active_lasers.is_empty() {
+        let terrain = crate::read_or_recover(logic.world_services.terrain());
+        let geometry = terrain.geometry();
+        for (i, l) in active_lasers
+            .iter()
+            .filter(|l| l.is_active_at(logic.frame))
+            .enumerate()
+        {
+            let mid = Vec3::new(
+                (l.from_x + l.to_x) * 0.5,
+                (l.from_y + l.to_y) * 0.5,
+                (l.from_z + l.to_z) * 0.5,
+            );
+            let (gh, from_terrain) = match logic.terrain_height_with_geometry(mid, geometry) {
+                Some(h) if h.is_finite() => (h, true),
+                _ => (PRESENTATION_DEFAULT_GROUND_HEIGHT, false),
+            };
+            laser_beams.push(PresentationLaserBeam::from_weapon_laser(
+                l,
+                i as u32,
+                gh,
+                from_terrain,
+            ));
+        }
+    }
+    laser_beams
+}
+
+/// Deliver each completed receipt once, in the same order the HUD and
+/// audio systems observe. A query-only frame leaves discharges pending.
+pub(super) fn freeze_events(
+    logic: &mut GameLogic,
+    discharges: Vec<crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeEvent>,
+) -> (
+    Vec<PresentationEvent>,
+    crate::game_logic::host_eva_log::EvaDelivery,
+) {
+    let destroyed_len = logic.combat_particles().destroyed_this_frame().len();
+    let radar_notifications = logic.radar_notification_snapshot();
+    let spawned_len = logic.combat_particles().spawned_this_frame().len();
+    let mut events = Vec::with_capacity(
+        destroyed_len + radar_notifications.len() + discharges.len() + spawned_len,
+    );
+    for (id, team) in logic.combat_particles().destroyed_this_frame() {
+        events.push(PresentationEvent::ObjectDestroyed {
+            id: *id,
+            team: *team,
+        });
+    }
+    // Freeze pending radar texts (UI drain later remains authoritative consumer).
+    for entry in radar_notifications {
+        let kind = match entry.kind {
+            crate::game_logic::radar_notifications::RadarKind::Generic => 0u8,
+            crate::game_logic::radar_notifications::RadarKind::Attack => 1u8,
+            crate::game_logic::radar_notifications::RadarKind::Ally => 2u8,
+        };
+        events.push(PresentationEvent::RadarMessage {
+            team: Team::Neutral, // host residual: text is global/team-agnostic here
+            text: entry.text,
+            args: entry.args,
+            position: entry.position,
+            kind,
+        });
+    }
+    // Drain: freeze this frame's completions into the snapshot (sole consumer).
+    for ev in logic.construction_events.drain() {
+        events.push(PresentationEvent::ConstructionComplete {
+            id: ev.id,
+            template: ev.template_name,
+        });
+    }
+    for up in logic.host_upgrades().completed_this_frame_snapshot() {
+        events.push(PresentationEvent::UpgradeComplete {
+            name: up.name,
+            player_id: up.player_id,
+            team: up.team,
+            units_affected: up.units_affected,
+        });
+    }
+    // Consume this match’s completed production receipts exactly once.
+    for ev in logic.production_events.take_completed() {
+        let crate::game_logic::host_production_log::HostProductionEvent::Complete {
+            producer,
+            template_name,
+            spawned,
+        } = ev;
+        events.push(PresentationEvent::ProductionComplete {
+            producer,
+            template: template_name,
+            spawned,
+        });
+    }
+    for ev in logic.ownership_events.take_completed() {
+        events.push(PresentationEvent::OwnerChanged {
+            id: ev.object,
+            team: ev.team,
+        });
+    }
+    for ev in logic.attack_events.take_completed() {
+        events.push(PresentationEvent::AttackTargeted {
+            attacker: ev.attacker,
+            target: Some(ev.target),
+        });
+    }
+    // A presentation frame can follow several fixed logic steps. Freeze
+    // every real accepted discharge in order; the renderer must never
+    // infer recoil from the lossy AI fire-intent residual.
+    for ev in discharges {
+        events.push(PresentationEvent::WeaponDischarged {
+            source: ev.source,
+            weapon_slot: ev.weapon_slot,
+            fired_barrel: ev.fired_barrel,
+            sequence: ev.sequence,
+            logic_frame: ev.logic_frame,
+            visual_plan: ev.visual_plan,
+        });
+    }
+    // FireSound loop drain is a sibling of attack_log (not nested).
+    // Nested drain only ran when attack_log was non-empty and could drop loops.
+    for ev in logic.combat_system.fire_sound_loop_events.take_completed() {
+        if ev.start {
+            events.push(PresentationEvent::WeaponFireLoopStarted {
+                unit: ev.unit,
+                sound: ev.sound,
+            });
+        } else {
+            events.push(PresentationEvent::WeaponFireLoopStopped {
+                unit: ev.unit,
+                sound: ev.sound,
+            });
+        }
+    }
+    for ev in logic.movement_events.take_completed() {
+        if let Some(destination) = ev.destination {
+            events.push(PresentationEvent::MoveOrdered {
+                unit: ev.unit,
+                destination,
+                session: ev.session,
+                logic_frame: ev.logic_frame,
+                sequence: ev.sequence,
+            });
+        }
+    }
+    for ev in logic.health_events.take_last_damage() {
+        events.push(PresentationEvent::DamageApplied {
+            target: ev.target,
+            amount: ev.amount,
+            source: ev.source,
+            destroyed: ev.destroyed,
+        });
+        // C++ addFloatingText is cash-only (Player.cpp / AutoDeposit /
+        // SupplyCenter / crates). Do not invent CombatDamage -N floaters.
+    }
+
+    for ev in logic.health_events.take_last_heal() {
+        events.push(PresentationEvent::HealApplied {
+            target: ev.target,
+            health: ev.health,
+        });
+    }
+    for ev in logic.economy_events.take_completed() {
+        events.push(PresentationEvent::EconomyChanged {
+            player_id: ev.player_id,
+            supplies: ev.supplies,
+            power_available: ev.power_available,
+        });
+    }
+    let eva_delivery = logic.eva_announcements.take_delivery();
+    // SetEnabled clears waiting speech latches even for repeated true.
+    // HUD diagnostics expose only requests remaining after the last control.
+    if eva_delivery.enabled {
+        let first = eva_delivery
+            .operations
+            .iter()
+            .rposition(|op| {
+                matches!(
+                    op,
+                    crate::game_logic::host_eva_log::EvaOperation::SetEnabled(_)
+                )
+            })
+            .map_or(0, |i| i + 1);
+        for operation in &eva_delivery.operations[first..] {
+            if let crate::game_logic::host_eva_log::EvaOperation::Request(event) = operation {
+                events.push(PresentationEvent::EvaAlert {
+                    name: crate::game_logic::host_eva_log::eva_event_audio_name(*event),
+                });
+            }
+        }
+    }
+    for pid in logic.combat_particles().spawned_this_frame() {
+        if let Some(entry) = logic.combat_particles().get(*pid) {
+            events.push(PresentationEvent::ParticleSystemSpawned {
+                id: entry.id,
+                kind: entry.kind,
+                template_name: entry.template_name.clone(),
+                position: entry.position,
+            });
+        }
+    }
+    (events, eva_delivery)
+}

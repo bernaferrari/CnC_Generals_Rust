@@ -90,16 +90,19 @@ fn wings_draw_preserves_per_frame_climb_for_pitch() {
 }
 
 #[test]
-fn hover_draw_uses_cpp_per_frame_velocity() {
+fn hover_draw_uses_the_integrated_lift_and_horizontal_step() {
     use game_client::physics_visual::{
         ScriptedClientRng, calc_physics_visual_xform, glam_yup_physics_visual_local,
     };
 
     let mut helicopter = test_object(1, "AmericaVehicleChinook");
     helicopter.loco_appearance = crate::game_logic::LocomotorAppearance::Hover;
-    helicopter.movement.velocity = Vec3::new(90.0, 30.0, 15.0);
+    // A hovering motor advances XZ in world units per second. Lift
+    // advances one unit per tick, already in the drawable's time base.
+    helicopter.movement.velocity = Vec3::new(90.0, 1.0, 15.0);
+    assert_eq!(helicopter.physical_velocity(), Vec3::new(90., 30., 15.));
     helicopter.movement.max_speed = 120.0;
-    helicopter.physics_previous_accel = Vec3::new(9.0, 3.0, 6.0);
+    helicopter.physics_previous_accel = Vec3::new(9.0, 0.1, 6.0);
     let objects = registered_physics_objects([(helicopter.id, helicopter.clone())]);
     let mut body = body_for_object(&helicopter, objects.read(), 1, |_| None, |_| {
         ObjectVisualIni::default()

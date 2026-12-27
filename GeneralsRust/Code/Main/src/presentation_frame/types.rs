@@ -433,7 +433,7 @@ pub struct RenderableObjectData {
     pub cell_is_underwater: bool,
     /// Host movement max speed.
     pub move_max_speed: f32,
-    /// Host velocity.
+    /// World units per second on all three axes.
     pub velocity: Vec3,
     /// Enhanced presentation paces walk clips authored without
     /// DistanceCovered by ground speed; Classic keeps the fixed HAnim rate.

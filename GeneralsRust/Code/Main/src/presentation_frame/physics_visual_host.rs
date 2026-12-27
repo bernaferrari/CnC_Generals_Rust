@@ -649,19 +649,11 @@ fn body_with_support(
     mut definition: impl FnMut(&Object) -> ObjectVisualIni,
 ) -> (PhysicsVisualBody, f32) {
     let pos = obj.get_position();
-    // Drawable.cpp:1580-1606 consumes per-frame vectors. Wings and wheeled vehicles
-    // march XZ in units/sec, but the lift and contact owners already use
-    // per-frame Y. Scaling that component again hides climbs and dives.
+    // Drawable.cpp consumes both vectors in units per tick. The motion
+    // owner knows which components the motor and lift controller wrote.
     let seconds_per_logic_frame = generals_sim::time::LOGIC_FRAME_TIMESTEP;
-    let mut step = glam::Vec3::splat(seconds_per_logic_frame);
-    if matches!(
-        obj.loco_appearance,
-        LocomotorAppearance::Wings | LocomotorAppearance::Motorcycle | LocomotorAppearance::WheelsFour
-    ) {
-        step.y = 1.0;
-    }
-    let vel = obj.movement.velocity * step;
-    let accel = obj.previous_acceleration() * step;
+    let vel = obj.physical_velocity() * seconds_per_logic_frame;
+    let accel = obj.previous_velocity_change() * seconds_per_logic_frame;
     let dir = obj.unit_direction_vector_2d();
     let self_ini = definition(obj);
     let (major_radius, minor_radius, bounding_circle_radius, _) =
@@ -713,7 +705,7 @@ fn body_with_support(
         accel_y: accel.z,
         accel_z: accel.y,
         velocity_magnitude: vel.length(),
-        forward_speed_2d: obj.forward_speed_2d() * seconds_per_logic_frame,
+        forward_speed_2d: glam::Vec2::new(vel.x, vel.z).dot(dir),
         is_motive: obj.is_motive(frame),
         turning: match obj.physics_turning {
             PhysicsTurningType::TurnNegative => -1,
