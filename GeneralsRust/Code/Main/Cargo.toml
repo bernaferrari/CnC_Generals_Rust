@@ -18,6 +18,7 @@ network = ["dep:game_network", "dep:tokio", "game_client?/network"]
 
 # Development tools and debugging
 dev-tools = []
+original-rules = ["generals-sim/original-rules"]
 
 # Internal development flags
 internal = [
@@ -95,6 +96,7 @@ rmp-serde = { workspace = true }
 serde_bytes = "0.11.19"
 thiserror = {workspace = true}
 serde_json = { workspace = true }
+smallvec = { workspace = true }
 parking_lot = { workspace = true }
 
 # Save/Load system dependencies
@@ -236,7 +238,7 @@ path = "examples/run_exec_smoke.rs"
 
 [dev-dependencies]
 futures.workspace = true
-generals-sim = { path = "../GameEngine/Sim", features = ["test-object-roster", "test-projectile-arena", "test-motion-parity"] }
+generals-sim = { path = "../GameEngine/Sim", features = ["test-object-roster", "test-projectile-arena"] }
 game_engine = { path = "../GameEngine/Common", features = ["test-ambient-services"] }
 gamelogic = { path = "../GameEngine/GameLogic", features = ["test-ambient-services"] }
 game_client = { path = "../GameEngine/GameClient", package = "game-client-rust", features = ["test-ambient-services"] }

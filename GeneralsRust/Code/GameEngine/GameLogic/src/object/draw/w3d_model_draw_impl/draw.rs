@@ -622,8 +622,8 @@ impl W3DModelDraw {
         &self,
     ) -> Option<(
         ObjectID,
-        std::sync::Arc<rhai::Locked<crate::object::Object>>,
-        std::sync::Arc<rhai::Locked<crate::object::drawable::Drawable>>,
+        std::sync::Arc<std::sync::RwLock<crate::object::Object>>,
+        std::sync::Arc<std::sync::RwLock<crate::object::drawable::Drawable>>,
     )> {
         let Some(owner_id) = self.owner_id else {
             return None;

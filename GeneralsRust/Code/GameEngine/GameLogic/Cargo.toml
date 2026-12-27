@@ -14,7 +14,6 @@ workspace = true
 thiserror = { workspace = true }
 log = {workspace = true}
 serde = { workspace = true }
-serde_json = { workspace = true }
 game_engine = { path = "../Common" }
 generals_game_domain = { path = "../GameDomain" }
 generals_presentation = { path = "../Presentation" }
@@ -34,17 +33,6 @@ bitflags = {workspace = true, features = ["serde"]}
 
 crc32fast = {workspace = true}
 futures = {workspace = true}
-
-# Async support
-
-
-# Random number generation
-
-# For scripting engine
-rhai = {workspace = true, features = ["sync"]}
-
-# Optional profile integration (placeholder - will be implemented as needed)
-# profile = { path = "../../Libraries/Source/WWVegas/WWDebug", optional = true }
 
 [dev-dependencies]
 game_engine = { path = "../Common", features = ["test-ambient-services"] }

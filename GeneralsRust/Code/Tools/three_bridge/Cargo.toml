@@ -12,10 +12,8 @@ path = "src/main.rs"
 [dependencies]
 generals_main = { path = "../../Main", features = ["game_client"] }
 game_engine = { path = "../../GameEngine/Common" }
-game_client = { path = "../../GameEngine/GameClient", package = "game-client-rust" }
 generals-sim = { path = "../../GameEngine/Sim" }
 ww3d_renderer_3d = { package = "ww3d-renderer-3d", path = "../../Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d" }
-ww3d_core = { package = "ww3d-core", path = "../../Libraries/Source/WWVegas/WW3D2/crates/ww3d-core" }
 
 anyhow.workspace = true
 base64.workspace = true
