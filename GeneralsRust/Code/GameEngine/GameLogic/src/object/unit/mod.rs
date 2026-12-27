@@ -600,35 +600,3 @@ pub(crate) struct NativeWaypointObservation {
     pub(crate) completed_waypoint: Option<crate::waypoint::WaypointId>,
     pub(crate) parent_goal: Option<Coord3D>,
 }
-
-#[cfg(test)]
-pub(crate) mod owned_tread_speed_fixture {
-    use super::*;
-    use crate::object::drawable::DrawableModuleHandle;
-
-    pub(crate) fn child(_name: &str) -> bool {
-        false
-    }
-
-    pub(crate) struct Fixture {
-        pub(crate) pristine: Arc<RwLock<Object>>,
-        pub(crate) damaged: Arc<RwLock<Object>>,
-    }
-
-    impl Fixture {
-        pub(crate) fn new(_prefix: &str, _draw_kind: &str) -> Self {
-            unimplemented!("unit module gutted")
-        }
-
-        pub(crate) fn actual_draw(
-            _owner: &Arc<RwLock<Object>>,
-            _expected_kind: &str,
-        ) -> DrawableModuleHandle {
-            unimplemented!("unit module gutted")
-        }
-
-        pub(crate) fn owner_id(owner: &Arc<RwLock<Object>>) -> ObjectID {
-            owner.read().map(|g| g.get_id()).unwrap_or(INVALID_ID)
-        }
-    }
-}
