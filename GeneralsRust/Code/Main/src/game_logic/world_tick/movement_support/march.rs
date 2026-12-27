@@ -2,30 +2,6 @@ use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl MarchGoal {
-    // Steering and corner speed must agree on how quickly a tracked
-    // hull can turn. A waypoint inside the chassis can flip bearing in
-    // one tick. Ease into it without bypassing angular acceleration.
-    fn turn_fraction(
-        &self,
-        obj: &Object,
-        rules: generals_sim::world_rules::MotionRules,
-        frame: u32,
-        left: f32,
-        distance: f32,
-    ) -> f32 {
-        if !rules.enhanced() || obj.loco_appearance != LocomotorAppearance::Treads
-            || obj.ultra_accurate
-        {
-            return 1.;
-        }
-        let fraction = obj.swing(rules, left) * obj.wind_up(rules, left, frame, self.dt);
-        if obj.turn_pivot_offset != 0. || self.angle_position_goal.is_some() {
-            return fraction;
-        }
-        let reach = obj.geometry_info().major_radius.max(1.);
-        fraction.min((distance / reach).clamp(0.25, 1.))
-    }
-
     fn reached(&self, obj: &Object, from: Vec3) -> bool {
         let distance = obj.host_locomotor_distance_to_goal(from, self.target_pos);
         if self.angle_position_goal.is_some() || !(distance < self.close_enough) {
@@ -627,7 +603,10 @@ impl GameLogic {
                     let bearing = (-(rotate_goal.z - current_pos.z)).p_atan2(rotate_goal.x - current_pos.x);
                     let left = (bearing - current_angle + std::f32::consts::PI)
                         .rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-                    dt * goal.turn_fraction(obj, self.motion_rules, self.frame, left, dist)
+                    // All tracked hulls build up yaw at the same rate, including
+                    // scripted battles. Only this tick's rotation uses the ramp.
+                    dt * obj.swing(self.motion_rules, left)
+                        * obj.wind_up(self.motion_rules, left, self.frame, dt)
                 } else {
                     dt
                 };
@@ -882,8 +861,11 @@ impl MarchAim {
             && !obj.ultra_accurate && goal.angle_position_goal.is_none();
         if curving && back_into_post { speed *= BACKING; }
         speed = if curving {
-            let fraction = goal.turn_fraction(obj, rules, frame, scaled_delta, scaled_dist);
-            curve_speed(speed, scaled_delta, scaled_dist, obj.effective_turn_rate() * fraction)
+            // Plan the arc with the sustained turn rate. Using the first
+            // tick of angular acceleration here brakes a convoy on each
+            // small correction and bunches it against oncoming traffic.
+            let turn = obj.effective_turn_rate() * obj.swing(rules, scaled_delta);
+            curve_speed(speed, scaled_delta, scaled_dist, turn)
         } else { generals_sim::object::locomotor_motion::evaluate_turn_scaled_speed(
             obj.loco_appearance,
             speed,
