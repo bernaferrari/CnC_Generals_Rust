@@ -56,23 +56,8 @@ impl DetailedArchivedDirectoryInfo {
 
 use crate::common::system::file_system::FilenameList;
 
-/// FileInfo structure for basic file information
-#[derive(Debug, Clone)]
-pub struct FileInfo {
-    pub size: u64,
-    pub modified_time: u64,
-    pub is_directory: bool,
-}
-
 /// Archive file trait defining the interface for archive files
 pub trait ArchiveFileTrait {
-    /// Fill in the file_info struct with info about the requested file
-    fn get_file_info(
-        &self,
-        filename: &AsciiString,
-        file_info: &mut FileInfo,
-    ) -> Result<bool, io::Error>;
-
     /// Open the specified file within the archive file
     fn open_file(&mut self, filename: &str, access: i32)
     -> Result<Box<dyn Read + Send>, io::Error>;

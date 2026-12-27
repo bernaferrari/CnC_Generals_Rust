@@ -111,12 +111,6 @@ impl LiveAssetResolver {
             .iter()
             .find_map(|path| resolve_existing_path_case_insensitive(path))
     }
-
-    pub fn first_existing_file_candidate(&self, candidates: &[PathBuf]) -> Option<PathBuf> {
-        candidates.iter().find_map(|path| {
-            resolve_existing_path_case_insensitive(path).filter(|resolved| resolved.is_file())
-        })
-    }
 }
 
 #[cfg(any(test, not(target_os = "macos")))]
@@ -157,21 +151,20 @@ pub(super) fn indexed_component(
 }
 
 fn resolve_existing_path_case_insensitive(path: &Path) -> Option<PathBuf> {
+    resolve_with_metadata(path).map(|(path, _)| path)
+}
+
+pub(super) fn resolve_with_metadata(path: &Path) -> Option<(PathBuf, std::fs::Metadata)> {
     #[cfg(target_os = "macos")]
     {
-        LocalFileSystem::resolve_existing_path_case_insensitive(path)
+        LocalFileSystem::resolve_existing_path_with_metadata(path)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        LocalFileSystem::resolve_with_fallback(path, |dir, part| {
+        LocalFileSystem::resolve_with_metadata(path, |dir, part| {
             indexed_component(&crate::main_services::main_services().resolver_dir_index, dir, part)
         })
     }
-}
-
-/// Worker snapshots cannot borrow the main thread's directory cache.
-pub(crate) fn resolve_existing_file_case_insensitive_uncached(path: &Path) -> Option<PathBuf> {
-    LocalFileSystem::resolve_existing_path_case_insensitive(path).filter(|p| p.is_file())
 }
 
 pub(crate) fn default_asset_roots() -> Vec<PathBuf> {

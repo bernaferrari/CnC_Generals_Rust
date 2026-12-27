@@ -103,7 +103,11 @@ impl LocalFileSystem {
     /// Resolve loose assets without relying on application services or caching
     /// misses. A loose override installed after an archive read must still win.
     pub fn resolve_existing_path_case_insensitive(path: &Path) -> Option<PathBuf> {
-        Self::resolve_with_fallback(path, |dir, part| {
+        Self::resolve_existing_path_with_metadata(path).map(|(path, _)| path)
+    }
+
+    pub fn resolve_existing_path_with_metadata(path: &Path) -> Option<(PathBuf, fs::Metadata)> {
+        Self::resolve_with_metadata(path, |dir, part| {
             fs::read_dir(dir).ok()?.filter_map(Result::ok).find_map(|entry| {
                 entry.file_name().to_string_lossy().eq_ignore_ascii_case(part)
                     .then(|| entry.path())
@@ -114,10 +118,18 @@ impl LocalFileSystem {
     /// Indexed asset readers can supply their own lookup for a missed component.
     pub fn resolve_with_fallback(
         path: &Path,
-        mut lookup: impl FnMut(&Path, &str) -> Option<PathBuf>,
+        lookup: impl FnMut(&Path, &str) -> Option<PathBuf>,
     ) -> Option<PathBuf> {
-        if path.exists() {
-            return Some(path.to_path_buf());
+        Self::resolve_with_metadata(path, lookup).map(|(path, _)| path)
+    }
+
+    /// Keep the successful stat for callers that also need size, time or file type.
+    pub fn resolve_with_metadata(
+        path: &Path,
+        mut lookup: impl FnMut(&Path, &str) -> Option<PathBuf>,
+    ) -> Option<(PathBuf, fs::Metadata)> {
+        if let Ok(metadata) = path.metadata() {
+            return Some((path.to_path_buf(), metadata));
         }
 
         // A texture lookup can miss several loose roots before hitting a BIG.
@@ -169,7 +181,8 @@ impl LocalFileSystem {
             }
         }
 
-        resolved.exists().then_some(resolved)
+        let metadata = resolved.metadata().ok()?;
+        Some((resolved, metadata))
     }
 
     /// Create a new local file system backend
@@ -329,27 +342,6 @@ impl LocalFileSystem {
         let mut file = LocalFile::new();
         file.open(path.to_string_lossy().as_ref(), access).ok()?;
         Some(Box::new(file))
-    }
-
-    /// Convert filesystem metadata to FileInfo
-    fn metadata_to_file_info(metadata: &fs::Metadata) -> FileInfo {
-        let size = metadata.len();
-        let timestamp = metadata
-            .modified()
-            .or_else(|_| metadata.created())
-            .map(|t| {
-                t.duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs()
-            })
-            .unwrap_or(0) as u64;
-
-        FileInfo {
-            size_high: ((size >> 32) & 0xFFFFFFFF) as i32,
-            size_low: (size & 0xFFFFFFFF) as i32,
-            timestamp_high: ((timestamp >> 32) & 0xFFFFFFFF) as i32,
-            timestamp_low: (timestamp & 0xFFFFFFFF) as i32,
-        }
     }
 
     /// Check if a path matches a search pattern
@@ -563,28 +555,10 @@ impl FileSystemBackend for LocalFileSystem {
     }
 
     fn get_file_info(&self, filename: &AsciiString) -> Option<FileInfo> {
-        if let Some(file_path) = self.find_file_path(filename.as_str(), true) {
-            if let Ok(metadata) = fs::metadata(file_path) {
-                return Some(Self::metadata_to_file_info(&metadata));
-            }
-        }
-        if let Some(archive) = self.archive_index()
-        {
-            let mut archived = crate::common::system::archive_file::FileInfo {
-                size: 0,
-                modified_time: 0,
-                is_directory: false,
-            };
-            if archive.get_file_info(filename, &mut archived).ok() == Some(true) {
-                return Some(FileInfo {
-                    size_low: (archived.size & 0xFFFF_FFFF) as i32,
-                    size_high: ((archived.size >> 32) & 0xFFFF_FFFF) as i32,
-                    timestamp_low: 0,
-                    timestamp_high: 0,
-                });
-            }
-        }
-        None
+        self.find_file_path(filename.as_str(), true)
+            .and_then(|path| fs::metadata(path).ok())
+            .map(FileInfo::from)
+            .or_else(|| self.archive_index()?.file_info(filename))
     }
 
     fn create_directory(&mut self, directory: AsciiString) -> bool {
@@ -797,7 +771,7 @@ mod tests {
     fn test_metadata_conversion() {
         // This test uses a file that should exist in most systems
         if let Ok(metadata) = fs::metadata(".") {
-            let file_info = LocalFileSystem::metadata_to_file_info(&metadata);
+            let file_info = FileInfo::from(metadata);
 
             // Basic sanity checks
             assert!(file_info.size_high >= 0);

@@ -9,9 +9,9 @@ use log::{info, warn};
 use regex::Regex;
 
 use crate::common::ascii_string::AsciiString;
-use crate::common::system::archive_file::{ArchiveFileTrait, ArchivedFileInfo};
+use crate::common::system::archive_file::ArchiveFileTrait;
 use crate::common::system::compression::{CompressionEngine, CompressionType};
-use crate::common::system::file_system::FilenameList;
+use crate::common::system::file_system::{FileInfo, FilenameList};
 
 fn open_big_archive_at(path: &Path) -> io::Result<BigFile> {
     let mut big_file = BigFile::new();
@@ -111,6 +111,7 @@ pub struct BigFileSystem {
     // Bumped on every mount/unmount mutation of the precedence index so a
     // `BigArchiveReadSnapshot` can detect that its captured view went stale.
     generation: u64,
+    snapshot_cache: Option<Arc<BigArchiveReadSnapshot>>,
 }
 
 impl Default for BigFileSystem {
@@ -137,6 +138,7 @@ impl BigFileSystem {
             ordered_paths: OnceLock::new(),
             load_counter: 0,
             generation: 0,
+            snapshot_cache: None,
         }
     }
 
@@ -537,6 +539,14 @@ impl BigFileSystem {
         }
     }
 
+    fn entry_at(&self, locator: &FileLocator) -> Option<&BigFileEntry> {
+        self.archives
+            .get(locator.archive_index)?
+            .big_file
+            .entries()
+            .get(locator.entry_index)
+    }
+
     fn resolve_locator(&self, filename: &str) -> Option<FileLocator> {
         let canonical = member_key(filename);
         self.file_index.get(canonical.as_str()).cloned()
@@ -645,6 +655,19 @@ impl BigFileSystem {
         self.generation
     }
 
+    /// Share one read view per mount generation. Existing readers retain the
+    /// handles and precedence of the generation they originally acquired.
+    pub(crate) fn shared_read_snapshot(&mut self) -> Arc<BigArchiveReadSnapshot> {
+        if let Some(snapshot) = &self.snapshot_cache
+            && snapshot.generation() == self.generation
+        {
+            return Arc::clone(snapshot);
+        }
+        let snapshot = Arc::new(self.read_snapshot());
+        self.snapshot_cache = Some(Arc::clone(&snapshot));
+        snapshot
+    }
+
     /// Capture an immutable concurrent read view of the mounted archive set.
     /// The snapshot copies the precedence-resolved index and entry metadata
     /// and clones every archive reader; reads through it use positional IO
@@ -658,11 +681,7 @@ impl BigFileSystem {
             .collect();
         let mut index = HashMap::with_capacity(self.file_index.len());
         for (canonical, locator) in &self.file_index {
-            if let Some(entry) = self
-                .archives
-                .get(locator.archive_index)
-                .and_then(|archive| archive.big_file.entries().get(locator.entry_index))
-            {
+            if let Some(entry) = self.entry_at(locator) {
                 index.insert(Arc::clone(canonical), (locator.archive_index, entry.clone()));
             }
         }
@@ -681,15 +700,13 @@ impl BigFileSystem {
         }
     }
 
-    /// Retrieve archived file metadata for the given filename.
-    pub fn get_archived_file_info(&self, filename: &AsciiString) -> Option<ArchivedFileInfo> {
-        let canonical = member_key(filename.as_str());
-        let locator = self.file_index.get(canonical.as_str())?;
-        let archive = self.archives.get(locator.archive_index)?;
-        archive
-            .big_file
-            .get_archived_file_info(&locator.original_path)
-            .cloned()
+    /// Use the exact directory entry selected for open_file. A second lookup
+    /// by name would lose first-wins precedence within a single BIG.
+    pub(crate) fn file_info(&self, filename: &AsciiString) -> Option<FileInfo> {
+        let key = member_key(filename.as_str());
+        let locator = self.file_index.get(key.as_str())?;
+        let entry = self.entry_at(locator)?;
+        Some(FileInfo::archive_member(u64::from(entry.size)))
     }
 
     /// Resolve the archive filename that currently owns the provided virtual path.

@@ -422,6 +422,35 @@ fn read_serial(system: &mut BigFileSystem, virtual_path: &str) -> Vec<u8> {
 }
 
 #[test]
+fn archive_metadata_matches_the_selected_entry_for_duplicate_member_names() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("maps.big");
+    let name = "Maps/Probe/Probe.map";
+    create_multi_entry_big_file(
+        path.to_str().unwrap(),
+        &[
+            (name, b"first".to_vec()),
+            (r"MAPS\PROBE\PROBE.MAP", b"replacement".to_vec()),
+        ],
+    )
+    .unwrap();
+
+    for (overwrite, expected) in [(false, &b"first"[..]), (true, &b"replacement"[..])] {
+        let mut system = BigFileSystem::new();
+        assert!(
+            system
+                .load_big_files_from_directory(folder.path().to_str().unwrap(), "*.big", overwrite)
+                .unwrap()
+        );
+        let info = system.file_info(&AsciiString::from(name)).unwrap();
+        let bytes = read_serial(&mut system, name);
+        assert_eq!(bytes, expected);
+        assert_eq!((info.size_high, info.size_low), (0, bytes.len() as i32));
+        assert_eq!((info.timestamp_high, info.timestamp_low), (0, 0));
+    }
+}
+
+#[test]
 fn localized_mission_speech_resolves_with_the_original_event_spelling() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("SpeechEnglishZH.big");

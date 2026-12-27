@@ -11,9 +11,7 @@ use log::warn;
 use crate::common::ascii_string::AsciiString;
 use crate::common::system::compression::CompressionEngine;
 use crate::common::system::file::{File as GameFile, FileAccess};
-use crate::common::system::file_system::{
-    FileInfo as SystemFileInfo, FileSystemBackend, FilenameList,
-};
+use crate::common::system::file_system::{FileInfo, FileSystemBackend, FilenameList};
 
 /// Immutable concurrent read view over the mounted BIG archive set. Captured
 /// by [`BigFileSystem::read_snapshot`]; validated against late mounts through
@@ -65,11 +63,6 @@ pub struct BigArchiveBackend {
     big_system: BigFileSystem,
     pub(super) search_paths: Vec<PathBuf>,
     mounted_search_paths: usize,
-    // Lazily captured concurrent read view, invalidated purely by the mount
-    // generation. The owning facade mutex already serializes access, so a
-    // plain cell is race-free here; readers clone the Arc and never touch
-    // this backend again.
-    snapshot_cache: Option<(u64, Arc<BigArchiveReadSnapshot>)>,
 }
 
 impl BigArchiveBackend {
@@ -78,7 +71,6 @@ impl BigArchiveBackend {
             big_system: BigFileSystem::new(),
             search_paths: Vec::new(),
             mounted_search_paths: 0,
-            snapshot_cache: None,
         }
     }
 
@@ -87,15 +79,7 @@ impl BigArchiveBackend {
     /// precedence the serial path would observe is exactly what readers
     /// through the returned snapshot observe.
     pub fn archive_read_snapshot(&mut self) -> Arc<BigArchiveReadSnapshot> {
-        let generation = self.big_system.generation();
-        if let Some((cached_generation, snapshot)) = &self.snapshot_cache {
-            if *cached_generation == generation {
-                return Arc::clone(snapshot);
-            }
-        }
-        let snapshot = Arc::new(self.big_system.read_snapshot());
-        self.snapshot_cache = Some((generation, Arc::clone(&snapshot)));
-        snapshot
+        self.big_system.shared_read_snapshot()
     }
 
     pub fn add_search_path<P: AsRef<Path>>(&mut self, path: P) {
@@ -230,15 +214,8 @@ impl FileSystemBackend for BigArchiveBackend {
         );
     }
 
-    fn get_file_info(&self, filename: &AsciiString) -> Option<SystemFileInfo> {
-        self.big_system
-            .get_archived_file_info(filename)
-            .map(|info| SystemFileInfo {
-                size_high: ((info.size >> 32) & 0xFFFFFFFF) as i32,
-                size_low: (info.size & 0xFFFFFFFF) as i32,
-                timestamp_high: 0,
-                timestamp_low: 0,
-            })
+    fn get_file_info(&self, filename: &AsciiString) -> Option<FileInfo> {
+        self.big_system.file_info(filename)
     }
 
     fn create_directory(&mut self, _directory: AsciiString) -> bool {

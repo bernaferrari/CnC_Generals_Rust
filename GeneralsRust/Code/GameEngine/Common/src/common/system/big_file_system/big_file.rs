@@ -9,7 +9,7 @@ use log::{debug, warn};
 
 use crate::common::ascii_string::AsciiString;
 use crate::common::system::archive_file::{
-    ArchiveFileTrait, ArchivedFileInfo, DetailedArchivedDirectoryInfo, FileInfo,
+    ArchiveFileTrait, ArchivedFileInfo, DetailedArchivedDirectoryInfo,
 };
 use crate::common::system::compression::{
     CompressionEngine, CompressionInterface, CompressionType,
@@ -499,67 +499,9 @@ impl BigFile {
             .iter()
             .find(|entry| member_key(&entry.filename) == search_name)
     }
-
-    /// Get archived file info for a specific file
-    pub fn get_archived_file_info(&self, filename: &AsciiString) -> Option<&ArchivedFileInfo> {
-        let mut path = filename.clone();
-        path.to_lower();
-
-        let mut dir_info = &self.root_directory;
-
-        // Parse path to navigate to the file
-        let path_parts: Vec<AsciiString> = path
-            .as_str()
-            .split(['/', '\\'])
-            .filter(|s| !s.is_empty())
-            .map(|s| AsciiString::from(s))
-            .collect();
-
-        if path_parts.is_empty() {
-            return None;
-        }
-
-        // Navigate through directories
-        for (i, token) in path_parts.iter().enumerate() {
-            if i == path_parts.len() - 1 {
-                // This is the filename, look it up
-                return dir_info.files.get(token);
-            }
-
-            // Check if token has a dot (might be a filename)
-            if token.contains(".") && !path_parts[i..].iter().any(|t| !t.contains(".")) {
-                // This looks like a filename
-                return dir_info.files.get(token);
-            }
-
-            // Navigate to subdirectory
-            if let Some(sub_dir) = dir_info.directories.get(token) {
-                dir_info = sub_dir;
-            } else {
-                return None;
-            }
-        }
-
-        None
-    }
 }
 
 impl ArchiveFileTrait for BigFile {
-    fn get_file_info(
-        &self,
-        filename: &AsciiString,
-        file_info: &mut FileInfo,
-    ) -> Result<bool, io::Error> {
-        if let Some(archived_info) = self.get_archived_file_info(filename) {
-            file_info.size = archived_info.size;
-            file_info.modified_time = 0; // BIG files don't store modification time
-            file_info.is_directory = false;
-            Ok(true)
-        } else {
-            Ok(false)
-        }
-    }
-
     fn open_file(
         &mut self,
         filename: &str,
