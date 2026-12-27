@@ -89,6 +89,31 @@ fn team_guard_action_walk_calibration() {
 }
 
 #[test]
+fn team_guard_at_an_off_grid_post_keeps_its_heading_without_requesting_a_path() {
+    let tank = crate::fixture_content::FixtureObject::new("GuardTank")
+        .kind_of("VEHICLE CAN_ATTACK")
+        .health(100.)
+        .armed(super::named_command_test_support::NAMED_RIFLE)
+        .field("Locomotor = SET_NORMAL NuclearBattleMasterLocomotor")
+        .module("Behavior = AIUpdateInterface ModuleTag_AI\nEnd");
+    let (mut world, _, _) = super::named_command_test_support::world_with(&[tank], &[], "");
+    let post = Vec3::new(137.7, 0., 126.5);
+    let id = world.create_object_for_player("GuardTank", 1, post).unwrap();
+    team(&world, "Parked", &[id], false, true);
+    let (unit, partition) = world.host_object_and_partition_mut(id).unwrap();
+    assert!(unit.road_chassis());
+    unit.set_orientation_with_partition_owner(0.7, partition);
+    assert_eq!(execute(&mut world, "Parked"), 1);
+    assert_guard(&world, id, post);
+    let unit = world.host_object(id).unwrap();
+    assert_eq!(unit.unit_ai_runtime.guard_phase(), Some(generals_sim::object::ai::GuardPhase::Idle));
+    assert!(unit.unit_ai_runtime.guard_scan_deadline().is_some());
+    assert!(unit.movement.path.is_empty() && !unit.waiting_for_path && !unit.status.moving);
+    assert_eq!(unit.get_position(), post);
+    assert!((unit.get_orientation() - 0.7).abs() < 0.001);
+}
+
+#[test]
 fn team_guard_members_keep_distinct_posts_formation_and_locomotor() {
     let (mut world, first, second) = world();
     team(&world, "GuardRoster", &[first, second], false, true);
