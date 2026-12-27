@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Balance Lab · Zero Hour</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <div class="brand">
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M18 1 34 10v6L18 7 2 16v-6Zm0 10 16 9v6l-16-9-16 9v-6Zm0 10 12 7-12 7-12-7Z"
+            /></svg
+          >Balance Lab
+        </div>
+        <nav>
+          <button id="overview" aria-pressed="true">Overview</button
+          ><button id="log" aria-pressed="false">Match log</button>
+        </nav>
+        <div class="right">
+          <span id="connection" class="status">Connecting</span
+          ><button id="export" class="secondary" disabled>
+            <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></svg>Export JSON
+          </button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <div id="alert" role="alert" hidden></div>
+      <section id="hero">
+        <svg id="terrain" viewBox="0 0 700 180" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div class="title">
+          <div class="eyebrow">
+            <span>ZERO HOUR</span><span class="slash">/</span><span id="scope">AI TOURNAMENT</span
+            ><span id="state"></span>
+          </div>
+          <h1 id="title">Balance Lab</h1>
+          <div class="meta" id="meta"></div>
+        </div>
+        <div class="controls">
+          <select aria-label="Run history" id="history" hidden></select>
+          <button id="start" class="primary" disabled>New run</button>
+        </div>
+      </section>
+      <section id="metrics" aria-label="Run summary"></section>
+      <div id="live" hidden></div>
+      <button id="review" hidden></button>
+      <div id="panels">
+        <section class="panel" id="matrix">
+          <div class="heading">
+            <h2>Matchup matrix</h2>
+            <select id="metric" aria-label="Matrix metric">
+              <option value="wins">Win rate</option>
+              <option value="actions">AI actions</option>
+              <option value="games">Games played</option>
+            </select>
+          </div>
+          <div class="scroll" id="grid"></div>
+          <div class="caption" id="legend"></div>
+        </section>
+        <section class="panel" id="ranking">
+          <div class="heading">
+            <h2 id="rankTitle">Standings</h2>
+            <span id="rankCount" class="muted"></span>
+          </div>
+          <div id="ranks"></div>
+          <div class="caption" id="rankNote"></div>
+        </section>
+      </div>
+      <section class="panel" id="matches" hidden>
+        <div class="heading">
+          <h2>Match log</h2>
+          <button class="secondary" id="clear" hidden>Clear matchup</button>
+          <select id="filter" aria-label="Filter by outcome">
+            <option value="">All outcomes</option>
+            <option value="win">Decided</option>
+            <option value="review">Wins without building credit</option>
+            <option value="timeout">Timeouts</option>
+            <option value="draw">Draws</option>
+            <option value="error">Errors</option>
+          </select>
+        </div>
+        <div id="records" class="scroll"></div>
+      </section>
+      <footer>
+        <span>Original skirmish rules · 30 logic frames/s</span
+        ><span>AI results reflect the current Rust simulation.</span>
+      </footer>
+    </main>
+    <dialog id="setup">
+      <form id="settings">
+        <div class="heading">
+          <h2>New run</h2>
+          <button class="close" type="button" aria-label="Close">×</button>
+        </div>
+        <div class="fields">
+          <label class="full"
+            >Matchups<select id="mode">
+              <option value="all">All 9 generals · Round robin</option>
+              <option value="pair">One matchup</option>
+            </select></label
+          >
+          <label hidden>General A<select id="first"></select></label>
+          <label hidden>General B<select id="second"></select></label>
+          <label>Map<select id="map"></select></label>
+          <label>AI difficulty<select id="difficulty"></select></label>
+          <label
+            >Starting seed<input id="seed" type="number" min="1" max="4294967295" value="1234" required
+          /></label>
+          <label
+            >Seed count<input id="repeats" type="number" min="1" max="20" value="1" required
+          /></label>
+          <label class="full">Game time limit<select id="seconds"></select></label>
+          <div class="full" id="summary"></div>
+        </div>
+        <div class="buttons">
+          <button type="button" class="close secondary">Cancel</button
+          ><button class="primary" id="submit">Start run</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="detail">
+      <div class="heading">
+        <h2>Match details</h2>
+        <button class="close" aria-label="Close">×</button>
+      </div>
+      <div id="stats"></div>
+    </dialog>
+  </body>
+</html>

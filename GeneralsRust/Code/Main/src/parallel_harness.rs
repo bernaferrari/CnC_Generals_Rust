@@ -8,6 +8,8 @@
 //! The Rust logic CRC is a partial determinism witness, not the retail C++
 //! checksum or a complete representation of game state.
 
+mod ai_match;
+
 use crate::cnc_game_engine::{StandaloneStartupSources, load_standalone_startup_sources};
 use crate::game_logic::GameLogic;
 use crate::skirmish_config::{SkirmishMatchConfig, apply_skirmish_config, golden_skirmish_config_in};
