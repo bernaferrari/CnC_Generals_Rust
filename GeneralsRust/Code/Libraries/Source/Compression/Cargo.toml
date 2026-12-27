@@ -24,6 +24,7 @@ benchmarks = ["criterion"]
 # Core dependencies
 thiserror = {workspace = true}
 log = {workspace = true}
+crc32fast = { workspace = true }
 serde = {workspace = true, features = ["derive"]}
 
 # Battle-tested compression libraries

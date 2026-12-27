@@ -3302,6 +3302,7 @@ dependencies = [
  "bit-vec 0.10.1",
  "bitflags 2.13.2",
  "chrono",
+ "crc32fast",
  "crossbeam-channel",
  "dashmap",
  "directories",
@@ -3487,6 +3488,7 @@ name = "generals_compression"
 version = "2.0.0"
 dependencies = [
  "brotli",
+ "crc32fast",
  "criterion",
  "eac_compression",
  "flate2",
