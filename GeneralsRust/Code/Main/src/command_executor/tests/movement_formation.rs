@@ -1355,15 +1355,18 @@ End
     assert!(!second.host_object(transient).unwrap().status.off_map);
 }
 
-#[test]
-fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
-    use super::CommandExecutor;
-    use crate::command_system::{CommandResult, CommandType, WeaponSlot, WeaponTarget};
+mod spawn_attack {
+    use super::dispatch_test_command;
+    use crate::command_executor::CommandExecutor;
+    use crate::command_system::{CommandResult, CommandType};
     use crate::game_logic::{GameLogic, ObjectId, Player, Team, Weapon};
     use crate::save_load::SnapshotBuilder;
+    use game_engine::common::game_common::Relationship;
     use glam::Vec3;
 
-    fn session(invert_free_will: bool) -> (GameLogic, ObjectId, [ObjectId; 2], [ObjectId; 2]) {
+    pub(super) fn session(
+        invert_free_will: bool,
+    ) -> (GameLogic, ObjectId, [ObjectId; 2], [ObjectId; 2]) {
         let mut world = GameLogic::new();
         let source = r#"
 Object OrderLockedNest
@@ -1467,6 +1470,72 @@ End
         }
         (world, victim, [locked, free], children)
     }
+
+    #[test]
+    fn queued_attack_rechecks_captured_and_allied_targets_before_forwarding() {
+        let (mut live, victim, parents, children) = session(false);
+        live.get_player_mut(1)
+            .unwrap()
+            .set_map_relationship(2, Relationship::Enemies);
+        let attack = dispatch_test_command(
+            CommandType::AttackObject { target_id: victim },
+            1,
+            parents.to_vec(),
+        );
+        live.queue_command(attack.clone());
+        let builder = SnapshotBuilder::new();
+        let snapshot = builder.create_world_snapshot(&live).unwrap();
+        let (mut restored, ..) = session(false);
+        builder
+            .restore_from_snapshot(&snapshot, &mut restored)
+            .unwrap();
+
+        // Both worlds accepted the same hostile order. Diplomacy changes in
+        // one, while we capture the target in the other before dispatch.
+        live.get_player_mut(1)
+            .unwrap()
+            .set_map_relationship(2, Relationship::Allies);
+        assert!(restored.transfer_object_to_player(victim, 1).unwrap());
+        assert_eq!(restored.host_object(victim).unwrap().owner_player_id, Some(1));
+        for world in [&mut live, &mut restored] {
+            assert_eq!(world.command_queue.len(), 1);
+            assert_eq!(world.command_queue.front(), Some(&attack));
+            world.process_commands();
+            assert!(world.command_queue.is_empty());
+            for id in parents.into_iter().chain(children) {
+                let unit = world.host_object(id).unwrap();
+                assert_eq!(unit.target, None);
+                assert!(!unit.force_attack);
+            }
+            let mut issue = |command| {
+                CommandExecutor::new(world, 1)
+                    .execute_command(dispatch_test_command(command, 1, parents.to_vec()))
+                    .unwrap()
+            };
+            assert_eq!(
+                issue(CommandType::Attack { target_id: victim }),
+                CommandResult::CannotAttackTarget,
+            );
+            assert_eq!(
+                issue(CommandType::ForceAttackObject { target_id: victim }),
+                CommandResult::Success,
+            );
+            let child = world.host_object(children[0]).unwrap();
+            assert_eq!(child.target, Some(victim));
+            assert!(child.force_attack);
+            assert_eq!(world.host_object(children[1]).unwrap().target, None);
+        }
+    }
+}
+
+#[test]
+fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
+    use super::CommandExecutor;
+    use crate::command_system::{CommandResult, CommandType, WeaponSlot, WeaponTarget};
+    use crate::game_logic::{GameLogic, ObjectId, Weapon};
+    use crate::save_load::SnapshotBuilder;
+    use glam::Vec3;
+    use spawn_attack::session;
 
     fn order(world: &mut GameLogic, command: CommandType, parents: [ObjectId; 2]) {
         let result = CommandExecutor::new(world, 1)

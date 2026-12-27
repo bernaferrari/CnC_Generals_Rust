@@ -14,6 +14,7 @@ use crate::game_logic::{
 use crate::localization;
 use crate::ui::audio::translate_audio_event;
 use game_engine::common::ascii_string::AsciiString;
+use game_engine::common::game_common::Relationship;
 use glam::Vec3 as LogicCoord3D;
 use glam::Vec3;
 use log::{debug, warn};
@@ -206,11 +207,11 @@ impl<'a> CommandExecutor<'a> {
         max_shots: i32,
         specialty: bool,
     ) -> generals_sim::GameLogicResult<bool> {
-        let target_pos = self
-            .game_logic
-            .host_object(target_id)
-            .map(|tg| tg.get_position())
-            .unwrap_or(Vec3::ZERO);
+        let Some(target) = self.game_logic.host_object(target_id) else {
+            return Ok(false);
+        };
+        let target_pos = target.get_position();
+        let ordinary_attack = !forced && !specialty;
 
         // Skip DISABLED_HELD riders; sort remaining near-to-far to the victim.
         let mut ordered: Vec<(ObjectId, f32)> = Vec::new();
@@ -219,6 +220,15 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             };
             if unit.status.disabled_held {
+                continue;
+            }
+            // The target may have changed hands since the click. Check each
+            // team's live relationship before passengers or locked spawns
+            // receive the order. Locked spawns would otherwise force-fire.
+            if ordinary_attack
+                && (target.owner_player_id == Some(self.current_player_id)
+                    || self.game_logic.object_relationship(unit, target) == Relationship::Allies)
+            {
                 continue;
             }
             let p = unit.get_position();
