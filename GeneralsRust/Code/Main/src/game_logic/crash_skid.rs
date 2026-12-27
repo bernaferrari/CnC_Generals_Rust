@@ -10,6 +10,7 @@
 //! [`PhysicalProfile::strike`]: generals_sim::material::PhysicalProfile::strike
 use generals_game_domain::math::PortableMath as _;
 use super::{GameLogic, ObjectId, ScriptPresentationEffects};
+use generals_sim::time::LOGIC_FRAMES_PER_SECOND as HZ;
 use glam::{Vec2, Vec3};
 
 /// Slowest horizontal touchdown (units per logic frame) that starts a skid.
@@ -18,8 +19,6 @@ pub(crate) const SKID_MIN_SPEED: f32 = 0.5;
 const SKID_MAX_SPEED: f32 = 8.;
 /// Speed a ploughing wreck loses per logic frame.
 const SKID_FRICTION: f32 = 0.11;
-/// Bodies one skid remembers having struck.
-const SKID_STRUCK_LIMIT: usize = 32;
 
 #[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct CrashSkid {
@@ -52,8 +51,8 @@ impl CrashSkid {
     /// A closed form, so every display rate and a restored game agree.
     #[must_use]
     pub fn tumble(&self, frames: f32) -> (f32, f32, f32) {
-        let t = frames.max(0.) / 30.;
-        let speed = self.impact_speed * 30.;
+        let t = frames.max(0.) / HZ;
+        let speed = self.impact_speed * HZ;
         let spin0 = (speed / 60.).min(5.) * self.spin;
         let k = 1.6;
         let yaw = spin0 / k * (1. - (-k * t).p_exp());
@@ -65,6 +64,23 @@ impl CrashSkid {
 }
 
 impl GameLogic {
+    /// Resolve touchdown before spawning breakup pieces. Both aircraft
+    /// families use the same hit list, including when no skid follows.
+    pub(in crate::game_logic) fn land_crashing_aircraft(
+        &mut self,
+        id: ObjectId,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<bool> {
+        let Some(o) = self.objects.get(&id) else { return Ok(false) };
+        let birth = (o.visual_object_generation, self.visual_world_epoch);
+        let landed = self.apply_crash_landing_impact(id, effects)?;
+        if !self.spawn_identity_matches(id, birth.0, birth.1) {
+            return Ok(false);
+        }
+        self.begin_crash_skid(id, &landed);
+        Ok(true)
+    }
+
     /// Enhanced: called on the logic frame a crashing aircraft touches down.
     /// `struck` are the bodies the landing itself already crushed.
     pub(crate) fn begin_crash_skid(&mut self, id: ObjectId, struck: &[ObjectId]) {
@@ -72,9 +88,13 @@ impl GameLogic {
             return;
         }
         let Some(object) = self.objects.get_mut(&id) else { return };
-        // A dead body's ground velocity is per logic frame (see
-        // `Object::wreck_velocity`).
-        let v = object.movement.velocity;
+        // A touchdown may precede the first dead-body physics step.
+        // Complete the locomotor handoff here exactly once in that case.
+        let v = if object.horizontal_stepped_frame.is_some() {
+            object.physical_velocity() / HZ
+        } else {
+            object.movement.velocity
+        };
         let ground = Vec2::new(v.x, v.z).clamp_length_max(SKID_MAX_SPEED);
         let speed = ground.length();
         if !(speed >= SKID_MIN_SPEED) {
@@ -82,12 +102,19 @@ impl GameLogic {
         }
         let nose = object.unit_direction_vector_2d();
         let slip = nose.perp_dot(ground / speed);
+        // The regular swept physics step owns translation. Cancel any
+        // steering still pending from the last airborne tick.
+        object.is_braking = false;
+        object.horizontal_stepped_frame = None;
+        object.physics_accel = Vec3::ZERO;
+        object.movement.velocity = Vec3::new(ground.x, 0., ground.y);
+        object.invalidate_velocity_magnitude();
         object.crash_skid = Some(Box::new(CrashSkid {
             velocity: ground.into(),
             impact_frame: self.frame,
             impact_speed: speed,
             spin: if slip < 0. { -1. } else { 1. },
-            struck: struck.iter().take(SKID_STRUCK_LIMIT).map(|o| o.0).collect(),
+            struck: struck.iter().map(|o| o.0).collect(),
             impact_at: object.get_position().into(),
             impact_heading: (ground / speed).into(),
         }));
@@ -151,20 +178,31 @@ impl GameLogic {
         let Some(skid) = object.crash_skid.as_ref().filter(|s| s.is_sliding()) else {
             return Ok(());
         };
-        let velocity = Vec2::from(skid.velocity);
+        // A wall sweep may have removed part or all of the previous
+        // step. Never put the blocked component back on the next tick.
+        let v = object.movement.velocity;
+        let velocity = Vec2::new(v.x, v.z).clamp_length_max(SKID_MAX_SPEED);
         let speed = velocity.length();
         let at = object.get_position();
         let struck = &skid.struck;
-        let hits = self.crash_strikes(id, at, speed * 30., |other| !struck.contains(&other.0));
-        let drag = object.slide_drag_on(self.ground_surface.as_ref(), object.body_material());
-        let next = velocity * (1. - SKID_FRICTION * drag / speed).max(0.);
+        // Older saves stored IDs in encounter order.
+        let ordered = struck.is_sorted();
+        let hits = self.crash_strikes(id, at, speed * HZ, |other| {
+            if ordered { struck.binary_search(&other.0).is_err() } else { !struck.contains(&other.0) }
+        });
+        let deck = object.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+        let patch = super::ground_surface::ContactSurface::at(
+            self.ground_surface.as_ref(), &self.landscape.ground, at, deck,
+        );
+        let next = velocity.move_towards(Vec2::ZERO, SKID_FRICTION * patch.drag(object.body_material()));
         let object = self.objects.get_mut(&id).expect("skidding wreck");
         if let Some(skid) = object.crash_skid.as_mut() {
             skid.velocity = next.into();
-            for (victim, _) in &hits {
-                if skid.struck.len() < SKID_STRUCK_LIMIT {
-                    skid.struck.push(victim.0);
-                }
+            // Saturating a fixed-size list used to hit the 33rd soldier
+            // every tick. Keep one ID per actual hit for this short slide.
+            if !hits.is_empty() {
+                skid.struck.extend(hits.iter().map(|(victim, _)| victim.0));
+                skid.struck.sort_unstable();
             }
         }
         object.movement.velocity.x = next.x;
@@ -215,12 +253,7 @@ mod tests {
         for _ in 0..40 {
             world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
             world.tick_crash_skid(wreck, &mut Default::default()).unwrap();
-            // Stand in for physics: advance the wreck by its ground velocity.
-            let frame = world.frame;
-            let (o, partition) = world.host_object_and_partition_mut(wreck).unwrap();
-            let v = o.movement.velocity;
-            let p = o.get_position() + Vec3::new(v.x, 0., v.z);
-            o.set_position_with_partition_owner(p, frame, &mut Default::default(), partition);
+            world.integrate_owned_physics_motion_with_effects(&mut Default::default()).unwrap();
             world.frame += 1;
         }
         (world, wreck, soldier, far)
@@ -237,6 +270,41 @@ mod tests {
         assert!(health(&world, soldier) < 100. || !world.objects[&soldier].is_alive());
         assert_eq!(health(&world, far), 100.);
         assert_eq!(skid.struck.iter().filter(|&&s| s == soldier.0).count(), 1, "struck once");
+    }
+
+    #[test]
+    fn a_crowded_touchdown_never_crushes_the_same_body_twice() {
+        let mut w = world(MotionRules::Enhanced);
+        let wreck = spawn(&mut w, "Copter", Vec3::ZERO);
+        let tanks: Vec<_> = (0..40).map(|_| spawn(&mut w, "Tank", Vec3::X * 4.)).collect();
+        w.objects.get_mut(&wreck).unwrap().movement.velocity = Vec3::X;
+        assert!(w.land_crashing_aircraft(wreck, &mut Default::default()).unwrap());
+        let after: Vec<_> = tanks.iter().map(|&id| health(&w, id)).collect();
+        assert!(after.iter().all(|&health| health > 0. && health < 400.));
+        w.tick_crash_skid(wreck, &mut Default::default()).unwrap();
+        for (&id, before) in tanks.iter().zip(after) {
+            assert_eq!(health(&w, id), before);
+        }
+        let wreck = w.objects.get_mut(&wreck).unwrap();
+        wreck.movement.velocity = Vec3::ZERO;
+        let id = wreck.id;
+        w.tick_crash_skid(id, &mut Default::default()).unwrap();
+        assert!(!w.objects[&id].crash_skid.as_ref().unwrap().is_sliding());
+    }
+
+    #[test]
+    fn a_locomotor_hands_its_speed_to_the_skid_once() {
+        let mut w = world(MotionRules::Enhanced);
+        let id = spawn(&mut w, "Copter", Vec3::ZERO);
+        let o = w.objects.get_mut(&id).unwrap();
+        o.health.current = 0.;
+        o.horizontal_stepped_frame = Some(0);
+        o.movement.velocity = Vec3::X * 60.;
+        w.begin_crash_skid(id, &[]);
+        let o = &w.objects[&id];
+        assert_eq!(o.movement.velocity.x, 2.);
+        assert_eq!(o.physical_velocity().x, 60.);
+        assert_eq!(o.motion_destination(1).x, CENTER.x + 2.);
     }
 
     #[test]

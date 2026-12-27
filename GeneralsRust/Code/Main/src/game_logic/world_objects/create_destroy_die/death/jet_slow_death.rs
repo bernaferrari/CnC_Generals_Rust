@@ -201,6 +201,9 @@ impl GameLogic {
                         .stopping_object_loop(),
                 );
             }
+            if !self.land_crashing_aircraft(id, effects)? {
+                return Ok(base_done);
+            }
             let mut pieces = Vec::new();
             if !self.run_authored_death_fx_and_ocl_births(
                 id,
@@ -221,7 +224,6 @@ impl GameLogic {
             state.hit_ground = true;
             state.hit_ground_frame = self.frame;
             object.shock.pitch_rate = definition.pitch_rate;
-            self.begin_crash_skid(id, &[]);
             // Enhanced: the authored wings and tail break away along the slide.
             self.fling_crash_breakup(id, &pieces);
         }

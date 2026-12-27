@@ -1,7 +1,20 @@
 //! Native flammable timers, ignition callbacks, and partition-based fire spread.
-use crate::game_logic::{GameLogic, ObjectId};
+use crate::game_logic::{GameLogic, Object, ObjectId};
+use glam::{Vec3, Vec3Swizzles};
+
+/// Height of the burning stem, matching the foliage exposure probe.
+const STEM: Vec3 = Vec3::new(0., 2., 0.);
 
 impl GameLogic {
+    fn fire_flooded(&self, object: &Object) -> bool {
+        if object.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8 {
+            return false;
+        }
+        let at = object.get_position();
+        let film = self.landscape.ground.sample(at.xz());
+        film.water > 0.6 && at.y <= film.height + 1.
+    }
+
     /// Test the open segment between the two bodies. Both endpoints sit
     /// just above their support so travel along a floor remains possible.
     fn ember_path_clear(&self, source: ObjectId, target: ObjectId, from: glam::Vec3, to: glam::Vec3) -> bool {
@@ -193,10 +206,11 @@ impl GameLogic {
         let frame = self.frame as u32;
         // C++ GameLogic::update runs due Flammable/FireSpread updates without
         // an isEffectivelyDead check; only physically destroyed objects stop.
-        // Objects whose clocks are all sleeping take no mutable loan at all.
+        // Clean, unlit trees have no clocks to inspect. Candidate iteration
+        // also visits every object touched since the frame's mask snapshot.
         let ids: Vec<ObjectId> = self
             .objects
-            .registered()
+            .candidates(Self::FIRE_CLOCK)
             .filter(|(_, o)| {
                 !o.status.destroyed
                     && o.fire_spread.as_ref().is_some_and(|fire| {
@@ -228,11 +242,7 @@ impl GameLogic {
             // Reuse the normal timer tail so a doused tree stops its loop,
             // body particles and ember clock together. Preserve existing char.
             let soaked = self.motion_rules.enhanced() && self.objects.get(&id).is_some_and(|o| {
-                let at = o.get_position();
-                let film = self.landscape.ground.sample(glam::Vec2::new(at.x, at.z));
-                (film.water > 0.6 && at.y <= film.height + 1.
-                    && o.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8)
-                    || self.spray_reaches_fire(at + glam::Vec3::Y * 2., id)
+                self.fire_flooded(o) || self.spray_reaches_fire(o.get_position() + STEM, id)
             });
             let (position, aflame_damage, incarnation, flammable_due) = {
                 let Some(object) = self.objects.get_mut(&id) else {
@@ -387,7 +397,16 @@ impl GameLogic {
             // original strict 3-D range and first COI on ties — no
             // whole-world scan.
             let nearest = if range != 0.0 {
-                let air = self.aircraft_airflow(position);
+                // Sample the current wake rather than adding the previous
+                // surface step's stored gust again. Wind and wash can cancel.
+                let air = if self.motion_rules.enhanced() {
+                    let wind = self.ember_wind(id, position + STEM);
+                    (self.aircraft_airflow(position)
+                        + wind / crate::game_logic::atmosphere::SURFACE_WAKE_SPEED)
+                        .clamp_length_max(1.)
+                } else {
+                    glam::Vec2::ZERO
+                };
                 self.partition_manager.closest_in_radius(
                     position.x,
                     position.z,
@@ -408,26 +427,21 @@ impl GameLogic {
                         if distance >= range * range {
                             return Some(distance);
                         }
-                        if self.motion_rules.enhanced()
-                            && !self.ember_path_clear(id, candidate, position, destination)
-                        {
-                            return None;
-                        }
                         if !self.motion_rules.enhanced() {
                             return Some(distance);
                         }
-                        if self.spray_reaches_fire(destination + glam::Vec3::Y * 2., candidate) {
+                        if self.fire_flooded(object)
+                            || !self.ember_path_clear(id, candidate, position, destination)
+                        {
                             return None;
                         }
+                        let (heat, vapor) = self.ignition_air(destination + STEM, candidate)?;
                         // Authored fire eligibility and radius remain hard limits.
                         // Only bias the rank inside the current partition ring.
                         let body = object.physical_profile(self.ground_surface.as_ref(), self.frame);
                         let along = glam::Vec2::new(offset.x, offset.z).dot(air);
                         let wind = 0.45 * along.max(0.) / distance.sqrt().max(0.01);
                         let warmth = body.heat * body.ignition_readiness();
-                        let (heat, vapor) = generals_sim::environment::atmosphere::Atmosphere::sample(
-                            self.atmosphere.parcels(), destination,
-                        );
                         // Warm, dry targets win ties. Vapor cools the path, but cannot
                         // extend the authored transfer radius or ignite a blocked target.
                         let environment = 1. + 0.55 * vapor - 0.15 * heat.min(1.);
@@ -902,6 +916,44 @@ End
     }
 
     #[test]
+    fn embers_follow_the_map_wind_and_skip_flooded_roots_below_decks() {
+        use crate::game_logic::Team;
+        use generals_sim::pathfinding::PathfindLayerEnum::{Bridge1, Ground};
+        use generals_sim::world_rules::MotionRules::{Classic, Enhanced};
+        for (rules, lean, flooded, layer, expect_near) in [
+            (Enhanced, 0., false, Ground, true),
+            (Enhanced, 0.5, false, Ground, false),
+            (Enhanced, 0., true, Ground, false),
+            (Enhanced, 0., true, Bridge1, true),
+            (Classic, 0.5, true, Ground, true),
+        ] {
+            let mut world = airflow_world();
+            world.motion_rules = rules;
+            world.script_interpreter().unwrap().frame_mut().breeze_info.set_sway(
+                std::f32::consts::FRAC_PI_2, 0., lean, 60, 0.,
+            );
+            // Straddle a surface-cell edge inside one search ring.
+            let at = Vec3::new(96.5, 0., 105.);
+            let mut tree = |x| world.create_object("Tree", Team::Neutral, at + Vec3::X * x).unwrap();
+            let source = tree(0.);
+            let near = tree(-2.);
+            let far = tree(2.3);
+            if flooded {
+                world.landscape.ground.wet((at - Vec3::X * 2.).xz(), 1.);
+            }
+            let mut effects = Default::default();
+            assert!(world.ignite_object_fire_spread(source, &mut effects));
+            world.update_owned_partition_with_effects(&mut effects).unwrap();
+            world.host_object_mut(near).unwrap().pathfind_layer = layer as u8;
+            world.host_object_mut(source).unwrap().fire_spread.as_mut().unwrap().next_spread_frame = 1;
+            world.set_current_frame(1);
+            world.update_fire_spread().unwrap();
+            let lit = [near, far].map(|id| world.objects[&id].fire_spread.as_ref().unwrap().is_aflame());
+            assert_eq!(lit, [expect_near, !expect_near], "{rules:?} {lean} {flooded} {layer:?}");
+        }
+    }
+
+    #[test]
     fn aircraft_bias_only_local_eligible_ember_transfers() {
         use crate::game_logic::{LocomotorAppearance, Team};
         use glam::Vec3;
@@ -909,6 +961,12 @@ End
         let transfer = |rules: MotionRules, height, held, appearance, speed, downwind| {
             let mut world = airflow_world();
             world.motion_rules = rules;
+            // Isolate the aircraft wake. The ordinary map breeze can carry
+            // embers downwind on its own, even with a grounded aircraft.
+            world.script_interpreter().unwrap().frame_mut().breeze_info.set_sway(
+                0., 0., 0., 60, 0.,
+            );
+            assert_eq!(world.prevailing_wind(30), glam::Vec2::ZERO);
             let center = Vec3::new(105., 0., 105.);
             let mut spawn = |name, x, y| world.create_object(name, Team::Neutral, center + Vec3::new(x, y, 0.)).unwrap();
             let source = spawn("Tree", 0., 0.);
@@ -1060,9 +1118,34 @@ End
         assert_eq!(expected, transfer(&mut sheltered, false));
     }
 
-    /// Objects whose Flammable/FireSpread clocks are all asleep must not take
-    /// a mutable object loan: the test mutation counter only moves when a deadline
-    /// actually fires.
+    #[test]
+    fn cold_forest_skips_clock_reads_but_sees_same_tick_ignition_and_last_ember() {
+        use crate::game_logic::Team;
+        let mut world = airflow_world();
+        let mut trees = Vec::new();
+        for i in 0..128 {
+            let at = Vec3::new(i as f32 * 8., 0., 100.);
+            trees.push(world.create_object("Tree", Team::Neutral, at).unwrap());
+        }
+        let count = |w: &GameLogic| w.objects.candidates(GameLogic::FIRE_CLOCK).count();
+        world.objects.active_mask();
+        assert_eq!(count(&world), 0);
+        let source = trees[4];
+        assert!(world.ignite_object_fire_spread(source, &mut Default::default()));
+        let last = trees[7];
+        world.host_object_mut(last).unwrap().fire_spread.as_mut().unwrap().next_spread_frame = 1;
+        assert_eq!(count(&world), 2);
+        world.objects.active_mask();
+        assert_eq!(count(&world), 2);
+        world.set_current_frame(1);
+        world.update_fire_spread().unwrap();
+        assert_eq!(world.objects[&last].fire_spread.as_ref().unwrap().next_spread_frame, u32::MAX);
+        world.objects.active_mask();
+        assert_eq!(count(&world), 1);
+        assert_eq!(world.objects.candidates(GameLogic::FIRE_CLOCK).next().unwrap().0, &source);
+    }
+
+    /// The mutation counter only moves when a deadline actually fires.
     #[test]
     fn sleeping_fire_clocks_take_no_mutable_object_loan() {
         let mut logic = GameLogic::new();

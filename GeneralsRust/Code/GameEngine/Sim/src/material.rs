@@ -35,7 +35,7 @@ pub struct MaterialProps {
     pub density: f32,
     /// Tangential traction a wheel or foot gets from this surface.
     pub friction: f32,
-    /// Normal energy kept after an impact.
+    /// Fraction of normal speed kept after an impact.
     pub restitution: f32,
     /// Resistance to cratering, fracture and wear.
     pub hardness: f32,
@@ -433,6 +433,19 @@ impl PhysicalProfile {
         }
     }
 
+    /// Inelastic contact between two surfaces. Return the changes in world
+    /// velocity along their common normal, ordered (self, other). A resting
+    /// pair or one sliding apart transmits no impulse. The caller owns any
+    /// positional correction needed to undo this tick's overlap.
+    pub fn couple(&self, other: &Self, toward_other: glam::Vec3) -> (glam::Vec3, glam::Vec3) {
+        let Some(normal) = toward_other.try_normalize() else {
+            return (glam::Vec3::ZERO, glam::Vec3::ZERO);
+        };
+        let relative = glam::Vec3::from(self.velocity) - glam::Vec3::from(other.velocity);
+        let closing = normal * relative.dot(normal).max(0.);
+        (-closing * self.yield_share(other), closing * other.yield_share(self))
+    }
+
     /// Horizontal and vertical speed magnitude.
     pub fn speed(&self) -> f32 {
         let [x, y, z] = self.velocity;
@@ -490,7 +503,9 @@ impl PhysicalProfile {
         let breaks = struck_damage >= struck.integrity.clamp(0., 1.) && struck.integrity > 0.;
         let displaces = !breaks
             && matches!(struck.mobility, Mobility::Loose | Mobility::Ballistic)
-            && self.momentum().max(m1 * v) > struck.mass * struck.props().friction * DISPLACE_SPEED;
+            // Only relative motion into the contact does work. Two bodies
+            // travelling together do not strike harder at highway speed.
+            && m1 * v > struck.mass * struck.props().friction * DISPLACE_SPEED;
         ImpactOutcome { energy, struck_damage, striker_damage, displaces, breaks }
     }
 
@@ -593,6 +608,25 @@ mod tests {
             moisture: 0.,
             integrity: 1.,
         }
+    }
+
+    #[test]
+    fn inelastic_contact_is_symmetric_and_preserves_tangential_motion() {
+        use glam::Vec3;
+        let mut hull = body(Material::Metal, Mobility::Chassis, 40.);
+        let mut load = body(Material::Wood, Mobility::Loose, 10.);
+        hull.velocity = [14., -3., 57.];
+        load.velocity = [4., 0., -11.];
+        let (a, b) = hull.couple(&load, Vec3::X * 5.);
+        assert_eq!(a, -2. * Vec3::X);
+        assert_eq!(b, 8. * Vec3::X);
+        assert_eq!(a * hull.mass + b * load.mass, Vec3::ZERO);
+        assert_eq!(load.couple(&hull, -Vec3::X), (b, a));
+        assert_eq!(load.couple(&hull, Vec3::X), (Vec3::ZERO, Vec3::ZERO));
+        assert_eq!(hull.couple(&load, Vec3::ZERO), (Vec3::ZERO, Vec3::ZERO));
+        assert!(!hull.strike(&load, 0.01).displaces);
+        load.mobility = Mobility::Fixed;
+        assert_eq!(hull.couple(&load, Vec3::X), (-10. * Vec3::X, Vec3::ZERO));
     }
 
     #[test]

@@ -437,6 +437,14 @@ impl HostObjectStore {
         self.0.for_each_awake_mut(visit);
     }
 
+    pub(in crate::game_logic) fn for_each_awake_mut_if<D>(
+        &mut self,
+        prepare: impl FnMut(ObjectId, &Object) -> Option<D>,
+        visit: impl FnMut(ObjectId, &mut Object, D),
+    ) {
+        self.0.for_each_awake_mut_if(prepare, visit);
+    }
+
     pub(in crate::game_logic) fn schedule_mood_scan(&mut self, id: ObjectId, next: u32) {
         self.0.update_clock(&id, |unit| {
             unit.randomly_offset_mood_check = false;

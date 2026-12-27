@@ -2,6 +2,30 @@ use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl MarchGoal {
+    // Steering and corner speed must agree on how quickly a tracked
+    // hull can turn. A waypoint inside the chassis can flip bearing in
+    // one tick. Ease into it without bypassing angular acceleration.
+    fn turn_fraction(
+        &self,
+        obj: &Object,
+        rules: generals_sim::world_rules::MotionRules,
+        frame: u32,
+        left: f32,
+        distance: f32,
+    ) -> f32 {
+        if !rules.enhanced() || obj.loco_appearance != LocomotorAppearance::Treads
+            || obj.ultra_accurate
+        {
+            return 1.;
+        }
+        let fraction = obj.swing(rules, left) * obj.wind_up(rules, left, frame, self.dt);
+        if obj.turn_pivot_offset != 0. || self.angle_position_goal.is_some() {
+            return fraction;
+        }
+        let reach = obj.geometry_info().major_radius.max(1.);
+        fraction.min((distance / reach).clamp(0.25, 1.))
+    }
+
     fn reached(&self, obj: &Object, from: Vec3) -> bool {
         let distance = obj.host_locomotor_distance_to_goal(from, self.target_pos);
         if self.angle_position_goal.is_some() || !(distance < self.close_enough) {
@@ -402,16 +426,7 @@ impl GameLogic {
                 let v = obj.movement.velocity;
                 let travel = Vec3::new(v.x * dt, 0., v.z * dt);
                 stepped += travel;
-                if obj.pathfind_layer == PathfindLayerEnum::Ground as u8
-                    && !obj.allow_invalid_position
-                    && pose_frame >= obj.ignore_collisions_until_frame
-                    && matches!(
-                        obj.loco_appearance,
-                        LocomotorAppearance::LegsTwo
-                            | LocomotorAppearance::Motorcycle
-                            | LocomotorAppearance::WheelsFour
-                            | LocomotorAppearance::Treads
-                    )
+                if obj.checks_ground_path(pose_frame)
                     && let Some((stop, along)) = self.pathfinding_system.grid.march_contact(
                         obj,
                         posed,
@@ -608,21 +623,13 @@ impl GameLogic {
                     )
                 };
                 let rotate_goal = side_drag_aim(obj, rotate_goal, current_pos, pull, move_backwards);
-                // A small lead inside the hull can change bearing sharply,
-                // especially as neighbours separate. Carry the same angular
-                // limit through the last node, but honor explicit facing.
-                let turn_dt = if self.game_mode == GameMode::Shell
-                    && obj.loco_appearance == LocomotorAppearance::Treads
-                    && (obj.movement.has_next_path_node()
-                        || (self.motion_rules.enhanced() && goal.angle_position_goal.is_none()))
-                    && obj.turn_pivot_offset == 0.
-                {
-                    let reach = obj.geometry_info().major_radius.max(1.);
-                    dt * (dist / reach).clamp(0.25, 1.)
-                } else {
+                let turn_dt = if obj.loco_appearance == LocomotorAppearance::Treads {
                     let bearing = (-(rotate_goal.z - current_pos.z)).p_atan2(rotate_goal.x - current_pos.x);
-                    let left = (bearing - current_angle + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-                    dt * obj.swing(self.motion_rules, left) * obj.wind_up(self.motion_rules, left, self.frame, dt)
+                    let left = (bearing - current_angle + std::f32::consts::PI)
+                        .rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+                    dt * goal.turn_fraction(obj, self.motion_rules, self.frame, left, dist)
+                } else {
+                    dt
                 };
                 let _ = obj;
                 if self
@@ -826,11 +833,8 @@ impl MarchAim {
         while delta < -std::f32::consts::PI {
             delta += std::f32::consts::TAU;
         }
-        // In the ambient shell, back a tracked hull into a nearby
-        // rear goal instead of turning around twice to adjust its post.
-        // A short lead can be an intermediate route sample. Only
-        // the local drive direction changes, never the route.
-        // Playable orders retain Locomotor.cpp's forward-only treads.
+        // Back up for short corrections behind the vehicle. Only the
+        // local drive direction changes, never the route.
         let back_into_post = (mode == GameMode::Shell || rules.enhanced())
             && obj.loco_appearance == LocomotorAppearance::Treads
             && obj.turn_pivot_offset == 0.0
@@ -878,7 +882,8 @@ impl MarchAim {
             && !obj.ultra_accurate && goal.angle_position_goal.is_none();
         if curving && back_into_post { speed *= BACKING; }
         speed = if curving {
-            curve_speed(speed, scaled_delta, scaled_dist, obj.effective_turn_rate() * obj.swing(rules, scaled_delta))
+            let fraction = goal.turn_fraction(obj, rules, frame, scaled_delta, scaled_dist);
+            curve_speed(speed, scaled_delta, scaled_dist, obj.effective_turn_rate() * fraction)
         } else { generals_sim::object::locomotor_motion::evaluate_turn_scaled_speed(
             obj.loco_appearance,
             speed,

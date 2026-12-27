@@ -6,6 +6,9 @@ use generals_sim::environment::atmosphere::{AirFootprints, Atmosphere, BREEZE_SP
 use generals_sim::surface_motion::{Coupling, Interaction, Motion, Phase, Pressure};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
+/// World units per second imparted by a full-strength wake near the ground.
+pub(super) const SURFACE_WAKE_SPEED: f32 = 22.;
+
 /// Freeze only the aircraft that can transfer momentum this step.
 pub(super) enum Wake {
     Rotor(Vec3, f32),
@@ -50,7 +53,60 @@ impl Wake {
 /// object callbacks in between. Their shared geometry expires at this boundary.
 pub(super) struct AirScene {
     pub(super) obstacles: super::StructureAirCache,
-    pub(super) wakes: Vec<Wake>,
+    wakes: Vec<Wake>,
+    wake_index: Option<AirFootprints>,
+}
+
+impl AirScene {
+    pub(super) fn has_wakes(&self) -> bool {
+        !self.wakes.is_empty()
+    }
+
+    /// Surface and parcel passes observe the same poses. Build at most once
+    /// and retain the direct walk for a small number of queries.
+    pub(super) fn index_wakes(&mut self, samples: usize) {
+        if self.wake_index.is_none() {
+            self.wake_index = AirFootprints::index(&self.wakes, samples, |wake| match wake {
+                Wake::Rotor(pos, radius) => (pos.xz(), *radius),
+                Wake::Wing(wing) => wing.bounds(),
+            });
+        }
+    }
+
+    pub(super) fn wash(&self, world: &GameLogic, at: Vec3) -> Vec2 {
+        AirFootprints::nearby(self.wake_index.as_ref(), &self.wakes, at)
+            .map(|w| w.sample(world, at))
+            .sum::<Vec2>()
+            .clamp_length_max(1.)
+    }
+}
+
+/// A sheltered map breeze plus the local surface draft. The fresh aircraft
+/// wake is added separately, never again via a previous surface gust.
+struct Wind {
+    velocity: Vec2,
+    fetch: Vec3,
+}
+
+impl Wind {
+    fn new(velocity: Vec2) -> Self {
+        let fetch = velocity.normalize_or_zero() * 24.;
+        Self { velocity, fetch: Vec3::new(fetch.x, 0., fetch.y) }
+    }
+
+    fn at(&self, world: &GameLogic, at: Vec3, clear: impl FnOnce(Vec3, Vec3) -> bool) -> Vec2 {
+        let upwind = at - self.fetch;
+        let exposure = if self.fetch == Vec3::ZERO {
+            1.
+        } else if clear(upwind, at) {
+            world.terrain_transmission(upwind, at)
+        } else {
+            0.12
+        };
+        let cell = world.landscape.ground.sample(at.xz());
+        let draft = cell.wind / (1. + (at.y - cell.height).abs() * 0.04);
+        self.velocity * exposure + draft
+    }
 }
 
 impl GameLogic {
@@ -61,7 +117,12 @@ impl GameLogic {
                 wakes.push(wake);
             }
         });
-        AirScene { obstacles, wakes }
+        AirScene { obstacles, wakes, wake_index: None }
+    }
+
+    pub(super) fn ember_wind(&self, source: ObjectId, at: Vec3) -> Vec2 {
+        let wind = Wind::new(self.prevailing_wind(self.frame));
+        wind.at(self, at, |from, to| self.airflow_clear(from, to, |other| other != source))
     }
 }
 
@@ -204,12 +265,15 @@ impl GameLogic {
         if self.atmosphere.is_empty() {
             return;
         }
-        let wind = self.prevailing_wind(frame);
+        let wind = Wind::new(self.prevailing_wind(frame));
         let mut air = std::mem::take(&mut self.atmosphere);
         // Small wisps use the existing local lookup. Large clouds and the
         // surface solver share one registration-ordered set of aircraft.
         let use_wakes = air.parcels().len() > 8;
-        let scene = surface_scene.unwrap_or_else(|| self.sample_air_scene(use_wakes));
+        let mut scene = surface_scene.unwrap_or_else(|| self.sample_air_scene(use_wakes));
+        if use_wakes {
+            scene.index_wakes(air.parcels().len());
+        }
         let air_cache = &scene.obstacles;
         air.advance_pressure(|wave, at| {
             self.blast_exposure_at_with_cache(
@@ -222,36 +286,19 @@ impl GameLogic {
                 Some(air_cache),
             )
         });
-        let wakes = use_wakes.then_some(scene.wakes.as_slice());
-        let wake_index = AirFootprints::index(wakes.unwrap_or_default(), air.parcels().len(), |wake| {
-            match wake {
-                Wake::Rotor(pos, radius) => (pos.xz(), *radius),
-                Wake::Wing(wing) => wing.bounds(),
-            }
-        });
-        let fetch = wind.normalize_or_zero() * 24.;
         let mut droplets = Vec::new();
         air.exchange(
             rain,
             |at| {
-                let wake = match wakes {
-                    Some(wakes) => AirFootprints::nearby(wake_index.as_ref(), wakes, at)
-                        .map(|w| w.sample(self, at))
-                        .sum::<Vec2>()
-                        .clamp_length_max(1.),
-                    None => self.aircraft_airflow(at),
-                };
-                let upwind = at - Vec3::new(fetch.x, 0., fetch.y);
-                let exposure = if fetch == Vec2::ZERO {
-                    1.
-                } else if air_cache.airflow_clear(&self.partition_manager, upwind, at, |_| true) {
-                    self.terrain_transmission(upwind, at)
+                let wake = if use_wakes {
+                    scene.wash(self, at)
                 } else {
-                    0.12
+                    self.aircraft_airflow(at)
                 };
-                let cell = self.landscape.ground.sample(at.xz());
-                let draft = cell.wind / (1. + (at.y - cell.height).abs() * 0.04);
-                (wind * exposure + draft, wake)
+                let velocity = wind.at(self, at, |from, to| {
+                    air_cache.airflow_clear(&self.partition_manager, from, to, |_| true)
+                });
+                (velocity, wake)
             },
             |a, b| self.transport_clear(a, b),
             |at, water| droplets.push((at, water)),
@@ -456,13 +503,20 @@ impl GameLogic {
         })
     }
 
+    fn fire_air_clear(&self, from: Vec3, point: Vec3, receiver: ObjectId) -> bool {
+        !self.separated_by_floor(from, point)
+            && self.airflow_clear(from, point, |id| id != receiver)
+            && self.terrain_transmission(from, point) > 0.5
+    }
+
     pub(super) fn spray_reaches_fire(&self, point: Vec3, receiver: ObjectId) -> bool {
         self.motion_rules.enhanced()
-            && self.atmosphere.wets(point, |from| {
-                !self.separated_by_floor(from, point)
-                    && self.airflow_clear(from, point, |id| id != receiver)
-                    && self.terrain_transmission(from, point) > 0.5
-            })
+            && self.atmosphere.wets(point, |from| self.fire_air_clear(from, point, receiver))
+    }
+
+    pub(super) fn ignition_air(&self, point: Vec3, receiver: ObjectId) -> Option<(f32, f32)> {
+        self.atmosphere
+            .ignition_air(point, |from| self.fire_air_clear(from, point, receiver))
     }
 
     /// Both projectile and immediate area hits enter here before victim
@@ -747,6 +801,30 @@ mod tests {
     use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     use generals_sim::world_rules::MotionRules;
+
+    #[test]
+    fn surface_and_parcel_wash_match_a_full_mixed_aircraft_pass() {
+        let world = GameLogic::new();
+        let mut scene = world.sample_air_scene(false);
+        for i in 0..96 {
+            let origin = Vec3::new((i % 12) as f32 * 115., 12., (i / 12) as f32 * 85.);
+            scene.wakes.push(Wake::Rotor(origin, 42.));
+            let wing = WingWake::new(origin, Vec3::X * 110., 18.).unwrap();
+            scene.wakes.push(Wake::Wing(wing));
+        }
+        let probes: Vec<_> = (0..96)
+            .map(|i| Vec3::new((i % 12) as f32 * 115. - 18., 1., (i / 12) as f32 * 85.))
+            .collect();
+        let expected: Vec<_> = probes.iter().map(|&at| scene.wash(&world, at)).collect();
+        assert!(expected.iter().any(|v| *v != Vec2::ZERO));
+        scene.index_wakes(probes.len());
+        let mut candidates = 0;
+        for (&at, full) in probes.iter().zip(expected) {
+            candidates += AirFootprints::nearby(scene.wake_index.as_ref(), &scene.wakes, at).count();
+            assert_eq!(scene.wash(&world, at), full);
+        }
+        assert!(candidates < scene.wakes.len() * probes.len() / 8);
+    }
 
     #[test]
     fn default_world_applies_shock_and_spray_and_restores_live_air() {

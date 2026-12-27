@@ -209,10 +209,24 @@ impl Object {
         }
     }
 
+    const UNBLOCKED_SPEED: f32 = 999_999.0;
+
+    /// A stationary body may still owe a collision reset, a yield timer,
+    /// a temporary order update or an infantry animation sample.
+    pub(in crate::game_logic) fn needs_physics_bookkeeping(&self) -> bool {
+        self.is_blocked
+            || self.cur_max_blocked_speed != Self::UNBLOCKED_SPEED
+            || self.movement_yield.request_other_move_away.is_some()
+            || self.movement_yield.request_self_yield_from.is_some()
+            || self.movement_yield.move_away_frames > 0
+            || self.has_temporary_ai_move()
+            || self.is_kind_of(crate::game_logic::KindOf::Infantry)
+    }
+
     /// Collision pass reset. Frame counters increment in doLocomotor (update_movement).
     pub fn clear_blocked_frame_state(&mut self) {
         self.is_blocked = false;
-        self.cur_max_blocked_speed = 999_999.0;
+        self.cur_max_blocked_speed = Self::UNBLOCKED_SPEED;
         self.movement_yield.request_other_move_away = None;
         self.movement_yield.request_self_yield_from = None;
     }

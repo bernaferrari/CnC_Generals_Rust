@@ -23,6 +23,10 @@ struct Correction {
     actor: std::sync::Arc<()>,
     start: Vec3,
     push: Vec3,
+    // Only physical contacts exchange velocity. Spacing corrections and
+    // turret clearance must never accelerate a vehicle.
+    impulse_step: Vec3,
+    yielded: f32,
     limit: f32,
     rolling: bool,
 }
@@ -39,14 +43,13 @@ impl Body {
     fn of(o: &Object, frame: u32, surface: Option<&crate::game_logic::ground_surface::GroundSurface>) -> Option<Self> {
         // The death owner still retires a crushed hull. Until then a
         // grounded hulk or fallen trunk can slide like other loose bodies.
-        if o.loose_remnant()
+        if (o.loose_remnant() || o.loose.is_some())
             && !o.status.no_collisions
             && !o.is_kind_of(KindOf::NoCollide)
             && !o.status.destroyed
             && !o.is_physics_held()
             && o.contained_by.is_none()
             && frame >= o.ignore_collisions_until_frame
-            && o.pathfind_layer == PathfindLayerEnum::Ground as u8
             && (o.get_position().y - o.ground_height).abs() < 0.05
         {
             return Some(Self::Loose(o.physical_profile(surface, frame)));
@@ -159,6 +162,8 @@ impl WorldContacts {
                 actor: o.visual_draw_identity_token.clone(),
                 start: o.get_position(),
                 push: Vec3::ZERO,
+                impulse_step: Vec3::ZERO,
+                yielded: 0.,
                 limit,
                 rolling: false,
             })
@@ -266,17 +271,20 @@ impl WorldContacts {
             }
             (Walker(_) | Chassis, Loose(stone)) => {
                 let mover = a.physical_profile(surface, world.frame);
-                let relative = (Vec3::from_array(mover.velocity) - Vec3::from_array(stone.velocity)).with_y(0.);
+                use generals_sim::time::LOGIC_FRAME_TIMESTEP as DT;
                 let normal = if delta == Vec3::ZERO {
-                    relative.normalize_or_zero()
+                    (Vec3::from(mover.velocity) - Vec3::from(stone.velocity)).with_y(0.)
                 } else {
                     Hull::of(a).disc_contact(delta).0
                 };
-                let closing = relative.dot(normal).max(0.) * generals_sim::time::LOGIC_FRAME_TIMESTEP;
-                if closing > 0. {
-                    let share = stone.yield_share(&mover);
-                    self.add(b, normal * (closing * share), 2.);
-                    self.add(a, -normal * (closing * (1. - share)), 0.8);
+                let (reaction, transfer) = mover.couple(&stone, normal);
+                if transfer != Vec3::ZERO {
+                    self.add(b, transfer * DT, 2.);
+                    self.add(a, reaction * DT, 0.8);
+                    if let Some(change) = self.changes.get_mut(&a.id.0) {
+                        change.impulse_step += reaction * DT;
+                        change.yielded += mover.yield_share(&stone);
+                    }
                 }
                 return true;
             }
@@ -444,10 +452,50 @@ impl WorldContacts {
 }
 
 impl GameLogic {
+    /// Avoid dirtying the entire awake roster at the end of every partition
+    /// pass. Only a real overlap needs a visibility or carrier lookup.
+    pub(super) fn finish_contact_frame(&mut self) {
+        let updates: Vec<_> = self.objects.awake().filter_map(|(&id, o)| {
+            let contact = &o.collision_interaction;
+            let overlap = contact.current_overlap.is_some() || contact.previous_overlap.is_some();
+            let advance = overlap && self.advances_overlap(o);
+            (advance || o.physics_motion.landing_splat_done).then_some((id, advance))
+        }).collect();
+        for (id, advance) in updates {
+            let Some(o) = self.objects.get_mut(&id) else { continue };
+            if advance {
+                o.advance_physics_overlap_frame();
+            }
+            o.physics_motion.clear_frame_landing_splat();
+        }
+    }
+
+    fn advances_overlap(&self, o: &Object) -> bool {
+        let wreck = o.status.destroyed || !o.is_alive();
+        let stunned = o.shock.stun_frames > 0 || o.landing_bounce.audio_pending > 0;
+        if !wreck && o.is_kind_of(KindOf::Immobile) && !stunned {
+            return false;
+        }
+        let mobile = o.can_move();
+        if !wreck && !mobile && stunned {
+            return true;
+        }
+        let moving_wreck = wreck && (o.movement.velocity.length_squared() > 1e-6
+            || o.get_position().y > o.ground_height
+            || o.physics_motion.allow_to_fall
+            || o.shock.stun_frames > 0);
+        (mobile || moving_wreck)
+            && !o.drawable_hidden
+            && !o.hijacker.in_vehicle
+            && !o.contained_by.and_then(|id| self.objects.lookup(&id))
+                .is_some_and(|carrier| carrier.is_enclosing_container_for(o))
+    }
+
     // Only a moving, supported loose body needs slope samples. Sleeping
     // scenery stays out of the active motion list until another impact.
     pub(super) fn rolling_body(o: &Object, frame: u32) -> bool {
-        (o.is_kind_of(KindOf::Immobile) || o.is_kind_of(KindOf::Hulk))
+        o.loose.is_none()
+            && (o.is_kind_of(KindOf::Immobile) || o.is_kind_of(KindOf::Hulk))
             && o.movement.velocity.y.abs() < 0.001
             && o.movement.velocity.with_y(0.).length_squared() > 1e-6
             && o.physics_accel.length_squared() <= 1e-6
@@ -462,13 +510,21 @@ impl GameLogic {
         let o = &self.objects[&id];
         let start = o.get_position();
         let actor = o.visual_draw_identity_token.clone();
-        let slope = |axis| {
-            (self.raw_terrain_ground_height_at(start + axis)
-                - self.raw_terrain_ground_height_at(start - axis)) * 0.5
+        let on_deck = o.pathfind_layer != PathfindLayerEnum::Ground as u8;
+        let height = |p| {
+            if on_deck {
+                self.pathfinding_system.grid.layer_height_clipped(p, o.pathfind_layer, f32::NEG_INFINITY)
+            } else {
+                self.raw_terrain_ground_height_at(p)
+            }
+        };
+        let slope = |axis: Vec3| {
+            let diff = height(start + axis) - height(start - axis);
+            if diff.is_finite() { 0.5 * diff } else { 0. }
         };
         let mut gradient = Vec3::new(slope(Vec3::X), 0., slope(Vec3::Z));
         let surface = &self.landscape.ground;
-        if !surface.is_empty() {
+        if !on_deck && !surface.is_empty() {
             use generals_sim::environment::landscape::SPAN;
             use glam::Vec3Swizzles;
             // A centered grade avoids a vertical collision at a cell edge.
@@ -480,14 +536,10 @@ impl GameLogic {
             gradient += Vec3::new(grade(glam::Vec2::X), 0., grade(glam::Vec2::Y));
         }
         let gravity = o.physics_gravity().abs() / (DT * DT);
-        let (ground, wet) = self
-            .ground_surface
-            .as_ref()
-            .and_then(|s| s.ground_at(start.x, start.z))
-            .unwrap_or_default();
-        let film = surface.sample(glam::Vec2::new(start.x, start.z));
-        let drag =
-            ground.slide_drag(wet.max(film.saturation()), o.body_material()) * film.traction().0;
+        let patch = crate::game_logic::ground_surface::ContactSurface::at(
+            self.ground_surface.as_ref(), surface, start, on_deck,
+        );
+        let drag = patch.drag(o.body_material());
         // Gravity tangent to the supporting plane, with rolling resistance
         // proportional to normal load. Friction cannot reverse a resting body.
         let load = gravity / (1. + gradient.length_squared());
@@ -500,7 +552,7 @@ impl GameLogic {
         };
         o.movement.velocity = Vec3::ZERO;
         o.invalidate_velocity_magnitude();
-        self.apply_contact_correction(id, Correction { actor, start, push, limit: 2., rolling: true }, effects, &mut WalkerCells::default());
+        self.apply_contact_correction(id, Correction { actor, start, push, impulse_step: Vec3::ZERO, yielded: 0., limit: 2., rolling: true }, effects, &mut WalkerCells::default());
     }
 
     // Scenery has no roof support. A falling body brushing its side
@@ -557,9 +609,6 @@ impl GameLogic {
     ) {
         let p = change.start;
         let mut correction = change.push.clamp_length_max(change.limit);
-        if correction.length_squared() < 0.0001 {
-            return;
-        }
         let Some(o) = self.objects.get(&id) else {
             return;
         };
@@ -571,6 +620,19 @@ impl GameLogic {
         {
             return;
         }
+        // A small recoil or a wall behind the driver can prevent translation,
+        // but the velocity exchange still happened. Normalize multiple hits by
+        // their total yield so a pile of stationary stones cannot reverse a car.
+        if change.impulse_step != Vec3::ZERO && matches!(body, Body::Walker(_) | Body::Chassis) {
+            let step = (change.impulse_step / change.yielded.max(1.)).clamp_length_max(change.limit);
+            let mover = self.objects.get_mut(&id).expect("validated mover");
+            mover.movement.velocity += step / generals_sim::time::LOGIC_FRAME_TIMESTEP;
+            mover.invalidate_velocity_magnitude();
+        }
+        if correction.length_squared() < 0.0001 {
+            return;
+        }
+        let o = &self.objects[&id];
         // A pilot who already flew this tick may redirect the step or
         // yield distance. A second forward push would add free speed.
         // Stationary overlaps still need passive separation.
@@ -663,6 +725,14 @@ impl GameLogic {
                 // while an inertial step replaces it after the collision sweep.
                 let step = (to - p).with_y(0.);
                 let dt = generals_sim::time::LOGIC_FRAME_TIMESTEP;
+                if let Some(rigid) = o.loose.as_mut() {
+                    // A rigid wreck integrates its own velocity on the next
+                    // tick. Writing only the host mirror loses the shove.
+                    rigid.push(step / dt, Vec3::ZERO);
+                    o.movement.velocity = rigid.velocity * dt;
+                    o.invalidate_velocity_magnitude();
+                    return;
+                }
                 let previous = if change.rolling { Vec3::ZERO } else { o.movement.velocity.with_y(0.) };
                 o.movement.velocity = (previous + step / dt).clamp_length_max(change.limit / dt);
                 o.invalidate_velocity_magnitude();
@@ -858,6 +928,85 @@ mod tests {
         assert_eq!(w.objects[&id].get_transform_matrix().y_axis, pose.y_axis);
         super::super::contact_policy::flatten_wreck(w.objects.get_mut(&id).unwrap());
         assert!(!GameLogic::rolling_body(&w.objects[&id], w.frame));
+    }
+
+    #[test]
+    fn a_wreck_on_a_bridge_meets_only_traffic_on_its_deck() {
+        let (mut w, car, id, at) = loose_stone_fixture(40.);
+        w.pathfinding_system.grid.stamp_bridge_deck(
+            Vec3::new(20., 12., 20.), Vec3::new(80., 12., 20.),
+            Vec3::new(20., 12., 80.), Vec3::new(80., 12., 80.),
+            false, &crate::game_logic::pathfinding::PathfindingGround::Flat(0.),
+        );
+        let (layer, height) = w.layer_below(at.with_y(13.), 0., true);
+        assert_eq!(height, 12.);
+        assert_ne!(layer, PathfindLayerEnum::Ground as u8);
+        let mut t = ThingTemplate::new("Hulk");
+        t.add_kind_of(KindOf::Hulk).add_kind_of(KindOf::Immobile);
+        let mut wreck = Object::new(t, id, Team::USA);
+        wreck.set_position(at.with_y(height));
+        wreck.pathfind_layer = layer;
+        wreck.set_ground_height_residual(height, true);
+        w.objects.insert(id, wreck);
+        let mut contacts = WorldContacts::default();
+        assert!(!contacts.receive(&w, &w.objects[&car], &w.objects[&id]));
+        let driver = w.objects.get_mut(&car).unwrap();
+        driver.set_position(driver.get_position().with_y(height));
+        driver.pathfind_layer = layer;
+        driver.set_ground_height_residual(height, true);
+        assert!(contacts.receive(&w, &w.objects[&car], &w.objects[&id]));
+        contacts.commit(&mut w, &mut Default::default());
+        let moved = w.objects[&id].get_position();
+        assert!(moved.z > at.z);
+        w.roll_supported_body(id, &mut Default::default());
+        let final_pos = w.objects[&id].get_position();
+        assert!(final_pos.z > moved.z);
+        assert_eq!(final_pos.y, height);
+    }
+
+    #[test]
+    fn a_sleeping_rigid_wreck_keeps_the_impulse_and_only_has_one_integrator() {
+        let (mut w, car, id, at) = loose_stone_fixture(40.);
+        let mut t = ThingTemplate::new("Hulk");
+        t.add_kind_of(KindOf::Hulk).add_kind_of(KindOf::Immobile);
+        let mut hull = Object::new(t, id, Team::USA);
+        hull.set_position(at);
+        hull.physics_mass = 10.;
+        hull.set_loose(Vec3::ONE).rest();
+        assert!(!hull.needs_loose_step());
+        w.objects.insert(id, hull);
+        let mut contacts = WorldContacts::default();
+        assert!(contacts.receive(&w, &w.objects[&car], &w.objects[&id]));
+        contacts.commit(&mut w, &mut Default::default());
+        let hull = &w.objects[&id];
+        let driver = &w.objects[&car];
+        assert!(hull.needs_loose_step());
+        assert!(!GameLogic::rolling_body(hull, w.frame));
+        let v = hull.physical_velocity();
+        assert!((v.z - 12.).abs() < 0.001, "{v:?}");
+        assert!((driver.movement.velocity.z - 12.).abs() < 0.001);
+        assert_eq!(driver.movement.velocity.x, 30.);
+        assert_eq!(hull.physical_profile(None, w.frame).velocity, v.to_array());
+        let after = hull.get_position();
+        w.integrate_owned_physics_motion_with_effects(&mut Default::default()).unwrap();
+        assert!(w.objects[&id].get_position().z > after.z);
+    }
+
+    #[test]
+    fn tiny_recoil_changes_speed_and_a_rolling_stone_can_push_a_parked_car() {
+        for (mass, driver_speed, prop_speed) in [(1000., 15., 0.), (10., 0., -12.)] {
+            let (mut w, car, id, _) = loose_stone_fixture(mass);
+            w.objects.get_mut(&car).unwrap().movement.velocity.z = driver_speed;
+            w.objects.get_mut(&id).unwrap().movement.velocity.z = prop_speed;
+            let prop_mass = w.objects[&id].physical_profile(None, w.frame).mass;
+            let expected = (mass * driver_speed + prop_mass * prop_speed) / (mass + prop_mass);
+            let mut contacts = WorldContacts::default();
+            assert!(contacts.receive(&w, &w.objects[&car], &w.objects[&id]));
+            contacts.commit(&mut w, &mut Default::default());
+            let driver = w.objects[&car].movement.velocity;
+            assert!((driver.z - expected).abs() < 0.001, "{driver:?} vs {expected}");
+            assert_eq!(driver.x, 30.);
+        }
     }
 
     #[test]

@@ -51,11 +51,7 @@ impl GameLogic {
         source: ObjectId,
         ui: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
-        let mut near = Vec::new();
-        self.partition_manager
-            .visit_radius_coi_order(at.x, at.z, radius, |raw| near.push(ObjectId(raw)));
-        near.sort_unstable_by_key(|id| id.0);
-        near.dedup();
+        let near = self.impact_candidates(at, radius);
         // Freeze cover before the first casualty.
         let hits: Vec<_> = near
             .into_iter()
@@ -69,8 +65,11 @@ impl GameLogic {
                     return None;
                 }
                 let away = o.get_position().distance(at);
+                if away >= radius {
+                    return None;
+                }
                 let share = (1. - 0.7 * away / radius) * self.blast_exposure(at, radius, o, source);
-                (away < radius && share > 0.05).then_some((id, damage * share))
+                (share > 0.05).then_some((id, damage * share))
             })
             .collect();
         self.atmosphere.release_pressure(at + Vec3::Y, source.0, radius, damage * 0.4, false);
@@ -315,6 +314,57 @@ mod tests {
         let (burned, left) = run(true);
         assert!(cloud > 0.3 && left < 0.2, "{cloud} {left}");
         assert!(burned < poisoned - 10., "{burned} {poisoned}");
+    }
+
+    #[test]
+    fn cover_protects_wreck_fuel_and_incoming_bodies_receive_one_push() {
+        let mut w = world(MotionRules::Enhanced);
+        let sheltered = wreck(&mut w, Vec3::X * 20., 1.);
+        let exposed = wreck(&mut w, Vec3::Z * 20., 1.);
+        let entering = wreck(&mut w, Vec3::Z * 240., 1.);
+        spawn(&mut w, "Shelter", Vec3::X * 10.);
+        w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        assert!(w.set_owned_object_position_with_effects(
+            entering, CENTER - Vec3::Z * 20., w.frame, &mut Default::default(),
+        ));
+        w.push_loose_bodies(CENTER, 40., 50.);
+        assert_eq!(body(&w, sheltered).fuse, 0);
+        assert!(body(&w, exposed).fuse > 0 && body(&w, entering).fuse > 0);
+        let forward = body(&w, exposed).velocity.z;
+        assert!((forward + body(&w, entering).velocity.z).abs() < 0.001);
+        assert!(body(&w, sheltered).velocity.x < forward);
+    }
+
+    #[test]
+    fn scattered_army_local_blast_matches_exhaustive_candidates() {
+        use std::time::Instant;
+        let mut w = world(MotionRules::Enhanced);
+        for i in 0..1024 {
+            wreck(&mut w, Vec3::new((i % 32) as f32, 0., (i / 32) as f32) * 40., 0.);
+        }
+        w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        let centers: Vec<_> = (0..128).map(|i| {
+            CENTER + Vec3::new((i % 31) as f32, 0., ((i * 17) % 31) as f32) * 40.
+        }).collect();
+        let began = Instant::now();
+        let mut count = 0;
+        let local: Vec<_> = centers.iter().map(|&p| {
+            let mut ids = w.impact_candidates(p, 32.);
+            count += ids.len();
+            ids.retain(|id| w.objects[id].get_position().distance_squared(p) < 32. * 32.);
+            ids
+        }).collect();
+        let local_time = began.elapsed();
+        let began = Instant::now();
+        for (&p, hits) in centers.iter().zip(local) {
+            let mut all: Vec<_> = w.objects.registered_values()
+                .filter(|o| o.get_position().distance_squared(p) < 32. * 32.)
+                .map(|o| o.id).collect();
+            all.sort_unstable();
+            assert_eq!(all, hits);
+        }
+        eprintln!("128 blasts, 1024 wrecks: {count} candidates in {local_time:?}, exhaustive {:?}", began.elapsed());
+        assert!(count < centers.len() * 32, "a local hit should only visit nearby cells");
     }
 
     #[test]

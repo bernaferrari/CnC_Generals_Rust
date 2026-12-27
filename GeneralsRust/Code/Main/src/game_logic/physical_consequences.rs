@@ -378,10 +378,11 @@ impl GameLogic {
         }
         let Some(wreck) = self.objects.get(&id) else { return Ok(Vec::new()) };
         let at = wreck.get_position();
-        // The wreck falls at least as fast as a drop from where it began
-        // tipping; never slower than a hard landing.
-        let closing = (-wreck.movement.velocity.y).max(CRASH_MIN_SPEED)
-            + wreck.movement.velocity.with_y(0.).length() * 0.25;
+        // A grounded wreck can already have lost vertical speed to the
+        // floor. Keep a minimum hard landing and count a glancing share
+        // of the horizontal approach, both in world units per second.
+        let velocity = wreck.physical_velocity();
+        let closing = (-velocity.y).max(CRASH_MIN_SPEED) + velocity.with_y(0.).length() * 0.25;
         let hits = self.crash_strikes(id, at, closing, |_| true);
         let struck = hits.iter().map(|&(victim, _)| victim).collect();
         self.apply_crash_hits(id, hits, effects)?;
@@ -403,10 +404,7 @@ impl GameLogic {
         let mut striker = wreck.physical_profile(surface, self.frame);
         let reach = striker.radius;
         striker.integrity = 1.;
-        let mut ids = Vec::new();
-        self.partition_manager.visit_radius_coi_order(at.x, at.z, reach + 12., |raw| ids.push(ObjectId(raw)));
-        ids.sort_unstable_by_key(|o| o.0);
-        ids.dedup();
+        let ids = self.impact_candidates(at, reach + 12.);
         let mut hits = Vec::new();
         for other in ids {
             if other == id || !admit(other) {
@@ -669,7 +667,9 @@ End
             let tank = spawn(&mut world, "Tank", Vec3::ZERO);
             let soldier = spawn(&mut world, "Rifleman", Vec3::new(5., 0., 0.));
             let far = spawn(&mut world, "Tank", Vec3::new(40., 0., 0.));
-            world.objects.get_mut(&wreck).unwrap().movement.velocity = Vec3::new(0., -20., 0.);
+            // The host stores vertical travel per tick. Approach at 20 units/s.
+            world.objects.get_mut(&wreck).unwrap().movement.velocity =
+                -Vec3::Y * (20. * generals_sim::time::LOGIC_FRAME_TIMESTEP);
             world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
             world.apply_crash_landing_impact(wreck, &mut Default::default()).unwrap();
             let lost = |id: ObjectId, max: f32| {

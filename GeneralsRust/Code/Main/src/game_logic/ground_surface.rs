@@ -2,31 +2,13 @@
 //! authored XY (host XZ). The two low bits select a quarter of a texture.
 //! Decode once on admission, including painted roads, never from the camera.
 //!
-//! # How Enhanced systems read the coherent world
+//! [`GroundSurface`] holds the terrain material and rain moisture. The
+//! simulation's landscape supplies the local film of water, ice and mud.
+//! [`ContactSurface`] combines them for rolling, sliding and landing on
+//! one support. Bridge traffic never samples the film beneath its deck.
 //!
-//! There are exactly two readable stores, split by determinism:
-//!
-//! * **Simulation** (saved, in the logic CRC): this [`GroundSurface`]. Ask
-//!   [`GroundSurface::ground_at`] for the material and its rain wetness at a
-//!   ground point, then read behaviour from the shared table in
-//!   `generals_sim::material::Material` (`drive_grip`, `footing`,
-//!   `ground_rebound`, `props()`). Bodies classify once through
-//!   `ThingTemplate::physical_class`, thrown chunks through
-//!   `Material::classify_debris`. Current readers: `Object::ground_grip`
-//!   (wheels and treads), `Object::ground_footing` (infantry pace), `Object::ground_drag` (debris slide) and
-//!   `stamp_ground_rebound` (landings and debris bounce). Every reader is
-//!   gated on `MotionRules::enhanced()`, so Classic keeps authored values.
-//! * **Presentation** (derived each frame, never saved, never read by the
-//!   simulation): `presentation_frame::environment::WorldEnvironment`, which
-//!   owns the `generals_sim::environment::EnvironmentField` (heat, wetness,
-//!   disturbance, scorch). CPU consumers call its `sample`/`impact_surface`;
-//!   GPU consumers read the same cells through
-//!   `game_client` `shaders/ground_memory.wgsl` (`ground_memory_at`), bound
-//!   as group 2 on terrain, sea and standing water.
-//!
-//! Churned ground, scorch and splash wetness therefore change what players
-//! see, never where units go; anything that must move a unit reads this
-//! file's store.
+//! The presentation field in `WorldEnvironment` supplies shader inputs and
+//! transient effects. It cannot affect traction, damage or the logic clock.
 use generals_game_domain::math::PortableMath as _;
 use super::script_loader::BlendTileData;
 use crate::presentation_frame::PresentationRoadSegment;
@@ -223,7 +205,82 @@ impl SideGrip {
     }
 }
 
+/// One supported patch for sliding, rolling and tumbling bodies. The film
+/// belongs to the terrain below a bridge, never to its driving surface.
+#[derive(Clone, Copy)]
+pub(super) struct ContactSurface {
+    material: Material,
+    wetness: f32,
+    traction: f32,
+}
+
+impl ContactSurface {
+    pub(super) fn at(
+        map: Option<&GroundSurface>,
+        ground: &generals_sim::environment::landscape::Ground,
+        at: glam::Vec3,
+        on_deck: bool,
+    ) -> Self {
+        if on_deck {
+            return Self { material: Material::Concrete, wetness: 0., traction: 1. };
+        }
+        let (material, wetness) = map.and_then(|s| s.ground_at(at.x, at.z)).unwrap_or_default();
+        if ground.is_empty() {
+            return Self { material, wetness, traction: 1. };
+        }
+        let film = ground.sample(Vec2::new(at.x, at.z));
+        Self {
+            material,
+            wetness: wetness.max(film.saturation()),
+            traction: film.traction().0,
+        }
+    }
+
+    pub(super) fn drag(self, body: Material) -> f32 {
+        self.material.slide_drag(self.wetness, body) * self.traction
+    }
+
+    pub(super) fn rebound(self) -> f32 {
+        self.material.ground_rebound(self.wetness)
+    }
+
+    pub(super) fn spring(self, body: Material) -> f32 {
+        // Rigid boxes lose energy to rotation and deformation at each corner.
+        let dry = 0.7 * self.material.props().restitution.min(0.45);
+        let damp = self.rebound() / self.material.ground_rebound(0.);
+        dry * body.body_rebound() * damp
+    }
+}
+
 impl super::Object {
+    /// Lateral grip and resistance for one force integration. Wheels hold
+    /// through their contact patch. A sliding fragment has its own material.
+    pub(super) fn contact_friction(
+        &self,
+        rules: generals_sim::world_rules::MotionRules,
+        map: Option<&GroundSurface>,
+        ground: &generals_sim::environment::landscape::Ground,
+        ground_y: f32,
+    ) -> (f32, f32) {
+        if !rules.enhanced() {
+            return (1., 1.);
+        }
+        let at = self.get_position();
+        let deck = self.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+        if let Some(material) = self.debris_draw.as_ref().and_then(|chunk| chunk.material) {
+            let patch = ContactSurface::at(map, ground, at, deck);
+            return (1., patch.drag(material));
+        }
+        let grip = self.ground_grip(rules, map, ground_y);
+        if deck || ground.is_empty() || self.status.airborne_target || self.is_kind_of(super::KindOf::Boat)
+            || (at.y - ground_y).abs() >= 4.
+        {
+            return (grip, 1.);
+        }
+        let (traction, resistance) = ground.sample(Vec2::new(at.x, at.z)).traction();
+        (grip * traction, resistance)
+    }
+
     /// The admitted map under a supported wheel or track contact.
     fn drive_contact<'a>(
         &self,
@@ -315,34 +372,6 @@ impl super::Object {
             let p = self.get_position();
             map.contact_grip(p.x, p.z, self.geometry_info().bounding_circle_radius())
         })
-    }
-
-    /// Enhanced thrown chunks slide by the ground they land on and their
-    /// own material. Everything else keeps the authored friction.
-    pub(super) fn ground_drag(
-        &self,
-        rules: generals_sim::world_rules::MotionRules,
-        surface: Option<&GroundSurface>,
-    ) -> f32 {
-        if rules.enhanced()
-            && let Some(chunk) = self.debris_draw.as_ref()
-            && let Some(body) = chunk.material
-        {
-            return self.slide_drag_on(surface, body);
-        }
-        1.
-    }
-
-    /// A deck isolates the body from the ground or water below it.
-    pub(super) fn slide_drag_on(&self, surface: Option<&GroundSurface>, body: Material) -> f32 {
-        use generals_sim::pathfinding::PathfindLayerEnum;
-        if self.pathfind_layer != PathfindLayerEnum::Ground as u8 {
-            return 1.;
-        }
-        let p = self.get_position();
-        surface
-            .and_then(|s| s.ground_at(p.x, p.z))
-            .map_or(1., |(ground, wetness)| ground.slide_drag(wetness, body))
     }
 
     /// Enhanced walkers lose pace where feet sink: sand, snow, mud and

@@ -329,6 +329,27 @@ impl PressureFront {
     }
 }
 
+/// Borrow the current fronts for a batch of surface or air queries. Keeping
+/// the index with its source slice prevents sampling it after a front moves.
+pub struct PressureField<'a> {
+    fronts: &'a [PressureFront],
+    index: Option<AirFootprints>,
+}
+
+impl<'a> PressureField<'a> {
+    fn new(fronts: &'a [PressureFront], samples: usize) -> Self {
+        let index = AirFootprints::index(fronts, samples, |f| {
+            (f.origin.xz(), f.radius.min(f.reach()))
+        });
+        Self { fronts, index }
+    }
+
+    pub fn at(&self, at: Vec3, cover: impl Fn(&PressureFront) -> f32) -> Vec3 {
+        let nearby = AirFootprints::nearby(self.index.as_ref(), self.fronts, at);
+        Atmosphere::pressure(nearby, at, cover)
+    }
+}
+
 impl Atmosphere {
     pub fn losses(&self) -> &[SurfaceLoss] {
         &self.losses
@@ -476,6 +497,10 @@ impl Atmosphere {
     pub fn pressure_at(&self, at: Vec3, cover: impl Fn(&PressureFront) -> f32) -> Vec3 {
         Self::pressure(self.fronts.iter(), at, cover)
     }
+    pub fn pressure_field(&self, samples: usize) -> PressureField<'_> {
+        PressureField::new(&self.fronts, samples)
+    }
+
     fn pressure<'a>(fronts: impl Iterator<Item = &'a PressureFront>, at: Vec3, cover: impl Fn(&PressureFront) -> f32) -> Vec3 {
         let (mut sum, mut total, mut peak) = (Vec3::ZERO, 0_f32, 0_f32);
         for f in fronts {
@@ -507,12 +532,9 @@ impl Atmosphere {
         if self.fronts.is_empty() || self.parcels.is_empty() {
             return;
         }
-        let index = AirFootprints::index(&self.fronts, self.parcels.len(), |f| {
-            (f.origin.xz(), f.radius.min(f.reach()))
-        });
+        let pressure = PressureField::new(&self.fronts, self.parcels.len());
         for p in &mut self.parcels {
-            let fronts = AirFootprints::nearby(index.as_ref(), &self.fronts, p.center);
-            let kick = Self::pressure(fronts, p.center, |f| cover(f, p.center));
+            let kick = pressure.at(p.center, |f| cover(f, p.center));
             if kick != Vec3::ZERO {
                 p.velocity = (p.velocity + kick * 0.52).clamp_length_max(85.);
             }
@@ -697,19 +719,43 @@ impl Atmosphere {
         false
     }
 
-    /// Only cool, dense droplets can douse a burning body. A rising hot
-    /// column cannot put out the very fire that generated it.
+    /// An existing flame only needs to check cold spray.
     pub fn wets(&self, point: Vec3, clear: impl Fn(Vec3) -> bool) -> bool {
+        self.fire_air::<false>(point, clear).is_none()
+    }
+
+    /// Exposed heat and vapor at a potential ignition site. None means
+    /// enough cold spray reaches the site to extinguish a flame there.
+    pub fn ignition_air(&self, point: Vec3, clear: impl Fn(Vec3) -> bool) -> Option<(f32, f32)> {
+        self.fire_air::<true>(point, clear)
+    }
+
+    fn fire_air<const IGNITION: bool>(
+        &self,
+        point: Vec3,
+        clear: impl Fn(Vec3) -> bool,
+    ) -> Option<(f32, f32)> {
+        let mut heat = 0.;
+        let mut vapor = 0.;
         let mut film = 0.;
         for (p, weight) in Self::neighbors(&self.parcels, point) {
-            if p.vapor > 0. && p.heat < 0.1 * p.vapor && clear(p.center) {
+            // A hot column cannot put out the fire that generated it.
+            let cold = p.heat < 0.1 * p.vapor;
+            if !(cold || (IGNITION && p.heat + p.vapor > 0.)) || !clear(p.center) {
+                continue;
+            }
+            if cold {
                 film += weight * p.vapor;
                 if film >= 0.18 {
-                    return true;
+                    return None;
                 }
             }
+            if IGNITION {
+                heat += weight * p.heat;
+                vapor += weight * p.vapor;
+            }
         }
-        false
+        Some((heat.min(2.), vapor.min(1.)))
     }
 
     /// Hot air and visible vapor influence nearby recipients through the same kernel.
@@ -852,6 +898,60 @@ mod tests {
             ceiling: None,
         }
     }
+
+    #[test]
+    fn surface_pressure_matches_all_fronts_with_local_work() {
+        let mut air = Atmosphere::default();
+        // Overlapping fronts exercise ordered summation, including negative
+        // coordinates and the transition from crest to suction.
+        for i in 0..64 {
+            air.release_pressure(
+                Vec3::X * ((i as f32 - 32.) * 36.),
+                i,
+                32.,
+                24.,
+                false,
+            );
+        }
+        for _ in 0..6 {
+            air.advance_pressure(|_, _| 1.);
+        }
+        let count = 256;
+        let field = air.pressure_field(count);
+        let cover = |front: &PressureFront| if front.owner % 3 == 0 { 0.4 } else { 1. };
+        let mut candidates = 0;
+        let mut hits = 0;
+        for i in 0..count {
+            let point = Vec3::new((i as f32 - 128.) * 9., 2., 11.);
+            candidates += AirFootprints::nearby(field.index.as_ref(), field.fronts, point).count();
+            let expected = air.pressure_at(point, cover);
+            assert_eq!(field.at(point, cover), expected);
+            hits += usize::from(expected != Vec3::ZERO);
+        }
+        assert!(hits > count / 2);
+        assert!(candidates < count * air.fronts().len() / 8);
+    }
+
+    #[test]
+    fn ignition_and_dousing_share_one_sheltered_air_sample() {
+        let mut air = Atmosphere::default();
+        let point = Vec3::Y * 10.;
+        air.emit(cloud(-4.));
+        air.emit(Parcel { heat: 0., ..cloud(4.) });
+        air.emit(Parcel { vapor: 0., heat: 0., smoke: 1., ..cloud(16.) });
+
+        let calls = std::cell::Cell::new(0);
+        let exposed = air.ignition_air(point, |p| {
+            calls.set(calls.get() + 1);
+            p.x < 0.
+        });
+        assert_eq!(calls.get(), 2, "one ray per relevant parcel, none for soot");
+        assert_eq!(exposed, Some(Atmosphere::sample(&[cloud(-4.)], point)));
+        assert!(!air.wets(point, |p| p.x < 0.));
+        assert!(air.wets(point, |_| true));
+        assert!(air.ignition_air(point, |_| true).is_none());
+    }
+
     #[test]
     fn smoke_slides_along_walls_and_wash_opens_a_dry_gap() {
         let mut air = Atmosphere::default();

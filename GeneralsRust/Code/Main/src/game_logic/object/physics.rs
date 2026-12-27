@@ -1313,6 +1313,11 @@ impl Object {
                 .apply_ypr_damping(1.0 - DEFAULT_LATERAL_FRICTION_RESIDUAL);
 
             let v = self.movement.velocity;
+            // The skid controller already charged surface drag for this
+            // tick. Applying the old aircraft friction too would brake twice.
+            if self.crash_skid.as_ref().is_some_and(|skid| skid.is_sliding()) {
+                return;
+            }
             if v.x != 0.0 || v.z != 0.0 {
                 let dir = self.unit_direction_vector_2d();
                 let mass = self.physics_get_mass();
