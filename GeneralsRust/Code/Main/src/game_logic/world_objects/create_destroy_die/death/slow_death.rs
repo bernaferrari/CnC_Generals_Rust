@@ -147,10 +147,8 @@ impl GameLogic {
             && !object.is_kind_of(KindOf::Aircraft) && !object.is_kind_of(KindOf::Boat)
             && !object.status.airborne_target && object.contained_by.is_none()
         {
-            let (half, motion) = (object.hull_box(), object.movement.velocity);
-            let body = object.set_loose(half);
-            body.velocity = motion.clamp_length_max(2.) * 30.;
-            body.fuel = 1.;
+            let half = object.hull_box();
+            object.set_loose(half).fuel = 1.;
         }
         // Wrecks and pieces stay on the field as cover and as things to throw
         // about. Later they stay as scenery that forces can still move.

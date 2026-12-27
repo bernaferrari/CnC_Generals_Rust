@@ -564,18 +564,37 @@ impl GameLogic {
         let (Some(body), Some(prop)) = (self.objects.get(&id), self.objects.get(&obstacle)) else {
             return false;
         };
-        if body.is_alive() || !body.is_above_terrain() || prop.is_kind_of(KindOf::Structure) {
+        if body.loose.is_some() {
+            // The rigid motion sweep already handled walls. Running the
+            // structure spring again at every overlapping pose would kick
+            // resting debris and clear only the host's velocity mirror.
+            if prop.is_kind_of(KindOf::Structure) {
+                return true;
+            }
+        } else if body.is_alive() || !body.is_above_terrain() || prop.is_kind_of(KindOf::Structure) {
             return false;
         }
         let delta = (body.get_position() - prop.get_position()).with_y(0.);
         let push = Hull::of(prop).separation(Hull::of(body), delta);
         if let Some(normal) = push.try_normalize() {
-            let inward = -body.movement.velocity.dot(normal);
+            let velocity = body.loose.as_ref().map_or(body.movement.velocity, |rigid| rigid.velocity);
+            let inward = -velocity.dot(normal);
             if inward > 0. {
                 if let Some(body) = self.objects.get_mut(&id) {
-                    body.movement.velocity += normal * inward;
+                    let along = velocity + normal * inward;
+                    // Remove the closing component from the actual integrator.
+                    // The queued rebound still uses the host force clock.
+                    let rebound = if let Some(rigid) = body.loose.as_mut() {
+                        let hz = generals_sim::time::LOGIC_FRAMES_PER_SECOND;
+                        rigid.velocity = along;
+                        body.movement.velocity = along / hz;
+                        inward / hz
+                    } else {
+                        body.movement.velocity = along;
+                        inward
+                    };
                     body.invalidate_velocity_magnitude();
-                    let force = inward * body.physics_structure_stiffness() * body.physics_get_mass();
+                    let force = rebound * body.physics_structure_stiffness() * body.physics_get_mass();
                     body.apply_physics_force(normal * force, self.frame);
                 }
             }
@@ -590,7 +609,7 @@ impl GameLogic {
         let end = self.sweep_correction(o, p + correction, cells).end;
         if !flying && o.pathfind_layer == PathfindLayerEnum::Ground as u8 {
             let grid = &self.pathfinding_system.grid;
-            if let Some((stop, _)) = grid.ground_contact(o, p, end, true) {
+            if let Some((stop, _)) = grid.ground_contact(o, p, end) {
                 return stop;
             }
             if !grid.is_valid_pos(grid.world_to_grid(end)) {
@@ -1131,6 +1150,20 @@ mod tests {
             let body = &world.objects[&ObjectId(2)];
             assert_eq!(body.movement.velocity, Vec3::new(0., -2., 0.5));
             assert_eq!(body.physics_accel.y, 0.);
+        }
+        let rebound = world.objects[&ObjectId(2)].physics_accel;
+        assert!(rebound.x > 0.);
+        let body = world.objects.get_mut(&ObjectId(2)).unwrap();
+        body.physics_accel = Vec3::ZERO;
+        // The movement mirror is still tangent, but a fresh blast has
+        // pushed the rigid hull back into the obstacle.
+        body.set_loose(Vec3::ONE).velocity = Vec3::new(-30., -60., 15.);
+        for _ in 0..2 {
+            assert!(world.apply_immobile_collide_bounce(ObjectId(2), ObjectId(1), 5.).unwrap());
+            let body = &world.objects[&ObjectId(2)];
+            assert_eq!(body.physical_velocity(), Vec3::new(0., -60., 15.));
+            assert_eq!(body.movement.velocity, Vec3::new(0., -2., 0.5));
+            assert_eq!(body.physics_accel, rebound);
         }
     }
 

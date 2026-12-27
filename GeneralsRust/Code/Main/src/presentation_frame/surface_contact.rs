@@ -221,7 +221,7 @@ impl TravelHistory {
                         coupling,
                         motion: Motion {
                             position,
-                            velocity: obj.movement.velocity,
+                            velocity: obj.physical_velocity(),
                             radius: obj.selection_radius.max(5.),
                             clearance: 0.,
                             in_water: false,
@@ -229,10 +229,9 @@ impl TravelHistory {
                         contact,
                     }));
                 }
-                let Some(kind) = kind else {
+                let Some((kind, velocity)) = kind else {
                     continue;
                 };
-                let velocity = obj.movement.velocity;
                 self.movers.push((
                     obj.id.0,
                     kind,

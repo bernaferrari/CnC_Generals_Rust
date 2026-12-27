@@ -3,7 +3,7 @@
 //! At rest it leaves the tick entirely until another blast reaches it.
 use generals_game_domain::math::PortableMath as _;
 use super::super::*;
-use generals_sim::body::{self, loose::{Ground, Loose}};
+use generals_sim::body::{self, loose::{Ground, GroundProbe, Loose}};
 use crate::game_logic::ground_surface::ContactSurface;
 use generals_sim::time::LOGIC_FRAMES_PER_SECOND as HZ;
 use glam::{Quat, Vec3};
@@ -22,7 +22,16 @@ impl Object {
 
     /// Give this body to the shared physics, moving as it moves now.
     pub(in crate::game_logic) fn set_loose(&mut self, half: Vec3) -> &mut Loose {
-        self.loose.get_or_insert_with(|| Box::new(Loose::new(half)))
+        let velocity = self.velocity_per_tick();
+        self.loose.get_or_insert_with(|| {
+            let mut body = Loose::new(half);
+            // A wreck inherits the old motor only once. Later blasts add
+            // to its live momentum, including earlier hits in this tick.
+            if velocity.length_squared().is_finite() {
+                body.velocity = velocity.clamp_length_max(2.) * HZ;
+            }
+            Box::new(body)
+        })
     }
 
     /// Collect every force the older systems queued, so anything that can
@@ -33,7 +42,11 @@ impl Object {
         let rates = Vec3::new(self.shock.roll_rate, self.shock.yaw_rate, self.shock.pitch_rate) * HZ;
         self.physics_accel = Vec3::ZERO;
         self.shock.clear_rotation_rates();
-        if push.length_squared() > 1. {
+        // Torque alone can wake a wreck. An invalid channel must never
+        // corrupt a valid impulse on the other channel.
+        let finite = |v: Vec3| if v.length_squared().is_finite() { v } else { Vec3::ZERO };
+        let (push, rates) = (finite(push), finite(rates));
+        if push != Vec3::ZERO || rates != Vec3::ZERO {
             loose.push(push, Vec3::ZERO);
             loose.spin = (loose.spin + rates).clamp_length_max(11.);
         }
@@ -111,36 +124,62 @@ impl GameLogic {
         let material = object.body_material();
         let mass = object.physics_get_mass();
 
-        // One floor for a deck, one sample per corner for open ground.
-        let (layer, deck) = self.layer_below(foot + Vec3::Y * (body.half.y + 0.5), object.ground_height, true);
-        let on_deck = layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+        let ground = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+        let fallback = if object.pathfind_layer == ground { object.ground_height } else { 0. };
+        #[cfg(feature = "game_client")]
+        let start_center = from + turn * (Vec3::Y * body.half.y);
         let landing = {
+            // Hold one read loan for the tick. Each corner can be on a
+            // different side of a bridge edge, even within one substep.
             let terrain = crate::read_or_recover(self.world_services.terrain());
-            let patch = ContactSurface::at(self.ground_surface.as_ref(), &self.landscape.ground, foot, on_deck);
-            let grip = 0.5 * patch.drag(material);
-            let spring = patch.spring(material);
-            let water = (!on_deck).then(|| terrain.regions().water_height_at_location(foot.x, foot.z)).flatten();
-            body.step(&mut foot, &mut turn, gravity, |p| Ground {
-                height: if on_deck { deck } else { terrain.get_ground_height(p.x, p.y, None) },
-                grip: grip.clamp(0.08, 0.95),
-                spring,
-                water,
+            let map = terrain.height_map();
+            let geometry = map.has_height_map().then(|| terrain.geometry());
+            let grid = &self.pathfinding_system.grid;
+            let layered = grid.wall_piece_count() != 0 || geometry.map_or_else(
+                || grid.first_bridge_layer_id().is_some(),
+                |g| g.bridges.iter().next().is_some(),
+            );
+            body.step_sampled(&mut foot, &mut turn, gravity, |p, probe, start_y| {
+                let at = Vec3::new(p.x, start_y, p.y);
+                let raw = self.terrain_ground_with_height_map(at, map).unwrap_or(fallback);
+                let support = layered.then(|| grid.support_below(geometry, at, raw, true));
+                let height = support.as_ref().map_or(raw, |s| s.height);
+                let on_deck = support.as_ref().is_some_and(|s| s.layer != ground);
+                match probe {
+                    GroundProbe::Center if !on_deck => {
+                        let level = terrain.regions().water_height_at_location(p.x, p.y);
+                        let water = match support {
+                            Some(s) => s.exposed_water(level),
+                            None => level.filter(|&h| h.is_finite() && h > height),
+                        };
+                        Ground { height, water, ..Ground::default() }
+                    }
+                    GroundProbe::Corner { y } if y < height => {
+                        let patch = ContactSurface::at(
+                            self.ground_surface.as_ref(), &self.landscape.ground, at, on_deck,
+                        );
+                        Ground {
+                            height,
+                            grip: (0.5 * patch.drag(material)).clamp(0.08, 0.95),
+                            spring: patch.spring(material),
+                            water: None,
+                        }
+                    }
+                    _ => Ground { height, ..Ground::default() },
+                }
             })
         };
 
         // Walls stop it. It keeps what it had along the wall.
         let flat = (foot - from).with_y(0.);
-        if flat.length_squared() > 0.01 {
-            let reached = self.sweep_geometry(&self.objects[&id], foot, Vec3::ZERO, None).end;
-            let missing = (foot - reached).with_y(0.);
-            if let Some(into) = missing.try_normalize().filter(|_| missing.length() > 0.02) {
-                let speed = body.velocity.dot(into);
-                if speed > 0. {
-                    body.velocity -= into * (1.25 * speed);
-                    body.spin += into.cross(Vec3::Y) * (speed * 0.04);
-                }
-                foot = reached.with_y(foot.y);
-            }
+        if flat.length_squared() > 0.0001 {
+            let hit = self.sweep_geometry(object, foot, body.velocity, None);
+            // The truncated path still points along the incoming trajectory.
+            // Only the velocity removed by the sweep points into the wall.
+            let into = (body.velocity - hit.velocity).with_y(0.);
+            body.velocity -= into * 1.25;
+            body.spin += into.cross(Vec3::Y) * 0.04;
+            foot = hit.end.with_y(foot.y);
         }
         if !foot.is_finite() || !turn.is_finite() {
             log::error!("loose body {id:?} left the world: {body:?}");
@@ -149,11 +188,8 @@ impl GameLogic {
         }
         let actor = object.visual_draw_identity_token.clone();
         let birth = (object.visual_object_generation, self.visual_world_epoch);
-        let (support_layer, support_y) = if foot == from {
-            (layer, deck)
-        } else {
-            self.layer_below(foot + Vec3::Y * (body.half.y + 0.5), deck, true)
-        };
+        let center = foot + turn * (Vec3::Y * body.half.y);
+        let (support_layer, support_y) = self.layer_below(foot.with_y(center.y), fallback, true);
         let asleep = body.asleep();
         let pose = glam::Mat4::from_scale_rotation_translation(scale, turn, foot);
         self.set_owned_object_transform_with_effects(id, pose, self.frame, effects);
@@ -165,8 +201,9 @@ impl GameLogic {
             self.set_owned_pathfinder_layer(id, support_layer);
         }
         let Some(object) = self.objects.get_mut(&id) else { return Ok(()) };
+        let Some(rigid) = object.loose.as_deref_mut() else { return Ok(()) };
+        *rigid = body;
         object.set_ground_height_residual(support_y, true);
-        *object.set_loose(body.half) = body;
         object.movement.velocity = body.velocity / HZ;
         object.invalidate_velocity_magnitude();
         object.physics_motion.allow_to_fall = false;
@@ -182,7 +219,9 @@ impl GameLogic {
             object.landing_bounce.audio_pending = u32::from(!object.landing_bounce.sound_name.is_empty()).into();
             object.landing_bounce.volume = (landing.speed / 60.).clamp(0.2, 1.);
             #[cfg(feature = "game_client")]
-            if !on_deck && !landing.splash {
+            if !landing.splash
+                && self.layer_below(landing.at.with_y(start_center.y.max(center.y)), fallback, true).0 == ground
+            {
                 use generals_sim::environment::{Receiver, blast::SurfaceImpact};
                 let weight = (mass / 50.).clamp(0.3, 1.4);
                 self.surface_impacts.push(SurfaceImpact::new(
@@ -247,5 +286,161 @@ impl Object {
         if let Some(body) = self.loose.as_mut() {
             body.blast(self.id.0, away, speed);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game_logic::ground_surface::GroundSurface;
+    use generals_sim::{material::Material, world_rules::MotionRules};
+
+    const WRECK: ObjectId = ObjectId(81);
+
+    fn wreck(at: Vec3, velocity: Vec3) -> Object {
+        let mut t = ThingTemplate::new("LoosePanel");
+        t.add_kind_of(KindOf::Hulk);
+        t.geometry_info.authored = true;
+        t.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+        t.geometry_info.major_radius = 1.;
+        t.geometry_info.minor_radius = 1.;
+        t.geometry_info.height = 2.;
+        let mut o = Object::new(t, WRECK, Team::USA);
+        o.set_position(at);
+        o.set_loose(Vec3::splat(0.5)).velocity = velocity;
+        o
+    }
+
+    fn world(body: Object) -> GameLogic {
+        let mut w = GameLogic::new();
+        w.motion_rules = MotionRules::Enhanced;
+        w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        w.world_services.terrain().write().unwrap().height_map_mut()
+            .admit(41, 41, 0, vec![0; 41 * 41]).unwrap();
+        w.objects.insert(WRECK, body);
+        w
+    }
+
+    fn cross_deck(at: Vec3, velocity: Vec3, destroyed: bool) -> (Vec3, Vec3, u8, f32) {
+        use generals_sim::{object::BodyDamageType, pathfinding::PathfindLayerEnum, terrain::BridgeInfo};
+        let mut w = world(wreck(at, velocity));
+        // Live map geometry uses Z-up and can precede its navigation stamp.
+        let mut deck = BridgeInfo::new();
+        deck.from_left = Vec3::new(100., 50., 12.);
+        deck.from_right = Vec3::new(200., 50., 12.);
+        deck.to_left = Vec3::new(100., 150., 12.);
+        deck.to_right = Vec3::new(200., 150., 12.);
+        if destroyed { deck.cur_damage_state = BodyDamageType::Rubble; }
+        w.world_services.terrain().write().unwrap()
+            .prepend_bridge_on_layer(deck, "Span".into(), PathfindLayerEnum::Bridge1);
+        let (layer, height) = w.layer_below(at, 0., true);
+        let o = w.objects.get_mut(&WRECK).unwrap();
+        o.pathfind_layer = layer;
+        o.set_ground_height_residual(height, true);
+        w.step_loose_body(WRECK, &mut Default::default()).unwrap();
+        let o = &w.objects[&WRECK];
+        (o.get_position(), o.physical_velocity(), o.pathfind_layer, o.ground_height)
+    }
+
+    #[test]
+    fn falling_wreck_meets_the_deck_on_the_substep_it_enters() {
+        let ground = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+        // Only the fourth substep crosses both the deck edge and its plane.
+        let at = Vec3::new(97.6, 13.2, 100.);
+        let velocity = Vec3::new(90., -45., 0.);
+        let (p, v, layer, h) = cross_deck(at, velocity, false);
+        assert!(p.x > 100. && p.y > 11.8 && v.y > -35., "position {p:?}, velocity {v:?}");
+        assert_ne!(layer, ground);
+        assert_eq!(h, 12.);
+        let (p, v, layer, h) = cross_deck(at, velocity, true);
+        assert!(p.y < 11.8 && v.y < -45.);
+        assert_eq!((layer, h), (ground, 0.));
+    }
+
+    #[test]
+    fn a_wreck_leaving_or_passing_under_a_deck_falls_freely() {
+        let ground = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+        for (at, velocity) in [
+            (Vec3::new(102.4, 13.2, 100.), Vec3::new(-90., -45., 0.)),
+            (Vec3::new(97.6, 11.1, 100.), Vec3::new(90., -15., 0.)),
+        ] {
+            let crossed = cross_deck(at, velocity, false);
+            let clear = cross_deck(at, velocity, true);
+            assert_eq!(crossed, clear);
+            assert_eq!((crossed.2, crossed.3), (ground, 0.));
+            assert!(crossed.1.y < velocity.y);
+        }
+    }
+
+    #[test]
+    fn pure_torque_and_small_pushes_each_wake_a_wreck_once() {
+        let mut o = wreck(Vec3::ZERO, Vec3::ZERO);
+        o.loose.as_mut().unwrap().rest();
+        assert!(!o.needs_loose_step());
+        o.shock.yaw_rate = 0.1;
+        assert!(o.admit_loose_body());
+        assert_eq!(o.loose.as_ref().unwrap().spin, Vec3::Y * 3.);
+        assert_eq!(o.shock.yaw_rate, 0.);
+        o.loose.as_mut().unwrap().rest();
+        o.physics_accel = Vec3::X * (0.5 / HZ);
+        o.shock.pitch_rate = f32::INFINITY;
+        assert!(o.admit_loose_body());
+        assert!(o.admit_loose_body());
+        assert_eq!(o.physical_velocity(), Vec3::X * 0.5);
+        assert!(o.loose.as_ref().unwrap().valid());
+        assert_eq!(o.physics_accel, Vec3::ZERO);
+    }
+
+    #[test]
+    fn glancing_wreck_rebounds_only_across_the_wall() {
+        let mut w = world(wreck(Vec3::new(100., 4., 100.), Vec3::new(90., 0., 60.)));
+        let mut t = ThingTemplate::new("Wall");
+        t.set_health(100.).add_kind_of(KindOf::Structure).add_kind_of(KindOf::Immobile);
+        t.geometry_info.authored = true;
+        t.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+        t.geometry_info.major_radius = 1.;
+        t.geometry_info.minor_radius = 8.;
+        t.geometry_info.height = 15.;
+        let mut wall = Object::new(t, ObjectId(82), Team::USA);
+        let p = Vec3::new(103.5, 0., 100.);
+        wall.set_position(p);
+        w.partition_manager.register_object_geometry(
+            wall.id.0, p.x, p.z,
+            super::super::collide_dispatch::host_object_footprint(&wall),
+        );
+        w.objects.insert(wall.id, wall);
+        w.step_loose_body(WRECK, &mut Default::default()).unwrap();
+        let o = &w.objects[&WRECK];
+        let v = o.physical_velocity();
+        assert!((100. ..102.).contains(&o.get_position().x), "{:?}", o.get_position());
+        assert!(v.x < -20. && v.z > 59., "{v:?}");
+        assert_eq!(o.movement.velocity, v / HZ);
+
+        // Residual overlap in the partition must not apply a second
+        // spring to a body that has already bounced away from this wall.
+        w.objects.get_mut(&WRECK).unwrap().set_position(Vec3::new(101.75, 4., 100.));
+        assert!(w.apply_immobile_collide_bounce(WRECK, ObjectId(82), 1.).unwrap());
+        let o = &w.objects[&WRECK];
+        assert_eq!(o.physics_accel, Vec3::ZERO);
+        assert_eq!(o.movement.velocity, v / HZ);
+        assert_eq!(o.physical_velocity(), v);
+    }
+
+    #[test]
+    fn loose_body_lands_on_the_material_under_its_touching_corners() {
+        let drop_onto = |left: Material, right: Material| {
+            let mut w = world(wreck(Vec3::new(99.75, 0.8, 100.), Vec3::new(90., -45., 0.)));
+            let map: Vec<_> = (0..41 * 41).map(|i| {
+                if i % 41 < 10 { left as u8 } else { right as u8 }
+            }).collect();
+            w.ground_surface = Some(GroundSurface::new(41, 0, map.into()));
+            w.step_loose_body(WRECK, &mut Default::default()).unwrap();
+            w.objects[&WRECK].physical_velocity()
+        };
+        let sand = drop_onto(Material::Sand, Material::Sand);
+        let road = drop_onto(Material::Concrete, Material::Concrete);
+        assert!(road.x > sand.x, "road {road:?}, sand {sand:?}");
+        assert_eq!(drop_onto(Material::Sand, Material::Concrete), road);
+        assert_eq!(drop_onto(Material::Concrete, Material::Sand), sand);
     }
 }

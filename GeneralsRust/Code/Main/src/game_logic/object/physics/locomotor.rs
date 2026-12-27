@@ -3,6 +3,15 @@ use super::*;
 use generals_sim::world_rules::MotionRules;
 
 impl Object {
+    /// Until the locomotor is bound, a ground order has ordinary land access.
+    pub(in crate::game_logic) fn ground_surfaces(&self) -> u32 {
+        match self.locomotor_surfaces {
+            0 => generals_sim::pathfinding::SURFACE_GROUND,
+            surfaces => surfaces,
+        }
+    }
+
+
     /// Turning about an axle and driving both move the chassis center.
     pub(in crate::game_logic) fn checks_ground_path(&self, frame: u32) -> bool {
         self.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
@@ -1151,7 +1160,7 @@ impl crate::game_logic::GameLogic {
             // begins. Retain the yaw even when there's no room to translate.
             if object.checks_ground_path(frame)
                 && let Some((stop, _)) = self.pathfinding_system.grid.march_contact(
-                    object, object.get_position(), transform.w_axis.truncate(), false, self.motion_rules,
+                    object, object.get_position(), transform.w_axis.truncate(), self.motion_rules,
                 )
             {
                 transform.w_axis.x = stop.x;

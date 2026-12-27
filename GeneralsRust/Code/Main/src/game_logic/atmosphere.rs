@@ -25,7 +25,7 @@ impl Wake {
         match coupling {
             Coupling::Rotor => Some(Self::Rotor(pos, airflow::rotor_radius(o.selection_radius))),
             Coupling::Wing => {
-                WingWake::new(pos, o.movement.velocity, o.selection_radius).map(Self::Wing)
+                WingWake::new(pos, o.physical_velocity(), o.selection_radius).map(Self::Wing)
             }
             _ => None,
         }
@@ -183,12 +183,10 @@ impl Pickup {
                 Wake::Wing(_) => None,
             };
         }
-        if o.moving_contact()? != Coupling::Hull {
-            return None;
-        }
+        let (Coupling::Hull, velocity) = o.moving_contact()? else { return None };
         Some(Self::Hull {
             radius: o.selection_radius,
-            velocity: o.movement.velocity,
+            velocity,
             ride: o.surface_ride_height(),
         })
     }
@@ -637,7 +635,7 @@ impl GameLogic {
         if p.y > floor + 10.
             && o.owner_player_id.and_then(|id| self.get_player(id)).is_some_and(|player| !player.is_human)
         {
-            let v = o.movement.velocity.with_y(0.);
+            let v = o.physical_velocity().with_y(0.);
             let forward = v.normalize_or_zero();
             let side = Vec3::new(-forward.z, 0., forward.x);
             let ahead = p + forward * v.length().min(42.);

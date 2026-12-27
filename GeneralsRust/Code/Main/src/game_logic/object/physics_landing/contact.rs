@@ -132,21 +132,22 @@ impl Object {
         if self.immune_to_falling_damage || self.is_kind_of(KindOf::Projectile) {
             return None;
         }
-        // Leftover/C++: netSpeed = -activeVelZ - height_to_speed(minFallHeight).
-        // Host Y-up. Compare leftover default ~2.385, not live sqrt(80).
+        // The threshold comes from gravity in units/tick². Compare the
+        // incoming velocity on the same clock, before ground clamping.
+        let impact = self.movement.velocity.with_y(impact_vy) / self.physics_velocity_scale();
+        if !impact.is_finite() {
+            return None;
+        }
         let min_fall = self.fall_damage_speed_threshold(self.min_fall_speed_for_damage);
-        let net_speed = (-impact_vy) - min_fall;
+        let net_speed = -impact.y - min_fall;
         if net_speed <= 0.0 {
             return None;
         }
-        let vx = self.movement.velocity.x;
-        let vz = self.movement.velocity.z;
-        // Steep-fall gate.
-        let steep_x =
-            vx.abs() <= Self::FALL_TINY_DELTA || (impact_vy / vx).abs() >= Self::FALL_MIN_ANGLE_TAN;
-        let steep_z =
-            vz.abs() <= Self::FALL_TINY_DELTA || (impact_vy / vz).abs() >= Self::FALL_MIN_ANGLE_TAN;
-        if !(steep_x && steep_z) {
+        // One slope against the horizontal plane, independent of heading.
+        let horizontal_sq = impact.x * impact.x + impact.z * impact.z;
+        if horizontal_sq > Self::FALL_TINY_DELTA * Self::FALL_TINY_DELTA
+            && impact.y * impact.y < Self::FALL_MIN_ANGLE_TAN * Self::FALL_MIN_ANGLE_TAN * horizontal_sq
+        {
             return None;
         }
         let damage_amt = net_speed * self.physics_get_mass() * self.fall_height_damage_factor;
@@ -253,11 +254,7 @@ impl Object {
                     let impact_vy = self.movement.velocity.y;
                     let was_airborne = self.physics_motion.was_airborne_last_frame;
                     let old_y = pos.y;
-                    self.movement.velocity.y += ground_y - pos.y;
-                    if self.movement.velocity.y > 0.0 {
-                        self.movement.velocity.y = 0.0;
-                    }
-                    self.invalidate_velocity_magnitude();
+                    self.stop_normal_velocity();
                     pos.y = ground_y;
                     if let Some(trigger_position) = trigger_position {
                         let reaction = self.prepare_owned_position_tree_reaction(
@@ -275,9 +272,6 @@ impl Object {
                         return ContactStep::GroundCollide {
                             next: StampContact::AfterGroundCollide(impact_vy),
                         };
-                    }
-                    if was_airborne && !self.immune_to_falling_damage {
-                        self.physics_motion.mark_landing_splat_done();
                     }
                     return self.step_stamp_contact_with_effects(
                         StampContact::Grounded,
@@ -375,20 +369,37 @@ impl Object {
         self.stamp_airborne_target_from_locomotor();
         ContactStep::Complete(())
     }
-    // Only locomotor travel uses units/second. Wrecks inherit that
-    // speed once, then keep their velocity in physics units per tick.
-    fn wreck_velocity(&self, frame: u32) -> Option<glam::Vec3> {
-        if self.is_alive() || self.horizontal_stepped_frame? == frame {
-            return None;
+    // The floor absorbs the incoming normal velocity. A bounce queues
+    // its own outgoing impulse, independent of penetration depth.
+    fn stop_normal_velocity(&mut self) {
+        if self.movement.velocity.y != 0. {
+            self.movement.velocity.y = 0.;
+            self.invalidate_velocity_magnitude();
         }
-        let v = self.movement.velocity;
-        Some(glam::Vec3::new(v.x / 30., v.y, v.z / 30.))
     }
 
     pub(in crate::game_logic) fn motion_destination(&self, frame: u32) -> glam::Vec3 {
         let old_pos = self.get_position();
         let already_stepped_horiz = self.horizontal_stepped_frame == Some(frame);
-        let v = self.wreck_velocity(frame).unwrap_or(self.movement.velocity);
+        let v = self.velocity_per_tick();
+        if self.is_braking && self.is_kind_of(KindOf::Projectile) {
+            return old_pos;
+        }
+        let vertical_only = old_pos + glam::Vec3::Y * v.y;
+        if already_stepped_horiz {
+            return vertical_only;
+        }
+        // Disabled steering can leave an unfinished route or brakes set.
+        // Neither should hold a body in midair after a shock wave.
+        if self.is_shock_stunned() {
+            return old_pos + v;
+        }
+        if self.is_braking {
+            return vertical_only;
+        }
+        if self.stores_thrust_velocity() {
+            return old_pos + v;
+        }
         let marching = match self
             .artillery_barrage_transport
             .as_ref()
@@ -405,36 +416,7 @@ impl Object {
                             && self.min_speed > 0.0))
             }
         };
-        let vertical = if self.loco_appearance == LocomotorAppearance::Thrust {
-            v.y / 30.
-        } else {
-            v.y
-        };
-        if self.is_braking && self.is_kind_of(KindOf::Projectile) {
-            old_pos
-        } else if self.is_braking {
-            old_pos + glam::Vec3::new(0., vertical, 0.)
-        } else if self.loco_appearance == LocomotorAppearance::Thrust {
-            old_pos + v / 30.
-        } else if marching || already_stepped_horiz {
-            old_pos + glam::Vec3::new(0., vertical, 0.)
-        } else if matches!(
-            self.loco_appearance,
-            LocomotorAppearance::Hover | LocomotorAppearance::Wings
-        ) && self.selected_locomotor_definition.is_some()
-            && self.horizontal_stepped_frame.is_some()
-            && self.is_alive()
-            && self.artillery_barrage_transport.is_none()
-            && self.shock.stun_frames == 0
-        {
-            // C++ Hover / Wings maintain horizontal velocity in host
-            // units/second while coasting after waypoint arrival;
-            // integrate at 1/30s per logic frame so ships and aircraft
-            // glide smoothly instead of jumping 30x in one tick.
-            old_pos + glam::Vec3::new(v.x / 30., vertical, v.z / 30.)
-        } else {
-            old_pos + v
-        }
+        if marching { vertical_only } else { old_pos + v }
     }
 
     #[cfg(test)]
@@ -499,17 +481,16 @@ impl Object {
                 let old_pos = self.get_position();
                 let old_y = old_pos.y;
 
-                // C++ PhysicsBehavior::update is the sole Euler step. Live march already
-                // integrated pos += v*dt in update_movement (v is units/second).
-                // Applying `old_pos + v` here treats per-second velocity as per-frame
-                // and ~25x retail speed. Only integrate leftover Y / shock here when
-                // the unit is not already path-marching this frame.
-                if let Some(v) = self.wreck_velocity(frame) {
+                // Retire the march once its last step has been consumed.
+                // Thrust keeps all three axes in seconds until engine cutoff.
+                if !self.is_alive() && self.horizontal_stepped_frame.is_some_and(|f| f != frame) {
+                    if !self.stores_thrust_velocity() {
+                        self.movement.velocity = self.velocity_per_tick();
+                        self.invalidate_velocity_magnitude();
+                    }
                     self.horizontal_stepped_frame = None;
-                    self.movement.velocity = v;
                     self.movement.clear_path();
                     self.movement.target_position = None;
-                    self.invalidate_velocity_magnitude();
                 }
                 let v = self.movement.velocity;
                 let mut new_pos = match state {
@@ -532,20 +513,8 @@ impl Object {
                     old_y, new_pos.y, ground_y, frame, effects,
                 );
 
-                // Remember z-vel prior to ground-slam (host Y).
                 if new_pos.y <= ground_y {
-                    let dy = ground_y - new_pos.y;
-                    self.movement.velocity.y += dy;
-                    // A rebound is the outgoing normal speed. Retaining
-                    // the part of the incoming velocity spent reaching the
-                    // floor would subtract an arbitrary fraction of it.
-                    if bounce_force.is_some() || self.is_shock_stunned() || self.movement.velocity.y > 0.0 {
-                        self.movement.velocity.y = 0.0;
-                    } else if dy.abs() < 1e-6 && self.movement.velocity.y < 0.0 {
-                        // Marching / no Y integrate: do not accumulate gravity into vy.
-                        self.movement.velocity.y = 0.0;
-                    }
-                    self.invalidate_velocity_magnitude();
+                    self.stop_normal_velocity();
                     new_pos.y = ground_y;
                     self.physics_motion.clear_allow_to_fall_on_ground();
                     // Stunned flailing → stunned residual on first ground hit.

@@ -75,11 +75,26 @@ impl GroundSurface {
         crc.compute_single(&(width as u32));
         crc.compute_single(&(border as u32));
         crc.compute_crc(&cells);
-        let kinds: Vec<Material> = Material::ALL.into_iter()
-            .flat_map(|m| std::iter::repeat_n(m, (cells.iter().filter(|c| **c == m as u8).count() * 256).div_ceil(cells.len().max(1))))
-            .collect();
+        // One pass over the map. Preserve the rounded-up climate sample
+        // for every material, including a single wet tile on a desert map.
+        let mut counts = [0u64; Material::ALL.len()];
+        for &cell in cells.iter() {
+            if let Some(count) = counts.get_mut(cell as usize) {
+                *count += 1;
+            }
+        }
+        // Rounding adds at most one extra entry per material.
+        const SAMPLES: usize = 256;
+        let mut kinds = [Material::Soil; SAMPLES + Material::ALL.len()];
+        let mut used = 0;
+        let area = cells.len().max(1) as u64;
+        for (material, count) in Material::ALL.into_iter().zip(counts) {
+            let end = used + (count * SAMPLES as u64).div_ceil(area) as usize;
+            kinds[used..end].fill(material);
+            used = end;
+        }
         Self {
-            aridity: generals_sim::environment::Climate::from_materials(&kinds).aridity,
+            aridity: generals_sim::environment::Climate::from_materials(&kinds[..used]).aridity,
             width: width as usize,
             border,
             cells,
@@ -435,6 +450,25 @@ mod tests {
             ..Default::default()
         };
         GroundSurface::from_map((6, 6, 1), &tiles, &[road]).unwrap()
+    }
+
+    #[test]
+    fn one_pass_climate_matches_rounded_material_shares() {
+        for len in [0, 1, 255, 256, 257, 4097] {
+            let cells: Vec<_> = (0..len).map(|i| match i {
+                0 => Material::Water as u8,
+                1 => u8::MAX,
+                _ if i % 7 == 0 => Material::ALL[i % Material::ALL.len()] as u8,
+                _ => Material::Sand as u8,
+            }).collect();
+            let kinds: Vec<_> = Material::ALL.into_iter().flat_map(|m| {
+                let count = cells.iter().filter(|&&c| c == m as u8).count();
+                std::iter::repeat_n(m, (count * 256).div_ceil(len.max(1)))
+            }).collect();
+            let expected = generals_sim::environment::Climate::from_materials(&kinds);
+            let surface = GroundSurface::new(1, 0, cells.into());
+            assert_eq!(surface.aridity.to_bits(), expected.aridity.to_bits(), "{len} cells");
+        }
     }
 
     #[test]

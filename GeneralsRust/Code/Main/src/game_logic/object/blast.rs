@@ -110,9 +110,8 @@ impl BlastLoad {
             body.throw_death_shell(away, speed / 30.);
         } else if body.is_kind_of(KindOf::Vehicle) && body.slow_death.is_some() {
             let half = body.hull_box();
-            let motion = body.movement.velocity;
-            body.set_loose(half).velocity = motion.clamp_length_max(2.) * 30.;
-            body.throw_loose(away, speed);
+            let id = body.id.0;
+            body.set_loose(half).blast_resultant(id, away, speed);
             body.shorten_death(damage);
         }
     }

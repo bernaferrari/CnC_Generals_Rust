@@ -90,11 +90,7 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else { return };
         // A touchdown may precede the first dead-body physics step.
         // Complete the locomotor handoff here exactly once in that case.
-        let v = if object.horizontal_stepped_frame.is_some() {
-            object.physical_velocity() / HZ
-        } else {
-            object.movement.velocity
-        };
+        let v = object.velocity_per_tick();
         let ground = Vec2::new(v.x, v.z).clamp_length_max(SKID_MAX_SPEED);
         let speed = ground.length();
         if !(speed >= SKID_MIN_SPEED) {

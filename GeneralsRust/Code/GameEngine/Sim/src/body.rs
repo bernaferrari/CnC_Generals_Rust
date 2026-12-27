@@ -129,8 +129,17 @@ pub mod loose {
         quiet: u8,
     }
 
+    /// A substep needs water once at its center and material only at
+    /// touching corners. Clearance and slope probes use height alone.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub enum GroundProbe {
+        Center,
+        Corner { y: f32 },
+        Height,
+    }
+
     /// What lies under one corner of the box.
-    #[derive(Clone, Copy, Debug)]
+    #[derive(Clone, Copy, Debug, Default)]
     pub struct Ground {
         pub height: f32,
         /// Sliding friction, about 0.2 on ice and 0.8 on grass.
@@ -166,11 +175,22 @@ pub mod loose {
             self.quiet >= REST
         }
 
+        fn slow_enough_to_rest(&self) -> bool {
+            self.velocity.length_squared() < 7. && self.spin.length_squared() < 0.09
+        }
+
         /// A broad chassis sheds most of its upward impulse against the
         /// ground. Smaller fragments lift and tumble more readily. Both live
         /// wrecks and the same bodies after retirement use the same impulse.
         pub fn blast(&mut self, id: u32, away: Vec3, speed: f32) {
-            let out = away.with_y(0.).normalize_or_zero();
+            self.blast_resultant(id, away.with_y(0.).normalize_or_zero(), speed);
+        }
+
+        /// A combined pressure wave carries its remaining lateral fraction
+        /// in the direction vector. Opposing waves can cancel that part
+        /// without cancelling the lift.
+        pub fn blast_resultant(&mut self, id: u32, lateral: Vec3, speed: f32) {
+            let out = lateral.with_y(0.).clamp_length_max(1.);
             let side = (id as f32 * 2.399).p_sin();
             let size = self.half.x.max(self.half.z);
             let light = (3. / size).clamp(0.2, 1.);
@@ -187,7 +207,12 @@ pub mod loose {
             self.velocity = (self.velocity + velocity).clamp_length_max(FASTEST);
             let reach = self.half.length_squared().max(0.1);
             self.spin = (self.spin + arm.cross(velocity) * (1.6 / reach)).clamp_length_max(11.);
-            self.quiet = 0;
+            // A sleeping body wakes for any admitted push. Once awake,
+            // small support corrections do not restart the settling timer
+            // unless the resulting motion actually leaves the rest band.
+            if self.asleep() || !self.slow_enough_to_rest() {
+                self.quiet = 0;
+            }
         }
 
         fn turn_from(&self, turn: Quat, torque: Vec3) -> Vec3 {
@@ -201,22 +226,41 @@ pub mod loose {
         pub fn step(
             &mut self, foot: &mut Vec3, turn: &mut Quat, gravity: f32, ground: impl Fn(Vec2) -> Ground,
         ) -> Landing {
+            self.step_sampled(foot, turn, gravity, |p, _, _| ground(p))
+        }
+
+        /// Advance on spatially varying ground without looking up water or
+        /// surface chemistry for every height sample. The final argument
+        /// is the center height before this substep. A floor crossed while
+        /// falling can support the hull, but an overhead deck cannot.
+        pub fn step_sampled(
+            &mut self, foot: &mut Vec3, turn: &mut Quat, gravity: f32,
+            sample: impl Fn(Vec2, GroundProbe, f32) -> Ground,
+        ) -> Landing {
             let mut landing = Landing::default();
             if self.asleep() {
                 return landing;
             }
             let least = self.half.min_element().max(0.5);
-            let parts = (self.velocity.length() * TICK / least).ceil().clamp(1., 4.) as u32;
+            // Even from rest, gravity can drive a thin plate far enough
+            // into the floor for alternating corners to kick it sideways.
+            // Bound both travel and gravity penetration per substep. At
+            // normal gravity a half-extent of one still needs just one.
+            let travel = self.velocity.length() * TICK / least;
+            let drop = (gravity * TICK * TICK / (0.08 * least)).sqrt();
+            let parts = travel.max(drop).ceil().clamp(1., 4.) as u32;
             let dt = TICK / parts as f32;
             let mut touched = 0;
             for _ in 0..parts {
                 let mut middle = *foot + *turn * (Vec3::Y * self.half.y);
-                let under = ground(Vec2::new(middle.x, middle.z));
+                let start_y = middle.y;
+                let ground = |p, probe| sample(p, probe, start_y);
+                let under = ground(Vec2::new(middle.x, middle.z), GroundProbe::Center);
                 // A hull sinks through water, slowly and without tumbling.
                 let depth = under.water.map_or(0., |w| ((w - middle.y) / self.half.y + 1.).clamp(0., 1.));
-                if depth > 0.4 && self.velocity.y < -14. {
+                if depth > 0.4 && self.velocity.y < -14. && -self.velocity.y > landing.speed {
                     landing.splash = true;
-                    landing.speed = landing.speed.max(-self.velocity.y);
+                    landing.speed = -self.velocity.y;
                     landing.at = middle.with_y(under.water.unwrap_or(middle.y));
                 }
                 self.velocity.y -= gravity * (1. - 0.72 * depth) * dt;
@@ -227,10 +271,15 @@ pub mod loose {
                 *turn = (Quat::from_scaled_axis(self.spin * dt) * *turn).normalize();
 
                 let mut lift = 0f32;
-                let mut contacts = [(Vec3::ZERO, Vec3::Y, Ground { height: 0., grip: 0., spring: 0., water: None }, 0f32); 8];
+                let mut contacts = [(Vec3::ZERO, Vec3::Y, Ground::default()); 8];
                 let mut count = 0;
-                let floor = self.half.length() + 6.;
-                if middle.y - under.height < floor + self.velocity.y.abs() * dt {
+                let clearance = self.half.length() + 6. + self.velocity.y.abs() * dt;
+                // A fast crossing can bring a deck under an airborne hull
+                // even when the riverbed was far below the previous center.
+                let moving = self.velocity.x != 0. || self.velocity.z != 0.;
+                if middle.y - under.height < clearance
+                    || (moving && middle.y - ground(Vec2::new(middle.x, middle.z), GroundProbe::Height).height < clearance)
+                {
                     for i in 0..8 {
                         let sign = Vec3::new(
                             if i & 1 == 0 { 1. } else { -1. },
@@ -239,23 +288,26 @@ pub mod loose {
                         );
                         let arm = *turn * (self.half * sign);
                         let p = middle + arm;
-                        let soil = ground(Vec2::new(p.x, p.z));
+                        let soil = ground(Vec2::new(p.x, p.z), GroundProbe::Corner { y: p.y });
                         let deep = soil.height - p.y;
                         if deep <= 0. {
                             continue;
                         }
-                        let rise = |d: Vec2| ground(Vec2::new(p.x, p.z) + d).height - soil.height;
+                        let rise = |d: Vec2| {
+                            ground(Vec2::new(p.x, p.z) + d, GroundProbe::Height).height - soil.height
+                        };
                         let normal = Vec3::new(-rise(Vec2::X), 1., -rise(Vec2::Y));
                         // A cliff face is a wall, not a ramp to be shot up.
                         let normal = if normal.length_squared() > 26. { Vec3::Y } else { normal.normalize() };
-                        contacts[count] = (arm, normal, soil, deep);
+                        contacts[count] = (arm, normal, soil);
                         count += 1;
                         lift = lift.max(deep * normal.y);
                     }
                 }
-                touched = touched.max(count);
+                // The last substep must still have a floor to sleep on.
+                touched = count;
                 for pass in 0..4 {
-                    for &(arm, normal, soil, _) in &contacts[..count] {
+                    for &(arm, normal, soil) in &contacts[..count] {
                         let slip = self.velocity + self.spin.cross(arm);
                         let closing = -slip.dot(normal);
                         if closing <= 0. {
@@ -264,6 +316,7 @@ pub mod loose {
                         if pass == 0 && closing > landing.speed {
                             landing.speed = closing;
                             landing.at = middle + arm;
+                            landing.splash = false;
                         }
                         let give = |along: Vec3| {
                             1. + self.turn_from(*turn, arm.cross(along)).cross(arm).dot(along)
@@ -294,7 +347,7 @@ pub mod loose {
                 }
                 *foot = middle - *turn * (Vec3::Y * self.half.y);
             }
-            let still = touched >= 3 && self.velocity.length_squared() < 7. && self.spin.length_squared() < 0.09;
+            let still = touched >= 3 && self.slow_enough_to_rest();
             // A long body does not balance on its nose. Give it the last nudge.
             let long = *turn * Vec3::X;
             let on_end = still && long.y.abs() > 0.8 && self.half.x > 1.3 * self.half.z;
@@ -315,8 +368,70 @@ pub mod loose {
 
 #[cfg(test)]
 mod tests {
-    use super::loose::{Ground, Loose};
+    use super::loose::{Ground, GroundProbe, Loose};
     use super::*;
+
+    #[test]
+    fn loose_ground_queries_are_limited_to_active_contacts() {
+        use std::cell::Cell;
+        let run = |height: f32, asleep: bool| {
+            let mut body = Loose::new(Vec3::ONE);
+            if asleep { body.rest(); }
+            let mut foot = Vec3::Y * height;
+            let mut turn = Quat::IDENTITY;
+            let calls = Cell::new([0usize; 3]);
+            body.step_sampled(&mut foot, &mut turn, GRAVITY, |_, probe, _| {
+                let mut n = calls.get();
+                match probe {
+                    GroundProbe::Center => n[0] += 1,
+                    GroundProbe::Corner { y } if y < 0. => n[1] += 1,
+                    GroundProbe::Corner { .. } => {}
+                    GroundProbe::Height => n[2] += 1,
+                }
+                calls.set(n);
+                soil(0.)
+            });
+            calls.get()
+        };
+        assert_eq!(run(0., true), [0, 0, 0]);
+        assert_eq!(run(50., false), [1, 0, 0]);
+        assert_eq!(run(0., false), [1, 4, 8]);
+    }
+
+    #[test]
+    fn weak_contact_impulses_do_not_keep_supported_scrap_awake() {
+        let mut body = Loose::new(Vec3::new(1.4, 0.45, 0.95));
+        let mut foot = Vec3::ZERO;
+        let mut turn = Quat::IDENTITY;
+        for _ in 0..100 {
+            body.push(Vec3::X * 0.05, Vec3::ZERO);
+            body.step(&mut foot, &mut turn, GRAVITY, |_| soil(0.));
+            if body.asleep() {
+                break;
+            }
+        }
+        assert!(body.asleep(), "{body:?}");
+        body.push(Vec3::X * 0.05, Vec3::ZERO);
+        assert!(!body.asleep());
+    }
+
+    #[test]
+    fn thin_scrap_settles_on_its_side_without_creeping() {
+        let half = Vec3::new(1.43, 0.435, 0.932);
+        for grip in [0.2, 0.5, 0.85] {
+            let mut body = Loose::new(half);
+            let mut turn = Quat::from_rotation_y(0.83) * Quat::from_rotation_x(-1.445);
+            let mut foot = Vec3::Y * 0.88;
+            body.velocity = Vec3::new(0.1, 0.06, 0.58);
+            body.spin = Vec3::new(0.107, -0.036, -0.115);
+            for _ in 0..90 {
+                body.step(&mut foot, &mut turn, GRAVITY, |_| Ground { grip, ..soil(0.) });
+                if body.asleep() { break; }
+            }
+            assert!(body.asleep(), "grip {grip}: {body:?}");
+            assert!(foot.with_y(0.).length() < half.y, "grip {grip}: {foot:?}");
+        }
+    }
 
     #[test]
     fn a_plate_never_comes_to_rest_standing_on_its_end() {

@@ -1695,6 +1695,154 @@ fn stunned_upside_down_bounce_kills_and_freefall_disables() {
     }
 }
 
+fn motion_probe() -> Object {
+    let mut template = ThingTemplate::new("MotionProbe");
+    template.set_health(100.).add_kind_of(KindOf::Vehicle);
+    let mut body = Object::new(template, ObjectId(7007), Team::USA);
+    body.set_position(glam::Vec3::new(100., 10., 100.));
+    body
+}
+
+#[test]
+fn coast_and_shock_use_the_same_clock_after_a_march() {
+    use glam::Vec3;
+    let mut body = motion_probe();
+    let start = body.get_position();
+    body.horizontal_stepped_frame = Some(8);
+    body.movement.velocity = Vec3::new(60., 1., -30.);
+    assert_eq!(body.motion_destination(8), start + Vec3::Y);
+    assert_eq!(body.motion_destination(9), start + Vec3::new(2., 1., -1.));
+
+    // A shock interrupts the old command without losing the sideways hit.
+    body.movement.target_position = Some(start + Vec3::X * 80.);
+    body.is_braking = true;
+    body.shock.resistance = 0.;
+    body.physics_mass = 2.;
+    assert!(body.apply_shock_wave_impulse(Vec3::new(0., 2., 4.)));
+    body.integrate_physics_accel();
+    assert_eq!(body.motion_destination(8), start + Vec3::Y * 2.);
+    assert_eq!(body.motion_destination(9), start + Vec3::new(2., 2., 1.));
+    assert_eq!(body.physical_velocity(), Vec3::new(60., 60., 30.));
+
+    let mut thrust = motion_probe();
+    thrust.loco_appearance = LocomotorAppearance::Thrust;
+    body.transfer_velocity_to(&mut thrust);
+    assert_eq!(thrust.motion_destination(9), body.motion_destination(9));
+}
+
+#[test]
+fn wake_and_tracks_sample_the_same_speed_during_a_shock() {
+    use generals_sim::surface_motion::Coupling;
+    use glam::Vec3;
+    let mut body = motion_probe();
+    body.set_position(Vec3::ZERO);
+    body.shock.stun_frames = 4;
+    body.movement.velocity = Vec3::Z * 0.5;
+    let (kind, velocity) = body.moving_contact().unwrap();
+    assert_eq!(kind, Coupling::Hull);
+    assert_eq!(velocity, Vec3::Z * 15.);
+    body.horizontal_stepped_frame = Some(3);
+    assert!(body.moving_contact().is_none());
+    body.movement.velocity = velocity;
+    assert_eq!(body.moving_contact(), Some((kind, velocity)));
+}
+
+#[test]
+fn fall_damage_is_independent_of_heading_and_velocity_storage() {
+    use glam::Vec3;
+    let damage = |velocity: Vec3, marched: bool, thrust: bool| {
+        let mut body = motion_probe();
+        if thrust {
+            body.loco_appearance = LocomotorAppearance::Thrust;
+        }
+        body.horizontal_stepped_frame = marched.then_some(1);
+        body.movement.velocity = velocity;
+        body.apply_shock_fall_damage(2, velocity.y, &mut Default::default())
+    };
+    let hard = damage(Vec3::new(1., -6., 0.), false, false);
+    assert!(hard > 0.);
+    assert_eq!(damage(Vec3::new(30., -6., 0.), true, false), hard);
+    assert_eq!(damage(Vec3::new(30., -180., 0.), false, true), hard);
+    assert_eq!(damage(Vec3::new(0., -45., 0.), false, true), 0.);
+    // The same 2.5 units of slip, first cardinal and then diagonal.
+    assert_eq!(damage(Vec3::new(2.5, -6., 0.), false, false), 0.);
+    assert_eq!(damage(Vec3::new(1.5, -6., 2.), false, false), 0.);
+}
+
+#[test]
+fn landing_cancels_descent_even_when_ground_is_crossed_mid_tick() {
+    use glam::Vec3;
+    for thrust in [false, true] {
+        for height in [0.25, 1.25] {
+            let mut body = motion_probe();
+            body.set_position(Vec3::new(100., height, 100.));
+            body.physics_motion.was_airborne_last_frame = true;
+            body.shock.allow_bounce = false;
+            if thrust {
+                body.loco_appearance = LocomotorAppearance::Thrust;
+            }
+            body.movement.velocity.y = if thrust { -45. } else { -1.5 };
+            assert!(!body.tick_physics_motion_step(2, 0., &mut Default::default()));
+            assert_eq!(body.get_position().y, 0.);
+            assert_eq!(body.movement.velocity.y, 0.);
+            assert_eq!(body.health.current, 100.);
+        }
+    }
+}
+
+#[test]
+fn thrust_hands_all_axes_to_a_falling_wreck_once() {
+    use glam::Vec3;
+    let mut body = motion_probe();
+    body.loco_appearance = LocomotorAppearance::Thrust;
+    body.health.current = 0.;
+    body.movement.velocity = Vec3::new(60., -30., 15.);
+    body.physics_accel = Vec3::new(0., 0., 30.);
+    let before = body.motion_destination(2);
+    assert!(body.begin_slow_death_from_ini(
+        2,
+        &Default::default(),
+        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+    ));
+    assert_eq!(body.motion_destination(3), before);
+    assert_eq!(body.movement.velocity, Vec3::new(2., -1., 0.5));
+    assert_eq!(body.physical_velocity(), Vec3::new(60., -30., 15.));
+    body.integrate_physics_accel();
+    assert_eq!(body.motion_destination(4), before + Vec3::Z);
+}
+
+#[test]
+fn combined_blast_keeps_wreck_momentum_and_only_uncancelled_sideways_pressure() {
+    use crate::game_logic::object::blast::BlastLoad;
+    use glam::Vec3;
+    let launch = |opposing: f32| {
+        let mut body = motion_probe();
+        body.health.current = 0.;
+        body.movement.velocity = Vec3::Z * 0.5;
+        assert!(body.begin_slow_death_from_ini(
+            2, &Default::default(),
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        ));
+        body.set_loose(Vec3::ONE).push(Vec3::Z * 4., Vec3::ZERO);
+        // The rigid body has already received a hit this tick. Its mirror
+        // still holds the old launch speed until the next integration.
+        assert_eq!(body.physical_velocity().z, 19.);
+        let mut load = BlastLoad::default();
+        load.add(Vec3::X, 4. - opposing, 100.);
+        load.add(-Vec3::X, opposing, 100.);
+        load.resolve(&mut body);
+        body.physical_velocity()
+    };
+    let (full, half, cancelled) = (launch(0.), launch(1.), launch(2.));
+    assert!(full.x > 0. && full.y > 0.);
+    assert!((half.x - 0.5 * full.x).abs() < 0.001);
+    assert_eq!(cancelled.x, 0.);
+    for v in [full, half, cancelled] {
+        assert_eq!(v.z, 19.);
+        assert_eq!(v.y, full.y);
+    }
+}
+
 #[test]
 fn shock_fall_damage_splats_on_hard_landing() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();

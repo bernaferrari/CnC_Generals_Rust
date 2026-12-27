@@ -825,7 +825,7 @@ impl Object {
         // C++ PhysicsUpdate.cpp:671-682 relief logic lives in the shock state;
         // the host still owns the FREEFALL disabled side effect.
         if self.shock.clear_stun_for_relief(
-            self.movement.velocity,
+            self.velocity_per_tick(),
             already_on_ground,
             was_significantly_airborne,
             self.is_significantly_above_terrain(),

@@ -160,7 +160,9 @@ impl Object {
         // the next Physics Euler step. Do not mutate velocity here: resistance,
         // mass, motive lateral filtering, friction ordering, and integration
         // timing are all observable parts of the original operation.
-        let resisted = self.shock.resisted_force(force);
+        // Shock is authored per tick. Accumulate it on the same clock as
+        // the velocity it will change, even on a previously moving actor.
+        let resisted = self.shock.resisted_force(force) * self.physics_velocity_scale();
         if !self.try_apply_force(resisted, self.is_motive(operation_frame)) {
             return false;
         }
@@ -220,7 +222,7 @@ impl Object {
 
     /// C++ isVerySmall3D residual on velocity.
     pub fn velocity_is_very_small(&self) -> bool {
-        let v = self.movement.velocity;
+        let v = self.velocity_per_tick();
         v.x.abs() < VERY_SMALL_VEL && v.y.abs() < VERY_SMALL_VEL && v.z.abs() < VERY_SMALL_VEL
     }
 
@@ -535,11 +537,7 @@ impl Object {
         if max_net < 0.0 {
             max_net = 0.0;
         }
-        let cur_vy = if self.loco_appearance == LocomotorAppearance::Thrust {
-            self.movement.velocity.y / 30.0
-        } else {
-            self.movement.velocity.y
-        };
+        let cur_vy = self.velocity_per_tick().y;
         let max_accel = if self.ultra_accurate {
             if cur_vy < 0.0 {
                 2.0 * max_net
@@ -1049,7 +1047,7 @@ impl Object {
         }
         // A blast disables control, not gravity. The same acceleration
         // feeds the swept step for free flight and for stunned actors.
-        let gravity = if self.loco_appearance == LocomotorAppearance::Thrust {
+        let gravity = if self.stores_thrust_velocity() {
             self.physics_gravity() * generals_sim::time::LOGIC_FRAMES_PER_SECOND
         } else if self.rolling_chassis() && self.is_above_terrain() {
             self.jump_gravity()
@@ -1217,11 +1215,7 @@ impl Object {
     fn integrate_physics_delta_velocity(&mut self, delta: glam::Vec3, vertical: bool) {
         self.add_velocity(delta);
         if vertical {
-            let tiny_y = if self.loco_appearance == LocomotorAppearance::Thrust {
-                0.001 * 30.
-            } else {
-                0.001
-            };
+            let tiny_y = 0.001 * self.physics_velocity_scale().y;
             if self.movement.velocity.y.abs() < tiny_y {
                 self.movement.velocity.y = 0.
             }
@@ -1353,7 +1347,7 @@ impl Object {
 
     /// C++ PhysicsBehavior::transferVelocityTo.
     pub fn transfer_velocity_to(&self, other: &mut Object) {
-        other.add_velocity(self.movement.velocity);
+        other.add_velocity(self.velocity_per_tick() * other.physics_velocity_scale());
     }
 
     pub fn add_velocity(&mut self, vel: glam::Vec3) {

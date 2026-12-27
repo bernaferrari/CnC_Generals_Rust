@@ -40,15 +40,17 @@ impl Object {
         }
     }
 
-    pub(crate) fn moving_contact(&self) -> Option<Coupling> {
-        let v = self.movement.velocity;
+    /// Both spray and tracks use this sample. Test the same world speed
+    /// that we pass to the surface, even while a motor is stunned.
+    pub(crate) fn moving_contact(&self) -> Option<(Coupling, glam::Vec3)> {
+        let v = self.physical_velocity();
         if v.x * v.x + v.z * v.z <= 1. || self.health.current <= 0.01
             || self.status.destroyed || self.status.airborne_target
             || self.status.disabled_held || self.contained_by.is_some()
         {
             return None;
         }
-        Self::travel_kind(|k| self.is_kind_of(k))
+        Self::travel_kind(|k| self.is_kind_of(k)).map(|kind| (kind, v))
     }
 
     /// Air displacement belongs to an operating aircraft. A wreck can
@@ -200,25 +202,62 @@ impl Object {
         }
     }
 
-    /// Convert at the host boundary. Rigid bodies already own world velocity.
-    /// Locomotion and rolling scenery store XZ per second, but gravity and
-    /// free physics operate per tick. Slow death converts XZ on handoff.
-    pub(in crate::game_logic) fn physical_velocity(&self) -> glam::Vec3 {
+    /// A skid or slow death has already taken velocity from the engine,
+    /// even though the object still names its former locomotor.
+    pub(in crate::game_logic) fn stores_thrust_velocity(&self) -> bool {
+        self.loco_appearance == super::LocomotorAppearance::Thrust
+            && self.crash_skid.is_none()
+            && self.slow_death.is_none()
+            && self.debris_draw.is_none()
+    }
+
+    /// Stored velocity units per unit of displacement in one physics tick.
+    /// March owns horizontal speed in units/second. Thrust owns all three
+    /// axes in units/second. Free physics stores displacement per tick.
+    pub(in crate::game_logic) fn physics_velocity_scale(&self) -> glam::Vec3 {
         use generals_sim::time::LOGIC_FRAMES_PER_SECOND as HZ;
-        if let Some(body) = &self.loose {
-            return body.velocity;
+        if self.stores_thrust_velocity() {
+            glam::Vec3::splat(HZ)
+        } else if self.horizontal_stepped_frame.is_some() {
+            glam::Vec3::new(HZ, 1., HZ)
+        } else {
+            glam::Vec3::ONE
         }
-        let v = self.movement.velocity;
-        if self.loco_appearance == super::LocomotorAppearance::Thrust {
-            return v;
+    }
+
+    pub(in crate::game_logic) fn velocity_per_tick(&self) -> glam::Vec3 {
+        self.movement.velocity / self.physics_velocity_scale()
+    }
+
+    /// At the world boundary a live motor can already have its initial
+    /// speed before it takes its first step. An interrupted free body can
+    /// instead be carrying a per-tick kick before any motor has run.
+    fn world_velocity_scale(&self) -> glam::Vec3 {
+        use generals_sim::time::LOGIC_FRAMES_PER_SECOND as HZ;
+        if self.stores_thrust_velocity() {
+            return glam::Vec3::ONE;
         }
         if self.crash_skid.is_some() || self.debris_draw.is_some()
             || (self.horizontal_stepped_frame.is_none()
-                && (self.slow_death.is_some() || (!self.is_alive() && !self.loose_remnant())))
+                && (self.slow_death.is_some() || self.is_shock_stunned()
+                    || (!self.is_alive() && !self.loose_remnant())))
         {
-            return v * HZ;
+            return glam::Vec3::splat(HZ);
         }
-        v.with_y(v.y * HZ)
+        glam::Vec3::new(1., HZ, 1.)
+    }
+
+    /// World units per second. A rigid body owns its live momentum.
+    pub(crate) fn physical_velocity(&self) -> glam::Vec3 {
+        match &self.loose {
+            Some(body) => body.velocity,
+            None => self.movement.velocity * self.world_velocity_scale(),
+        }
+    }
+
+    /// Previous force phase's change in world velocity over one logic tick.
+    pub(crate) fn previous_velocity_change(&self) -> glam::Vec3 {
+        self.previous_acceleration() * self.world_velocity_scale()
     }
 
     /// The complete physical description of this body right now.
