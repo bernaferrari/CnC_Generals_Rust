@@ -389,6 +389,8 @@ mod tests {
         let house = world.create_object_for_player("House", 0, Vec3::new(300., 0., 300.)).unwrap();
         let id = world.create_object_for_player("Builder", 0, Vec3::new(300., 0., 300. + if worker { 38. } else { 62. })).unwrap();
         let o = world.objects.get_mut(&id).unwrap();
+        let binding = crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding(if worker { "BasicHumanLocomotor" } else { "CrusaderLocomotor" }).expect("a locomotor");
+        crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(o, &binding);
         o.worker_ai_update = worker;
         o.loco_appearance = if worker { LocomotorAppearance::LegsTwo } else { LocomotorAppearance::Treads };
         (o.movement.max_speed, o.movement.acceleration, o.braking, o.movement.turn_rate) = (30., 60., 60., 2.);

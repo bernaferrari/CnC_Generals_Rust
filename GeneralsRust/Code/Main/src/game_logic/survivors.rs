@@ -141,8 +141,11 @@ mod tests {
         let men = men.iter().map(|at| {
             let id = world.create_object_for_player("Man", 0, *at).unwrap();
             let o = world.objects.get_mut(&id).unwrap();
+            let binding = crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding("BasicHumanLocomotor").expect("a locomotor");
+            crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(o, &binding);
             (o.movement.max_speed, o.movement.acceleration, o.braking, o.movement.turn_rate) = (20., 80., 80., 8.);
             o.loco_appearance = LocomotorAppearance::LegsTwo;
+            o.wander_width_factor = 0.;
             id
         }).collect();
         world.update_owned_partition_with_effects(&mut Default::default()).unwrap();

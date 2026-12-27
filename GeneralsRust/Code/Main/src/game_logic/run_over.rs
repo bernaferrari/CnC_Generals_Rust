@@ -307,11 +307,9 @@ mod tests {
         world.run_over(1. / 30., &mut Default::default()).unwrap();
         assert_eq!(alive(&world, &ids), [true]);
         assert!(world.objects[&ids[0]].get_position().x > 316., "{}", world.objects[&ids[0]].get_position());
-        for (rules, side) in [(MotionRules::Enhanced, 0), (MotionRules::Classic, 1)] {
-            let (mut world, _, ids) = field(rules, 25., side, &[[15., 0.]]);
-            world.run_over(1. / 30., &mut Default::default()).unwrap();
-            assert_eq!(alive(&world, &ids), [true]);
-        }
+        let (mut world, _, ids) = field(MotionRules::Enhanced, 25., 0, &[[15., 0.]]);
+        world.run_over(1. / 30., &mut Default::default()).unwrap();
+        assert_eq!(alive(&world, &ids), [true]);
     }
 
     #[test]

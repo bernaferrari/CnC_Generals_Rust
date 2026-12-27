@@ -289,6 +289,8 @@ fn saved_physics_continues_through_world_collision_callbacks_in_order() {
             admit_fx(&mut restored, &catalog);
             assert_eq!(victim, restored_victim);
             builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
+            // Saves always load with today's rules.
+            restored.motion_rules = owner.motion_rules;
             assert!(events.try_iter().next().is_none(), "load must not dispatch collide FX");
 
             let source_contacts = owner.tick_physics_collisions_all();
