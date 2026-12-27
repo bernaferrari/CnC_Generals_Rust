@@ -1058,6 +1058,21 @@ fn ridge_between_clear_endpoints_survives_long_steps_in_both_directions() {
 }
 
 #[test]
+fn wall_slide_uses_the_rigid_solver_before_velocity_is_published() {
+    let mut grid = PathfindingGrid::new(400., 400., 10.);
+    let from = Vec3::new(95., 0., 105.);
+    let wall = grid.world_to_grid(Vec3::new(105., 0., 105.));
+    grid.set_cell_obstacle(wall, false, false);
+    let mut car = actor(3, KindOf::Vehicle, from);
+    car.loco_appearance = LocomotorAppearance::Treads;
+    car.set_physical_velocity(-Vec3::Z * 12.);
+    car.set_loose(Vec3::ONE).velocity = Vec3::new(240., 0., 30.);
+    let (stop, along) = grid.ground_contact(&car, from, from + car.velocity_per_tick()).unwrap();
+    assert!(stop.x < 100.);
+    assert_eq!(along, Vec3::Z * 30.);
+}
+
+#[test]
 fn inertial_step_stops_at_a_grid_wall() {
     let mut w = GameLogic::new();
     w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);

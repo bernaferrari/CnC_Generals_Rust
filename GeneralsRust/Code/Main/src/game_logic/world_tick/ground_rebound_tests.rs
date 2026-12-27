@@ -70,8 +70,7 @@ fn enhanced_metal_debris_clangs_higher_than_masonry_and_classic_ignores_the_chun
     assert!(metal > masonry && masonry > wood, "metal {metal} masonry {masonry} wood {wood}");
 }
 
-/// Distance a thrown chunk skids in half a second after landing flat.
-fn skid(rules: MotionRules, material: Material, model: &str) -> f32 {
+fn sliding_chunk(rules: MotionRules, material: Material, model: &str, velocity: Vec3) -> GameLogic {
     let mut world = GameLogic::new();
     world.motion_rules = rules;
     world.world_services.terrain().write().unwrap().height_map_mut()
@@ -79,7 +78,7 @@ fn skid(rules: MotionRules, material: Material, model: &str) -> f32 {
     world.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
     let mut body = Object::new(ThingTemplate::new("GenericDebris"), BODY, Team::Neutral);
     body.set_position(Vec3::new(200., 0., 200.));
-    body.movement.velocity = Vec3::new(12., 0., 0.);
+    body.set_physical_velocity(velocity);
     body.debris_draw = Some(crate::game_logic::object::visual::DebrisDrawState {
         model_name: model.into(),
         anim_initial: String::new(),
@@ -90,6 +89,61 @@ fn skid(rules: MotionRules, material: Material, model: &str) -> f32 {
         shadow_type: 0,
     }.into());
     world.add_object(body);
+    world
+}
+
+#[test]
+fn sticking_to_ground_removes_only_normal_motion_and_allows_later_release() {
+    let mut world = GameLogic::new();
+    let launch = Vec3::new(12., 30., -9.);
+    let mut body = Object::new(ThingTemplate::new("GroundedProbe"), BODY, Team::USA);
+    body.physics_motion.stick_to_ground = true;
+    body.physics_motion.allow_to_fall = false;
+    body.set_position(Vec3::new(200., 5., 200.));
+    body.set_physical_velocity(launch);
+    world.add_object(body);
+
+    world.stamp_airborne_targets_from_locomotor(&[BODY]);
+    let body = world.objects.get_mut(&BODY).unwrap();
+    assert_eq!(body.get_position().y, 0.);
+    assert_eq!(body.physical_velocity(), launch.with_y(0.));
+
+    body.set_physical_velocity(launch);
+    world.tick_physics_collisions_all();
+    let body = world.objects.get_mut(&BODY).unwrap();
+    assert_eq!(body.get_position().y, 0.);
+    let slide = body.physical_velocity();
+    assert_eq!(slide.y, 0.);
+    assert!(slide.x > 0. && slide.z < 0.);
+
+    body.physics_motion.allow_to_fall = true;
+    body.set_physical_velocity(launch);
+    world.tick_physics_collisions_all();
+    assert!(world.objects[&BODY].get_position().y > 0.);
+    assert!(world.objects[&BODY].physical_velocity().y > 0.);
+}
+
+#[test]
+fn high_drag_cannot_reverse_or_accelerate_a_sliding_chunk() {
+    let start = Vec3::new(12., 0., -9.);
+    let mut world = sliding_chunk(MotionRules::Enhanced, Material::Mud, "ABBarracks_D1", start);
+    let body = world.objects.get_mut(&BODY).unwrap();
+    body.physics_mass = 5.;
+    body.set_extra_friction(1.);
+    let mut previous = start;
+    for _ in 0..3 {
+        world.tick_physics_collisions_all();
+        let v = world.objects[&BODY].physical_velocity();
+        assert!((0. ..=previous.x).contains(&v.x), "forward velocity {previous:?} -> {v:?}");
+        assert!((previous.z..=0.).contains(&v.z), "lateral velocity {previous:?} -> {v:?}");
+        assert!(v.length() <= previous.length() * 0.011);
+        previous = v;
+    }
+}
+
+/// Distance a thrown chunk skids in half a second after landing flat.
+fn skid(rules: MotionRules, material: Material, model: &str) -> f32 {
+    let mut world = sliding_chunk(rules, material, model, Vec3::X * 12.);
     for _ in 0..15 {
         world.tick_physics_collisions_all();
     }

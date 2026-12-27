@@ -125,7 +125,15 @@ impl FootTraffic {
         field
     }
 
-    fn nearby(&self, driver: &Object, at: Vec2, reach: f32, ids: &mut Vec<u32>) {
+    fn nearby(&self, driver: &Object, hull: Bumper, step: Vec2, reach: f32, ids: &mut Vec<u32>) {
+        // Project the same expanded hull as Bumper::touch onto the world axes.
+        // Every patch swept this tick is exhaustive, even when warning scans
+        // ahead of the vehicle are budgeted.
+        let at = hull.at;
+        let half = hull.half + MAN;
+        let extent = hull.ahead.abs() * half.x + hull.ahead.perp().abs() * half.y;
+        let (left, top) = Self::cell(at.min(at - step) - extent);
+        let (right, bottom) = Self::cell(at.max(at - step) + extent);
         ids.clear();
         let (x0, z0) = Self::cell(at - reach);
         let (x1, z1) = Self::cell(at + reach);
@@ -134,7 +142,11 @@ impl FootTraffic {
                 let Some(patch) = self.patches.get(&(x, z, driver.pathfind_layer)) else { continue };
                 for (owner, members) in patch {
                     if owner.is_none() || *owner != driver.owner_player_id {
-                        // Select before sorting, never sort an entire packed army per hull.
+                        if (left..=right).contains(&x) && (top..=bottom).contains(&z) {
+                            ids.extend_from_slice(members);
+                            continue;
+                        }
+                        // Only warnings can wait their turn in a packed army.
                         let seed = driver.id.0.wrapping_mul(0x9e37_79b9)
                             .wrapping_add(self.frame.wrapping_mul(32)) as usize;
                         for part in super::partition_manager::crowd_slices(members, seed, 32) {
@@ -196,16 +208,16 @@ impl GameLogic {
         let mut near = Vec::new();
         let (mut hits, mut shoves, mut jumps) = (Vec::new(), Vec::new(), Vec::new());
         for (_, o) in self.objects.registered() {
-            let v = o.movement.velocity.xz();
+            let v = o.physical_velocity().xz();
             let speed = v.length();
             if speed < 1. || !o.rams() { continue; }
             let hull = Bumper::of(o);
             let step = v * dt;
             let warning = if speed > SCARY { speed * 0.95 } else { 0. };
-            let reach = hull.half.length() + warning + 6.;
+            let reach = hull.half.length() + warning.max(step.length()) + 6.;
             if self.objects.registered_len() >= 256 && reach <= 512. {
                 pedestrians.get_or_insert_with(|| FootTraffic::survey(self))
-                    .nearby(o, hull.at, reach, &mut near);
+                    .nearby(o, hull, step, reach, &mut near);
             } else {
                 near = self.partition_manager.ids_in_radius(hull.at.x, hull.at.y, reach);
             }
@@ -214,12 +226,12 @@ impl GameLogic {
                 let Some(man) = self.objects.get(&ObjectId(raw)).filter(|m| m.walks_about() && m.pathfind_layer == o.pathfind_layer) else { continue };
                 let p = man.get_position().xz();
                 let local = hull.local(p);
-                if local.length() > hull.half.length() + warning + 6. || !self.may_ram(o, man) { continue; }
+                if local.length_squared() > reach * reach || !self.may_ram(o, man) { continue; }
                 if let Some(met) = hull.touch(p, step) {
                     // Out over the nearest edge of the hull.
                     let over = met.abs() - hull.half;
                     let out = if over.x > over.y { Vec2::new(met.x.signum(), 0.) } else { Vec2::new(0., met.y.signum()) };
-                    let closing = (v - man.movement.velocity.xz()).dot(hull.world(out));
+                    let closing = (v - man.physical_velocity().xz()).dot(hull.world(out));
                     if closing >= RAM {
                         hits.push(Hit { driver: o.id, man: man.id, at: met, blow: v, speed, share: met.y / hull.half.y.max(1.) });
                     } else {
@@ -230,7 +242,7 @@ impl GameLogic {
                     continue;
                 }
                 // Straight ahead of it, and just enough time left.
-                let gap = local.x * o.forward_speed_2d().signum() - hull.half.x;
+                let gap = local.x * v.dot(hull.ahead).signum() - hull.half.x;
                 if warning <= 0. || gap <= 0. || local.y.abs() > hull.half.y + MAN || man.movement_yield.is_moving_away() || !man.can_move() { continue; }
                 let salt = o.id.0.wrapping_mul(31) ^ (self.frame / 120);
                 let wakes = 0.3 + 0.6 * noise(man.id.0, salt);
@@ -261,7 +273,7 @@ impl GameLogic {
             let grid = &self.pathfinding_system.grid;
             // Between the hull and a wall there is nowhere to go.
             if closing > 1. && grid.solid_contact(from, to, false).is_some() {
-                let speed = self.objects.get(&driver).map_or(Vec2::ZERO, |o| o.movement.velocity.xz());
+                let speed = self.objects.get(&driver).map_or(Vec2::ZERO, |o| o.physical_velocity().xz());
                 hits.push(Hit { driver, man, at: Vec2::ZERO, blow: speed, speed: closing, share: 0. });
             } else {
                 self.publish_travel_position(man, to, self.frame, effects);
@@ -298,8 +310,11 @@ impl GameLogic {
         let Some(o) = self.objects.get_mut(&driver) else { return Ok(()) };
         let floor = MOMENTUM * o.effective_max_speed();
         let mut velocity = o.physical_velocity();
-        if speed > floor {
-            let keeps = (1. - 0.06 / size).max(floor / speed);
+        // Impulse uses the speed at contact. Earlier hits in this tick may
+        // already have slowed the vehicle, so clamp its remaining momentum.
+        let remaining = velocity.xz().length();
+        if remaining > floor {
+            let keeps = (1. - 0.06 / size).max(floor / remaining);
             velocity.x *= keeps;
             velocity.z *= keeps;
         }
@@ -347,7 +362,9 @@ mod tests {
         let start = Vec3::new(300., 0., 300.);
         let driver = world.create_object_for_player("Tank", 0, start).unwrap();
         let o = world.objects.get_mut(&driver).unwrap();
-        (o.crusher_level, o.movement.max_speed, o.movement.velocity) = (2, 30., Vec3::X * speed);
+        o.crusher_level = 2;
+        o.movement.max_speed = 30.;
+        o.set_physical_velocity(Vec3::X * speed);
         let men = men.iter().map(|&[x, z]| {
             let id = world.create_object_for_player("Man", side, start + Vec3::new(x, 0., z)).unwrap();
             world.objects.get_mut(&id).unwrap().has_squish_collide = true;
@@ -370,8 +387,32 @@ mod tests {
             world.create_object_for_player("Man", 0, Vec3::new(312., 0., 300.)).unwrap();
         }
         let mut near = Vec::new();
-        FootTraffic::survey(&world).nearby(&world.objects[&driver], Vec2::splat(300.), 50., &mut near);
+        let tank = &world.objects[&driver];
+        FootTraffic::survey(&world).nearby(tank, Bumper::of(tank), Vec2::X, 50., &mut near);
         assert_eq!(near, [ids[0].0]);
+    }
+
+    #[test]
+    fn dense_bow_contacts_are_exact_on_both_sides_of_the_spatial_threshold() {
+        for total in [255, 256] {
+            let mut offsets = vec![[15., 0.]; 33];
+            offsets.resize(total - 1, [200., 180.]);
+            let (mut world, driver, ids) = field(MotionRules::Enhanced, 16., 1, &offsets);
+            assert_eq!(world.objects.registered_len(), total);
+            world.run_over(1. / 30., &mut Default::default()).unwrap();
+            assert_eq!(alive(&world, &ids[..33]), [false; 33]);
+            assert!(alive(&world, &ids[33..]).into_iter().all(|alive| alive));
+            let speed = world.objects[&driver].physical_velocity().xz().length();
+            assert!((speed - 15.).abs() < 0.001, "remaining speed {speed}");
+        }
+    }
+
+    #[test]
+    fn repeated_contacts_never_accelerate_a_slow_vehicle() {
+        let (mut world, driver, ids) = field(MotionRules::Enhanced, 11., 1, &[[15., 0.]; 3]);
+        world.run_over(1. / 30., &mut Default::default()).unwrap();
+        assert_eq!(alive(&world, &ids), [false; 3]);
+        assert_eq!(world.objects[&driver].physical_velocity().x, 11.);
     }
 
     #[test]
@@ -381,7 +422,7 @@ mod tests {
         let (mut world, driver, ids) = field(MotionRules::Enhanced, 25., 1, &men);
         world.run_over(1. / 30., &mut Default::default()).unwrap();
         assert_eq!(alive(&world, &ids), [false, false, true, true, true]);
-        let left = world.objects[&driver].movement.velocity.x;
+        let left = world.objects[&driver].physical_velocity().x;
         assert!(left < 25. && left > 15., "{left}");
     }
 

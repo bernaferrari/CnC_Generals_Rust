@@ -1778,7 +1778,7 @@ impl PathfindingGrid {
         if let Some((corner, _)) = self.ground_hit(obj, stop, slide) {
             return Some((corner, Vec3::ZERO));
         }
-        Some((slide, tangent * obj.movement.velocity.dot(tangent)))
+        Some((slide, tangent * obj.physical_velocity().dot(tangent)))
     }
 }
 
