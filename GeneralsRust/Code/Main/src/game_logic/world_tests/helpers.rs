@@ -967,11 +967,13 @@ pub(super) fn test_observed_damage_to(
 // Fail-closed: not full StealthUpdate transition opacity / model swap.
 // -----------------------------------------------------------------------
 
-/// C++ StealthUpdate::disguiseAsObject disguises as the target's controlling
-/// Player; give a programmatic fixture target a real USA Player.
-pub(super) fn controlled_by_usa_player(game_logic: &mut GameLogic, id: ObjectId) {
-    ensure_test_player_for_team(game_logic, Team::USA);
-    game_logic.objects.get_mut(&id).expect("target Object").owner_player_id = Some(0);
+/// Spawn both players before their units so orders and disguises use the
+/// controllers assigned by normal object creation.
+pub(super) fn gla_vs_usa_world() -> GameLogic {
+    let mut world = GameLogic::new();
+    ensure_test_player_for_team(&mut world, Team::GLA);
+    ensure_test_player_for_team(&mut world, Team::USA);
+    world
 }
 
 pub(super) fn ensure_test_bomb_truck_template(game_logic: &mut GameLogic) {

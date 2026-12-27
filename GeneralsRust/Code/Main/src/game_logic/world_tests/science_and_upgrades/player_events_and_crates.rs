@@ -1219,7 +1219,7 @@ fn disguise_transition_halfpoint_commits_appearance() {
     use crate::command_system::{CommandType, GameCommand};
     use crate::game_logic::host_bomb_truck_disguise::BOMB_TRUCK_DISGUISE_TRANSITION_FRAMES;
 
-    let mut game_logic = GameLogic::new();
+    let mut game_logic = gla_vs_usa_world();
     ensure_test_bomb_truck_template(&mut game_logic);
     ensure_test_tank_template(&mut game_logic);
     let truck_id = game_logic
@@ -1228,7 +1228,6 @@ fn disguise_transition_halfpoint_commits_appearance() {
     let tank_id = game_logic
         .create_object("TestTank", Team::USA, Vec3::new(20.0, 0.0, 0.0))
         .expect("tank");
-    controlled_by_usa_player(&mut game_logic, tank_id);
     game_logic.queue_command(GameCommand {
         command_type: CommandType::DisguiseAsVehicle { target_id: tank_id },
         player_id: 2,
@@ -1279,7 +1278,7 @@ fn disguise_copies_already_disguised_template() {
     // copy its disguise template/player, not the target's true template.
     use crate::command_system::{CommandType, GameCommand};
 
-    let mut game_logic = GameLogic::new();
+    let mut game_logic = gla_vs_usa_world();
     ensure_test_bomb_truck_template(&mut game_logic);
     ensure_test_tank_template(&mut game_logic);
 
@@ -1292,7 +1291,6 @@ fn disguise_copies_already_disguised_template() {
     let usa_tank = game_logic
         .create_object("TestTank", Team::USA, Vec3::new(50.0, 0.0, 0.0))
         .expect("usa tank");
-    controlled_by_usa_player(&mut game_logic, usa_tank);
 
     // A disguises as USA tank first.
     game_logic.queue_command(GameCommand {

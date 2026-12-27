@@ -28,7 +28,7 @@ fn bomb_truck_disguise_applies_and_hides_from_disguise_team() {
     use crate::command_system::{CommandType, GameCommand};
     use crate::game_logic::host_bomb_truck_disguise::is_bomb_truck_template;
 
-    let mut game_logic = GameLogic::new();
+    let mut game_logic = gla_vs_usa_world();
     ensure_test_bomb_truck_template(&mut game_logic);
     ensure_test_tank_template(&mut game_logic);
 
@@ -38,7 +38,6 @@ fn bomb_truck_disguise_applies_and_hides_from_disguise_team() {
     let usa_tank_id = game_logic
         .create_object("TestTank", Team::USA, Vec3::new(50.0, 0.0, 0.0))
         .expect("usa tank for disguise");
-    controlled_by_usa_player(&mut game_logic, usa_tank_id);
 
     {
         let truck = game_logic.host_object(truck_id).expect("truck");
@@ -129,7 +128,7 @@ fn bomb_truck_disguise_applies_and_hides_from_disguise_team() {
 /// Residual: attack within RevealDistance 100 reveals disguise.
 #[test]
 fn bomb_truck_disguise_reveals_near_attack_target() {
-    let mut game_logic = GameLogic::new();
+    let mut game_logic = gla_vs_usa_world();
     ensure_test_bomb_truck_template(&mut game_logic);
     ensure_test_tank_template(&mut game_logic);
     ensure_test_structure_template(&mut game_logic);
@@ -140,7 +139,6 @@ fn bomb_truck_disguise_reveals_near_attack_target() {
     let usa_tank_id = game_logic
         .create_object("TestTank", Team::USA, Vec3::new(30.0, 0.0, 0.0))
         .expect("usa tank");
-    controlled_by_usa_player(&mut game_logic, usa_tank_id);
     let victim_id = game_logic
         .create_object("TestBuilding", Team::USA, Vec3::new(40.0, 0.0, 0.0))
         .expect("victim structure");
@@ -211,7 +209,7 @@ fn bomb_truck_disguise_reveals_near_attack_target() {
 /// C++ RevealDistanceFromTarget needs getCurrentVictim. Attack-move / ground fire keep disguise.
 #[test]
 fn bomb_truck_disguise_holds_without_victim() {
-    let mut game_logic = GameLogic::new();
+    let mut game_logic = gla_vs_usa_world();
     ensure_test_bomb_truck_template(&mut game_logic);
     ensure_test_tank_template(&mut game_logic);
 
@@ -221,7 +219,6 @@ fn bomb_truck_disguise_holds_without_victim() {
     let usa_tank_id = game_logic
         .create_object("TestTank", Team::USA, Vec3::new(30.0, 0.0, 0.0))
         .expect("usa tank");
-    controlled_by_usa_player(&mut game_logic, usa_tank_id);
 
     {
         let truck = game_logic.host_object_mut(truck_id).expect("truck");
@@ -296,7 +293,7 @@ fn bomb_truck_disguise_holds_without_victim() {
 fn bomb_truck_disguise_rejects_non_bomb_truck_caster() {
     use crate::command_system::{CommandType, GameCommand};
 
-    let mut game_logic = GameLogic::new();
+    let mut game_logic = gla_vs_usa_world();
     ensure_test_tank_template(&mut game_logic);
 
     let tank_id = game_logic
@@ -305,11 +302,10 @@ fn bomb_truck_disguise_rejects_non_bomb_truck_caster() {
     let target_id = game_logic
         .create_object("TestTank", Team::USA, Vec3::new(20.0, 0.0, 0.0))
         .expect("target");
-    controlled_by_usa_player(&mut game_logic, target_id);
 
     game_logic.queue_command(GameCommand {
         command_type: CommandType::DisguiseAsVehicle { target_id },
-        player_id: 0,
+        player_id: 2,
         command_id: 1,
         timestamp: std::time::SystemTime::now(),
         selected_units: vec![tank_id],
@@ -332,7 +328,7 @@ fn bomb_truck_disguise_rejects_non_bomb_truck_caster() {
 fn disguise_as_vehicle_follows_authored_stealth_update_not_template_name() {
     use crate::command_system::{CommandType, GameCommand};
 
-    let mut game_logic = GameLogic::new();
+    let mut game_logic = gla_vs_usa_world();
     ensure_test_bomb_truck_template(&mut game_logic);
     ensure_test_tank_template(&mut game_logic);
     let authored = game_logic.templates["TestBombTruck"].clone();
@@ -357,7 +353,6 @@ fn disguise_as_vehicle_follows_authored_stealth_update_not_template_name() {
     let target_id = game_logic
         .create_object("TestTank", Team::USA, Vec3::new(50.0, 0.0, 0.0))
         .expect("disguise target");
-    controlled_by_usa_player(&mut game_logic, target_id);
 
     for (command_id, unit) in [(1, opaque_id), (2, named_id)] {
         game_logic.queue_command(GameCommand {
@@ -784,12 +779,7 @@ fn camouflage_attack_breaks_and_idle_recloaks() {
         CAMOUFLAGE_STEALTH_DELAY_FRAMES, UPGRADE_GLA_CAMOUFLAGE,
     };
 
-    let mut game_logic = GameLogic::new();
-    let mut player = Player::new(0, Team::GLA, "GLA", true);
-    player.resources.supplies = 5000;
-    game_logic.add_player(player);
-    ensure_test_tank_template(&mut game_logic);
-
+    let mut game_logic = gla_vs_usa_world();
     let mut rebel = ThingTemplate::new("GLAInfantryRebel");
     rebel
         .add_kind_of(KindOf::Infantry)
@@ -814,10 +804,6 @@ fn camouflage_attack_breaks_and_idle_recloaks() {
     let rebel_id = game_logic
         .create_object("GLAInfantryRebel", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .expect("rebel");
-    let enemy_id = game_logic
-        .create_object("TestTank", Team::USA, Vec3::new(400.0, 0.0, 400.0))
-        .expect("enemy");
-    controlled_by_usa_player(&mut game_logic, enemy_id);
 
     // Live unlock path (StealthUpgrade TriggeredBy = Upgrade_GLACamouflage).
     let affected = game_logic
@@ -826,17 +812,6 @@ fn camouflage_attack_breaks_and_idle_recloaks() {
         .expect("rebel")
         .run_raw_template_stealth_upgrades(|name| name == UPGRADE_GLA_CAMOUFLAGE);
     assert!(affected, "camouflage StealthUpgrade must affect rebel");
-    {
-        let _ = game_logic.host_object_mut(rebel_id).expect("rebel");
-        let rebel = game_logic.objects.get_mut(&rebel_id).expect("rebel");
-        rebel.set_ai_state(
-            AIState::Idle,
-            0,
-            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
-        );
-        rebel.set_status_attacking(false);
-        rebel.target = None;
-    }
     assert!(
         !game_logic
             .host_object(rebel_id)
@@ -853,72 +828,29 @@ fn camouflage_attack_breaks_and_idle_recloaks() {
         "Camouflage residual must stamp 2500ms StealthDelay"
     );
 
-    // Fire residual breaks stealth.
-    {
-        let _ = game_logic.host_object_mut(rebel_id).expect("rebel");
-        let rebel = game_logic.objects.get_mut(&rebel_id).expect("rebel");
-        rebel.set_status_stealthed(true);
-        assert!(
-            rebel.fire_at(
-                enemy_id,
-                0.0,
-                game_logic.frame,
-                &mut game_logic.combat_system,
-                &mut game_logic.attack_events,
-                &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
-            ) || true
-        );
-        // fire_at may fail without weapon; force residual break path.
-        if rebel.status.stealthed {
-            rebel.break_stealth();
-        }
-    }
-    assert!(
-        !game_logic
-            .host_object(rebel_id)
-            .map(|r| r.status.stealthed)
-            .unwrap_or(true),
-        "attack residual must break camouflage stealth"
-    );
-
-    // Idle before StealthDelay: must stay visible.
-    {
-        let _ = game_logic.host_object_mut(rebel_id).expect("rebel");
-        let rebel = game_logic.objects.get_mut(&rebel_id).expect("rebel");
-        rebel.set_ai_state(
-            AIState::Idle,
-            0,
-            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
-        );
-        rebel.set_status_attacking(false);
-        rebel.target = None;
-    }
-    game_logic.frame = 1;
+    // Let the world decide when the upgrade cloaks the rebel. Approaching
+    // in attack mode is safe until the weapon actually enters its fire state.
+    game_logic.frame = CAMOUFLAGE_STEALTH_DELAY_FRAMES;
+    game_logic.host_object_mut(rebel_id).unwrap().set_status_attacking(true);
     game_logic.update_stealth_and_detection().unwrap();
-    assert!(
-        !game_logic
-            .host_object(rebel_id)
-            .map(|r| r.status.stealthed)
-            .unwrap_or(true),
-        "camo rebel must not re-cloak instantly"
-    );
-    let allowed = game_logic
-        .host_object(rebel_id)
-        .map(|r| r.stealth_update.allowed_frame)
-        .unwrap_or(0);
-    assert!(
-        allowed > game_logic.frame,
-        "StealthDelay must schedule re-cloak after 2500ms"
-    );
+    assert!(game_logic.host_object(rebel_id).unwrap().status.stealthed);
 
-    // After delay: idle re-cloak residual.
+    game_logic.frame += 1;
+    let shot = game_logic.frame;
+    game_logic.host_object_mut(rebel_id).unwrap().set_status_firing_weapon(true);
+    game_logic.update_stealth_and_detection().unwrap();
+    let rebel = game_logic.host_object(rebel_id).unwrap();
+    assert!(!rebel.status.stealthed);
+    let allowed = rebel.stealth_update.allowed_frame;
+    assert_eq!(allowed, shot + CAMOUFLAGE_STEALTH_DELAY_FRAMES);
+
+    let rebel = game_logic.host_object_mut(rebel_id).unwrap();
+    rebel.set_status_firing_weapon(false);
+    rebel.set_status_attacking(false);
+    game_logic.frame = allowed - 1;
+    game_logic.update_stealth_and_detection().unwrap();
+    assert!(!game_logic.host_object(rebel_id).unwrap().status.stealthed);
     game_logic.frame = allowed;
     game_logic.update_stealth_and_detection().unwrap();
-    assert!(
-        game_logic
-            .host_object(rebel_id)
-            .map(|r| r.status.stealthed)
-            .unwrap_or(false),
-        "idle camouflage residual must re-cloak rebel after StealthDelay"
-    );
+    assert!(game_logic.host_object(rebel_id).unwrap().status.stealthed);
 }
