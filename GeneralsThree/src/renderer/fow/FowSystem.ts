@@ -14,6 +14,7 @@ export interface FowUniforms {
 
 export class FowSystem {
   readonly uniforms: FowUniforms;
+  native?: ReturnType<typeof import('./NativeShroud.ts').nativeShroud>;
   private texture: THREE.DataTexture;
   private lastRevision = -1;
   enabled = true;
@@ -67,6 +68,7 @@ export class FowSystem {
           this.texture = new THREE.DataTexture(r8, w, h, THREE.RedFormat);
           this.texture.minFilter = this.texture.magFilter = THREE.LinearFilter;
           this.uniforms.uShroudTex.value = this.texture;
+          this.native?.update();
         } else {
           this.texture.image.data = r8;
         }

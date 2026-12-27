@@ -14,6 +14,7 @@ export interface RenderBackend {
   nativeBatches?: NativeBatches;
   gas?: NativeGas;
   gpu?: import('three/webgpu').WebGPURenderer;
+  shroud?: typeof import('./fow/NativeShroud.ts').nativeShroud;
   wind?: typeof import('./terrain/NativeWind.ts').nativeWind;
   ground?: typeof import('./terrain/NativeGround.ts').nativeGround;
   water?: typeof import('./water/NativeWater.ts').nativeWater;
@@ -30,7 +31,7 @@ export async function createRenderBackend(
   canvas: HTMLCanvasElement,
   preference: GpuBackendPreference,
 ): Promise<RenderBackend> {
-  if (preference === 'webgpu-native') {
+  if (preference === 'webgpu-native' && navigator.gpu) {
     try {
       // Dynamic import keeps `three/webgpu` out of the default WebGL 2 critical path.
       const { WebGPURenderer } = await import('three/webgpu');
@@ -48,6 +49,7 @@ export async function createRenderBackend(
       return {
         gpu,
         gas,
+        shroud: isNativeWebGpu ? (await import('./fow/NativeShroud.ts')).nativeShroud : undefined,
         wind: isNativeWebGpu ? (await import('./terrain/NativeWind.ts')).nativeWind : undefined,
         ground: isNativeWebGpu ? (await import('./terrain/NativeGround.ts')).nativeGround : undefined,
         water: isNativeWebGpu ? (await import('./water/NativeWater.ts')).nativeWater : undefined,

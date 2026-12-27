@@ -21,6 +21,11 @@ export interface BenchmarkReport extends PerfSummary {
   schema: 'generals.render_benchmark.v1';
   timestampIso: string;
   targetFrames: number;
+  quality?: string;
+  width?: number;
+  height?: number;
+  settingsChanged: boolean;
+  firstDraws: { tick: number; elapsedMs: number }[];
   minFrameMs: number;
   maxFrameMs: number;
   /** Time between first presentations of successive simulation states.
@@ -48,6 +53,11 @@ export class PerfMonitor {
   private tickIntervals: number[] = [];
   private previousTick?: number;
   private elapsed = 0;
+  private firstDraws: BenchmarkReport['firstDraws'] = [];
+  private settings?: string;
+  private changed = false;
+  private duration = 0;
+  private pending?: Promise<BenchmarkReport>;
   private ticks = 0;
   private skipped = 0;
   private rewinds = 0;
@@ -68,12 +78,17 @@ export class PerfMonitor {
   }
 
   startBenchmark(targetFrames = 180): Promise<BenchmarkReport> {
+    if (this.benchResolve && this.pending) return this.pending;
+    this.firstDraws = [];
+    this.settings = undefined;
+    this.changed = false;
+    this.duration = 0;
     this.previousTick = undefined;
     this.elapsed = this.ticks = this.skipped = this.rewinds = this.calls = 0;
     this.tickIntervals = [];
-    this.benchTarget = Math.max(10, targetFrames);
+    this.benchTarget = Number.isFinite(targetFrames) ? Math.max(10, Math.round(targetFrames)) : 180;
     this.benchSamples = [];
-    return new Promise<BenchmarkReport>((resolve) => {
+    return this.pending = new Promise<BenchmarkReport>((resolve) => {
       this.benchResolve = resolve;
     });
   }
@@ -84,6 +99,9 @@ export class PerfMonitor {
       backend: string;
       mode: string;
       tick?: number;
+      quality?: string;
+      width?: number;
+      height?: number;
       drawCalls: number;
       triangles: number;
       entities: number;
@@ -98,6 +116,10 @@ export class PerfMonitor {
     }
 
     if (this.benchResolve) {
+      const key = [meta.backend, meta.mode, meta.quality, meta.width, meta.height].join('/');
+      this.settings ??= key;
+      this.changed ||= key !== this.settings;
+      if (this.benchSamples.length) this.duration += clamped;
       this.calls += meta.drawCalls;
       this.elapsed += clamped;
       if (meta.tick !== undefined && meta.tick !== this.previousTick) {
@@ -108,6 +130,7 @@ export class PerfMonitor {
             this.skipped += meta.tick - this.previousTick - 1;
           }
         }
+        this.firstDraws.push({ tick: meta.tick, elapsedMs: Number(this.duration.toFixed(2)) });
         this.previousTick = meta.tick;
         this.ticks++;
         this.elapsed = 0;
@@ -120,6 +143,9 @@ export class PerfMonitor {
           schema: 'generals.render_benchmark.v1',
           timestampIso: new Date().toISOString(),
           targetFrames: this.benchTarget,
+          quality: meta.quality, width: meta.width, height: meta.height,
+          settingsChanged: this.changed,
+          firstDraws: this.firstDraws,
           presentation: {
             ticks: this.ticks,
             skippedTicks: this.skipped,
@@ -147,6 +173,7 @@ export class PerfMonitor {
         this.lastReport = report;
         const resolve = this.benchResolve;
         this.benchResolve = null;
+        this.pending = undefined;
         this.benchSamples = [];
         resolve(report);
       }

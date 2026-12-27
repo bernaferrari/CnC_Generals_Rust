@@ -49,7 +49,9 @@ To prepare optional KTX2 textures for an exported scene, run the following comma
 npm run compress -- .local/packs/lone-eagle-enhanced
 ```
 
-This writes UASTC textures with mipmaps beside eligible PNGs and records them in the pack manifest. It increases pack size on disk. WebGL and WebGPU transcode at load time to a supported device format. Small images, team-color palettes, terrain pixel reads, legacy packs and the live Rust bridge keep using PNGs. Keep the originals for fallback. Regenerate the sidecars after changing the source art.
+This writes UASTC textures with mipmaps beside eligible PNGs and records them in the pack manifest. It increases pack size on disk. WebGL and WebGPU transcode at load time to a supported device format. Small images, team-color palettes, terrain pixel reads, and legacy packs keep using PNGs. Keep the originals for fallback. Regenerate the sidecars after changing the source art.
+
+In live matches the Vite development server returns PNG immediately on a cache miss and encodes eligible images in the background. Subsequent loads can use KTX2 from `.local/texture-cache-v1`. The proxy checks the bridge PNG by content so replacing the art under the same name invalidates the cache. It runs one encoder at a time and limits queued PNGs to 48 MiB. Direct connections to the Rust bridge still serve PNG.
 
 ### 4. Preview a strike
 
@@ -102,7 +104,7 @@ The bridge checks the selected source, current command, target type, visibility,
 
 ## Measuring presentation
 
-Run `await window.__generalsThree.runBenchmark(180)` in the browser console. The report separates browser frame intervals from the first presentation of each new simulation tick. Check `presentation.ticks`, `skippedTicks`, `rewinds` and `p95IntervalMs` before comparing a live match with a recording. A paused capture has no tick interval. Draw totals include the mirror and post passes. Use the same map, camera, resolution, visibility, simulation speed and tick window for a native comparison.
+Run `await window.__generalsThree.runBenchmark(180)` in the browser console. Automatic quality changes pause during the run. Check `width`, `height`, `quality` and `settingsChanged` before comparing results. The `firstDraws` array records when each simulation tick was first drawn relative to the first sampled frame. These browser timings do not measure GPU completion or display scanout. Check `presentation.ticks`, `skippedTicks`, `rewinds` and `p95IntervalMs` before comparing a live match with a recording. A paused capture has no tick interval. Draw totals include the mirror and post passes. Use the same map, camera, resolution, visibility, simulation speed and tick window for a native comparison.
 
 ## Prototype Inspector & W3D Asset Lab (`F1`)
 

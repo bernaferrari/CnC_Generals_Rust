@@ -147,6 +147,7 @@ export class GeneralsRenderer {
       { url: name => client.compressedUrl(name), renderer: this.webgl });
     this.modelCache = new W3DModelCache(client, this.textures);
     this.fow = new FowSystem();
+    this.fow.native = backend.shroud?.(this.fow.uniforms);
     this.terrain = new TerrainRenderer(this.textures, this.fow);
     this.terrain.native = backend.ground;
     this.terrain.wind = backend.wind;
@@ -463,7 +464,7 @@ export class GeneralsRenderer {
     frameMs = dt * 1000,
     combatTick?: number,
   ): void {
-    if (this.mode === 'battle' && frame && !document.hidden && this.quality.observe(frameMs)) {
+    if (this.mode === 'battle' && frame && !document.hidden && !this.perf.isBenchmarking && this.quality.observe(frameMs)) {
       this.resize(this.cssW, this.cssH);
     }
     this.webgl.info.reset();
@@ -582,6 +583,9 @@ export class GeneralsRenderer {
     this.stats.particleCount = this.vfx.particleCount + this.combat.plumes.bodies.length;
     this.lastPerf = this.perf.record(frameMs, {
       backend: this.backendLabel,
+      quality: this.quality.profile.name,
+      width: this.webgl.domElement.width,
+      height: this.webgl.domElement.height,
       mode: this.mode,
       tick: this.mode === 'battle' ? frame?.frame : undefined,
       drawCalls: this.stats.drawCalls,

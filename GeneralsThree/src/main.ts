@@ -558,7 +558,9 @@ async function bootstrap(): Promise<void> {
 
     let overrideAlpha: number | undefined;
     if (timeline && renderer.mode === 'battle') {
-      timeline.advance(dt);
+      // Keep replay on the 30 Hz simulation clock even when drawing takes
+      // more than 50 ms. Ignore long pauses caused by a suspended tab.
+      timeline.advance(frameMs < 250 ? frameMs / 1000 : dt);
       const sampled = timeline.sample();
       currentFrame = sampled.frame;
       if (timeline.source.kind === 'pack') {

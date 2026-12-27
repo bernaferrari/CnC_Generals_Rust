@@ -37,6 +37,7 @@ export const projectedShroud = /* glsl */ `
 // Opaque and cutout map objects share the exact same projection as the bed.
 // Use transformed positions after skinning and apply instance transforms once.
 export function projectShroud(material: THREE.MeshStandardMaterial, fow: FowSystem): void {
+  if (fow.native) return fow.native.attach(material);
   material.onBeforeCompile = (program) => {
     Object.assign(program.uniforms, fow.uniforms);
     program.vertexShader = 'varying vec2 vShroudXZ;\n' +

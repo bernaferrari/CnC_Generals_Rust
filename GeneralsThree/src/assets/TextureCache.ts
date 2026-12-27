@@ -70,6 +70,24 @@ export class TextureCache {
     return this.fallbackTexture;
   }
 
+  private async optimized(url: string, renderer: THREE.WebGLRenderer): Promise<THREE.Texture> {
+    let buffer: ArrayBuffer | undefined;
+    if (url.endsWith('?gpu=1')) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`Texture HTTP ${response.status}`);
+      if (response.headers.get('content-type') !== 'image/ktx2') {
+        const src = URL.createObjectURL(await response.blob());
+        try { return await this.loader.loadAsync(src); }
+        finally { URL.revokeObjectURL(src); }
+      }
+      buffer = await response.arrayBuffer();
+    }
+    this.ktx ??= import('./CompressedTextures.ts').then(m => m.compressedLoader(renderer));
+    const loader = await this.ktx;
+    const data = buffer;
+    return data ? new Promise((resolve, reject) => loader.parse(data, resolve, reject)) : loader.loadAsync(url);
+  }
+
   async load(name: string, options?: { repeat?: boolean; srgb?: boolean; pixels?: boolean }): Promise<THREE.Texture | null> {
     const trimmed = name.trim();
     if (!trimmed || trimmed.toLowerCase() === 'none') return null;
@@ -84,9 +102,8 @@ export class TextureCache {
       let tex: THREE.Texture | undefined;
       if (compressed && this.compression) {
         const { renderer } = this.compression;
-        this.ktx ??= import('./CompressedTextures.ts').then(m => m.compressedLoader(renderer));
         try {
-          tex = await (await this.ktx).loadAsync(compressed);
+          tex = await this.optimized(compressed, renderer);
         } catch {
           // A partial pack or a blocked transcoder still has its source PNG.
         }

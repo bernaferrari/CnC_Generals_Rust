@@ -232,7 +232,7 @@ export class TerrainRenderer {
     if (this.native) {
       const origin = new THREE.Vector2(bounds.minX, bounds.minZ);
       this.surface = this.native(this.tileArrayTex, this.tileMapTex, layerInfo, origin, this.scale,
-        this.wear, this.fow.uniforms, () => this.detail);
+        new THREE.Vector2(this.minHeight, this.maxHeight), this.wear, this.fow.uniforms, () => this.detail);
       attach(this.surface.material);
       this.bakeMinimapCanvas(world);
       if (isLiveBridge && !synthetic) void this.streamRetailTiles(world);
@@ -698,13 +698,13 @@ export class TerrainRenderer {
   }
 
   setDebugMode(mode: TerrainDebugMode): void {
-    if (this.surface) this.surface.material.wireframe = mode === 1;
+    this.surface?.setDebugMode(mode);
+    if (this.meadow) this.meadow.group.visible = mode === 0;
     if (this.stdMaterial) {
       this.stdMaterial.wireframe = mode === 1;
       return;
     }
     if (!this.material) return;
-    if (this.meadow) this.meadow.group.visible = mode === 0;
     this.material.uniforms.uDebugMode.value = mode;
     this.material.wireframe = mode === 1;
   }

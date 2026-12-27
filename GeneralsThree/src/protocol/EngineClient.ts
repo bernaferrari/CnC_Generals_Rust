@@ -258,7 +258,8 @@ export class EngineClient {
   }
 
   compressedUrl(name: string): string {
-    return this.pack?.compressedUrl?.(name) ?? '';
+    if (this.pack) return this.pack.compressedUrl?.(name) ?? '';
+    return import.meta.env.DEV ? this.textureUrl(name.toLowerCase()) + '?gpu=1' : '';
   }
 
   textureUrl(name: string): string {
