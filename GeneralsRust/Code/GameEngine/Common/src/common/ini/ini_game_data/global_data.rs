@@ -1089,12 +1089,7 @@ impl GlobalData {
     }
 }
 
-#[inline]
-fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+use crate::common::system::critical_section::lock_or_recover;
 
 /// Ensure the instance GlobalData exists and return a handle to it.
 pub fn ensure_global_data() -> Arc<RwLock<GlobalData>> {

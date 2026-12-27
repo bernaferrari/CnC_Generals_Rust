@@ -1,34 +1,11 @@
-use super::{AiData, AiSideBuildList, AiSideInfo, SkillSet};
+use super::{AiData, AiSideBuildList};
 use crate::{
     build_list_info::BuildListInfo,
     common::{Coord2D, Coord3D},
 };
 use game_engine::common::ini::{
-    AIData as IniAIData, AiSideBuildList as IniAiSideBuildList, AiSideInfo as IniAiSideInfo,
-    BuildListEntry as IniBuildListEntry, SkillSet as IniSkillSet,
+    AIData as IniAIData, AiSideBuildList as IniAiSideBuildList, BuildListEntry as IniBuildListEntry,
 };
-
-fn convert_skill_set(src: &IniSkillSet) -> SkillSet {
-    SkillSet {
-        num_skills: src.num_skills,
-        skills: src.skills,
-    }
-}
-
-fn convert_side_info(src: &IniAiSideInfo) -> AiSideInfo {
-    AiSideInfo {
-        side: src.side.clone(),
-        easy: src.easy,
-        normal: src.normal,
-        hard: src.hard,
-        skill_set_1: convert_skill_set(&src.skill_set_1),
-        skill_set_2: convert_skill_set(&src.skill_set_2),
-        skill_set_3: convert_skill_set(&src.skill_set_3),
-        skill_set_4: convert_skill_set(&src.skill_set_4),
-        skill_set_5: convert_skill_set(&src.skill_set_5),
-        base_defense_structure_1: src.base_defense_structure_1.clone(),
-    }
-}
 
 fn convert_build_list_entry(entry: &IniBuildListEntry) -> BuildListInfo {
     let mut info = BuildListInfo::new();
@@ -111,7 +88,7 @@ pub(in crate::ai) fn convert_ai_data(src: &IniAIData) -> AiData {
     data.ai_crushes_infantry = src.ai_crushes_infantry;
     data.max_retaliate_distance = src.max_retaliate_distance;
     data.retaliate_friends_radius = src.retaliate_friends_radius;
-    data.side_info = src.side_info.iter().map(convert_side_info).collect();
+    data.side_info.clone_from(&src.side_info);
     data.side_build_lists = src
         .side_build_lists
         .iter()

@@ -418,6 +418,15 @@ impl ObjectLockExt for Arc<RwLock<Object>> {
     }
 }
 
+/// Structure and SimpleObject both report zero when their base is unavailable.
+fn base_health_percentage(base: Option<Arc<RwLock<Object>>>) -> Real {
+    let Some(base) = base else { return 0.0 };
+    let Ok(object) = base.read() else { return 0.0 };
+    let current = object.get_health();
+    let max = object.get_max_health();
+    if max > 0.0 { current / max } else { 0.0 }
+}
+
 pub struct ModuleEntry {
     name: AsciiString,
     tag: AsciiString,

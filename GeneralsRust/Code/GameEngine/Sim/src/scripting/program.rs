@@ -640,6 +640,14 @@ pub struct ScriptGroup {
     pub has_warnings: bool,
 }
 
+/// Append at the first free link, preserving the entire incoming chain.
+fn append_script_chain(mut tail: &mut Option<Box<Script>>, script: Box<Script>) {
+    while let Some(node) = tail {
+        tail = &mut node.next_script;
+    }
+    *tail = Some(script);
+}
+
 impl ScriptGroup {
     pub fn new(id: u32) -> Self {
         Self {
@@ -685,15 +693,7 @@ impl ScriptGroup {
     }
 
     pub fn append_script(&mut self, script: Box<Script>) {
-        let mut current = self.first_script.as_mut();
-        while let Some(node) = current {
-            if node.next_script.is_none() {
-                node.next_script = Some(script);
-                return;
-            }
-            current = node.next_script.as_mut();
-        }
-        self.first_script = Some(script);
+        append_script_chain(&mut self.first_script, script);
     }
 
     pub fn duplicate_and_qualify(
@@ -759,15 +759,7 @@ impl ScriptList {
     }
 
     pub fn append_script(&mut self, script: Box<Script>) {
-        let mut current = self.first_script.as_mut();
-        while let Some(node) = current {
-            if node.next_script.is_none() {
-                node.next_script = Some(script);
-                return;
-            }
-            current = node.next_script.as_mut();
-        }
-        self.first_script = Some(script);
+        append_script_chain(&mut self.first_script, script);
     }
 
     /// C++ `ScriptList::addScript(pScr, ndx)` — insert at `ndx` (0 prepends).
@@ -890,6 +882,31 @@ mod tests {
     }
 
     #[test]
+    fn append_script_preserves_existing_and_incoming_links_in_both_containers() {
+        fn script(name: &str) -> Box<Script> {
+            let mut script = Script::new();
+            script.set_name(name.into());
+            Box::new(script)
+        }
+        let mut group = ScriptGroup::new(1);
+        let mut list = ScriptList::new();
+        let mut pair = script("Second");
+        pair.next_script = Some(script("Third"));
+        group.append_script(script("First"));
+        list.append_script(script("First"));
+        group.append_script(pair.clone());
+        list.append_script(pair);
+        group.append_script(script("Fourth"));
+        list.append_script(script("Fourth"));
+        for head in [group.get_script(), list.get_script()] {
+            let names: Vec<_> = std::iter::successors(head, |&s| s.get_next())
+                .map(Script::get_name)
+                .collect();
+            assert_eq!(names, ["First", "Second", "Third", "Fourth"]);
+        }
+    }
+
+    #[test]
     fn add_script_zero_prepends_like_cpp() {
         let mut list = ScriptList::new();
         let mut first = Script::new();
@@ -972,9 +989,4 @@ impl ScriptTemplateLookup {
             })
             .unwrap_or(ScriptActionType::NoOp)
     }
-}
-
-#[cfg(test)]
-mod template_lookup_tests {
-    use super::*;
 }

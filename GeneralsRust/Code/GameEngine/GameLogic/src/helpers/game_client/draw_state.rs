@@ -156,21 +156,7 @@ impl ScenePointLightState {
 
 }
 
-fn into_inner_or_recover<T>(result: std::sync::LockResult<T>) -> T {
-    result.unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-fn lock_or_recover<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    into_inner_or_recover(mutex.lock())
-}
-
-fn read_or_recover<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
-    into_inner_or_recover(lock.read())
-}
-
-fn write_or_recover<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
-    into_inner_or_recover(lock.write())
-}
+use crate::{lock_or_recover, read_or_recover, unwrap_lock_result as into_inner_or_recover};
 
 const NO_OBSERVER_LOOK_AT: i64 = i64::MIN;
 

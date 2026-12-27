@@ -883,13 +883,7 @@ pub struct EngineStores {
     core_game_logic: OnceLock<&'static Mutex<crate::system::game_logic::GameLogic>>,
 }
 
-fn read_or_recover<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
-    lock.read().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-fn write_or_recover<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
-    lock.write().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+use crate::{read_or_recover, write_or_recover};
 
 impl EngineStores {
     pub fn new_for_world() -> Self {

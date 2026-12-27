@@ -272,12 +272,7 @@ pub fn process_lifetime_ai_data_store() -> Arc<RwLock<AIDataStore>> {
     )
 }
 
-#[inline]
-fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+use crate::common::system::critical_section::lock_or_recover;
 
 /// The active AIData store: the installed world bundle's store, or the
 /// engine-lifetime store when no world is active (C++ `TheAI` data).

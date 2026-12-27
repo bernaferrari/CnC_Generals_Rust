@@ -248,11 +248,7 @@ pub fn process_lifetime_upgrade_center() -> Arc<RwLock<UpgradeCenter>> {
     )
 }
 
-#[inline]
-fn read_or_recover<T: ?Sized>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
-    lock.read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+use crate::common::system::critical_section::read_or_recover;
 
 /// The active UpgradeCenter (C++ `TheUpgradeCenter`): the installed world
 /// bundle's center, or the engine-lifetime center when no world is active.

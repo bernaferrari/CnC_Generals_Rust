@@ -6,7 +6,6 @@
 //!
 //! Original C++ Author: Chris Brue, July 2002
 
-use crate::upgrade::modules::upgrade_mux::UpgradeMuxRuntime;
 use super::upgrade_mux::{UpgradeModuleInterface, UpgradeMux};
 use crate::common::*;
 use crate::object::body::ArmorSetType;
@@ -43,7 +42,7 @@ impl ArmorUpgrade {
 
     /// Apply the armor upgrade
     /// Matches C++ ArmorUpgrade::upgradeImplementation
-    fn upgrade_implementation(&mut self, object: &mut Object) {
+    fn upgrade_implementation(mux: &UpgradeMux, object: &mut Object) {
         // C++ behavior: set the player upgrade armor set flag. Weapon/armor selection
         // logic handles the actual damage scaling.
         if let Some(body) = object.get_body() {
@@ -53,7 +52,7 @@ impl ArmorUpgrade {
         }
 
         // Unique case for America Chemical Suits: apply the chem suit decal.
-        if self.mux.is_triggered_by("Upgrade_AmericaChemicalSuits") {
+        if mux.is_triggered_by("Upgrade_AmericaChemicalSuits") {
             if let Some(drawable) = object.get_drawable() {
                 if let Ok(mut guard) = drawable.write() {
                     guard.set_terrain_decal(TerrainDecalType::ChemSuit);
@@ -69,16 +68,8 @@ impl UpgradeModuleInterface for ArmorUpgrade {
     }
 
     fn attempt_upgrade(&mut self, key_mask: UpgradeMask, object: &mut Object) -> bool {
-        if self.mux.would_upgrade(key_mask) {
-            let data = self.mux.data_snapshot();
-            data.perform_upgrade_fx(object);
-            data.process_upgrade_removal(object);
-            self.upgrade_implementation(object);
-            self.mux.set_upgrade_executed(true);
-            true
-        } else {
-            false
-        }
+        self.mux
+            .attempt_upgrade_with(key_mask, object, Self::upgrade_implementation)
     }
 
     fn would_upgrade(&self, key_mask: UpgradeMask) -> bool {
@@ -95,7 +86,7 @@ impl UpgradeModuleInterface for ArmorUpgrade {
 
     fn force_refresh_upgrade(&mut self, object: &mut Object) {
         if self.is_already_upgraded() {
-            self.upgrade_implementation(object);
+            Self::upgrade_implementation(&self.mux, object);
         }
     }
 }

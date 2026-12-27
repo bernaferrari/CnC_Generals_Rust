@@ -626,12 +626,7 @@ pub fn quoted_printable_to_unicode_string(input: &str) -> UnicodeString {
 
 type GameTextProvider = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
-#[inline]
-fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+use crate::common::system::critical_section::lock_or_recover;
 
 pub fn set_game_text_provider(provider: GameTextProvider) -> bool {
     let services = crate::common::common_services::common_services();

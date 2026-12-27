@@ -238,7 +238,7 @@ impl AuthoredCrateCollide {
     }
 }
 
-fn parse_kind_of_mask(tokens: &[&str]) -> Result<u128, INIError> {
+pub fn parse_kind_of_mask(tokens: &[&str]) -> Result<u128, INIError> {
     if tokens.is_empty() {
         return Err(INIError::InvalidData);
     }
@@ -261,7 +261,7 @@ fn parse_kind_of_mask(tokens: &[&str]) -> Result<u128, INIError> {
     Ok(mask)
 }
 
-fn first_token<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
+pub fn first_token<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
     tokens
         .iter()
         .copied()
@@ -269,7 +269,7 @@ fn first_token<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
         .ok_or(INIError::InvalidData)
 }
 
-fn parse_required_kind_of(
+pub fn parse_required_kind_of(
     _ini: &mut INI,
     data: &mut CrateCollideModuleData,
     tokens: &[&str],
@@ -278,7 +278,7 @@ fn parse_required_kind_of(
     Ok(())
 }
 
-fn parse_forbidden_kind_of(
+pub fn parse_forbidden_kind_of(
     _ini: &mut INI,
     data: &mut CrateCollideModuleData,
     tokens: &[&str],
@@ -287,7 +287,7 @@ fn parse_forbidden_kind_of(
     Ok(())
 }
 
-fn parse_forbid_owner_player(
+pub fn parse_forbid_owner_player(
     _ini: &mut INI,
     data: &mut CrateCollideModuleData,
     tokens: &[&str],
@@ -296,7 +296,7 @@ fn parse_forbid_owner_player(
     Ok(())
 }
 
-fn parse_building_pickup(
+pub fn parse_building_pickup(
     _ini: &mut INI,
     data: &mut CrateCollideModuleData,
     tokens: &[&str],
@@ -305,7 +305,7 @@ fn parse_building_pickup(
     Ok(())
 }
 
-fn parse_human_only(
+pub fn parse_human_only(
     _ini: &mut INI,
     data: &mut CrateCollideModuleData,
     tokens: &[&str],
@@ -314,7 +314,7 @@ fn parse_human_only(
     Ok(())
 }
 
-fn parse_pickup_science(
+pub fn parse_pickup_science(
     ini: &mut INI,
     data: &mut CrateCollideModuleData,
     tokens: &[&str],
@@ -322,7 +322,7 @@ fn parse_pickup_science(
     parse_crate_pickup_science(ini, data, first_token(tokens)?)
 }
 
-fn parse_execute_fx(
+pub fn parse_execute_fx(
     _ini: &mut INI,
     data: &mut CrateCollideModuleData,
     tokens: &[&str],
@@ -331,7 +331,7 @@ fn parse_execute_fx(
     Ok(())
 }
 
-fn parse_execute_animation(
+pub fn parse_execute_animation(
     _ini: &mut INI,
     data: &mut CrateCollideModuleData,
     tokens: &[&str],
@@ -340,7 +340,7 @@ fn parse_execute_animation(
     Ok(())
 }
 
-fn parse_execute_animation_time(
+pub fn parse_execute_animation_time(
     _ini: &mut INI,
     data: &mut CrateCollideModuleData,
     tokens: &[&str],
@@ -349,7 +349,7 @@ fn parse_execute_animation_time(
     Ok(())
 }
 
-fn parse_execute_animation_z_rise(
+pub fn parse_execute_animation_z_rise(
     _ini: &mut INI,
     data: &mut CrateCollideModuleData,
     tokens: &[&str],
@@ -358,7 +358,7 @@ fn parse_execute_animation_z_rise(
     Ok(())
 }
 
-fn parse_execute_animation_fades(
+pub fn parse_execute_animation_fades(
     _ini: &mut INI,
     data: &mut CrateCollideModuleData,
     tokens: &[&str],
@@ -456,71 +456,80 @@ fn parse_max_money(
     Ok(())
 }
 
-// Crate modules share the same parsers for their base fields.
+// Shroud stores the inherited fields in crate_data. Power plant sabotage uses
+// its own incremental KindOf parser, with the same remaining fields.
 macro_rules! crate_fields {
-    ($($token:literal => $parse:ident),+ $(,)?) => {
-        crate_fields![
-            kind_of = (parse_required_kind_of, parse_forbidden_kind_of);
-            $($token => $parse),+
+    ($field:ident $(, $token:literal => $parse:ident)* $(,)?) => {
+        $crate::crate_pickup::crate_fields![
+            $field; kind_of = (
+                $crate::crate_pickup::parse_required_kind_of,
+                $crate::crate_pickup::parse_forbidden_kind_of
+            );
+            $($token => $parse),*
         ]
     };
-    (kind_of = ($required:ident, $forbidden:ident); $($token:literal => $parse:ident),+ $(,)?) => {
+    ($field:ident; kind_of = ($required:path, $forbidden:path); $($token:literal => $parse:ident),* $(,)?) => {{
+        use game_engine::common::ini::FieldParse;
+        use $crate::crate_pickup as pickup;
         &[
-            IniFieldParse {
+            FieldParse {
                 token: "RequiredKindOf",
-                parse: |ini, data, tokens| $required(ini, &mut data.base, tokens),
+                parse: |ini, data, tokens| $required(ini, &mut data.$field, tokens),
             },
-            IniFieldParse {
+            FieldParse {
                 token: "ForbiddenKindOf",
-                parse: |ini, data, tokens| $forbidden(ini, &mut data.base, tokens),
+                parse: |ini, data, tokens| $forbidden(ini, &mut data.$field, tokens),
             },
-            IniFieldParse {
+            FieldParse {
                 token: "ForbidOwnerPlayer",
-                parse: |ini, data, tokens| parse_forbid_owner_player(ini, &mut data.base, tokens),
+                parse: |ini, data, tokens| pickup::parse_forbid_owner_player(ini, &mut data.$field, tokens),
             },
-            IniFieldParse {
+            FieldParse {
                 token: "BuildingPickup",
-                parse: |ini, data, tokens| parse_building_pickup(ini, &mut data.base, tokens),
+                parse: |ini, data, tokens| pickup::parse_building_pickup(ini, &mut data.$field, tokens),
             },
-            IniFieldParse {
+            FieldParse {
                 token: "HumanOnly",
-                parse: |ini, data, tokens| parse_human_only(ini, &mut data.base, tokens),
+                parse: |ini, data, tokens| pickup::parse_human_only(ini, &mut data.$field, tokens),
             },
-            IniFieldParse {
+            FieldParse {
                 token: "PickupScience",
-                parse: |ini, data, tokens| parse_pickup_science(ini, &mut data.base, tokens),
+                parse: |ini, data, tokens| pickup::parse_pickup_science(ini, &mut data.$field, tokens),
             },
-            IniFieldParse {
+            FieldParse {
                 token: "ExecuteFX",
-                parse: |ini, data, tokens| parse_execute_fx(ini, &mut data.base, tokens),
+                parse: |ini, data, tokens| pickup::parse_execute_fx(ini, &mut data.$field, tokens),
             },
-            IniFieldParse {
+            FieldParse {
                 token: "ExecuteAnimation",
-                parse: |ini, data, tokens| parse_execute_animation(ini, &mut data.base, tokens),
+                parse: |ini, data, tokens| pickup::parse_execute_animation(ini, &mut data.$field, tokens),
             },
-            IniFieldParse {
+            FieldParse {
                 token: "ExecuteAnimationTime",
-                parse: |ini, data, tokens| parse_execute_animation_time(ini, &mut data.base, tokens),
+                parse: |ini, data, tokens| pickup::parse_execute_animation_time(ini, &mut data.$field, tokens),
             },
-            IniFieldParse {
+            FieldParse {
                 token: "ExecuteAnimationZRise",
-                parse: |ini, data, tokens| parse_execute_animation_z_rise(ini, &mut data.base, tokens),
+                parse: |ini, data, tokens| pickup::parse_execute_animation_z_rise(ini, &mut data.$field, tokens),
             },
-            IniFieldParse {
+            FieldParse {
                 token: "ExecuteAnimationFades",
-                parse: |ini, data, tokens| parse_execute_animation_fades(ini, &mut data.base, tokens),
+                parse: |ini, data, tokens| pickup::parse_execute_animation_fades(ini, &mut data.$field, tokens),
             },
-            $(IniFieldParse { token: $token, parse: $parse },)+
+            $(FieldParse { token: $token, parse: $parse },)*
         ]
-    };
+    }};
 }
+pub(crate) use crate_fields;
 
 const MONEY_CRATE_COLLIDE_FIELDS: &[IniFieldParse<MoneyCrateCollideModuleData>] = crate_fields![
+    base,
     "MoneyProvided" => parse_money_provided,
     "UpgradedBoost" => parse_upgrade_boost,
 ];
 
 const SALVAGE_CRATE_COLLIDE_FIELDS: &[IniFieldParse<SalvageCrateCollideModuleData>] = crate_fields![
+    base,
     "WeaponChance" => parse_weapon_chance,
     "LevelChance" => parse_level_chance,
     "MoneyChance" => parse_money_chance,
@@ -533,6 +542,27 @@ pub mod power_plant_sabotage;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crate_pickup_kind_masks_accept_lists_and_reject_unknown_kinds() {
+        let mut ini = INI::new();
+        let mut money = MoneyCrateCollideModuleData::default();
+        let required = &MONEY_CRATE_COLLIDE_FIELDS[0];
+        assert_eq!(required.token, "RequiredKindOf");
+        (required.parse)(&mut ini, &mut money, &["=", "INFANTRY|vehicle", "AIRCRAFT"]).unwrap();
+        let expected = ["INFANTRY", "VEHICLE", "AIRCRAFT"]
+            .iter()
+            .fold(0, |mask, name| {
+                mask | kindof_from_name(name).unwrap().cpp_mask()
+            });
+        assert_eq!(money.base.required_kind_of, expected);
+        assert!(matches!(
+            (required.parse)(&mut ini, &mut money, &["INFANTRY", "UNKNOWN_KIND"]),
+            Err(INIError::InvalidData)
+        ));
+        assert_eq!(money.base.required_kind_of, expected);
+        assert!(parse_kind_of_mask(&[]).is_err());
+    }
 
     #[test]
     fn money_crate_rejects_malformed_upgrade_pair_like_cpp() {
