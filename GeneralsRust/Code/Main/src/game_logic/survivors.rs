@@ -141,7 +141,7 @@ mod tests {
         let men = men.iter().map(|at| {
             let id = world.create_object_for_player("Man", 0, *at).unwrap();
             let o = world.objects.get_mut(&id).unwrap();
-            (o.movement.max_speed, o.movement.acceleration, o.braking, o.turn_rate) = (20., 80., 80., 8.);
+            (o.movement.max_speed, o.movement.acceleration, o.braking, o.movement.turn_rate) = (20., 80., 80., 8.);
             o.loco_appearance = LocomotorAppearance::LegsTwo;
             id
         }).collect();

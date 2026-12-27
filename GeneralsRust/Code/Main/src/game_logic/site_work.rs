@@ -391,7 +391,7 @@ mod tests {
         let o = world.objects.get_mut(&id).unwrap();
         o.worker_ai_update = worker;
         o.loco_appearance = if worker { LocomotorAppearance::LegsTwo } else { LocomotorAppearance::Treads };
-        (o.movement.max_speed, o.movement.acceleration, o.braking, o.turn_rate) = (30., 60., 60., 2.);
+        (o.movement.max_speed, o.movement.acceleration, o.braking, o.movement.turn_rate) = (30., 60., 60., 2.);
         o.dozer_tasks.current = DozerTask::Build;
         o.dozer_tasks.build_sub_task = DozerBuildSubTask::DoBuildAtDock;
         o.dozer_tasks.primary.actions[0].state = ActionState::DoAction { enter_frame: 0 };
