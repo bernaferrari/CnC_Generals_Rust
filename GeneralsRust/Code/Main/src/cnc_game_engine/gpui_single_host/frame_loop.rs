@@ -537,9 +537,8 @@ impl GeneralsGpuiHostView {
                         self.cancel_mouse_capture();
                         self.last_modifiers = gpui::Modifiers::default();
                         if let Some(engine) = self.engine.as_mut() {
-                            engine.keys_pressed.clear();
+                            engine.release_gameplay_keys();
                             self.translated.clear();
-                            engine.game_client.reset_keyboard_keys();
                         }
                         cx.notify();
                     }

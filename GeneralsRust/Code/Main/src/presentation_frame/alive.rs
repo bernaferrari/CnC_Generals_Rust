@@ -1,5 +1,6 @@
 use super::*;
 use glam::{Mat4, Vec2, Vec3};
+use generals_sim::object::ai::AIState;
 
 impl PresentationFrame {
     /// Hotkey residual: idle selectable friendly workers/dozers/chinooks/supply/hack.
@@ -571,7 +572,7 @@ impl PresentationFrame {
             !o.is_structure
                 && (o.moving
                     || o.move_destination.is_some()
-                    || o.path_len > 0
+                    // A resting unit retains the last path it followed.
                     || o.velocity.length_squared() > 1e-6)
         })
     }
@@ -593,11 +594,13 @@ impl PresentationFrame {
         &self,
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
-        // AIState ordinals: GuardingArea=9, GuardingObject=10, GuardRetaliating=20
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
             o.guard_position.is_some()
                 || o.guard_target.is_some()
-                || matches!(o.ai_state_ordinal, 9 | 10 | 20)
+                || matches!(
+                    AIState::from_ordinal(o.ai_state_ordinal),
+                    AIState::GuardingArea | AIState::GuardingObject | AIState::GuardRetaliating
+                )
         })
     }
 
@@ -605,18 +608,23 @@ impl PresentationFrame {
         &self,
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
-        // AIState ordinals: Patrolling = 11
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| o.ai_state_ordinal == 11)
+        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
+            o.ai_state_ordinal == AIState::Patrolling.to_ordinal()
+        })
+    }
+
+    fn gathering(o: &RenderableObject) -> bool {
+        matches!(
+            AIState::from_ordinal(o.ai_state_ordinal),
+            AIState::Gathering | AIState::ReturningResources
+        )
     }
 
     pub fn alive_selectable_friendly_gathering_ids(
         &self,
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
-        // AIState::Gathering=5, ReturningResources=6
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            matches!(o.ai_state_ordinal, 5 | 6)
-        })
+        self.alive_selectable_friendly_filtered_ids(player_team, Self::gathering)
     }
 
     pub fn alive_selectable_friendly_stealthed_ids(
@@ -635,18 +643,19 @@ impl PresentationFrame {
         })
     }
 
+    fn supply_collector(o: &RenderableObject) -> bool {
+        use crate::game_logic::KindOf;
+        !o.is_structure
+            && (Self::object_has_kind(o, KindOf::Harvester)
+                || Self::object_has_kind(o, KindOf::Worker)
+                || Self::gathering(o))
+    }
+
     pub fn alive_selectable_friendly_harvester_ids(
         &self,
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            let n = o.template_name.to_ascii_lowercase();
-            n.contains("supply")
-                || n.contains("harvester")
-                || n.contains("gatherer")
-                || n.contains("worker")
-                || matches!(o.ai_state_ordinal, 5 | 6)
-        })
+        self.alive_selectable_friendly_filtered_ids(player_team, Self::supply_collector)
     }
 
     pub fn alive_selectable_friendly_idle_harvester_ids(
@@ -654,12 +663,15 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            let n = o.template_name.to_ascii_lowercase();
-            let is_h = n.contains("supply")
-                || n.contains("harvester")
-                || n.contains("gatherer")
-                || n.contains("worker");
-            is_h && o.ai_state_ordinal == 0 && !o.moving
+            Self::supply_collector(o)
+                && o.ai_state_ordinal == AIState::Idle.to_ordinal()
+                && !o.moving
+                && !o.disabled
+                && !o.is_dozer_task_pending
+                && o.move_destination.is_none()
+                && o.attack_target.is_none()
+                && o.guard_target.is_none()
+                && o.guard_position.is_none()
         })
     }
 
@@ -685,10 +697,9 @@ impl PresentationFrame {
         &self,
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
-        // AIState ordinals Docked = 12
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
             (o.object_type == PresentationObjectType::Aircraft || o.airborne_target)
-                && o.ai_state_ordinal == 12
+                && o.ai_state_ordinal == AIState::Docked.to_ordinal()
         })
     }
 
@@ -696,9 +707,8 @@ impl PresentationFrame {
         &self,
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
-        // Repairing = 8, SeekingRepair = 15
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            matches!(o.ai_state_ordinal, 8 | 15)
+            matches!(AIState::from_ordinal(o.ai_state_ordinal), AIState::Repairing | AIState::SeekingRepair)
         })
     }
 
@@ -706,12 +716,10 @@ impl PresentationFrame {
         &self,
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
-        // Constructing = 7
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            let n = o.template_name.to_ascii_lowercase();
-            o.ai_state_ordinal == 7
-                || ((n.contains("dozer") || n.contains("worker") || n.contains("constructor"))
-                    && (o.moving || o.ai_state_ordinal == 7))
+            !o.is_structure
+                && (o.ai_state_ordinal == AIState::Constructing.to_ordinal()
+                    || o.dozer_build_target.is_some())
         })
     }
 

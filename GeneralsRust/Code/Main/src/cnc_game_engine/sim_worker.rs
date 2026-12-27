@@ -1497,7 +1497,7 @@ impl super::CnCGameEngine {
         let storage = self.render_pipeline.vacant_snapshot_storage();
         let previous_frame = self.last_presentation_frame.clone();
         let audio_observer = self.receiving_audio_observer_target();
-        let modern_health = self.modern_setting("ModernHealth", 0);
+        let modern_health = self.displayed_health_bar_mode();
         let modern_contrast = self.modern_setting("ModernContrast", 0) != 0;
         let modern_motion = self.modern_setting("ModernMotion", 0) != 0;
         // Held camera commands are integrated by the client. An autonomous

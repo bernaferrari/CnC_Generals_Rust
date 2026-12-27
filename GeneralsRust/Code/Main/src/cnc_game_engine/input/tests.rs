@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn focus_transitions_release_camera_keys_and_modifiers_for_only_the_owner() {
         use super::{
-            Event, HashSet, Key, NamedKey, WindowEvent, reset_pressed_keys_for_focus_event,
+            Event, HashSet, Key, NamedKey, WindowEvent, owned_focus_change, release_held_keys,
         };
         let window = winit::window::WindowId::from(1);
         let other_window = winit::window::WindowId::from(2);
@@ -142,16 +142,47 @@ mod tests {
                 window_id: window,
                 event: WindowEvent::Focused(focused),
             };
-            reset_pressed_keys_for_focus_event(&mut keys, &event, other_window);
-            assert_eq!(keys, held);
-            reset_pressed_keys_for_focus_event(&mut keys, &Event::AboutToWait, window);
-            assert_eq!(keys, held);
-            reset_pressed_keys_for_focus_event(&mut keys, &event, window);
+            assert_eq!(owned_focus_change(&event, other_window), None);
+            assert_eq!(owned_focus_change(&Event::AboutToWait, window), None);
+            assert_eq!(owned_focus_change(&event, window), Some(focused));
+            let mut latches = [true; 6];
+            release_held_keys(&mut keys, latches.each_mut());
+            assert_eq!(latches, [false; 6]);
             assert!(
                 keys.is_empty(),
                 "focus={focused} must release all held keys"
             );
         }
+    }
+
+    #[test]
+    fn remapped_keypad_keys_do_not_start_camera_motion() {
+        use super::super::hotkeys::keypad_camera_fallback;
+        for (code, action) in [
+            (KeyCode::Numpad4, "BEGIN_CAMERA_ROTATE_LEFT"),
+            (KeyCode::Numpad6, "BEGIN_CAMERA_ROTATE_RIGHT"),
+            (KeyCode::Numpad8, "BEGIN_CAMERA_ZOOM_IN"),
+            (KeyCode::Numpad2, "BEGIN_CAMERA_ZOOM_OUT"),
+        ] {
+            let key = PhysicalKey::Code(code);
+            assert_eq!(keypad_camera_fallback(&key, |_| false), Some(code));
+            assert_eq!(keypad_camera_fallback(&key, |name| name == action), None);
+        }
+        for code in [KeyCode::Digit4, KeyCode::Numpad5, KeyCode::KeyA] {
+            assert_eq!(keypad_camera_fallback(&PhysicalKey::Code(code), |_| false), None);
+        }
+    }
+
+    #[test]
+    fn held_key_repeats_and_chat_cannot_start_camera_or_hud_commands() {
+        for enabled in [true, false] {
+            for chat in [true, false] {
+                assert!(!super::allow_gameplay_key(enabled, chat, true));
+            }
+        }
+        assert!(!super::allow_gameplay_key(true, true, false));
+        assert!(!super::allow_gameplay_key(false, false, false));
+        assert!(super::allow_gameplay_key(true, false, false));
     }
 
     #[test]

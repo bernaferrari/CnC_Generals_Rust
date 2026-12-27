@@ -154,7 +154,7 @@ impl CnCGameEngine {
             self.last_presentation_frame.as_deref(),
         )?;
         frame.apply_display_preferences(
-            self.modern_setting("ModernHealth", 0),
+            self.displayed_health_bar_mode(),
             self.modern_setting("ModernContrast", 0) != 0,
             self.modern_setting("ModernMotion", 0) != 0,
         );

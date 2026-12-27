@@ -8,24 +8,26 @@ type HostWindowEventEffects<'borrow, 'receiver> =
 #[cfg(not(feature = "game_client"))]
 type HostWindowEventEffects<'borrow, 'receiver> = Option<()>;
 
-fn reset_pressed_keys_for_focus_event(
-    keys: &mut HashSet<Key>,
-    event: &Event<()>,
-    owned_window: winit::window::WindowId,
-) -> bool {
-    // WinMain.cpp WM_SETFOCUS / WM_KILLFOCUS both reset Keyboard keys.
-    // Main's command and camera paths read this instance-owned set, separate
-    // from the input subsystem notified by WindowMessageProcessor.
-    if matches!(event, Event::WindowEvent {
-        window_id,
-        event: WindowEvent::Focused(_),
-    } if *window_id == owned_window)
-    {
-        keys.clear();
-        true
-    } else {
-        false
+fn owned_focus_change(event: &Event<()>, owned_window: winit::window::WindowId) -> Option<bool> {
+    match event {
+        Event::WindowEvent {
+            window_id,
+            event: WindowEvent::Focused(active),
+        } if *window_id == owned_window => Some(*active),
+        _ => None,
     }
+}
+
+/// A focus switch can send every key-up to a different window.
+fn release_held_keys(keys: &mut HashSet<Key>, held: [&mut bool; 6]) {
+    keys.clear();
+    for key in held {
+        *key = false;
+    }
+}
+
+fn allow_gameplay_key(input_enabled: bool, chat_open: bool, repeat: bool) -> bool {
+    input_enabled && !chat_open && !repeat
 }
 
 /// Origin of a mouse-button event that reaches [`CnCGameEngine::handle_mouse_button_input`].

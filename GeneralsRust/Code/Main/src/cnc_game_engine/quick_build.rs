@@ -211,6 +211,7 @@ pub(super) fn choose_builder(
     span: Vec3,
     scheduled: bool,
 ) -> Option<crate::game_logic::ObjectId> {
+    let pending = super::selection::pending_worker_jobs(world, frame.local_player_id);
     let mut best = None;
     for worker in frame
         .objects
@@ -218,19 +219,7 @@ pub(super) fn choose_builder(
         .filter(|o| super::selection::modern_idle_builder(frame, o))
     {
         let id = worker.id;
-        let jobs = orders.points(id).count()
-            + world
-                .command_queue
-                .iter()
-                .filter(|c| {
-                    c.selected_units.contains(&id)
-                        && matches!(
-                            c.command_type,
-                            crate::command_system::CommandType::DozerConstruct { .. }
-                                | crate::command_system::CommandType::Repair { .. }
-                        )
-                })
-                .count();
+        let jobs = orders.points(id).count() + pending.get(&id).copied().unwrap_or(0);
         if (scheduled && local_job_cost(worker.position, position, span, jobs).is_none())
             || (!scheduled && jobs != 0)
         {
@@ -239,8 +228,7 @@ pub(super) fn choose_builder(
         let Some(unit) = world.host_object(id) else {
             continue;
         };
-        if !unit.is_alive()
-            || !world.is_object_locally_controlled(id)
+        if !super::selection::available_builder(world, worker)
             || world.receiving_build_authorized(unit, template, "DOZER_CONSTRUCT") != Some(true)
         {
             continue;

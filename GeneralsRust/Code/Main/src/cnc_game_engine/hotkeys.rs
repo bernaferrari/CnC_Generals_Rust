@@ -42,6 +42,45 @@ enum ProductionCancel {
     All,
 }
 
+/// A physical camera key is a fallback only. A custom key-up binding also
+/// owns the press, otherwise the camera would move until that action fired.
+pub(super) fn keypad_camera_fallback(
+    key: &winit::keyboard::PhysicalKey,
+    bound: impl FnOnce(&str) -> bool,
+) -> Option<winit::keyboard::KeyCode> {
+    use winit::keyboard::{KeyCode::*, PhysicalKey};
+    let PhysicalKey::Code(code) = *key else { return None };
+    let action = match code {
+        Numpad4 => "BEGIN_CAMERA_ROTATE_LEFT",
+        Numpad6 => "BEGIN_CAMERA_ROTATE_RIGHT",
+        Numpad8 => "BEGIN_CAMERA_ZOOM_IN",
+        Numpad2 => "BEGIN_CAMERA_ZOOM_OUT",
+        _ => return None,
+    };
+    (!bound(action)).then_some(code)
+}
+
+/// H and T have both modified and unmodified actions. Resolve their Alt
+/// variants first so a less specific binding cannot swallow them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AltShortcut {
+    HealthBars,
+    Gathering,
+    Attacking,
+    TrackSelection,
+}
+
+fn alt_shortcut(key: &Key, ctrl: bool, shift: bool) -> Option<AltShortcut> {
+    let Key::Character(c) = key else { return None };
+    if c.eq_ignore_ascii_case("h") {
+        Some(if ctrl { AltShortcut::Gathering } else { AltShortcut::HealthBars })
+    } else if ctrl && c.eq_ignore_ascii_case("t") {
+        Some(if shift { AltShortcut::TrackSelection } else { AltShortcut::Attacking })
+    } else {
+        None
+    }
+}
+
 /// Shift queues orders. Holding it during Delete must leave the selection
 /// and its queues intact, including while Ctrl is also down.
 fn delete_shortcut(ctrl: bool, shift: bool) -> Option<ProductionCancel> {
@@ -402,6 +441,18 @@ impl CnCGameEngine {
         }
     }
 
+    // Lookup and fallback must consult the same instance's keyboard map.
+    fn command_map_binds_host(&self, name: &str) -> bool {
+        #[cfg(feature = "game_client")]
+        {
+            self.game_client.meta_map().binds_command(name)
+        }
+        #[cfg(not(feature = "game_client"))]
+        {
+            false
+        }
+    }
+
     /// Live MetaEvent + default-hotkey path. `physical` supplies KEY_KP* /
     /// OEM punctuation VKs; `os_repeat` eats CommandMap autorepeat
     /// (C++ MetaEvent.cpp:463-470).
@@ -438,15 +489,11 @@ impl CnCGameEngine {
             return Ok(());
         }
 
-        let ctrl_down = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
-
-        // Retail chat: when open, keyboard goes to ChatPanel first.
-        if matches!(self.current_state, GameState::InGame | GameState::Paused)
-            && self.chat_panel.is_open()
-        {
-            if self.route_key_to_chat_panel(key) {
-                return Ok(());
-            }
+        // An editor that declines a key still owns focus. Never pass an
+        // unsupported character or a full input line through to the army.
+        if self.chat_panel.is_open() {
+            self.route_key_to_chat_panel(key);
+            return Ok(());
         }
 
         // C++ MetaEvent eats KEY_STATE_AUTOREPEAT of known CommandMap keys
@@ -454,6 +501,10 @@ impl CnCGameEngine {
         if os_repeat {
             return Ok(());
         }
+
+        let ctrl_down = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
+        let shift_down = self.keys_pressed.contains(&Key::Named(NamedKey::Shift));
+        let alt_down = self.keys_pressed.contains(&Key::Named(NamedKey::Alt));
 
         // A visible Diplomacy.wnd can decline focus. Give its Escape handler
         // the same precedence over OPTIONS that WindowXlat normally provides.
@@ -489,7 +540,7 @@ impl CnCGameEngine {
                     Key::Character(c)
                         if c.eq_ignore_ascii_case("p")
                             && !ctrl_down
-                            && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
+                            && !alt_down
                 );
             if resume_pause {
                 if matches!(self.current_state, GameState::Paused) {
@@ -508,14 +559,34 @@ impl CnCGameEngine {
             return Ok(());
         }
 
+        // Handle physical holds only after the receiving map declined this
+        // press. A remapped keypad key must not also rotate or zoom.
+        if !ctrl_down && !shift_down && !alt_down
+            && let Some(physical) = physical.as_ref()
+            && let Some(code) = keypad_camera_fallback(physical, |action| {
+                self.command_map_binds_host(action)
+                    || self.lookup_command_map_remap(key, Some(physical), false, false).is_some()
+            })
+        {
+            use winit::keyboard::KeyCode;
+            match code {
+                KeyCode::Numpad4 => self.camera_rotate_left_held = true,
+                KeyCode::Numpad6 => self.camera_rotate_right_held = true,
+                KeyCode::Numpad8 => self.camera_zoom_in_held = true,
+                KeyCode::Numpad2 => self.camera_zoom_out_held = true,
+                _ => unreachable!(),
+            }
+            return Ok(());
+        }
+
         // Retail CommandMap CAMERA_RESET KEY_KP5 residual. C++
         // MetaMap binds KEY_KP5/NONE -> MSG_META_CAMERA_RESET
         // (CommandXlat.cpp:3213 InGameUI::resetCamera). Numpad5 is
         // physical: NumLock gives Character("5"), else NamedKey::Clear.
-        if !command_map_binds_host("CAMERA_RESET")
+        if !self.command_map_binds_host("CAMERA_RESET")
             && !ctrl_down
-            && !self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
-            && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
+            && !shift_down
+            && !alt_down
             && matches!(
                 physical.as_ref(),
                 Some(winit::keyboard::PhysicalKey::Code(
@@ -531,43 +602,40 @@ impl CnCGameEngine {
         // original key. C++'s remaining gameplay hotkeys still use the
         // DirectInput key position, not the character produced by the layout.
         let gameplay_key = fallback_gameplay_key(key, physical.as_ref());
+        if alt_down && let Some(action) = alt_shortcut(&gameplay_key, ctrl_down, shift_down) {
+            match action {
+                AltShortcut::HealthBars => self.toggle_health_bars_hotkey(),
+                AltShortcut::Gathering => self.select_all_friendly_gathering(),
+                AltShortcut::Attacking => self.select_all_friendly_attacking(),
+                AltShortcut::TrackSelection => {
+                    if !self.command_map_binds_host("TOGGLE_CAMERA_TRACKING_DRAWABLE") {
+                        self.toggle_camera_tracking_drawable_hotkey();
+                    }
+                }
+            }
+            return Ok(());
+        }
         match &gameplay_key {
             Key::Named(NamedKey::Space) => {
                 // Retail CommandMap VIEW_LAST_RADAR_EVENT KEY_SPACE.
                 // Pause remains on P. C++ has no Alt+Space center binding.
-                if !command_map_binds_host("VIEW_LAST_RADAR_EVENT") {
+                if !self.command_map_binds_host("VIEW_LAST_RADAR_EVENT") {
                     self.issue_named_command_from_ui("Command_ViewLastRadarEvent");
                 }
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("a")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                    && !ctrl_down =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("a") && alt_down && !ctrl_down => {
                 // Unit attitude Aggressive (Alt+A).
                 self.issue_named_command_from_ui("Command_AttitudeAggressive");
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("s")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                    && !ctrl_down =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("s") && alt_down && !ctrl_down => {
                 // Unit attitude Sleep / hold-fire (Alt+S).
                 self.issue_named_command_from_ui("Command_AttitudeSleep");
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("d")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                    && !ctrl_down =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("d") && alt_down && !ctrl_down => {
                 // Unit attitude Passive (Alt+D).
                 self.issue_named_command_from_ui("Command_AttitudePassive");
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("a")
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Control))
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("a") && !ctrl_down && !alt_down => {
                 // C++ MSG_META_TOGGLE_ATTACKMOVE flips InGameUI attack-move mode.
                 if matches!(
                     self.pending_map_command,
@@ -579,17 +647,9 @@ impl CnCGameEngine {
             }
             Key::Character(c)
                 if c.eq_ignore_ascii_case("t")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
-                // Select all attacking friendlies (Ctrl+Alt+T).
-                self.select_all_friendly_attacking();
-            }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("t")
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Control))
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
+                    && !ctrl_down
+                    && !shift_down
+                    && !alt_down =>
             {
                 // C++ classic T-key ForceAttackGround residual at cursor.
                 // Selection via presentation-first ui_selected_ids.
@@ -621,30 +681,29 @@ impl CnCGameEngine {
                 }
             }
             Key::Named(NamedKey::Delete) => {
-                let shift = self.keys_pressed.contains(&Key::Named(NamedKey::Shift));
-                let cancelled = match delete_shortcut(ctrl_down, shift) {
+                let cancelled = match delete_shortcut(ctrl_down, shift_down) {
                     None => return Ok(()),
                     Some(ProductionCancel::Head) => self.cancel_selected_production_queue_head(),
                     Some(ProductionCancel::All) => self.cancel_all_selected_production(),
                 };
                 // CommandXlat.cpp:3082-3090, DELETE_BEACON fallback.
                 if !cancelled
-                    && !command_map_binds_host("DELETE_BEACON")
+                    && !self.command_map_binds_host("DELETE_BEACON")
                     && self.host_command_xlat_multiplayer_meta()
                 {
                     self.issue_named_command_from_ui("Command_RemoveBeacon");
                 }
             }
             Key::Named(NamedKey::Tab)
-                if ctrl_down && self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) =>
+                if ctrl_down && shift_down =>
             {
                 // Cycle control groups (Ctrl+Shift+Tab).
-                let backwards = self.keys_pressed.contains(&Key::Named(NamedKey::Alt));
+                let backwards = alt_down;
                 self.cycle_control_group_selection(backwards);
             }
             Key::Named(NamedKey::Tab) if !ctrl_down => {
                 // Retail CommandMap DIPLOMACY KEY_TAB.
-                if !command_map_binds_host("DIPLOMACY") {
+                if !self.command_map_binds_host("DIPLOMACY") {
                     self.toggle_diplomacy_panel_hotkey();
                 }
             }
@@ -658,33 +717,29 @@ impl CnCGameEngine {
             Key::Named(NamedKey::F8) => self.handle_camera_view_hotkey(7),
             Key::Character(c)
                 if (c == "m" || c == "M")
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
+                    && !alt_down =>
             {
                 self.toggle_background_music();
             }
             Key::Character(c)
                 if c.eq_ignore_ascii_case("v")
                     && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
+                    && shift_down
+                    && !alt_down
                     && cfg!(any(feature = "dev-tools", feature = "internal")) =>
             {
                 // A paste chord must never finish an ordinary match.
                 self.debug_show_victory(Some(self.current_player_id));
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("v")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("v") && ctrl_down && alt_down => {
                 // Cycle ready special-power structures (Ctrl+Alt+V).
                 self.cycle_ready_special_power_structure(1);
             }
             Key::Character(c)
                 if c.eq_ignore_ascii_case("v")
                     && !ctrl_down
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
+                    && !shift_down
+                    && !alt_down =>
             {
                 // Fire ready superweapon / special power (map click).
                 self.issue_named_command_from_ui("Command_DoSpecialPower");
@@ -692,110 +747,66 @@ impl CnCGameEngine {
             Key::Character(c)
                 if c.eq_ignore_ascii_case("l")
                     && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
+                    && shift_down
+                    && !alt_down
                     && cfg!(any(feature = "dev-tools", feature = "internal")) =>
             {
                 // Debug residual only — not retail CommandMap.
                 let winner = self.host_first_opponent_id(self.current_player_id);
                 self.debug_show_victory(winner);
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("p")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("p") && ctrl_down && alt_down => {
                 // Cycle busy producers (Ctrl+Alt+P).
                 self.cycle_busy_producer_selection(1);
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("p")
-                    && !ctrl_down
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("p") && !ctrl_down && !alt_down => {
                 // Toggle pause with 'P' key
                 self.toggle_pause()?;
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("s")
-                    && !ctrl_down
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("s") && !ctrl_down && !alt_down => {
                 // C++ MSG_META_STOP: stop selected units immediately.
-                if !command_map_binds_host("STOP") {
+                if !self.command_map_binds_host("STOP") {
                     self.issue_named_command_from_ui("Command_Stop");
                 }
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("d")
-                    && !ctrl_down
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("d") && !ctrl_down && !alt_down => {
                 // C&C Generals standard Deploy (CommandMap DEPLOY commented but UI uses D).
                 self.issue_named_command_from_ui("Command_Deploy");
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("u")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("u") && ctrl_down && alt_down => {
                 // Select garrisoned structures (Ctrl+Alt+U).
                 self.select_all_garrisoned_structures();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("u")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                    && !ctrl_down =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("u") && alt_down && !ctrl_down => {
                 // Harvester return supplies (Alt+U).
                 self.issue_named_command_from_ui("Command_ReturnSupplies");
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("u")
-                    && !ctrl_down
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("u") && !ctrl_down && !alt_down => {
                 // Evacuate / unload transport or garrison.
                 self.issue_named_command_from_ui("Command_Evacuate");
             }
             Key::Character(c)
                 if c.eq_ignore_ascii_case("n")
                     && !ctrl_down
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) =>
+                    && !alt_down
+                    && !shift_down =>
             {
                 // Colonel Burton remote charge detonate.
                 self.issue_named_command_from_ui("Command_DetonateRemoteDemoCharges");
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("r")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("r") && ctrl_down && alt_down => {
                 // Select all repairing units (Ctrl+Alt+R).
                 self.select_all_repairing_units();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("r")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                    && !ctrl_down =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("r") && alt_down && !ctrl_down => {
                 // Aircraft return-to-base (Alt+R).
                 self.issue_named_command_from_ui("Command_ReturnToBase");
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("r")
-                    && !ctrl_down
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("r") && !ctrl_down && !alt_down => {
                 // Dozer/Worker repair: arm structure click.
                 self.issue_named_command_from_ui("Command_Repair");
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("y")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("y") && ctrl_down && alt_down => {
                 // Select all patrolling (Ctrl+Alt+Y).
                 self.select_all_friendly_patrolling();
             }
@@ -807,146 +818,98 @@ impl CnCGameEngine {
                 // China nuclear plant overcharge.
                 self.issue_named_command_from_ui("Command_ToggleOvercharge");
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("c")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                    && !ctrl_down =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("c") && alt_down && !ctrl_down => {
                 // Chinook combat drop (Alt+C).
                 self.issue_named_command_from_ui("Command_CombatDrop");
             }
             Key::Character(c)
                 if c.eq_ignore_ascii_case("c")
                     && !ctrl_down
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
+                    && !shift_down
+                    && !alt_down =>
             {
                 // Infantry capture-building: arm structure click.
                 self.issue_named_command_from_ui("Command_CaptureBuilding");
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("g")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("g") && ctrl_down && alt_down => {
                 // Select all guarding friendlies (Ctrl+Alt+G).
                 self.select_all_friendly_guarding();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("g")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                    && !ctrl_down =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("g") && alt_down && !ctrl_down => {
                 // C++ CommandMap Alt+G / ButtonGeneral: togglePurchaseScience only.
                 self.try_purchase_next_generals_science();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("g")
-                    && !ctrl_down
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("g") && !ctrl_down && !alt_down => {
                 // C++ Guard: arm map-click Guard (location or unit).
                 self.issue_named_command_from_ui("Command_Guard");
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("x")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                    && !ctrl_down =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("x") && alt_down && !ctrl_down => {
                 // Dozer/Worker clear nearest mine (Alt+X).
                 self.issue_named_command_from_ui("Command_ClearMines");
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("x")
-                    && !ctrl_down
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("x") && !ctrl_down && !alt_down => {
                 // Retail CommandMap SCATTER KEY_X.
-                if !command_map_binds_host("SCATTER") {
+                if !self.command_map_binds_host("SCATTER") {
                     self.issue_named_command_from_ui("Command_Scatter");
                 }
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("z")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                    && !ctrl_down =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("z") && alt_down && !ctrl_down => {
                 // Clear path waypoints (Alt+Z).
                 self.clear_selected_path_waypoints();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("z")
-                    && !ctrl_down
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("z") && !ctrl_down && !alt_down => {
                 // Sticky waypoint mode (Alt still force-on while held).
                 self.sticky_waypoint_mode = !self.sticky_waypoint_mode;
                 // C++ CommandXlat MSG_META_BEGIN/END_WAYPOINTS is hold-Alt, silent.
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("q")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("q") && ctrl_down && alt_down => {
                 // Select all combat units (Ctrl+Alt+Q).
                 self.select_all_friendly_combat();
             }
             Key::Character(c) if c.eq_ignore_ascii_case("q") && !ctrl_down => {
                 // Retail CommandMap SELECT_ALL KEY_Q.
-                if !command_map_binds_host("SELECT_ALL") {
+                if !self.command_map_binds_host("SELECT_ALL") {
                     self.select_all_friendly_units();
                 }
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("e")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("e") && ctrl_down && alt_down => {
                 // Select veteran+ units (Ctrl+Alt+E).
                 self.select_all_friendly_veterans();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("e")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                    && !ctrl_down =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("e") && alt_down && !ctrl_down => {
                 // Resume unfinished construction (Alt+E).
                 self.resume_selected_construction();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("e")
-                    && !ctrl_down
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("e") && !ctrl_down && !alt_down => {
                 // Retail CommandMap SELECT_MATCHING_UNITS KEY_E.
-                if !command_map_binds_host("SELECT_MATCHING_UNITS") {
+                if !self.command_map_binds_host("SELECT_MATCHING_UNITS") {
                     self.select_matching_units_hotkey();
                 }
             }
             Key::Character(c)
                 if (c == "[" || c == "{")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
+                    && alt_down =>
             {
                 // Shrink guard radius (Alt+[).
                 self.adjust_selected_guard_radius(-15.0);
             }
             Key::Character(c)
                 if (c == "]" || c == "}")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
+                    && alt_down =>
             {
                 // Grow guard radius (Alt+]).
                 self.adjust_selected_guard_radius(15.0);
             }
             Key::Character(c)
                 if (c == "[" || c == "{")
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
+                    && !alt_down =>
             {
                 // Construction tab previous.
                 self.cycle_construction_tab(-1);
             }
             Key::Character(c)
                 if (c == "]" || c == "}")
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
+                    && !alt_down =>
             {
                 // Construction tab next.
                 self.cycle_construction_tab(1);
@@ -954,7 +917,7 @@ impl CnCGameEngine {
             Key::Character(c)
                 if (c == "." || c == ">")
                     && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) =>
+                    && shift_down =>
             {
                 // Stop all friendly mobile units (Ctrl+Shift+.).
                 self.stop_all_friendly_units();
@@ -962,7 +925,7 @@ impl CnCGameEngine {
             Key::Character(c)
                 if (c == "." || c == ">")
                     && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
+                    && alt_down =>
             {
                 // Cycle idle military (Ctrl+Alt+.).
                 self.cycle_idle_military_selection(1);
@@ -970,7 +933,7 @@ impl CnCGameEngine {
             Key::Character(c)
                 if (c == "," || c == "<")
                     && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
+                    && alt_down =>
             {
                 // Cycle idle military (Ctrl+Alt+,).
                 self.cycle_idle_military_selection(-1);
@@ -983,188 +946,107 @@ impl CnCGameEngine {
                 // Modern comma reverses the cycle. Retail uses the same next-worker list.
                 self.host_cycle_idle_worker(true);
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("w")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("w") && ctrl_down && alt_down => {
                 // Select docked aircraft (Ctrl+Alt+W).
                 self.select_all_docked_aircraft();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("w")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                    && !ctrl_down =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("w") && alt_down && !ctrl_down => {
                 // Cycle primary/secondary weapon (Alt+W).
                 self.issue_named_command_from_ui("Command_SwitchWeapons");
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("i")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                    && !ctrl_down =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("i") && alt_down && !ctrl_down => {
                 // China Hacker HackInternet (Alt+I).
                 self.issue_named_command_from_ui("Command_HackInternet");
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("m")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("m") && ctrl_down && alt_down => {
                 // Select all moving friendlies (Ctrl+Alt+M).
                 self.select_all_friendly_moving();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("m")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                    && !ctrl_down =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("m") && alt_down && !ctrl_down => {
                 // Ambulance CleanupArea (Alt+M).
                 self.issue_named_command_from_ui("Command_CleanupArea");
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("w")
-                    && !ctrl_down
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("w") && !ctrl_down && !alt_down => {
                 // Retail CommandMap SELECT_ALL_AIRCRAFT KEY_W.
-                if !command_map_binds_host("SELECT_ALL_AIRCRAFT") {
+                if !self.command_map_binds_host("SELECT_ALL_AIRCRAFT") {
                     self.select_all_friendly_aircraft();
                 }
             }
             Key::Character(c) if c.eq_ignore_ascii_case("h") && !ctrl_down => {
                 // Retail CommandMap VIEW_COMMAND_CENTER KEY_H.
-                if !command_map_binds_host("VIEW_COMMAND_CENTER") {
+                if !self.command_map_binds_host("VIEW_COMMAND_CENTER") {
                     self.issue_named_command_from_ui("Command_ViewCommandCenter");
                 }
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("h")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
-                // Select gathering units (Ctrl+Alt+H).
-                self.select_all_friendly_gathering();
-            }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("h")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                    && !ctrl_down =>
-            {
-                // Toggle health bars (Alt+H).
-                self.toggle_health_bars_hotkey();
-            }
             Key::Character(c) if c.eq_ignore_ascii_case("h") && ctrl_down => {
                 // Retail CommandMap SELECT_HERO Ctrl+H.
-                if !command_map_binds_host("SELECT_HERO") {
+                if !self.command_map_binds_host("SELECT_HERO") {
                     self.select_hero_units_hotkey();
                 }
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("i")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("i") && ctrl_down && alt_down => {
                 // Select idle harvesters (Ctrl+Alt+I).
                 self.select_idle_harvesters();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("k")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("k") && ctrl_down && alt_down => {
                 // Select stealthed friendlies (Ctrl+Alt+K).
                 self.select_all_friendly_stealthed();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("j")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("j") && ctrl_down && alt_down => {
                 // Select occupied transports (Ctrl+Alt+J).
                 self.select_all_occupied_transports();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("i")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("i") && ctrl_down && shift_down => {
                 // Select all harvesters / supply collectors.
                 self.select_all_harvesters();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("i")
-                    && ctrl_down
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("i") && ctrl_down && !shift_down => {
                 // Select all idle military (Ctrl+I).
                 self.select_all_idle_military();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("f")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                    && !ctrl_down =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("f") && alt_down && !ctrl_down => {
                 // Camera follow primary selection (Alt+F).
                 self.toggle_camera_follow_selection();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("f")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Control)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("f") && ctrl_down => {
                 // Retail CommandMap CREATE_FORMATION Ctrl+F.
-                if !command_map_binds_host("CREATE_FORMATION") {
+                if !self.command_map_binds_host("CREATE_FORMATION") {
                     self.issue_named_command_from_ui("Command_CreateFormation");
                 }
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("b")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("b") && ctrl_down && alt_down => {
                 // Select constructing workers (Ctrl+Alt+B).
                 self.select_all_constructing_workers();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("b")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                    && !ctrl_down =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("b") && alt_down && !ctrl_down => {
                 // Demo tertiary suicide (Alt+B).
                 self.issue_named_command_from_ui("Command_DemoTertiarySuicide");
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("b")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Control)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("b") && ctrl_down => {
                 // Retail CommandMap PLACE_BEACON Ctrl+B.
                 // C++ CommandXlat.cpp:3063-3080 arms the beacon GUI command
                 // only in non-replay multiplayer games.
-                if !command_map_binds_host("PLACE_BEACON")
+                if !self.command_map_binds_host("PLACE_BEACON")
                     && self.host_command_xlat_multiplayer_meta()
                 {
                     self.issue_named_command_from_ui("Command_PlaceBeacon");
                 }
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("c")
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Control)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("c") && ctrl_down => {
                 // Retail CommandMap ALL_CHEER Ctrl+C.
                 // C++ CommandXlat.cpp:3469-3477 cheers only in multiplayer.
-                if !command_map_binds_host("ALL_CHEER") && self.host_is_in_multiplayer_game() {
+                if !self.command_map_binds_host("ALL_CHEER") && self.host_is_in_multiplayer_game() {
                     self.issue_named_command_from_ui("Command_Cheer");
                 }
             }
             Key::Named(NamedKey::ArrowRight)
-                if ctrl_down && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
+                if ctrl_down && alt_down =>
             {
                 // Damaged structure cycle (Ctrl+Alt+Right).
                 self.cycle_damaged_structure_selection(1);
             }
             Key::Named(NamedKey::ArrowLeft)
-                if ctrl_down && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
+                if ctrl_down && alt_down =>
             {
                 // Damaged structure cycle (Ctrl+Alt+Left).
                 self.cycle_damaged_structure_selection(-1);
@@ -1178,13 +1060,13 @@ impl CnCGameEngine {
                 self.cycle_friendly_selection(-1);
             }
             Key::Named(NamedKey::ArrowUp)
-                if ctrl_down && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
+                if ctrl_down && alt_down =>
             {
                 // Damaged unit cycle (Ctrl+Alt+Up).
                 self.cycle_damaged_unit_selection(1);
             }
             Key::Named(NamedKey::ArrowDown)
-                if ctrl_down && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
+                if ctrl_down && alt_down =>
             {
                 // Damaged unit cycle (Ctrl+Alt+Down).
                 self.cycle_damaged_unit_selection(-1);
@@ -1197,19 +1079,11 @@ impl CnCGameEngine {
                 // Retail SELECT_PREV_WORKER Ctrl+Down.
                 self.cycle_friendly_worker_selection(-1);
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("a")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("a") && ctrl_down && alt_down => {
                 // Select all friendlies near camera (Ctrl+Alt+A).
                 self.select_all_friendly_on_screen();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("a")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("a") && ctrl_down && shift_down => {
                 // Sticky auto-attack (Ctrl+Shift+A): RMB move becomes attack-move.
                 // Stored on engine; MouseCommandContext path honors via force AttackMove.
                 self.sticky_auto_attack = !self.sticky_auto_attack;
@@ -1219,7 +1093,7 @@ impl CnCGameEngine {
                 // Retail CommandMap TOGGLE_CONTROL_BAR KEY_F9.
                 // C++ CommandXlat.cpp:3144 F9 -> MSG_META_TOGGLE_CONTROL_BAR
                 // -> WND ToggleControlBar; :3156-3170 no-op in playback.
-                if !command_map_binds_host("TOGGLE_CONTROL_BAR")
+                if !self.command_map_binds_host("TOGGLE_CONTROL_BAR")
                     && !self.presentation_or_boot_in_replay_game()
                 {
                     #[cfg(feature = "game_client")]
@@ -1234,19 +1108,11 @@ impl CnCGameEngine {
                 }
             }
 
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("s")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("s") && ctrl_down && alt_down => {
                 // Select all friendly structures (Ctrl+Alt+S).
                 self.select_all_friendly_structures();
             }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("s")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) =>
-            {
+            Key::Character(c) if c.eq_ignore_ascii_case("s") && ctrl_down && shift_down => {
                 // Sell selected structures (Ctrl+Shift+S).
                 self.issue_named_command_from_ui("Command_Sell");
             }
@@ -1256,25 +1122,25 @@ impl CnCGameEngine {
             Key::Character(c)
                 if c.eq_ignore_ascii_case("l")
                     && ctrl_down
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
+                    && !shift_down
+                    && !alt_down =>
             {
                 self.quick_load_from_hotkey("Ctrl+L");
             }
             Key::Named(NamedKey::Enter) => {
                 // Retail CommandMap CHAT_EVERYONE KEY_ENTER.
-                if !command_map_binds_host("CHAT_EVERYONE")
+                if !self.command_map_binds_host("CHAT_EVERYONE")
                     && self.host_command_xlat_multiplayer_meta()
                 {
                     self.open_chat_hotkey(crate::ui::ChatTarget::All);
                 }
             }
             Key::Named(NamedKey::Backspace) => {
-                if ctrl_down && self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) {
+                if ctrl_down && shift_down {
                     // Retail DEMO_INSTANT_QUIT Shift+Ctrl+Backspace.
                     info!("DEMO_INSTANT_QUIT residual — exiting");
                     self.request_state_change(GameState::Exiting);
-                } else if !command_map_binds_host("CHAT_ALLIES")
+                } else if !self.command_map_binds_host("CHAT_ALLIES")
                     && self.host_command_xlat_multiplayer_meta()
                 {
                     self.open_chat_hotkey(crate::ui::ChatTarget::Allies);
@@ -1282,29 +1148,18 @@ impl CnCGameEngine {
             }
             Key::Named(NamedKey::F12) => {
                 // Retail CommandMap TAKE_SCREENSHOT KEY_F12.
-                if !command_map_binds_host("TAKE_SCREENSHOT") {
+                if !self.command_map_binds_host("TAKE_SCREENSHOT") {
                     self.take_screenshot_hotkey();
-                }
-            }
-            Key::Character(c)
-                if c.eq_ignore_ascii_case("t")
-                    && ctrl_down
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
-                    && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
-            {
-                // Retail TOGGLE_CAMERA_TRACKING_DRAWABLE Shift+Alt+Ctrl+T.
-                if !command_map_binds_host("TOGGLE_CAMERA_TRACKING_DRAWABLE") {
-                    self.toggle_camera_tracking_drawable_hotkey();
                 }
             }
             Key::Character(c)
                 if c.eq_ignore_ascii_case("f")
                     && !ctrl_down
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
-                    && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
+                    && !shift_down
+                    && !alt_down =>
             {
                 // Retail TOGGLE_FAST_FORWARD_REPLAY KEY_F.
-                if !command_map_binds_host("TOGGLE_FAST_FORWARD_REPLAY") {
+                if !self.command_map_binds_host("TOGGLE_FAST_FORWARD_REPLAY") {
                     self.toggle_replay_fast_forward_hotkey();
                 }
             }
@@ -1389,6 +1244,10 @@ impl CnCGameEngine {
         self.chat_panel.set_local_player_name(&name);
         self.chat_panel.set_target(target);
         let _ = self.chat_panel.open();
+        if self.chat_panel.is_open() {
+            // The editor can receive releases for gameplay keys held on entry.
+            self.release_gameplay_keys();
+        }
     }
 
     pub(super) fn route_key_to_chat_panel(&mut self, key: &Key) -> bool {
@@ -1680,10 +1539,12 @@ impl CnCGameEngine {
                     self.issue_named_command_from_ui("Command_PlaceBeacon");
                     true
                 }
-                "DELETE_BEACON" => {
+                "DELETE_BEACON" if self.host_command_xlat_multiplayer_meta() => {
                     self.issue_named_command_from_ui("Command_RemoveBeacon");
                     true
                 }
+                // Offline Delete belongs to the production queue.
+                "DELETE_BEACON" => false,
                 "VIEW_LAST_RADAR_EVENT" => {
                     self.issue_named_command_from_ui("Command_ViewLastRadarEvent");
                     true
@@ -1989,18 +1850,6 @@ impl CnCGameEngine {
     }
 }
 
-fn command_map_binds_host(name: &str) -> bool {
-    #[cfg(feature = "game_client")]
-    {
-        game_client::message_stream::meta_event::command_map_binds(name)
-    }
-    #[cfg(not(feature = "game_client"))]
-    {
-        let _ = name;
-        false
-    }
-}
-
 /// Retail CommandMap SAVE_VIEW1..8 / VIEW_VIEW1..8 slot (0-based).
 fn command_map_view_slot(prefix: &str, name: &str) -> Option<usize> {
     let rest = name.strip_prefix(prefix)?;
@@ -2176,6 +2025,18 @@ mod tests {
         disabled_input_command_map_is_system, fallback_gameplay_key, os_key_to_command_map_vk,
     };
     use winit::keyboard::{Key, KeyCode, PhysicalKey};
+
+    #[test]
+    fn alt_selection_chords_distinguish_modifiers_even_on_uppercase_layouts() {
+        use super::{alt_shortcut, AltShortcut::*};
+        let h = Key::Character("h".into());
+        let t = Key::Character("T".into());
+        assert_eq!(alt_shortcut(&h, false, false), Some(HealthBars));
+        assert_eq!(alt_shortcut(&h, true, false), Some(Gathering));
+        assert_eq!(alt_shortcut(&t, true, false), Some(Attacking));
+        assert_eq!(alt_shortcut(&t, true, true), Some(TrackSelection));
+        assert_eq!(alt_shortcut(&t, false, true), None);
+    }
 
     #[test]
     fn delete_shortcut_only_cancels_production_outside_queue_mode() {

@@ -1,3 +1,28 @@
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SelectionCommand {
+    Voice,
+    Silent,
+    MirrorOnly,
+}
+
+/// Multiple mob members can resolve to the same nexus. Keep the first
+/// occurrence and the player's order before applying the selection cap.
+fn unique_selection_ids(
+    mut ids: Vec<ObjectId>,
+    mut resolve: impl FnMut(ObjectId) -> ObjectId,
+) -> Vec<ObjectId> {
+    if let [id] = ids.as_mut_slice() {
+        *id = resolve(*id);
+        return ids;
+    }
+    let mut seen = game_engine::common::fast_hash::FxHashSet::default();
+    ids.retain_mut(|id| {
+        *id = resolve(*id);
+        seen.insert(*id)
+    });
+    ids
+}
+
 impl CnCGameEngine {
     pub(super) fn cancel_structure_placement_from_ui(&mut self) {
         if let Some(source) = self
@@ -428,14 +453,27 @@ impl CnCGameEngine {
         id: crate::game_logic::ObjectId,
         queue_index: usize,
     ) -> bool {
-        let slot_exists = if self.last_presentation_frame.is_none() {
-            self.game_logic
-                .host_object(id)
+        if player_id != self.current_player_id || self.presentation_or_boot_in_replay_game() {
+            return false;
+        }
+        let displayed = self.last_presentation_frame.as_deref();
+        if !self.game_logic.is_simulating()
+            && !super::selection::can_edit_actor(self.host_game_logic(), displayed, player_id, id)
+        {
+            return false;
+        }
+        let slot_exists = if let Some(frame) = displayed {
+            frame.local_player_id == player_id && frame.objects.by_id(id).is_some_and(|object| {
+                frame.is_owned_by_local(object)
+                    && !object.destroyed
+                    && !object.sold
+                    && !object.drawable_hidden
+                    && queue_index < object.production_queue.len()
+            })
+        } else {
+            !self.game_logic.is_simulating() && self.game_logic.host_object(id)
                 .and_then(|object| object.building_data.as_ref())
                 .is_some_and(|building| queue_index < building.production_queue.len())
-        } else {
-            self.presentation_ro(id)
-                .is_some_and(|object| queue_index < object.production_queue.len())
         };
         if !slot_exists {
             return false;
@@ -511,20 +549,14 @@ impl CnCGameEngine {
         ids: Vec<crate::game_logic::ObjectId>,
     ) -> Vec<crate::game_logic::ObjectId> {
         use crate::game_logic::host_angry_mob::remap_angry_mob_selection_id;
-        let mut out = Vec::with_capacity(ids.len());
-        for id in ids {
-            let remapped = self
-                .host_game_logic()
+        unique_selection_ids(ids, |id| {
+            self.host_game_logic()
                 .host_object(id)
                 .map(|o| {
                     remap_angry_mob_selection_id(o.angry_mob_member, o.angry_mob_nexus_id, o.id)
                 })
-                .unwrap_or(id);
-            if !out.contains(&remapped) {
-                out.push(remapped);
-            }
-        }
-        out
+                .unwrap_or(id)
+        })
     }
 
     /// C++ `ControlBar::onDrawableSelected` / empty `onDrawableDeselected`:
@@ -542,7 +574,16 @@ impl CnCGameEngine {
         {
             return;
         }
-        let newly_selected = new_ids.iter().any(|id| !self.selected_objects.contains(id));
+        if new_ids == self.selected_objects {
+            return;
+        }
+        let newly_selected = if new_ids.len() > 1 && self.selected_objects.len() > 1 {
+            let old: game_engine::common::fast_hash::FxHashSet<_> =
+                self.selected_objects.iter().copied().collect();
+            new_ids.iter().any(|id| !old.contains(id))
+        } else {
+            new_ids.iter().any(|id| !self.selected_objects.contains(id))
+        };
         let deselected_all = new_ids.is_empty() && !self.selected_objects.is_empty();
         if !newly_selected && !deselected_all {
             return;
@@ -605,15 +646,7 @@ impl CnCGameEngine {
         player_id: u32,
         ids: Vec<crate::game_logic::ObjectId>,
     ) {
-        let ids = self.remap_angry_mob_selection_ids(ids);
-        let ids = self.cap_selection_ids(ids);
-        self.cancel_armed_gui_command_on_selection_change(&ids);
-        let already =
-            self.selected_objects == ids && self.host_match_selected_ids.as_ref() == Some(&ids);
-        if !already {
-            self.host_admit_selection_command(player_id, ids.clone(), true);
-        }
-        self.host_write_selection(player_id, ids);
+        self.apply_selection(player_id, ids, SelectionCommand::Voice);
     }
 
     /// C++ `MSG_CREATE_SELECTED_GROUP_NO_SOUND` / `MSG_ADD_TEAM` /
@@ -623,15 +656,7 @@ impl CnCGameEngine {
         player_id: u32,
         ids: Vec<crate::game_logic::ObjectId>,
     ) {
-        let ids = self.remap_angry_mob_selection_ids(ids);
-        let ids = self.cap_selection_ids(ids);
-        self.cancel_armed_gui_command_on_selection_change(&ids);
-        let already =
-            self.selected_objects == ids && self.host_match_selected_ids.as_ref() == Some(&ids);
-        if !already {
-            self.host_admit_selection_command(player_id, ids.clone(), false);
-        }
-        self.host_write_selection(player_id, ids);
+        self.apply_selection(player_id, ids, SelectionCommand::Silent);
     }
 
     /// Reflect an already-applied Player selection in native UI state without
@@ -642,32 +667,33 @@ impl CnCGameEngine {
         player_id: u32,
         ids: Vec<crate::game_logic::ObjectId>,
     ) {
-        let ids = self.remap_angry_mob_selection_ids(ids);
-        let ids = self.cap_selection_ids(ids);
-        let mut seen = std::collections::HashSet::new();
-        let ids: Vec<_> = ids.into_iter().filter(|id| seen.insert(*id)).collect();
-        self.cancel_armed_gui_command_on_selection_change(&ids);
-        self.host_write_selection(player_id, ids);
+        self.apply_selection(player_id, ids, SelectionCommand::MirrorOnly);
     }
 
-    fn host_write_selection(
+    fn apply_selection(
         &mut self,
         player_id: u32,
-        ids: Vec<crate::game_logic::ObjectId>,
+        ids: Vec<ObjectId>,
+        command: SelectionCommand,
     ) {
-        self.selected_objects = ids.clone();
-        self.host_match_selected_ids = Some(ids.clone());
-        if let Some(pres) = self
-            .last_presentation_frame
-            .as_mut()
-            .map(std::sync::Arc::make_mut)
-        {
-            let selected_set: std::collections::HashSet<_> = ids.iter().copied().collect();
-            for o in &mut pres.objects {
-                o.selected = selected_set.contains(&o.id);
+        let ids = self.remap_angry_mob_selection_ids(ids);
+        let ids = self.cap_selection_ids(ids);
+        self.cancel_armed_gui_command_on_selection_change(&ids);
+        let changed = self.selected_objects != ids
+            || self.host_match_selected_ids.as_ref() != Some(&ids);
+        if changed {
+            if command != SelectionCommand::MirrorOnly {
+                self.host_admit_selection_command(
+                    player_id,
+                    ids.clone(),
+                    command == SelectionCommand::Voice,
+                );
             }
-            pres.selected = ids;
+            self.selected_objects.clone_from(&ids);
+            self.host_match_selected_ids = Some(ids.clone());
         }
-        let _ = player_id;
+        if let Some(frame) = self.last_presentation_frame.as_mut() {
+            crate::presentation_frame::PresentationFrame::mirror_selection(frame, ids);
+        }
     }
 }

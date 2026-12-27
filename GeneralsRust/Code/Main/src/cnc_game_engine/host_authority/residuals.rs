@@ -412,15 +412,8 @@ impl CnCGameEngine {
         &mut self,
         id: crate::game_logic::ObjectId,
     ) -> bool {
-        // Clear path via object-lifecycle authority.
-        // Skip authority clear when presentation residual already has no move destination.
-        if self.last_presentation_frame.as_ref().is_some_and(|pres| {
-            pres.objects
-                .iter()
-                .any(|o| o.id == id && o.move_destination.is_none())
-        }) {
-            return true;
-        }
+        // The displayed destination can be absent while queued waypoints
+        // still exist. Only the movement owner can report an actual change.
         let ok = matches!(
             self.with_native_camera_input_effects(|world, effects, _| world
                 .apply_object_lifecycle_op_with_effects(

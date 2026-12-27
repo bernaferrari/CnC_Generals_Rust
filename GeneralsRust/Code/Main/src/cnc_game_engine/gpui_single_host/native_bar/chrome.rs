@@ -464,8 +464,9 @@ pub(super) fn render_bar_chrome(
     let mut furthest = 0_f32;
     if !replay {
         let mut idle = 0;
+        let idle_worker = engine.idle_worker_picker(frame, modern);
         for object in &frame.objects {
-            if crate::cnc_game_engine::selection::modern_idle_builder(frame, object) {
+            if idle_worker(object).is_some() {
                 idle += 1;
             }
             if modern && active_producer(frame, object) {

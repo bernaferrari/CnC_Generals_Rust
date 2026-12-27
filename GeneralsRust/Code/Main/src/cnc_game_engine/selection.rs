@@ -4,7 +4,7 @@ use super::*;
 /// The cycle ID can differ from the selection in retail mode, where a
 /// contained idle worker selects and focuses its transport.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct SelectionCycleTarget {
+pub(super) struct SelectionCycleTarget {
     cycle_id: ObjectId,
     selection_id: ObjectId,
     focus_position: glam::Vec3,
@@ -252,6 +252,49 @@ fn modern_cycle_target(
     })
 }
 
+/// Inspection may select foreign actors. Neither an old selection nor a
+/// recycled ID is sufficient authority for a path edit or a queue refund.
+pub(super) fn can_edit_actor(
+    world: &GameLogic,
+    displayed: Option<&crate::presentation_frame::PresentationFrame>,
+    player: u32,
+    id: ObjectId,
+) -> bool {
+    let Some(actor) = world.host_object(id) else { return false };
+    if !actor.is_alive() || actor.drawable_is_effectively_hidden() || actor.status.sold {
+        return false;
+    }
+    if let Some(frame) = displayed {
+        let Some(shown) = frame.objects.by_id(id) else { return false };
+        if frame.local_player_id != player
+            || !frame.is_owned_by_local(shown)
+            || shown.destroyed
+            || shown.sold
+            || shown.drawable_hidden
+            || shown.draw_playback_identity.as_ref()
+                .is_none_or(|birth| *birth != world.live_draw_playback_identity(actor))
+        {
+            return false;
+        }
+    }
+    actor.owner_player_id == Some(player)
+        || (actor.owner_player_id.is_none()
+            && world.unique_player_id_for_team(actor.team) == Some(player))
+}
+
+fn editable_selection(
+    world: &GameLogic,
+    displayed: Option<&crate::presentation_frame::PresentationFrame>,
+    player: u32,
+    mut ids: Vec<ObjectId>,
+) -> Vec<ObjectId> {
+    if world.isInReplayGame() || world.replay_pending.recorder_owned().is_playback() {
+        return Vec::new();
+    }
+    ids.retain(|&id| can_edit_actor(world, displayed, player, id));
+    ids
+}
+
 /// A local effect, projectile or hidden passenger must never pull the
 /// overview camera away from the force the player can actually select.
 pub(super) fn modern_local_focus_target(
@@ -413,56 +456,110 @@ pub(super) fn modern_idle_builder(
         && super::ui_commands::object_is_construct_builder(worker)
 }
 
-/// Build the stable local idle-worker list from frozen host data without
-/// reading legacy GameLogic globals.  C++ selects a containing object when an
-/// idle worker is contained, so validate and retain that selectable container
-/// as the target while preserving the worker id for cycle order.
-fn idle_worker_selection_targets_from_presentation(
-    frame: &crate::presentation_frame::PresentationFrame,
-    builders_only: bool,
-) -> Vec<SelectionCycleTarget> {
+/// Orders waiting for the next tick are invisible in the displayed snapshot.
+/// Count a worker once per order even if an imported group repeats its ID.
+pub(super) fn pending_worker_jobs(
+    world: &GameLogic,
+    player: u32,
+) -> game_engine::common::fast_hash::FxHashMap<ObjectId, usize> {
+    use crate::command_system::CommandType::*;
+    use game_engine::common::fast_hash::{FxHashMap, FxHashSet};
+    let mut jobs = FxHashMap::default();
+    let mut seen = FxHashSet::default();
+    for order in world.command_queue.iter().filter(|c| c.player_id == player) {
+        match order.command_type {
+            Stop => {
+                for id in &order.selected_units {
+                    jobs.remove(id);
+                }
+            }
+            DozerConstruct { .. } | DozerConstructLine { .. } | DozerConstructLineFacing { .. }
+            | Repair { .. } | ResumeConstruction { .. } | Move { .. } | MoveTo { .. }
+            | AttackMoveTo { .. } | ForceMoveTo { .. } | AddWaypoint { .. } | Gather { .. }
+            | Guard { .. } | Patrol | Enter { .. } | Attack { .. } | AttackObject { .. }
+            | ForceAttackObject { .. } | ForceAttackGround { .. } | AttackPosition { .. }
+            | GetRepaired { .. } | GetHealed { .. } | CaptureBuilding { .. } | Scatter => {
+                seen.clear();
+                for &id in &order.selected_units {
+                    if order.selected_units.len() == 1 || seen.insert(id) {
+                        *jobs.entry(id).or_insert(0) += 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    jobs
+}
+
+/// The last published worker may have started a job or changed hands since
+/// the click. A newly spawned unit can even be using the same numeric ID.
+pub(super) fn available_builder(
+    world: &GameLogic,
+    worker: &crate::presentation_frame::RenderableObject,
+) -> bool {
+    world.host_object(worker.id).is_some_and(|live| {
+        live.is_alive()
+            && !live.status.sold
+            && !live.drawable_is_effectively_hidden()
+            && !live.busy(false)
+            && live.ai_state() == AIState::Idle
+            && world.is_object_locally_controlled(worker.id)
+            && worker.draw_playback_identity.as_ref()
+                .is_some_and(|birth| *birth == world.live_draw_playback_identity(live))
+    })
+}
+
+/// The HUD count and idle shortcut consult the same snapshot and reservations.
+/// While the worker thread owns the world, only frozen data and plans are safe.
+fn idle_worker_query<'a>(
+    frame: &'a crate::presentation_frame::PresentationFrame,
+    modern: bool,
+    world: Option<&'a GameLogic>,
+    orders: &'a super::modern_orders::PlannedOrders,
+) -> impl Fn(&crate::presentation_frame::RenderableObject) -> Option<SelectionCycleTarget> + 'a {
     use crate::presentation_frame::PresentationFrame;
     use crate::unit_control::UnitControlSystem;
 
-    let mut targets: Vec<_> = frame
-        .objects
-        .iter()
-        .filter_map(|worker| {
-            if builders_only {
-                return modern_idle_builder(frame, worker).then_some(SelectionCycleTarget {
-                    cycle_id: worker.id,
-                    selection_id: worker.id,
-                    focus_position: worker.position,
-                });
+    let pending = world.filter(|_| modern)
+        .map(|world| pending_worker_jobs(world, frame.local_player_id))
+        .unwrap_or_default();
+    move |worker| {
+        if modern {
+            if !modern_idle_builder(frame, worker)
+                || pending.contains_key(&worker.id)
+                || (orders.needs_tick() && orders.points(worker.id).next().is_some())
+                || world.is_some_and(|world| !available_builder(world, worker))
+            {
+                return None;
             }
-            let idle_worker = frame.is_owned_by_local(worker)
-                && !worker.destroyed
-                && !worker.sold
-                && PresentationFrame::presentation_is_worker_like(worker)
-                && worker.move_destination.is_none()
-                && worker.attack_target.is_none()
-                && !worker.under_construction
-                && worker.ai_state_ordinal == 0;
-            idle_worker.then_some(())?;
-
-            let target = match worker.contained_by {
-                Some(container_id) => frame.objects.by_id(container_id)?,
-                None => worker,
-            };
-            (frame.is_owned_by_local(target) && UnitControlSystem::presentation_is_selectable(target))
-                .then_some(())?;
-
-            Some(SelectionCycleTarget {
+            return Some(SelectionCycleTarget {
+                cycle_id: worker.id,
+                selection_id: worker.id,
+                focus_position: worker.position,
+            });
+        }
+        // Classic mode selects the transport of a contained idle worker.
+        let idle = frame.is_owned_by_local(worker)
+            && !worker.destroyed
+            && !worker.sold
+            && PresentationFrame::presentation_is_worker_like(worker)
+            && worker.move_destination.is_none()
+            && worker.attack_target.is_none()
+            && !worker.under_construction
+            && worker.ai_state_ordinal == AIState::Idle.to_ordinal();
+        idle.then_some(())?;
+        let target = match worker.contained_by {
+            Some(container_id) => frame.objects.by_id(container_id)?,
+            None => worker,
+        };
+        (frame.is_owned_by_local(target) && UnitControlSystem::presentation_is_selectable(target))
+            .then_some(SelectionCycleTarget {
                 cycle_id: worker.id,
                 selection_id: target.id,
                 focus_position: target.position,
             })
-        })
-        .collect();
-    // The host presentation has no live `ObjectList` ownership.  Preserve a
-    // stable deterministic order for C++ first/next/wrap semantics.
-    targets.sort_by_key(|target| target.cycle_id.0);
-    targets
+    }
 }
 
 /// Preserve the lead unit. Older squad records can include duplicate members
@@ -719,16 +816,25 @@ impl CnCGameEngine {
         self.host_cycle_idle_worker(false);
     }
 
+    pub(super) fn idle_worker_picker<'a>(
+        &'a self,
+        frame: &'a crate::presentation_frame::PresentationFrame,
+        modern: bool,
+    ) -> impl Fn(&crate::presentation_frame::RenderableObject) -> Option<SelectionCycleTarget> + 'a {
+        let world = (modern && !self.game_logic.is_simulating()).then(|| self.host_game_logic());
+        idle_worker_query(frame, modern, world, &self.planned_orders)
+    }
+
     pub(super) fn host_cycle_idle_worker(&mut self, backwards: bool) {
         let modern = self.modern_production_enabled();
         let (local_player_id, targets) = {
             let Some(frame) = self.last_presentation_frame.as_ref() else {
                 return;
             };
-            (
-                frame.local_player_id,
-                idle_worker_selection_targets_from_presentation(frame, modern),
-            )
+            let mut targets: Vec<_> = frame.objects.iter()
+                .filter_map(self.idle_worker_picker(frame, modern)).collect();
+            targets.sort_by_key(|target| target.cycle_id);
+            (frame.local_player_id, targets)
         };
         let target = if modern {
             modern_cycle_target(
@@ -1051,75 +1157,55 @@ impl CnCGameEngine {
         self.cycle_selection_by_id(ids, delta);
     }
 
-    /// Select all friendly units currently repairing (Ctrl+Alt+R).
-    pub(super) fn select_all_repairing_units(&mut self) {
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-        let ids: Vec<crate::game_logic::ObjectId> =
-            frame.alive_selectable_friendly_repairing_ids(team);
-        if ids.is_empty() {
+    /// Selection shortcuts keep the existing selection on a miss. In modern
+    /// games explain the miss instead of playing a successful selection cue.
+    fn select_category(
+        &mut self,
+        empty: &str,
+        query: impl FnOnce(&crate::presentation_frame::PresentationFrame, Team) -> Vec<ObjectId>,
+    ) {
+        let Some(frame) = self.last_presentation_frame.as_ref() else { return };
+        if frame.local_player_id != self.current_player_id {
             return;
         }
-        // Selection residual via host_set_selection.
+        let ids = query(frame, frame.local_team());
+        if ids.is_empty() {
+            if self.modern_production_enabled() {
+                self.host_push_info_message(empty);
+            }
+            return;
+        }
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
+    }
+
+    pub(super) fn select_all_repairing_units(&mut self) {
+        self.select_category("No units repairing or seeking repairs.", |frame, team| {
+            frame.alive_selectable_friendly_repairing_ids(team)
+        });
     }
 
     pub(super) fn select_all_idle_military(&mut self) {
-        if self.modern_production_enabled() {
-            return self.select_modern_combat(modern_idle_combat_unit, "No idle combat units.");
-        }
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-
-        let ids: Vec<crate::game_logic::ObjectId> =
-            frame.alive_selectable_friendly_idle_military_ids(team);
-        if ids.is_empty() {
-            return;
-        }
-        // Selection residual via host_set_selection.
-        self.host_set_selection(self.current_player_id, ids);
+        let modern = self.modern_production_enabled();
+        self.select_category("No idle combat units.", |frame, team| {
+            if modern {
+                frame.alive_selectable_friendly_filtered_ids(team, modern_idle_combat_unit)
+            } else {
+                frame.alive_selectable_friendly_idle_military_ids(team)
+            }
+        });
     }
 
-    /// Select all friendly harvesters / supply collectors (Ctrl+Shift+I).
     pub(super) fn select_all_harvesters(&mut self) {
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-
-        let ids: Vec<crate::game_logic::ObjectId> =
-            frame.alive_selectable_friendly_harvester_ids(team);
-        if ids.is_empty() {
-            return;
-        }
-        // Selection residual via host_set_selection.
-        self.host_set_selection(self.current_player_id, ids);
-        self.play_sound_effect(SoundType::Select);
+        self.select_category("No supply collectors.", |frame, team| {
+            frame.alive_selectable_friendly_harvester_ids(team)
+        });
     }
 
-    /// Select idle friendly harvesters (Ctrl+Alt+I).
     pub(super) fn select_idle_harvesters(&mut self) {
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-        let ids: Vec<crate::game_logic::ObjectId> =
-            frame.alive_selectable_friendly_idle_harvester_ids(team);
-        if ids.is_empty() {
-            return;
-        }
-        // Selection residual via host_set_selection.
-        self.host_set_selection(self.current_player_id, ids);
-        self.play_sound_effect(SoundType::Select);
+        self.select_category("No idle supply collectors.", |frame, team| {
+            frame.alive_selectable_friendly_idle_harvester_ids(team)
+        });
     }
 
     /// Cycle construction panel tab (`[` / `]`).
@@ -1142,62 +1228,38 @@ impl CnCGameEngine {
         self.game_hud_mut().construction_panel.force_tab(tab);
     }
 
-    /// Select friendly units near camera (on-screen residual, Ctrl+Alt+A).
-
     /// Select all friendly structures (Ctrl+Alt+S).
     pub(super) fn select_all_friendly_structures(&mut self) {
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let mut ids: Vec<crate::game_logic::ObjectId> = Vec::new();
-        for o in &frame.objects {
-            if frame.is_owned_by_local(o)
-                && o.is_structure
-                && !o.destroyed
-                && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
-            {
-                ids.push(o.id);
-            }
-        }
-        ids.sort_by_key(|id| id.0);
-        if ids.is_empty() {
-            return;
-        }
-        // Selection residual via host_set_selection.
-        self.host_set_selection(self.current_player_id, ids);
-        self.play_sound_effect(SoundType::Select);
+        self.select_category("No selectable structures.", |frame, team| {
+            frame.alive_selectable_friendly_filtered_ids(team, |o| o.is_structure)
+        });
     }
 
-    /// Adjust guard radius on selected guarding units (Alt+[ / ]).
+    fn editable_selected_ids(&self) -> Vec<ObjectId> {
+        editable_selection(
+            self.host_game_logic(),
+            self.last_presentation_frame.as_deref(),
+            self.current_player_id,
+            self.ui_selected_ids(self.current_player_id),
+        )
+    }
 
     /// Clear movement path / waypoints on selection (Alt+Z).
     pub(super) fn clear_selected_path_waypoints(&mut self) {
-        // Selection via presentation-first ui_selected_ids; mutation via GameLogic API.
-        let selected = self.ui_selected_ids(self.current_player_id);
-        if selected.is_empty() {
-            if self.sticky_waypoint_mode {
-                self.sticky_waypoint_mode = false;
-            }
-            return;
-        }
-        let mut any = false;
-        self.planned_orders.clear_for(&selected);
-        for id in selected {
-            if self.host_clear_unit_movement_path(id) {
-                any = true;
+        let selected = self.editable_selected_ids();
+        let mut changed = std::mem::take(&mut self.sticky_waypoint_mode);
+        if !selected.is_empty() {
+            self.planned_orders.clear_for(&selected);
+            for id in selected {
+                changed |= self.host_clear_unit_movement_path(id);
             }
         }
-        if self.sticky_waypoint_mode {
-            self.sticky_waypoint_mode = false;
-            any = true;
-        }
-        if any {
+        if changed {
             self.play_sound_effect(SoundType::Command);
         }
     }
 
-    /// Cycle damaged friendly mobile units (Ctrl+Alt+Up/Down).
+    /// Cycle injured mobile units (Ctrl+Alt+Up/Down).
     pub(super) fn cycle_damaged_unit_selection(&mut self, delta: i32) {
         if self.modern_production_enabled() {
             return self.modern_cycle_selection(
@@ -1220,36 +1282,18 @@ impl CnCGameEngine {
         self.cycle_selection_by_id(ids, delta);
     }
 
+    /// Adjust guard radius on selected units (Alt+[ / ]).
     pub(super) fn adjust_selected_guard_radius(&mut self, delta: f32) {
-        // Selection via presentation-first ui_selected_ids; mutation via GameLogic API.
-        let selected = self.ui_selected_ids(self.current_player_id);
-        if selected.is_empty() {
-            return;
-        }
-        for id in selected {
+        for id in self.editable_selected_ids() {
             let _ = self.host_adjust_unit_guard_radius(id, delta);
         }
     }
 
-    /// Select all friendly combat units (exclude workers/dozers/supply).
-
-    /// Select all friendly units currently moving (Ctrl+Alt+M).
-
     /// Select all friendly units currently attacking (Ctrl+Alt+T).
     pub(super) fn select_all_friendly_attacking(&mut self) {
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-        let ids: Vec<crate::game_logic::ObjectId> =
-            frame.alive_selectable_friendly_attacking_ids(team);
-        if ids.is_empty() {
-            return;
-        }
-        // Selection residual via host_set_selection.
-        self.host_set_selection(self.current_player_id, ids);
-        self.play_sound_effect(SoundType::Select);
+        self.select_category("No units attacking.", |frame, team| {
+            frame.alive_selectable_friendly_attacking_ids(team)
+        });
     }
 
     /// Issue Stop to all friendly mobile units (Ctrl+Alt+S is structures).
@@ -1311,7 +1355,7 @@ impl CnCGameEngine {
             player_id: self.current_player_id,
             command_id: 0,
             timestamp: crate::platform::wall_time_now(),
-            selected_units: ids.clone(),
+            selected_units: ids,
             modifier_keys: crate::command_system::ModifierKeys {
                 ctrl: true,
                 shift: true,
@@ -1321,62 +1365,25 @@ impl CnCGameEngine {
     }
 
     pub(super) fn select_all_friendly_moving(&mut self) {
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-        let ids: Vec<crate::game_logic::ObjectId> =
-            frame.alive_selectable_friendly_moving_ids(team);
-        if ids.is_empty() {
-            return;
-        }
-        // Selection residual via host_set_selection.
-        self.host_set_selection(self.current_player_id, ids);
-        self.play_sound_effect(SoundType::Select);
+        self.select_category("No units moving.", |frame, team| {
+            frame.alive_selectable_friendly_moving_ids(team)
+        });
     }
     /// Select friendly transports currently carrying units (Ctrl+Alt+J).
     pub(super) fn select_all_occupied_transports(&mut self) {
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-        let mut ids: Vec<crate::game_logic::ObjectId> =
-            frame.alive_selectable_friendly_occupied_transport_ids(team);
-        ids.dedup();
-        if ids.is_empty() {
-            return;
-        }
-        // Selection residual via host_set_selection.
-        self.host_set_selection(self.current_player_id, ids);
-        self.play_sound_effect(SoundType::Select);
+        self.select_category("No occupied transports.", |frame, team| {
+            frame.alive_selectable_friendly_occupied_transport_ids(team)
+        });
     }
 
     /// Select structures that currently hold garrisoned units residual (Ctrl+Alt+U).
     pub(super) fn select_all_garrisoned_structures(&mut self) {
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let mut ids: Vec<crate::game_logic::ObjectId> = Vec::new();
-        {
-            for o in frame.garrisoned_structures() {
-                if frame.is_owned_by_local(o) && !o.destroyed {
-                    ids.push(o.id);
-                }
-            }
-        };
-        ids.sort_by_key(|id| id.0);
-        if ids.is_empty() {
-            return;
-        }
-        // Selection residual via host_set_selection.
-        self.host_set_selection(self.current_player_id, ids);
-        self.play_sound_effect(SoundType::Select);
+        self.select_category("No garrisoned structures.", |frame, team| {
+            frame.alive_selectable_friendly_filtered_ids(team, |o| {
+                o.is_structure && !o.garrisoned_units.is_empty()
+            })
+        });
     }
-
-    /// Select all friendly veteran+ units (Ctrl+Alt+E).
 
     /// Ctrl+Shift+Tab advances through control groups. Alt reverses direction.
     pub(super) fn cycle_control_group_selection(&mut self, backwards: bool) {
@@ -1400,53 +1407,22 @@ impl CnCGameEngine {
 
     /// Select all friendly effectively stealthed units (Ctrl+Alt+K).
     pub(super) fn select_all_friendly_stealthed(&mut self) {
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-        let ids: Vec<crate::game_logic::ObjectId> =
-            frame.alive_selectable_friendly_stealthed_ids(team);
-        if ids.is_empty() {
-            return;
-        }
-        // Selection residual via host_set_selection.
-        self.host_set_selection(self.current_player_id, ids);
-        self.play_sound_effect(SoundType::Select);
+        self.select_category("No stealthed units.", |frame, team| {
+            frame.alive_selectable_friendly_stealthed_ids(team)
+        });
     }
 
     pub(super) fn select_all_friendly_veterans(&mut self) {
-        use crate::game_logic::VeterancyLevel;
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-        let ids: Vec<crate::game_logic::ObjectId> =
-            frame.alive_selectable_friendly_veteran_ids(team);
-        if ids.is_empty() {
-            return;
-        }
-        // Selection residual via host_set_selection.
-        self.host_set_selection(self.current_player_id, ids);
-        self.play_sound_effect(SoundType::Select);
+        self.select_category("No veteran units.", |frame, team| {
+            frame.alive_selectable_friendly_veteran_ids(team)
+        });
     }
 
     /// Select aircraft currently docked/parked (Ctrl+Alt+W).
     pub(super) fn select_all_docked_aircraft(&mut self) {
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-        let ids: Vec<crate::game_logic::ObjectId> =
-            frame.alive_selectable_friendly_docked_aircraft_ids(team);
-        if ids.is_empty() {
-            return;
-        }
-        // Selection residual via host_set_selection.
-        self.host_set_selection(self.current_player_id, ids);
-        self.play_sound_effect(SoundType::Select);
+        self.select_category("No docked aircraft.", |frame, team| {
+            frame.alive_selectable_friendly_docked_aircraft_ids(team)
+        });
     }
 
     /// Cycle friendly producers with a non-empty queue (Ctrl+Alt+P).
@@ -1469,36 +1445,16 @@ impl CnCGameEngine {
 
     /// Select all friendly units currently patrolling (Ctrl+Alt+Y).
     pub(super) fn select_all_friendly_patrolling(&mut self) {
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-        let ids: Vec<crate::game_logic::ObjectId> =
-            frame.alive_selectable_friendly_patrolling_ids(team);
-        if ids.is_empty() {
-            return;
-        }
-        // Selection residual via host_set_selection.
-        self.host_set_selection(self.current_player_id, ids);
-        self.play_sound_effect(SoundType::Select);
+        self.select_category("No units patrolling.", |frame, team| {
+            frame.alive_selectable_friendly_patrolling_ids(team)
+        });
     }
 
     /// Select all friendly units currently gathering (Ctrl+Alt+H).
     pub(super) fn select_all_friendly_gathering(&mut self) {
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-        let ids: Vec<crate::game_logic::ObjectId> =
-            frame.alive_selectable_friendly_gathering_ids(team);
-        if ids.is_empty() {
-            return;
-        }
-        // Selection residual via host_set_selection.
-        self.host_set_selection(self.current_player_id, ids);
-        self.play_sound_effect(SoundType::Select);
+        self.select_category("No units gathering supplies.", |frame, team| {
+            frame.alive_selectable_friendly_gathering_ids(team)
+        });
     }
 
     /// Cycle structures with ready special power (Ctrl+Alt+V).
@@ -1521,59 +1477,39 @@ impl CnCGameEngine {
 
     /// Select all friendly units currently guarding (Ctrl+Alt+G).
     pub(super) fn select_all_friendly_guarding(&mut self) {
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-        let ids: Vec<crate::game_logic::ObjectId> =
-            frame.alive_selectable_friendly_guarding_ids(team);
-        if ids.is_empty() {
-            return;
-        }
-        // Selection residual via host_set_selection.
-        self.host_set_selection(self.current_player_id, ids);
-        self.play_sound_effect(SoundType::Select);
+        self.select_category("No units guarding.", |frame, team| {
+            frame.alive_selectable_friendly_guarding_ids(team)
+        });
+    }
+
+    /// Alt+H is temporary. Keep the player's preferred level for the next
+    /// toggle and offer an expanded view even from the hover-only setting.
+    pub(super) fn displayed_health_bar_mode(&self) -> i32 {
+        let preferred = self.modern_setting("ModernHealth", 0);
+        if self.show_health_bars { preferred } else if preferred == 3 { 2 } else { 3 }
     }
 
     pub(super) fn toggle_health_bars_hotkey(&mut self) {
         self.show_health_bars = !self.show_health_bars;
-    }
-
-    fn select_modern_combat(
-        &mut self,
-        matches: fn(&crate::presentation_frame::RenderableObject) -> bool,
-        empty: &str,
-    ) {
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let ids = frame.alive_selectable_friendly_filtered_ids(frame.local_team(), matches);
-        if ids.is_empty() {
-            self.host_push_info_message(empty);
-            return;
-        }
-        self.host_set_selection(frame.local_player_id, ids);
-        self.play_sound_effect(SoundType::Select);
+        let mode = self.displayed_health_bar_mode();
+        self.game_hud_mut().set_show_selection_health(mode != 3);
+        self.host_push_info_message(match mode {
+            1 => "Health bars include damaged units.",
+            2 => "Health bars always visible.",
+            3 => "Health bars on hover.",
+            _ => "Health bars on selection and hover.",
+        });
     }
 
     pub(super) fn select_all_friendly_combat(&mut self) {
-        if self.modern_production_enabled() {
-            return self.select_modern_combat(modern_combat_unit, "No combat units.");
-        }
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-        let ids: Vec<crate::game_logic::ObjectId> =
-            frame.alive_selectable_friendly_combat_ids(team);
-        if ids.is_empty() {
-            return;
-        }
-        // Selection residual via host_set_selection.
-        self.host_set_selection(self.current_player_id, ids);
-        self.play_sound_effect(SoundType::Select);
+        let modern = self.modern_production_enabled();
+        self.select_category("No combat units.", |frame, team| {
+            if modern {
+                frame.alive_selectable_friendly_filtered_ids(team, modern_combat_unit)
+            } else {
+                frame.alive_selectable_friendly_combat_ids(team)
+            }
+        });
     }
 
     pub(super) fn select_all_friendly_on_screen(&mut self) {
@@ -1598,19 +1534,9 @@ impl CnCGameEngine {
 
     /// Select friendly dozers/workers currently constructing (Ctrl+Alt+B).
     pub(super) fn select_all_constructing_workers(&mut self) {
-        // Presentation-only: InGame always has last_presentation_frame.
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return;
-        };
-        let team = frame.local_team();
-        let ids: Vec<crate::game_logic::ObjectId> =
-            frame.alive_selectable_friendly_constructing_worker_ids(team);
-        if ids.is_empty() {
-            return;
-        }
-        // Selection residual via host_set_selection.
-        self.host_set_selection(self.current_player_id, ids);
-        self.play_sound_effect(SoundType::Select);
+        self.select_category("No builders constructing.", |frame, team| {
+            frame.alive_selectable_friendly_constructing_worker_ids(team)
+        });
     }
 
     pub(super) fn toggle_camera_follow_selection(&mut self) {
@@ -1872,6 +1798,83 @@ mod idle_worker_selection_tests {
     use super::*;
 
     #[test]
+    fn pending_worker_orders_respect_owner_stop_and_duplicate_ids() {
+        use crate::command_system::{CommandType, GameCommand};
+        let mut world = GameLogic::new();
+        let [a, b] = [ObjectId(1), ObjectId(2)];
+        let order = |player_id, command_type, selected_units| GameCommand {
+            command_type, player_id, selected_units, command_id: 0,
+            timestamp: std::time::UNIX_EPOCH, modifier_keys: Default::default(),
+        };
+        world.command_queue.push_back(order(0, CommandType::Repair { target_id: b }, vec![a, a]));
+        world.command_queue.push_back(order(1, CommandType::Stop, vec![a]));
+        world.command_queue.push_back(order(0, CommandType::ResumeConstruction { target_id: b }, vec![a]));
+        world.command_queue.push_back(order(1, CommandType::Move { destination: Vec3::X }, vec![b]));
+        let jobs = pending_worker_jobs(&world, 0);
+        assert_eq!(jobs.get(&a), Some(&2));
+        assert!(!jobs.contains_key(&b));
+        world.command_queue.push_back(order(0, CommandType::Stop, vec![a]));
+        assert!(pending_worker_jobs(&world, 0).is_empty());
+        assert_eq!(pending_worker_jobs(&world, 1).get(&b), Some(&1));
+    }
+
+    #[test]
+    fn selection_edits_and_idle_cycle_recheck_live_ownership_after_capture() {
+        use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
+        use crate::presentation_frame::PresentationFrame;
+        let mut world = GameLogic::new();
+        world.add_player(Player::new(0, Team::USA, "Local", true));
+        world.add_player(Player::new(1, Team::USA, "Other", false));
+        let mut unit = ThingTemplate::new("Scout");
+        unit.set_health(100.).add_kind_of(KindOf::Selectable).add_kind_of(KindOf::Dozer);
+        world.templates.insert(unit.name.clone(), unit);
+        let [a, b] = [0, 1].map(|owner| world.create_object_for_player("Scout", owner, Vec3::ZERO).unwrap());
+        let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        let shown = frame.objects.by_id(a).unwrap();
+        assert_eq!(editable_selection(&world, Some(&frame), 0, vec![a, b]), [a]);
+        assert!(available_builder(&world, shown));
+        assert!(!can_edit_actor(&world, Some(&frame), 1, b));
+        let mut recycled = frame.clone();
+        let index = recycled.objects.iter().position(|o| o.id == a).unwrap();
+        recycled.objects[index].draw_playback_identity =
+            frame.objects.by_id(b).unwrap().draw_playback_identity.clone();
+        assert!(!can_edit_actor(&world, Some(&recycled), 0, a));
+        world.host_object_mut(a).unwrap().owner_player_id = Some(1);
+        world.host_object_mut(b).unwrap().owner_player_id = Some(0);
+        assert!(editable_selection(&world, Some(&frame), 0, vec![a, b]).is_empty());
+        assert!(!available_builder(&world, shown));
+    }
+
+    #[test]
+    fn worker_shortcuts_use_actual_tasks_instead_of_paths_and_template_names() {
+        use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
+        use crate::presentation_frame::PresentationFrame;
+        let mut world = GameLogic::new();
+        world.add_player(Player::new(0, Team::USA, "Local", true));
+        for (name, kind) in [("Courier", KindOf::Worker), ("SupplyCenter", KindOf::Structure)] {
+            let mut unit = ThingTemplate::new(name);
+            unit.set_health(100.).add_kind_of(KindOf::Selectable).add_kind_of(kind);
+            world.templates.insert(unit.name.clone(), unit);
+        }
+        let id = world.create_object_for_player("Courier", 0, Vec3::ZERO).unwrap();
+        world.create_object_for_player("SupplyCenter", 0, Vec3::X).unwrap();
+        let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        let index = frame.objects.iter().position(|o| o.id == id).unwrap();
+        frame.objects[index].path_len = 4;
+        assert!(frame.alive_selectable_friendly_moving_ids(Team::USA).is_empty());
+        assert_eq!(frame.alive_selectable_friendly_harvester_ids(Team::USA), [id]);
+        assert_eq!(frame.alive_selectable_friendly_idle_harvester_ids(Team::USA), [id]);
+        frame.objects[index].move_destination = Some(Vec3::Z);
+        assert_eq!(frame.alive_selectable_friendly_moving_ids(Team::USA), [id]);
+        assert!(frame.alive_selectable_friendly_idle_harvester_ids(Team::USA).is_empty());
+        assert!(frame.alive_selectable_friendly_constructing_worker_ids(Team::USA).is_empty());
+        frame.objects[index].ai_state_ordinal = AIState::Constructing.to_ordinal();
+        assert_eq!(frame.alive_selectable_friendly_constructing_worker_ids(Team::USA), [id]);
+        frame.objects[index].ai_state_ordinal = AIState::ReturningResources.to_ordinal();
+        assert_eq!(frame.alive_selectable_friendly_gathering_ids(Team::USA), [id]);
+    }
+
+    #[test]
     fn control_group_cycle_skips_unselectable_slots_and_sees_pending_assignments() {
         use crate::command_system::{CommandType, GameCommand};
         use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
@@ -2038,6 +2041,37 @@ mod idle_worker_selection_tests {
     }
 
     #[test]
+    fn idle_worker_badge_and_cycle_agree_during_a_planning_pause() {
+        use crate::command_system::{CommandType, GameCommand};
+        use crate::game_logic::{Player, Team, ThingTemplate};
+        use crate::presentation_frame::PresentationFrame;
+        let mut world = GameLogic::new();
+        world.add_player(Player::new(0, Team::USA, "Local", true));
+        let mut worker = ThingTemplate::new("Dozer");
+        worker.add_kind_of(KindOf::Dozer).add_kind_of(KindOf::Vehicle)
+            .add_kind_of(KindOf::Selectable).set_health(100.);
+        world.templates.insert(worker.name.clone(), worker);
+        let [a, b] = [0., 50.].map(|x| world.create_object_for_player("Dozer", 0, Vec3::X * x).unwrap());
+        let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        let plans = Default::default();
+        let available = |world: &GameLogic| {
+            let pick = idle_worker_query(&frame, true, Some(world), &plans);
+            frame.objects.iter().filter_map(pick).map(|target| target.cycle_id).collect::<Vec<_>>()
+        };
+        assert_eq!(available(&world).len(), 2);
+        let order = |command_type| GameCommand {
+            command_type, player_id: 0, command_id: 0, selected_units: vec![a],
+            timestamp: std::time::UNIX_EPOCH, modifier_keys: Default::default(),
+        };
+        world.command_queue.push_back(order(CommandType::Move { destination: Vec3::Z }));
+        assert_eq!(available(&world), [b]);
+        world.command_queue.push_back(order(CommandType::Stop));
+        assert_eq!(available(&world).len(), 2);
+        world.host_object_mut(b).unwrap().owner_player_id = Some(1);
+        assert_eq!(available(&world), [a]);
+    }
+
+    #[test]
     fn modern_production_idle_cycle_skips_other_owners_busy_dozer_and_supply_vehicle() {
         use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
         use crate::presentation_frame::PresentationFrame;
@@ -2087,7 +2121,9 @@ mod idle_worker_selection_tests {
             builders.iter().map(|o| o.cycle_id).collect::<Vec<_>>(),
             [id, ObjectId(23)]
         );
-        let cycle = idle_worker_selection_targets_from_presentation(&frame, true);
+        let plans = Default::default();
+        let cycle: Vec<_> = frame.objects.iter()
+            .filter_map(idle_worker_query(&frame, true, None, &plans)).collect();
         assert_eq!(cycle.len(), 1);
         assert_eq!(cycle[0].cycle_id, id);
     }

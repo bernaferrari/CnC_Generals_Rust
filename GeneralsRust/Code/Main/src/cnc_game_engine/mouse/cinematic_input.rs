@@ -60,11 +60,7 @@ impl CinematicInputLoan<'_> {
         self.selected.clear();
         *self.selected_receipt = Some(Vec::new());
         if let Some(frame) = self.presentation.as_mut() {
-            let frame = std::sync::Arc::make_mut(frame);
-            frame.selected.clear();
-            for object in &mut frame.objects {
-                object.selected = false;
-            }
+            crate::presentation_frame::PresentationFrame::mirror_selection(frame, Vec::new());
         }
         deselect(self.local_player);
         effects.ui_mut().clear_cinematic_selection_and_modes();

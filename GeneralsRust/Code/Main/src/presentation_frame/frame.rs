@@ -42,7 +42,7 @@ impl PartialEq for FrameControlBarBridge {
 /// while audio and selection historically collected into maps (last wins).
 type IdIndex = game_engine::common::fast_hash::FxHashMap<ObjectId, (usize, usize)>;
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(transparent)]
 struct PublishedRows {
     rows: Vec<RenderableObject>,
@@ -54,12 +54,6 @@ struct PublishedRows {
     /// changing any of the IDs or templates checked by inherit_index.
     #[serde(skip)]
     ownerless: std::sync::OnceLock<bool>,
-}
-
-impl Clone for PublishedRows {
-    fn clone(&self) -> Self {
-        Self { rows: self.rows.clone(), ..Default::default() }
-    }
 }
 
 /// Copies share both rows and lookups until a replay or editor mutates the list.
@@ -782,6 +776,39 @@ pub(crate) enum HealthBars {
 }
 
 impl PresentationFrame {
+    /// Mirror a click before the next command phase. Selection changes neither
+    /// identity, template nor owner, so all three row indexes remain valid.
+    /// Imported snapshots can have extra selected flags or repeated IDs.
+    pub(crate) fn mirror_selection(
+        frame: &mut std::sync::Arc<Self>,
+        ids: Vec<ObjectId>,
+    ) {
+        use game_engine::common::fast_hash::FxHashSet;
+        use std::sync::Arc;
+
+        let many = (ids.len() > 1).then(|| ids.iter().copied().collect::<FxHashSet<_>>());
+        let selected = |id| match &many {
+            Some(set) => set.contains(&id),
+            None => ids.first() == Some(&id),
+        };
+        let first_change = frame.objects.iter().position(|row| row.selected != selected(row.id));
+        if let Some(first) = first_change {
+            let frame = Arc::make_mut(frame);
+            let rows = &mut Arc::make_mut(&mut frame.objects.0).rows;
+            for row in &mut rows[first..] {
+                let next = selected(row.id);
+                // DerefMut detaches the full render payload from the drawable
+                // and previous snapshots. Only pay for a real transition.
+                if row.selected != next {
+                    row.selected = next;
+                }
+            }
+        }
+        if frame.selected != ids {
+            Arc::make_mut(frame).selected = ids;
+        }
+    }
+
     /// Only change the display snapshot. Never identify disguised units or
     /// concealed garrisons by their true relationship to the local player.
     pub(crate) fn apply_display_preferences(

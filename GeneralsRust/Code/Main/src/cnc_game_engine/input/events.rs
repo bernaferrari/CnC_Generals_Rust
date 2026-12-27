@@ -131,33 +131,33 @@ impl CnCGameEngine {
                 return Ok(false);
             }
         }
-        let reset_keys =
-            reset_pressed_keys_for_focus_event(&mut self.keys_pressed, event, self.window.id());
-        #[cfg(feature = "game_client")]
-        if reset_keys {
-            self.game_client.reset_keyboard_keys();
-        }
         let result = self.message_processor.process_event(event);
-        if let Event::WindowEvent {
-            window_id,
-            event: WindowEvent::Focused(active),
-        } = event
-        {
-            if *window_id == self.window.id() {
-                // Focus transitions notify the match's audio service.
-                if self.game_logic.is_simulating() {
-                    self.sync_sim_worker().map_err(anyhow::Error::msg)?;
-                }
-                self.notify_window_focus(*active);
+        if let Some(active) = owned_focus_change(event, self.window.id()) {
+            // Focus transitions notify the match's audio service.
+            if self.game_logic.is_simulating() {
+                self.sync_sim_worker().map_err(anyhow::Error::msg)?;
             }
+            self.notify_window_focus(active);
         }
         result
     }
 
-    pub(super) fn notify_window_focus(&mut self, active: bool) {
-        self.keys_pressed.clear();
+    pub(super) fn release_gameplay_keys(&mut self) {
+        release_held_keys(&mut self.keys_pressed, [
+            &mut self.camera_rotate_left_held,
+            &mut self.camera_rotate_right_held,
+            &mut self.camera_zoom_in_held,
+            &mut self.camera_zoom_out_held,
+            &mut self.meta_force_attack_held,
+            &mut self.meta_force_move_held,
+        ]);
+        self.last_control_group_select = None;
         #[cfg(feature = "game_client")]
         self.game_client.reset_keyboard_keys();
+    }
+
+    pub(super) fn notify_window_focus(&mut self, active: bool) {
+        self.release_gameplay_keys();
         if active != self.subsystem_app_active {
             self.subsystem_app_active = active;
             let _ = self.subsystem_manager.notify_focus_change(active);
@@ -435,37 +435,6 @@ impl CnCGameEngine {
                                 // Construction cameo / Escape placement cancel.
                             }
                             _ => {
-                                // Retail numpad camera (physical hold keys).
-                                // After wnd_used: C++ RAW keys die in WindowTranslator
-                                // (chat/quit-menu focus). DISABLE_INPUT also eats them
-                                // (CommandXlat.cpp:2322-2326).
-                                // Numpad5 CAMERA_RESET is CommandMap KEY_KP5 (0x65) via
-                                // handle_mapped_key_press so remaps onto KP5 dispatch.
-                                if input_enabled {
-                                    match physical_key {
-                                        winit::keyboard::PhysicalKey::Code(
-                                            winit::keyboard::KeyCode::Numpad4,
-                                        ) => {
-                                            self.camera_rotate_left_held = true;
-                                        }
-                                        winit::keyboard::PhysicalKey::Code(
-                                            winit::keyboard::KeyCode::Numpad6,
-                                        ) => {
-                                            self.camera_rotate_right_held = true;
-                                        }
-                                        winit::keyboard::PhysicalKey::Code(
-                                            winit::keyboard::KeyCode::Numpad8,
-                                        ) => {
-                                            self.camera_zoom_in_held = true;
-                                        }
-                                        winit::keyboard::PhysicalKey::Code(
-                                            winit::keyboard::KeyCode::Numpad2,
-                                        ) => {
-                                            self.camera_zoom_out_held = true;
-                                        }
-                                        _ => {}
-                                    }
-                                }
                                 // CommandMap binds CREATE/SELECT/ADD/VIEW_TEAM to
                                 // the physical number row (`KEY_0`..`KEY_9`).  A
                                 // shifted number row key has a punctuation logical
@@ -531,28 +500,28 @@ impl CnCGameEngine {
                                 .is_some_and(|name| {
                                     super::hotkeys::disabled_input_command_map_is_system(&name)
                                 });
-                        if !os_repeat
+                        let remapped = !os_repeat
+                            && !chat_open
                             && (input_enabled || disabled_system_remap)
                             && matches!(
                                 self.current_state,
                                 GameState::InGame | GameState::Paused | GameState::Menu
                             )
-                        {
-                            let _ = self.try_dispatch_command_map_remap(
+                            && self.try_dispatch_command_map_remap(
                                 key,
                                 Some(physical_key),
                                 shell,
                                 false,
                             )?;
-                        }
+                        // One KEY_UP has one owner. A remap can coincide with
+                        // a HUD letter, but must never also train or sell.
                         // C++ HotKeyTranslator: RAW_KEY_UP, no Ctrl/Shift/Alt.
                         let mods_down = self.keys_pressed.contains(&Key::Named(NamedKey::Control))
                             || self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
                             || self.keys_pressed.contains(&Key::Named(NamedKey::Alt));
-                        if !os_repeat
+                        if !remapped
                             && !mods_down
-                            && !chat_open
-                            && input_enabled
+                            && allow_gameplay_key(input_enabled, chat_open, os_repeat)
                             && route_keyboard_to_legacy_ui
                             && matches!(self.current_state, GameState::InGame | GameState::Paused)
                         {

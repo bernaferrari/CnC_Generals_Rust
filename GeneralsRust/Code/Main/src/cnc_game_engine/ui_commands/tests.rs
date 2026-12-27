@@ -3,6 +3,58 @@ mod tests {
     use super::*;
 
     #[test]
+    fn selection_resolves_mob_members_once_and_keeps_the_lead_unit() {
+        let ids = [9, 7, 11, 7, 9, 12].map(ObjectId).to_vec();
+        let result = unique_selection_ids(ids, |id| {
+            if matches!(id.0, 9 | 11) { ObjectId(1) } else { id }
+        });
+        assert_eq!(result, [ObjectId(1), ObjectId(7), ObjectId(12)]);
+        let solo = unique_selection_ids(vec![ObjectId(9)], |_| ObjectId(1));
+        assert_eq!(solo, [ObjectId(1)]);
+    }
+
+    #[test]
+    fn selection_detaches_only_changed_units_and_preserves_published_indexes() {
+        use crate::presentation_frame::PresentationFrame;
+        use std::sync::Arc;
+
+        let mut world = GameLogic::new();
+        let mut unit = ThingTemplate::new("SelectionUnit");
+        unit.add_kind_of(KindOf::Selectable).add_kind_of(KindOf::Infantry).set_health(100.);
+        world.templates.insert(unit.name.clone(), unit);
+        let ids: Vec<_> = (0..64)
+            .map(|i| world.create_object("SelectionUnit", Team::USA, Vec3::X * i as f32).unwrap())
+            .collect();
+        let base = Arc::new(PresentationFrame::try_build_from_logic(&mut world, 0).unwrap());
+        let representatives = base.objects.model_representatives();
+        assert!(!representatives.is_empty());
+        assert!(!base.objects.by_id(ids[8]).unwrap().selected);
+
+        let mut selected = base.clone();
+        PresentationFrame::mirror_selection(&mut selected, vec![ids[8], ids[3]]);
+        assert_eq!(selected.selected, [ids[8], ids[3]]);
+        assert_eq!(representatives.as_ptr(), selected.objects.model_representatives().as_ptr());
+        for (original, next) in base.objects.iter().zip(&selected.objects) {
+            let changed = next.id == ids[8] || next.id == ids[3];
+            assert_eq!(next.selected, changed);
+            assert!(!original.selected);
+            assert_eq!(original.shares_payload_with(next), !changed);
+        }
+
+        let before_order_change = selected.clone();
+        PresentationFrame::mirror_selection(&mut selected, vec![ids[3], ids[8]]);
+        assert_eq!(selected.selected[0], ids[3]);
+        assert_eq!(before_order_change.objects.as_ptr(), selected.objects.as_ptr());
+        let repeated = selected.clone();
+        PresentationFrame::mirror_selection(&mut selected, vec![ids[3], ids[8]]);
+        assert!(Arc::ptr_eq(&repeated, &selected));
+        PresentationFrame::mirror_selection(&mut selected, Vec::new());
+        assert!(selected.objects.iter().all(|row| !row.selected));
+        assert!(repeated.objects.by_id(ids[8]).unwrap().selected);
+        assert!(selected.objects[0].shares_payload_with(&base.objects[0]));
+    }
+
+    #[test]
     fn named_view_command_center_moves_only_receiving_world_and_requires_owned_structure() {
         use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
         use glam::Vec3;
