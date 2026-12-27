@@ -1031,11 +1031,16 @@ fn moving_ground_position_postload_uses_saved_cell_even_without_a_goal() {
                 assert_eq!(grid.ground_position_unit(GridPos::new(x + dx, y + dy)), id.0);
             }
         }
-        // AIUpdate.cpp:5238 adds half a cell, then AIPathfind.cpp:9752
-        // rounds to the nearest corner for this two-by-two footprint.
-        if goal.0 >= 0 {
-            assert_eq!(grid.ground_goal_unit(GridPos::new(goal.0 + 1, goal.1 + 1)), id.0);
-            assert_eq!(grid.ground_goal_unit(GridPos::new(goal.0 - 1, goal.1 - 1)), 0);
+        // The saved anchor is the upper corner of the same two-by-two
+        // footprint. Check the whole perimeter for a half-cell rounding shift.
+        if goal != (-1, -1) {
+            for dx in -2..=1 {
+                for dy in -2..=1 {
+                    let inside = (-1..=0).contains(&dx) && (-1..=0).contains(&dy);
+                    let cell = GridPos::new(goal.0 + dx, goal.1 + dy);
+                    assert_eq!(grid.ground_goal_unit(cell), if inside { id.0 } else { 0 });
+                }
+            }
         }
     }
 }
