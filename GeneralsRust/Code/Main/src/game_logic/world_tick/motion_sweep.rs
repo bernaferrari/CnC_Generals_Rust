@@ -1194,6 +1194,17 @@ impl GameLogic {
             }
             return MotionContact::Start(ground);
         }
+        // The locomotor already swept XZ. Gravity can now propose a second
+        // segment entirely below the supporting floor. Keep the raw proposal
+        // for the landing response, but never reserve an underground path or
+        // rescan the surrounding crowd for a zero-length physical step.
+        if from.y == ground && to.y < ground && from.x == to.x && from.z == to.z
+            && self.motion_rules.enhanced() && o.checks_ground_path(self.frame)
+            && o.ground_height == ground && o.shock.stun_frames == 0
+            && !o.physics_motion.allow_to_fall && GroundRole::active(o).is_some()
+        {
+            return MotionContact::Swept(ground, to);
+        }
         let grid = &self.pathfinding_system.grid;
         let mut v = o.movement.velocity;
         if self.flight_owner(o).is_none()
@@ -1909,6 +1920,33 @@ mod tests {
         plane.ignored_obstacle_id = None;
         plane.set_position(plane.get_position().with_y(61.));
         assert_eq!(cross(&plane), TravelStep::free(plane.get_position() + d, d));
+    }
+
+    #[test]
+    fn grounded_gravity_preserves_landing_input_without_reserving_a_second_path() {
+        use crate::game_logic::object::MotionContact;
+        let mut world = GameLogic::new();
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        for (id, height, velocity, traces) in [
+            (1, 0., -Vec3::Y * 0.15, 0),
+            (2, 0., Vec3::Y * 0.15, 1),
+            (3, 0.1, -Vec3::Y * 0.15, 1),
+            (4, 0., Vec3::new(1., -0.15, 0.), 1),
+        ] {
+            let at = Vec3::new(50. * id as f32, height, 100.);
+            let mut unit = actor(id, KindOf::Vehicle, at);
+            unit.loco_appearance = LocomotorAppearance::Treads;
+            unit.ground_height = 0.;
+            unit.physics_motion.allow_to_fall = false;
+            unit.movement.velocity = velocity;
+            let expected = unit.motion_destination(world.frame);
+            register_body(&mut world, unit);
+            let mut pass = TravelPass::default();
+            let proposal = world.swept_motion_start(ObjectId(id), 0., &mut pass);
+            assert!(matches!(proposal, MotionContact::Swept(0., p) if p == expected), "{id}");
+            assert_eq!(pass.segments.len(), traces, "{id}");
+        }
     }
 
     #[test]
