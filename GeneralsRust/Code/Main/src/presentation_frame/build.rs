@@ -418,6 +418,14 @@ pub(super) fn direct_host_visual_mesh_scale(
     obj.drawable_instance_scale
 }
 
+/// Controls query membership here, so truncating to the number of
+/// visible buttons can make an acquired upgrade available to buy again.
+fn sorted_names<'a>(names: impl Iterator<Item = &'a String>) -> Vec<String> {
+    let mut names: Vec<_> = names.cloned().collect();
+    names.sort_unstable();
+    names
+}
+
 /// Freeze exactly the requested session Player's canonical Energy. Zero is a
 /// valid grid; absence grants no authority to another player or object roster.
 fn freeze_host_player_power(logic: &GameLogic, local_player_id: u32) -> (i32, i32, i32) {
@@ -2610,37 +2618,12 @@ impl PresentationFrame {
             };
             rank_progress_percent_residual(&state)
         };
-        const MAX_SCIENCE_NAMES: usize = 32;
-        const MAX_UPGRADE_NAMES: usize = 32;
-        let mut local_unlocked_sciences: Vec<String> = local
-            .map(|p| {
-                let mut v: Vec<String> = p.unlocked_sciences.iter().cloned().collect();
-                v.sort();
-                v.truncate(MAX_SCIENCE_NAMES);
-                v
-            })
-            .unwrap_or_default();
-        let mut local_queued_upgrades: Vec<String> = local
-            .map(|p| {
-                let mut v: Vec<String> = p.queued_upgrades.iter().cloned().collect();
-                v.sort();
-                v.truncate(MAX_UPGRADE_NAMES);
-                v
-            })
-            .unwrap_or_default();
-        let mut local_completed_upgrades: Vec<String> = local
-            .map(|p| {
-                let mut v: Vec<String> = p.completed_upgrades.iter().cloned().collect();
-                v.sort();
-                v.truncate(MAX_UPGRADE_NAMES);
-                v
-            })
-            .unwrap_or_default();
-        let _ = (
-            &mut local_unlocked_sciences,
-            &mut local_queued_upgrades,
-            &mut local_completed_upgrades,
-        );
+        let local_unlocked_sciences =
+            sorted_names(local.into_iter().flat_map(|p| &p.unlocked_sciences));
+        let local_queued_upgrades =
+            sorted_names(local.into_iter().flat_map(|p| &p.queued_upgrades));
+        let local_completed_upgrades =
+            sorted_names(local.into_iter().flat_map(|p| &p.completed_upgrades));
 
         let superweapon_timers = freeze_superweapon_timers(
             logic, local_player_id, &players, superweapon_candidates,

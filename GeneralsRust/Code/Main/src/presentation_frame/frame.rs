@@ -366,7 +366,7 @@ pub struct PresentationFrame {
     /// ControlBar rank progress residual 0..100
     /// (`(skill - levelDown) * 100 / (levelUp - levelDown)`).
     pub local_rank_progress_percent: i32,
-    /// Unlocked science names (capped).
+    /// Unlocked science names in sorted order.
     pub local_unlocked_sciences: Vec<String>,
     /// Exact purchase-button rows, frozen from the receiving local player.
     #[cfg(feature = "game_client")]
@@ -416,9 +416,9 @@ pub struct PresentationFrame {
     #[serde(skip)]
     pub(crate) selected_restrict_a: std::collections::HashMap<ObjectId, PresentationRestrictA>,
 
-    /// Queued upgrade template names (capped).
+    /// Queued upgrade template names in sorted order.
     pub local_queued_upgrades: Vec<String>,
-    /// Live player completed upgrade names (capped).
+    /// Live player completed upgrade names in sorted order.
     pub local_completed_upgrades: Vec<String>,
     pub selected: Vec<ObjectId>,
     pub events: Vec<PresentationEvent>,

@@ -609,6 +609,10 @@ fn native_science_frame_uses_uncapped_receiving_membership_and_current_local_vie
                 .unlocked_sciences
                 .insert(format!("SCIENCE_Receiving{id:02}"));
         }
+        for id in (1..=40).rev() {
+            player.queued_upgrades.insert(format!("Upgrade_Pending{id:02}"));
+            player.completed_upgrades.insert(format!("Upgrade_Complete{id:02}"));
+        }
         world.add_player(player);
         if observer {
             // Object::setTeam redirects inactive controllers to the actual
@@ -629,11 +633,11 @@ fn native_science_frame_uses_uncapped_receiving_membership_and_current_local_vie
     let a = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
     let b = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
     let o = PresentationFrame::try_build_from_logic(&mut observer, 0).unwrap();
-    assert_eq!(
-        a.local_unlocked_sciences.len(),
-        32,
-        "the UI cap stays unchanged"
-    );
+    assert_eq!(a.local_unlocked_sciences.len(), 40);
+    assert!(a.local_has_science("SCIENCE_Receiving40"));
+    assert!(!b.local_has_science("SCIENCE_Receiving40"));
+    assert_eq!(a.local_queued_upgrades.last().unwrap(), "Upgrade_Pending40");
+    assert_eq!(a.local_completed_upgrades.last().unwrap(), "Upgrade_Complete40");
     assert!(
         !a.receiving_science_player.as_ref().unwrap().should_hide(40),
         "native science uses the full receiving set"
