@@ -848,7 +848,7 @@ impl PathfindingSystem {
     fn crowd_route_to_world(
         &self,
         cells: &[GridPos],
-        id: ObjectId,
+        mover: &Object,
         from_pos: Vec3,
         surfaces: u32,
         is_crusher: bool,
@@ -890,7 +890,7 @@ impl PathfindingSystem {
             // Neighbouring ids take different lanes, so a squad rounds a
             // corner abreast. Wide vehicles need more room between lanes.
             let gap = if self.seeker_is_infantry { 7.0 } else { 14.0 };
-            let lane = (id.0.wrapping_mul(0x9E37_79B1) >> 29) as f32 * gap * 0.6;
+            let lane = (mover.id.0.wrapping_mul(0x9E37_79B1) >> 29) as f32 * gap * 0.6;
             crowd_routes::take_lane(&mut points, lane, |a, b| {
                 !self.grid.cuts_hazard(a, b, ground)
                     && self.grid.line_passable_on_layer(
@@ -902,8 +902,19 @@ impl PathfindingSystem {
             for point in &mut points[1..] {
                 point.y = self.sample_terrain_height(point.x, point.z, ground_source);
             }
-            let layers = vec![ground as u8; points.len()];
-            route = PathRoute::from_layered(points, layers);
+            let mut lane_route = PathRoute::from_points_with_layer(points, |_| ground as u8);
+            // Lane offsets change positions, but walkers can still round generated
+            // bends. Keep the end pinned in case another player waypoint follows.
+            if self.grid.courtesy
+                && self.seeker_is_infantry
+                && !crate::game_logic::elbow_room::reserved_leg(mover)
+            {
+                let bends = route.iter_from_raw(Some(0)).take(route.len() - 1);
+                for (i, (_, node)) in bends.enumerate() {
+                    lane_route.set_node_can_optimize(i, node.can_optimize);
+                }
+            }
+            route = lane_route;
         }
         route.blocked_by_ally = blocked;
         Some(route)
@@ -1017,7 +1028,7 @@ impl PathfindingSystem {
             && !self.seeker_is_dozer
             // Someone stuck needs their own way round whatever is in it.
             && let Some(id) = seeker_id
-            && objects.lookup(&id).is_some_and(|unit| !unit.is_blocked_and_stuck)
+            && let Some(mover) = objects.lookup(&id).filter(|unit| !unit.is_blocked_and_stuck)
         {
             let by = crowd_routes::Traveller {
                 surfaces,
@@ -1031,7 +1042,7 @@ impl PathfindingSystem {
             self.note_cells_allocated(looked / 4);
             if let Some(cells) = cells
                 && let Some(route) = self.crowd_route_to_world(
-                    &cells, id, from_pos, surfaces, is_crusher, crusher_level,
+                    &cells, mover, from_pos, surfaces, is_crusher, crusher_level,
                     ground_source, footprint, &samples,
                 )
             {
@@ -1394,6 +1405,9 @@ impl PathfindingSystem {
     }
 
 }
+
+#[cfg(test)]
+mod crowd_lane_tests;
 
 #[cfg(test)]
 mod system_requests_opt_tests;

@@ -369,8 +369,11 @@ impl Gap {
                 } else {
                     side * lane
                 };
-                let distance = (outside - 3. * (lateral - offset).abs() - advance)
-                    .clamp(nearest, nearest + 60.);
+                // A tank already clear of the lane must keep its place.
+                // Taper the forward roll as it finishes the sidestep.
+                let shift = (lateral - offset).abs();
+                let distance =
+                    (outside - 3. * shift - advance.min(shift)).clamp(nearest, nearest + 60.);
                 let bay = self.before(direction, distance, lateral);
                 if open_to_hulls(grid, bay)
                     && open_to_hulls(grid, bay + edge)
@@ -405,9 +408,11 @@ impl Gap {
         // the opening should clear it instead of turning around.
         if self.flow * direction < 0. && outside > self.half + 8. {
             let side = shoulder_side(body.id, offset);
+            // Past the usual waiting point, step sideways at the current
+            // depth. Walking back down the approach re-enters the queue.
             let bay = self.before(
                 direction,
-                self.half + FOOT_APPROACH,
+                outside.min(self.half + FOOT_APPROACH),
                 side * offset.abs().max(40.),
             );
             if open_to_hulls(grid, bay) && clear_run(grid, body, bay) {
@@ -918,6 +923,83 @@ mod tests {
                 let progress = gap.along(lead) * side;
                 assert!(progress >= last);
                 last = progress;
+            }
+        }
+    }
+
+    #[test]
+    fn parked_tanks_hold_their_place_along_either_shoulder() {
+        let mut world = GameLogic::new();
+        let mut template = ThingTemplate::new("WaitingTank");
+        template.add_kind_of(KindOf::Vehicle).set_health(100.);
+        let id = ObjectId(1);
+        let mut tank = Object::new(template, id, Team::Neutral);
+        tank.set_position(Vec3::splat(200.).with_y(0.));
+        world.objects.insert(id, tank);
+        let mut crowd = Crowd::survey(&world);
+        let tank = &mut crowd.bodies[0];
+        tank.radius = 5.;
+        tank.disc_offset = 3.;
+        let grid = PathfindingGrid::new(400., 400., 10.);
+        let gap = Gap {
+            at: Vec2::splat(200.),
+            axis: Vec2::X,
+            half: 10.,
+            width: 20.,
+            flow: 1.,
+            seen: 0,
+        };
+        for direction in [-1., 1.] {
+            for side in [-1., 1.] {
+                tank.at = gap.before(direction, 80., side * 18.);
+                let bay = gap.waiting_bay(&grid, tank, direction).unwrap();
+                // One unit shy of the wide shoulder. No full-length lurch.
+                assert_eq!(bay, gap.before(direction, 76., side * 19.));
+                tank.at = bay;
+                assert_eq!(gap.waiting_bay(&grid, tank, direction), Some(bay));
+            }
+        }
+    }
+
+    #[test]
+    fn walkers_yield_on_the_near_shoulder_without_retreating_from_the_mouth() {
+        let mut world = GameLogic::new();
+        world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        let mut template = ThingTemplate::new("DoorwayWalker");
+        template.add_kind_of(KindOf::Infantry).set_health(100.);
+        let id = ObjectId(1);
+        let mut unit = Object::new(template, id, Team::Neutral);
+        unit.loco_appearance = LocomotorAppearance::LegsTwo;
+        unit.pathfind_layer = GROUND;
+        world.objects.insert(id, unit);
+        for direction in [-1., 1.] {
+            let gap = Gap {
+                at: Vec2::splat(200.),
+                axis: Vec2::X,
+                half: 10.,
+                width: 20.,
+                flow: -direction,
+                seen: 0,
+            };
+            for side in [-1., 1.] {
+                for outside in [110., 20., 15.] {
+                    let at = gap.before(direction, outside, side * 5.);
+                    let unit = world.objects.get_mut(&id).unwrap();
+                    unit.set_position(Vec3::new(at.x, 0., at.y));
+                    unit.set_physical_velocity(Vec3::X * direction * 8.);
+                    unit.movement.target_position =
+                        Some(Vec3::new(200. + direction * 100., 0., 200.));
+                    let mut crowd = Crowd::survey(&world);
+                    world.guide_walkers_at_passages(&mut crowd, &[Passage::new(gap)]);
+                    if outside == 15. {
+                        assert!(!crowd.bays.contains_key(&id));
+                        assert!((crowd.leads[&id] - at).x * direction > 0.);
+                    } else {
+                        let bay = crowd.bays[&id];
+                        assert_eq!(gap.aside(bay), side * 40.);
+                        assert_eq!(-direction * gap.along(bay), outside.min(75.));
+                    }
+                }
             }
         }
     }

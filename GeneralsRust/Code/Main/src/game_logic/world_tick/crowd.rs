@@ -182,6 +182,28 @@ impl Crowd {
         self.queue.contains_key(&id) || self.bays.contains_key(&id) || self.leads.contains_key(&id)
     }
 
+    /// The final walk can use normal steering past friendly infantry.
+    /// Nobody can claim an occupied post or cut through a vehicle or wreck.
+    pub(super) fn open_walker_approach(&self, unit: &Object, post: Vec2) -> bool {
+        let at = unit.get_position().xz();
+        let step = post - at;
+        let radius = walker_radius(unit);
+        let reach = 0.5 * step.length() + self.widest + radius;
+        self.near(at.lerp(post, 0.5), reach).all(|body| {
+            if body.id == unit.id || body.layer != unit.pathfind_layer {
+                return true;
+            }
+            let closest =
+                if body.is_walker && body.owner.is_some() && body.owner == unit.owner_player_id {
+                    post
+                } else {
+                    let t = (body.at - at).dot(step) / step.length_squared().max(f32::EPSILON);
+                    at + t.clamp(0., 1.) * step
+                };
+            body.at.distance_squared(closest) >= (body.radius + body.disc_offset + radius).powi(2)
+        })
+    }
+
     pub(super) fn near(&self, at: Vec2, reach: f32) -> impl Iterator<Item = &Body> {
         let (lo, hi) = (cell(at - reach), cell(at + reach));
         self.cells.nearby(lo, hi, 0).map(|i| &self.bodies[i])
