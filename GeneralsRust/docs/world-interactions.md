@@ -6,11 +6,15 @@ A new vehicle should need a locomotor, a physical footprint and material data. I
 
 Interactive physics is always active. Heat a river with a flame weapon and fly through the rising vapor to feel turbulence. A boat wake can extinguish a fire on the bank, and dense spray can screen a target. These interactions use the units’ existing stats and abilities. Particle detail and surface motion settings control presentation only.
 
-Native archive version 8 stores suspended soot, tree heat, directional scorch, branch loss, ignition, airborne embers, moving pressure fronts, airborne parcels, surface water losses, material transport, ground cells and material carried by bodies. Earlier archives are rejected. The original movement rules are available only to comparison tests.
+The [named archive format](../Code/GameEngine/Save/src/lib.rs) stores suspended soot, tree heat, directional scorch, branch loss, ignition, airborne embers, moving pressure fronts, airborne parcels, surface water losses, material transport, ground cells and material carried by bodies. The reader checks the archive family and version before decoding. The original movement rules are available only to comparison tests.
 
 ## Which system moves a body
 
 The [physical profile](../Code/Main/src/game_logic/physical_profile.rs) exposes velocity in map units per second. A locomotor stores horizontal speed per second, while gravity and falling wrecks use a 30 Hz step. A rigid fragment owns its own velocity in seconds. Use `physical_velocity()` when reading motion for an impact. Reading `movement.velocity` directly can exaggerate or understate the collision speed by a factor of 30.
+
+Read velocities for the camera, particles, the HUD and nearby movers through the same world boundary. `previous_velocity_change()` reports how much the previous force phase changed world speed in one tick. The drawable adapter multiplies both vectors by the duration of one logic tick. For example, a helicopter moving east at 90 units per second and climbing one unit per tick publishes (90, 30, 0). Its visual controller takes a step of (3, 1, 0) before the axis conversion.
+
+Inside the integrator, `velocity_per_tick()` accounts for which controller has taken the step. A motor that already moved the body horizontally this tick leaves only vertical travel to contact. Thrust stores all three axes in seconds until cutoff. A subsequent blast adds momentum to a loose body once. Gravity, sliding friction and the landing test run on the same clock.
 
 | Situation | Who advances it | What the other systems may do |
 | --- | --- | --- |
@@ -26,9 +30,21 @@ Local blasts gather unique IDs from occupied cells and include pending movers. N
 
 [Steering](../Code/Main/src/game_logic/world_tick/crowd.rs) predicts fifteen directions in groups of four. A dense infantry column can use the local flow of walkers. A driver only checks for a narrow passage when a crossing pedestrian might require braking. A blocked soldier can try a short swept step, including on a scripted route. A reserved queue position still takes priority.
 
+A stationary driver can see a clear route after turning and still catch the nose on a wall during the first step. After ten ticks without progress the driver checks that step with the current heading as well as the planned one. A dozer may leave its assigned construction pad, but a neighboring wall still blocks it. A walker detours around a parked column only after stalling. Committing to a long detour at the first tight gap made walkers circle their goal.
+
+The [movement pass](../Code/Main/src/game_logic/world_tick/movement_support.rs) samples support, prepares the controller, advances the route and commits contact and follow-up orders. A pivot or stun can consume a tick before any route advances. Both an arrival detected by projection and an arrival after travel use [the same task transition](../Code/Main/src/game_logic/world_tick/movement_support/arrival.rs). The projection branch still owes the body its altitude and contact pass.
+
+A [local cell index](../Code/Main/src/game_logic/world_tick/crowd/bins.rs) is built once from the survey. Each occupied neighborhood uses consecutive ranges of body indices in survey order. Large sparse areas switch to hashed cells. Only prediction rotates a 64-body window in an overloaded cell. Real impacts still visit every possible obstacle. Before testing individual headings, the steering pass checks whether the other body can reach the mover’s expanding travel radius at any point in the prediction interval.
+
 [Travel](../Code/Main/src/game_logic/world_tick/motion_sweep.rs) tests the proposed step and any slide with one footprint. It caches blockers for slow movers within a pass. It also records each committed segment so that later movers can test for contact at the same fraction of the tick. A step longer than a body width must still see friendly traffic. A crowded cell can skip whole groups whose bounds miss the path, but it cannot sample away a possible collision.
 
 [Ground orders](../Code/Main/src/game_logic/world_tick/street_traffic.rs) can preserve a click inside the accepted cell. The approach must clear the grid and the footprint must fit. The search can still choose another cell beside a blocked destination. During arrival the final swept position becomes the parking position.
+
+A long hull can reach a low bridge before its center reaches the ramp. The nose may overlap a ground cell blocked by the underside only when the route approaches that bridge through a clear entrance. The center still has to qualify for the deck. A destroyed bridge and a sideways approach keep their normal collision rules.
+
+A wide vehicle can still cover part of the map after its center crosses an edge. [Occupancy](../Code/Main/src/game_logic/pathfinding/grid_routing/occupancy.rs) clips the same rectangle when reserving and releasing a position or destination. Only the pair `(-1, -1)` means unset. Releasing the old order leaves any later occupant in place. For a footprint with an even number of cells, the saved anchor is a corner. Rebuilding that goal at the center would shift the landing site by one cell on each axis.
+
+The [factory exit](../Code/Main/src/ai/destination_clearance.rs) checks the lane once. An idle ally on that floor can yield. An enemy, a unit crossing on another floor or a driver following an active order keeps its destination.
 
 ## How effects combine
 
@@ -129,11 +145,27 @@ The renderer receives a read-only projection of the match. Fog gates the draw, i
 | What does heat do to snow? | [EnvironmentField](../Code/GameEngine/Sim/src/environment.rs) melts hot snow cells to slush and wets blast craters in snow, so the ground darkens, throws soil-like clumps instead of powder and holds deeper tracks. |
 | Does each map have its own character? | Yes, from its own ground and no per-map script: [Climate](../Code/GameEngine/Sim/src/environment.rs) reads the installed materials (sand and bare soil arid; grass, foliage, snow and water humid). An arid map dries splashes and soaked craters up to 1.4 times faster in dry weather and carries a breeze up to 1.2 times stiffer; a humid one is the reverse. Under rain the field keeps the world's water balance. |
 
+## Pausing, saving and issuing orders
+
+A command already accepted by the world can still be waiting for the next logic tick. The [snapshot queue](../Code/Main/src/save_load/snapshot/pending_commands.rs) restores these commands in order without dispatching them during load. A missing actor drops out of a group. A live actor now under another player's control invalidates the whole order, just as it would during uninterrupted play. Selecting a foreign unit for inspection remains valid. Older named saves that lack the queue resume with no pending inputs.
+
+[Attack dispatch](../Code/Main/src/command_executor/attack.rs) checks the current relationship to the target before forwarding a normal attack to passengers or subordinate units. A target captured while the command waits in the queue is safe from that order. An explicit force attack remains available.
+
+The [keyboard handler](../Code/Main/src/cnc_game_engine/input/events.rs) tracks the physical press that started each held action. Releasing one of two Shift keys keeps the other active. Changing modifiers while panning or remapping a key cannot make the release trigger a different order. Opening chat or losing focus clears the held actions. F1 and Ctrl+F1 reach camera slot one in a match.
+
+[Control groups](../Code/Main/src/game_logic/world_objects/hotkey_squads.rs) preserve first selection order. Repeating Shift-add cannot buy two units from the same factory. Recalling a group drops a captured unit and skips temporarily masked members. A deliberate empty assignment clears the group. If every new member was lost before the assignment executed, the previous group survives. In a match with two players of the same faction, an object with only a faction and no controller cannot receive orders from either player.
+
+The [saved command limits](../Code/Main/src/save_load/snapshot/command_data.rs) apply to accepted commands and future Shift orders. A 20-unit route with 50 waypoints requires 1,000 waypoint copies. The budget counts this work before replacing the live world.
+
+Construction has three sources of information. The world holds an admitted construction command, the local plan holds later Shift orders, and the [building schedule](../Code/Main/src/cnc_game_engine/gpui_single_host/build_plans/blueprint.rs) holds production for a future factory. On load, a queued site stays with its assigned builder. Only its future production jobs stay on the schedule. The idle-builder counter and cycle keys exclude both committed and locally planned jobs.
+
+When a computer player reviews its army, a team being raised or waiting to launch keeps its assigned units. Defenders and the drop party reserve their members before scouting, attacks and searches. An empty drop site releases the remaining escorts together. A restored player reassesses the enemy before dispatching another group. When a reinforcement request expires, its receiving squad stays active. A disbanded team may return only members it still controls.
+
 ## Adding a vehicle
 
 Start with the existing category, locomotor and oriented collision geometry. An ordinary road vehicle uses `VEHICLE` and `FOUR_WHEELS`, `MOTORCYCLE` or `TREADS`. [Object::road_chassis](../Code/Main/src/game_logic/physical_profile.rs) admits these appearances to shared steering and contact. The vehicle needs no junction callbacks. The route owner chooses the destination, [street traffic](../Code/Main/src/game_logic/world_tick/street_traffic.rs) limits speed and heading, and the swept collision pass checks the actual step.
 
-[GroundRole](../Code/Main/src/game_logic/world_tick/contact_policy.rs) distinguishes a physical footprint from an active controller. A disabled truck still blocks a walking soldier. A reversing truck still sweeps for soldiers even though it does not steer into a passing lane. Slow mixed pairs use the same contact checks on elevated routes, with traffic on separate path layers allowed to pass. Passive overlap corrections on an elevated route require a clear navigation cell and live support from the same layer at commit. A missing or destroyed span cancels the correction. Falling bodies and correcting walkers query the same live surface geometry. Loose scenery remains terrain bound.
+[GroundRole](../Code/Main/src/game_logic/world_tick/contact_policy.rs) distinguishes a physical footprint from an active controller. A disabled truck still blocks a walking soldier. A reversing truck still sweeps for soldiers even though it does not steer into a passing lane. Slow mixed pairs use the same contact checks on elevated routes, with traffic on separate path layers allowed to pass. Passive overlap corrections on an elevated route require a clear navigation cell and live support from the same layer at commit. A missing or destroyed span cancels the correction. Falling bodies and correcting walkers query the same live surface geometry. Rigid wreckage samples support on each substep, including the edge of a bridge. Only corners touching the surface contribute to the material response.
 
 Aircraft use `can_divert` for both predictive avoidance and queued separation. A pilot starting a controlled approach between detection and commit keeps the approach. Flight controllers still choose their destination and own their pad exemptions. Projectile impacts use `projectile_pair` for swept and endpoint contact in Enhanced. They share the moving-body index and relative sweep, while weapon masks and arming still decide detonation. A bridge can be a weapon target even when its deck supports a driver.
 
@@ -216,6 +248,12 @@ python3 scripts/benchmark_traffic.py --baseline /tmp/old-main-tests --units 400 
 
 Each line of JSON describes one crowd size. The runner alternates build order, reports the median of each timing statistic, adds up the ticks that exceeded 33.33 ms across all trials and rejects different progress counts or digests within a build. Older builds may omit some counts. Use `--binary` to reuse an existing test executable.
 
+For a two-minute crossing, require a minimum number of arrivals and cap stalled orders. Add `--max-p95-ms` with the desired tick budget when comparing runs on the same machine. The limits check only the current build and the command still emits all JSON rows on a regression.
+
+```sh
+python3 scripts/benchmark_traffic.py --units 1024 --ticks 3600 --min-near-goal 800 --max-stalled 20
+```
+
 To inspect individual routes on a single run, invoke the test binary from `Code/Main`.
 
 ```sh
@@ -233,7 +271,30 @@ Run `cargo test --locked -p generals_main --lib scattered_army_local_blast_match
 
 The visibility checksum still visits every cell every 100 ticks. One flag per 64 cells lets untouched blocks read the default counters from cache. Any unrestricted edit invalidates all flags. Restore derives them from the native counters, including changes invisible in the rendered fog. They are local optimization data and never enter the save or checksum.
 
-### Traffic after unifying motion and parking
+### Traffic progress with hull checks and local steering
+
+This run compares the starting build at `b68f79ba21` with `20d026f110` on an Apple M2 Max using Rust 1.99.1. Both builds include the same local gameplay changes present before the comparison. The scenario uses the 40-unit cells above. Each row measures the state at that instant. The same unit can be stalled in one row and moving in the next.
+
+| 1,024 movers | Within five units before | Within five units after | Stalled before | Stalled after |
+| --- | ---: | ---: | ---: | ---: |
+| 10 seconds | 15 | 13 | 34 | 40 |
+| 50 seconds | 523 | 513 | 31 | 20 |
+| 120 seconds | 799 | 830 | 46 | 13 |
+
+At ten seconds the new build had six more stalled movers. At two minutes, 31 more movers were near their goal and 33 fewer were stalled. Of the 1,024 movers, 1,022 made at least five units of progress or got within five units of their destination. That still leaves 194 outside the arrival radius. The separate intersection test moved all 384 vehicles. The two-minute state digest was `678ee388d9abd360`.
+
+Each build ran first three times and second three times at each size. The table gives the median of each statistic over six 300-tick trials and the total count of late ticks. Frame construction runs outside the simulation timer. These CPU measurements exclude GPU rendering.
+
+| Movers | Build | Mean tick | Tick p95 | Tick p99 | Mean frame build | Ticks over 33.33 ms |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 400 | Before | 3.719 ms | 7.947 ms | 16.742 ms | 0.393 ms | 2 / 1,800 |
+| 400 | After | 3.623 ms | 5.705 ms | 16.765 ms | 0.431 ms | 6 / 1,800 |
+| 1,024 | Before | 15.030 ms | 23.182 ms | 28.309 ms | 1.396 ms | 25 / 1,800 |
+| 1,024 | After | 12.711 ms | 19.543 ms | 27.625 ms | 1.330 ms | 24 / 1,800 |
+
+The timing spread was large on this shared machine. In a separate three-trial run the 1,024-unit mean changed from 10.21 to 9.87 ms and p95 rose from 13.12 to 13.60 ms. At 400 units the six-trial run spent more time building frames and missed the tick budget four more times. Use the arrival and stall counts to check behavior across machines. The two-minute run repeated with two worker threads gave the same digest and passed both progress thresholds.
+
+### Earlier traffic measurements after unifying motion and parking
 
 These measurements compare the simulation before this pass (`146f653485`, with route counters added) and after (`a399aec477`). Both used an Apple M2 Max, Rust 1.99.1, the test profile above, a 40-unit partition and one test thread. Each row summarizes three 300-tick runs. Observations of the world, construction of the presentation frame and drawing on the GPU are outside the logic timer. These timings include the effect of the new paths taken by the units.
 
