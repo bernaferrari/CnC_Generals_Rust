@@ -277,6 +277,11 @@ impl super::CnCGameEngine {
                     world.landscape.ground.burn(strike.at.into(), 1.2);
                     return Ok(());
                 }
+                if strike.weapon == "drop" {
+                    world.set_match_extras(game_engine::common::system::skirmish_game_info::MatchExtras { air_drops: true, reveal_last_bases: true });
+                    world.stage_air_drop(glam::Vec3::new(strike.at[0], 0., strike.at[1]));
+                    return Ok(());
+                }
                 // `sky:rain`, `sky:sandstorm`, `sky:dusk`.
                 if let Some(name) = strike.weapon.strip_prefix("sky:") {
                     world.set_weather_state(name, 1., 0., 0.);

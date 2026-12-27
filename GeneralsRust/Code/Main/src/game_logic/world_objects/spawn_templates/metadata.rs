@@ -108,6 +108,9 @@ impl GameLogic {
         if has_kind("parachute") {
             template.add_kind_of(KindOf::Parachute);
         }
+        if has_kind("parachutable") {
+            template.add_kind_of(KindOf::Parachutable);
+        }
         if has_kind("disguiser") {
             template.add_kind_of(KindOf::Disguiser);
         }

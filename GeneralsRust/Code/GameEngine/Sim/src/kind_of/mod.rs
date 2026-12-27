@@ -255,6 +255,8 @@ pub enum KindOf {
     /// C++ `KINDOF_CAN_RAPPEL` (bit 39). Rappelling infantry counted by
     /// `ControlBarCommand.cpp:972-987` for `COMBATDROP` availability.
     CanRappel,
+    /// C++ `KINDOF_PARACHUTABLE` (bit 40). What ParachuteContain may carry.
+    Parachutable,
 }
 
 impl KindOf {
@@ -357,6 +359,7 @@ impl KindOf {
         KindOf::IgnoreDockingBones,
         KindOf::TechBaseDefense,
         KindOf::CanRappel,
+        KindOf::Parachutable,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -458,6 +461,7 @@ impl KindOf {
             Self::IgnoreDockingBones => "IgnoreDockingBones",
             Self::TechBaseDefense => "TechBaseDefense",
             Self::CanRappel => "CanRappel",
+            Self::Parachutable => "Parachutable",
         }
     }
 
@@ -506,6 +510,7 @@ impl KindOf {
             "IGNORE_DOCKING_BONES" | "IGNOREDOCKINGBONES" => Some(Self::IgnoreDockingBones),
             "TECH_BASE_DEFENSE" | "TECHBASEDEFENSE" => Some(Self::TechBaseDefense),
             "CAN_RAPPEL" | "CANRAPPEL" => Some(Self::CanRappel),
+            "PARACHUTABLE" => Some(Self::Parachutable),
             "WAVEGUIDE" | "WAVE_GUIDE" => Some(Self::WaveGuide),
 
             "DRONE" => Some(Self::Drone),

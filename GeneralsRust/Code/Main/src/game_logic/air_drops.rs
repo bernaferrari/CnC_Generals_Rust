@@ -6,7 +6,7 @@ use super::{AudioEventRequest, GameLogic, Health, KindOf, Object, ObjectId, Scri
 use crate::game_logic::combat_particles::{CombatParticleKind, CombatParticleRegistryMainExt as _};
 use crate::game_logic::host_deliver_payload::{
     CARGO_PLANE_PREFERRED_HEIGHT, CRATE_PARACHUTE_LAND_AUDIO, CRATE_PARACHUTE_OPEN_AUDIO, SUPPLY_DROP_CARGO_APPROACH_AUDIO,
-    SUPPLY_DROP_CARGO_TRANSPORT, SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE, SUPPLY_DROP_PAYLOAD_TEMPLATE,
+    SUPPLY_DROP_CARGO_TRANSPORT, SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE, SUPPLY_DROP_PAYLOAD_TEMPLATE, SUPPLY_DROP_PUT_IN_CONTAINER,
 };
 use game_engine::common::game_common::Relationship;
 use game_engine::common::system::radar::RadarEventType;
@@ -175,6 +175,7 @@ impl GameLogic {
 
     fn clear_drop(&mut self, drop: &mut Drop, effects: &mut ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
         if let Some(smoke) = drop.smoke.take() { self.combat_particles.deactivate(smoke, effects); }
+        if let Some(id) = drop.crate_id() { self.fold_chute(id, effects)?; }
         for id in [drop.crate_id(), drop.plane().take()].into_iter().flatten() {
             if self.objects.contains_key(&id) { self.destroy_object_with_effects(id, effects)?; }
         }
@@ -196,18 +197,23 @@ impl GameLogic {
             }
             Stage::Called { .. } => {}
             Stage::Falling { plane, crate_id } => {
-                let height = (drop.lands.saturating_sub(now)) as f32 * FALL_STEP;
                 if !self.crate_is_there(crate_id) { return Ok(Some(self.ended(drop, None))); }
-                self.set_owned_object_position_with_effects(crate_id, drop.site + Vec3::Y * height, now, effects);
-                let Some(o) = self.objects.get_mut(&crate_id) else { return Ok(None) };
-                if height <= 0. {
+                let height = drop.lands.saturating_sub(now) as f32 * FALL_STEP;
+                let Some(o) = self.objects.get(&crate_id) else { return Ok(None) };
+                let (hangs, opened) = (o.contained_by.is_some(), o.producer_id.is_some());
+                // From the moment it opens, the parachute alone brings it down.
+                // One that got stuck somewhere is not waited for.
+                if if opened { !hangs || now > drop.lands + 20 * SECOND } else { height <= 0. } {
+                    self.fold_chute(crate_id, effects)?;
+                    self.set_owned_object_position_with_effects(crate_id, drop.site, now, effects);
+                    let Some(o) = self.objects.get_mut(&crate_id) else { return Ok(None) };
                     o.clear_eject_parachuting();
                     o.status.airborne_target = false;
                     drop.stage = Stage::Landed { plane, crate_id, since: now };
                     self.queue_audio_event(AudioEventRequest::new(CRATE_PARACHUTE_LAND_AUDIO).with_position(drop.site).with_priority(140));
-                } else if !o.is_parachute_open() && drop.from.y - drop.site.y - height > 25. {
-                    o.open_eject_parachute();
-                    self.queue_audio_event(AudioEventRequest::new(CRATE_PARACHUTE_OPEN_AUDIO).with_object(crate_id).with_priority(145));
+                } else if !opened {
+                    self.set_owned_object_position_with_effects(crate_id, drop.site + Vec3::Y * height, now, effects);
+                    if drop.from.y - drop.site.y - height > 25. { self.open_chute(crate_id, drop.site, effects)?; }
                 }
             }
             Stage::Landed { crate_id, since, .. } => {
@@ -222,6 +228,32 @@ impl GameLogic {
             }
         }
         Ok(None)
+    }
+
+    /// Straps the crate to a parachute, which it remembers as its producer.
+    fn open_chute(&mut self, crate_id: ObjectId, site: Vec3, effects: &mut ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
+        if !self.ensure_host_spawn_template(SUPPLY_DROP_PUT_IN_CONTAINER) { return Ok(()); }
+        let Some(at) = self.objects.get(&crate_id).map(Object::get_position) else { return Ok(()) };
+        let Some(id) = self.create_object_with_script_effects(SUPPLY_DROP_PUT_IN_CONTAINER, Team::Neutral, at, None, effects) else { return Ok(()) };
+        if let Some(chute) = self.objects.get_mut(&id) {
+            chute.health = Health { current: 1e6, maximum: 1e6 };
+            chute.set_parachute_override_destination(site);
+        }
+        if let Some(o) = self.objects.get_mut(&crate_id) { o.clear_eject_parachuting(); }
+        if !self.ocl_add_to_container_with_effects(id, crate_id, effects)? { return self.destroy_object_with_effects(id, effects); }
+        if let Some(o) = self.objects.get_mut(&crate_id) { o.producer_id = Some(id); }
+        self.queue_audio_event(AudioEventRequest::new(CRATE_PARACHUTE_OPEN_AUDIO).with_object(crate_id).with_priority(145));
+        Ok(())
+    }
+
+    /// An empty parachute folds up by itself. One that still holds the crate is taken away.
+    fn fold_chute(&mut self, crate_id: ObjectId, effects: &mut ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
+        let Some(o) = self.objects.get_mut(&crate_id) else { return Ok(()) };
+        let chute = o.producer_id.take();
+        match o.contained_by.filter(|c| Some(*c) == chute && self.objects.contains_key(c)) {
+            Some(id) => self.destroy_object_with_effects(id, effects),
+            None => Ok(()),
+        }
     }
 
     /// A crate has no body to speak of, so it is there until it is taken away.
@@ -324,14 +356,20 @@ impl GameLogic {
         let id = self.create_object_with_script_effects(name, Team::Neutral, drop.site.with_y(drop.from.y), None, effects)?;
         let o = self.objects.get_mut(&id)?;
         o.apply_crate_parachuting();
-        // The game data gives a crate no body at all, and the fog hides what
-        // is not alive. This one also outlives the shells meant for others.
+        // It outlives the shells meant for others.
         o.health = Health { current: 1e6, maximum: 1e6 };
         Some(id)
     }
 
-    fn call_drop(&mut self) -> Option<Drop> {
-        let site = self.drop_site()?;
+    /// Calls a drop on this very spot, for a staged picture of one.
+    pub(crate) fn stage_air_drop(&mut self, at: Vec3) {
+        let site = at.with_y(self.terrain_ground_height_at(at).unwrap_or(at.y));
+        self.air_drops.live = Some(self.call_drop_on(site));
+    }
+
+    fn call_drop(&mut self) -> Option<Drop> { self.drop_site().map(|site| self.call_drop_on(site)) }
+
+    fn call_drop_on(&mut self, site: Vec3) -> Drop {
         let prize = self.draw_prize();
         let (lo, hi) = self.world_bounds();
         let angle = self.logic_random.next_int(0, 359) as f32 * std::f32::consts::PI / 180.;
@@ -351,7 +389,7 @@ impl GameLogic {
         let needed = ((site - from).xz().length() / PLANE_STEP + (height - site.y) / FALL_STEP) as u32 + 2 * SECOND;
         drop.lands = drop.lands.max(self.frame + needed);
         self.host_create_radar_event_for(site, RadarEventType::Information, 4.);
-        Some(drop)
+        drop
     }
 
     /// Mostly money, now and then soldiers, rarely something with a big gun.

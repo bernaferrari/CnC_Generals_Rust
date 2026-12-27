@@ -251,6 +251,7 @@ pub const fn live_kind_of_cpp_mask(kind: crate::game_logic::KindOf) -> u128 {
         KindOf::SmallMissile => M::SMALL_MISSILE.bits(),
         KindOf::BallisticMissile => M::BALLISTIC_MISSILE.bits(),
         KindOf::Parachute => M::PARACHUTE.bits(),
+        KindOf::Parachutable => M::PARACHUTABLE.bits(),
         KindOf::Disguiser => M::DISGUISER.bits(),
         KindOf::RepairPad => M::REPAIR_PAD.bits(),
         KindOf::HealPad => M::HEAL_PAD.bits(),

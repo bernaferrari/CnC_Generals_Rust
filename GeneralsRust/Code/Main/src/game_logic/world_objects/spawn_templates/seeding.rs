@@ -1043,6 +1043,7 @@ impl GameLogic {
             ("fsadvancedtech", KindOf::FSAdvancedTech),
             ("techbasedefense", KindOf::TechBaseDefense),
             ("canrappel", KindOf::CanRappel),
+            ("parachutable", KindOf::Parachutable),
         ];
 
         for (token, kind) in mappings {

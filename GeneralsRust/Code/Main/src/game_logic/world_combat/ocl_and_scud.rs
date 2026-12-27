@@ -792,7 +792,7 @@ impl GameLogic {
 
     /// Unified OCL `PutInContainer` / `DeliverPayload` containment admission
     /// supporting ParachuteContain and Transport/OpenContain modules.
-    pub(super) fn ocl_add_to_container_with_effects(
+    pub(in crate::game_logic) fn ocl_add_to_container_with_effects(
         &mut self,
         container_id: ObjectId,
         rider_id: ObjectId,

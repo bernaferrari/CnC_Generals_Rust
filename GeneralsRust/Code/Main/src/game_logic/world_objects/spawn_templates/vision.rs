@@ -171,6 +171,12 @@ struct ObjectShroudObservation {
     geom_flags: u8,
 }
 
+/// Whatever can stand in somebody's view. A crate has no body, which counts as
+/// dead from the start, and lies there for everyone to find all the same.
+fn can_be_seen(object: &Object) -> bool {
+    object.is_alive() || object.is_kind_of(KindOf::Crate) && !object.status.destroyed
+}
+
 impl GameLogic {
     /// Counts from the last completed pass, with no additional world scan.
     pub(crate) fn vision_work(&self) -> (usize, usize) {
@@ -292,7 +298,7 @@ impl GameLogic {
         if sparse {
             for (id, object) in self.objects.awake() {
                 let row = self.vision_pass_cache.rows.get(id).copied();
-                if object.is_alive() != row.is_some() {
+                if can_be_seen(object) != row.is_some() {
                     sparse = false;
                     break;
                 }
@@ -305,7 +311,7 @@ impl GameLogic {
         if !sparse {
             observations.clear();
             for (_, object) in self.objects.registered() {
-                if object.is_alive() {
+                if can_be_seen(object) {
                     observations.push(observe(object));
                 }
             }
@@ -321,10 +327,8 @@ impl GameLogic {
             (0..if sparse { awake.len() } else { observations.len() })
                 .map(move |row| if sparse { awake_ids[row] } else { row })
         };
-        let unowned_masks = VisionPlayerMasks {
-            all,
-            ..VisionPlayerMasks::default()
-        };
+        // Also for what belongs to nobody: in C++ the neutral player owns it,
+        // and what that reveals to all is revealed to everybody.
         let foreign_masks = VisionPlayerMasks {
             all,
             allies: 0,
@@ -365,7 +369,7 @@ impl GameLogic {
                                 .map_or(foreign_masks, |index| stamp_masks[index])
                         }
                     }
-                    None => unowned_masks,
+                    None => foreign_masks,
                 };
                 self.stamp_object_looks_incremental(observation, masks, persist, &mut shroud_mgr);
                 self.stamp_object_cover_incremental(observation, masks, &mut shroud_mgr);
@@ -391,7 +395,7 @@ impl GameLogic {
                                 .map_or(foreign_masks, |index| stamp_masks[index])
                         }
                     }
-                    None => unowned_masks,
+                    None => foreign_masks,
                 };
                 self.stamp_object_looks(observation, masks, &mut shroud_mgr);
                 self.stamp_object_cover(observation, masks, &mut shroud_mgr);

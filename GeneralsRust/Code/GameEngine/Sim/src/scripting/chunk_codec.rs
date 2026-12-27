@@ -462,6 +462,7 @@ fn kind_of_index_to_name(index: i32) -> &'static str {
         KindOf::SupplySourceOnPreview => "SUPPLY_SOURCE_ON_PREVIEW",
         KindOf::SupplySource => "SUPPLY_SOURCE",
         KindOf::Disguiser => "DISGUISER",
+        KindOf::Parachutable => "PARACHUTABLE",
         KindOf::PortableStructure => "PORTABLE_STRUCTURE",
         KindOf::TechBuilding => "TECH_BUILDING",
         KindOf::Bridge => "BRIDGE",
