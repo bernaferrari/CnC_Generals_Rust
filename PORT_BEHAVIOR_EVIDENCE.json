@@ -53,44 +53,14 @@
       "source_sha256": "cf58b38806c15350a9fbcba5d9454c42ff1b3a5ce56c4d1179586136887b0a7e",
       "destinations": [
         {
-          "path": "GeneralsRust/Code/GameEngine/GameClient/src/w3d_convert.rs",
-          "sha256": "b8deda434fc8f29a5d68d6c551d96320d9af139d8bdd818cb457ebc2797ad318"
+          "path": "GeneralsRust/Code/Main/src/presentation_frame/session_view/camera/viewport.rs",
+          "sha256": "034b357f15b34a8fecf1200d6625a695a9e1906fff45dcc93cca26ffcf1ba818"
         }
       ],
       "records": [
         {
-          "kind": "original_cpp_differential",
-          "scope": "original_cpp",
-          "scenario": {
-            "path": "parity_scenarios/w3d_convert_grid.v1.json",
-            "sha256": "4c0e58c321fa877993024fa9541999e877876d833a5e1be0789086d940d595b6"
-          },
-          "artifacts": [
-            {
-              "role": "expected",
-              "path": "parity_golden/w3d_convert_grid_cpp.v1.json",
-              "sha256": "7257d209c68cb85af98cb09c5f01842b2fa21d3f0933d1e77547937bf353f2a1"
-            },
-            {
-              "role": "reference",
-              "path": "GeneralsMD/Code/GameEngineDevice/Include/W3DDevice/Common/W3DConvert.h",
-              "sha256": "b53036e89c33a37732cb02b787220bad25fff8a647c0799331d6cf74d10e1a02"
-            },
-            {
-              "role": "reference",
-              "path": "GeneralsRust/Code/Main/scripts/verify_w3d_convert_parity.py",
-              "sha256": "3cf19eed5533746bfb025e976c5e2f7ec07626fcfd22a58936fc16353f8b2953"
-            }
-          ],
-          "commands": [
-            {
-              "argv": [
-                "python3",
-                "GeneralsRust/Code/Main/scripts/verify_w3d_convert_parity.py"
-              ],
-              "exit_code": 0
-            }
-          ]
+          "kind": "prose",
+          "note": "The tactical viewport matched all 459 pixel-to-logical conversions bit for bit and rejected 9 empty displays. Only the C++ digest covers logical-to-pixel conversion. Reproduce with python3 GeneralsRust/Code/Main/scripts/verify_w3d_convert_parity.py using the default scenario and C++ digest at 87c0e8350752feb777049caa06f6eb955341c0aa."
         }
       ]
     },
@@ -99,44 +69,22 @@
       "source_sha256": "d869aa1af5fe675470a5dd8154f02c7d0a30468b96c8acb04acf92c6614db5c7",
       "destinations": [
         {
-          "path": "GeneralsRust/Code/GameEngine/GameClient/src/w3d_poly.rs",
-          "sha256": "e1a915777b1bff91483a8ab16229d1ac604958bdcb8e99c383a11a385fa3ff52"
+          "path": "GeneralsRust/Code/Libraries/Source/WWVegas/WWMath/src/plane.rs",
+          "sha256": "5c4ec5b6e3723884392bae96867f03b850d282a2a1cfb57d3a0cc7ebd79baaa1"
+        },
+        {
+          "path": "GeneralsRust/Code/Libraries/Source/WWVegas/WWMath/src/vector3.rs",
+          "sha256": "2e0ae1d1ea5c4cbf92cdd464178325eb08fb42af72669a93a58a8b57498f7167"
+        },
+        {
+          "path": "GeneralsRust/Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/mesh_system_impl/helpers.rs",
+          "sha256": "980fcd094d8c173e53faa97572ccdc1dab3aefd9f760500706d436cf3fd83518"
         }
       ],
       "records": [
         {
-          "kind": "original_cpp_differential",
-          "scope": "original_cpp",
-          "scenario": {
-            "path": "parity_scenarios/w3d_poly_grid.v1.json",
-            "sha256": "b5503ed93d8391f81d99f1084fa2accf069b6fe11ae1e7a0fdaa08eb18e8840e"
-          },
-          "artifacts": [
-            {
-              "role": "expected",
-              "path": "parity_golden/w3d_poly_grid_cpp.v1.json",
-              "sha256": "ac93ed3a5a1f0de42226d2c2b5d99714209c0d42dc7bfa6f1c5e43b730bbf9bd"
-            },
-            {
-              "role": "reference",
-              "path": "GeneralsMD/Code/GameEngineDevice/Include/W3DDevice/GameClient/W3DPoly.h",
-              "sha256": "11c9c85eabdae7abb1b0104d247af18809e51b9908f5fdbefa38272e1aa64128"
-            },
-            {
-              "role": "reference",
-              "path": "GeneralsRust/Code/Main/scripts/verify_w3d_poly_parity.py",
-              "sha256": "05d3271e7cc0c7c83fdc513cbafbb75d63c19b2b8cf5625c3bbf5121de6b5e49"
-            }
-          ],
-          "commands": [
-            {
-              "argv": [
-                "python3",
-                "GeneralsRust/Code/Main/scripts/verify_w3d_poly_parity.py"
-              ],
-              "exit_code": 0
-            }
-          ]
+          "kind": "prose",
+          "note": "All 15 WWMath plane probes matched bit for bit. Of the 34 projector clipping cases, 26 were exact and 8 differed by up to 1.43e-06 per coordinate. Only C++ exercised destination reset. The comparison excludes GPU water clipping. Reproduce with python3 GeneralsRust/Code/Main/scripts/verify_w3d_poly_parity.py using the default scenario and C++ digest at 87c0e8350752feb777049caa06f6eb955341c0aa."
         }
       ]
     },
@@ -145,44 +93,14 @@
       "source_sha256": "2e2ac84e7f6952d3fb0f8e458c6ef797d552f9bb3e6de252dcd2a144cc5315d2",
       "destinations": [
         {
-          "path": "GeneralsRust/Code/GameEngine/Common/src/common/rts/mission_stats.rs",
-          "sha256": "8d5a67869332b073cd2b68166f184e545da3d76cd84b225cc9e618248295133f"
+          "path": "GeneralsRust/Code/GameEngine/Common/src/common/rts/score_keeper.rs",
+          "sha256": "5c719ec2900589502ad063149c71c85eee1b92f8178081fb3f6a34a6aaccab3d"
         }
       ],
       "records": [
         {
-          "kind": "original_cpp_differential",
-          "scope": "original_cpp",
-          "scenario": {
-            "path": "parity_scenarios/mission_stats.v1.json",
-            "sha256": "e68d041d9a51a4db733b61301317c750a1aee2dce46a0aea9f5d3fcb8fa06608"
-          },
-          "artifacts": [
-            {
-              "role": "expected",
-              "path": "parity_golden/mission_stats_cpp.v1.json",
-              "sha256": "129990e0adb20ff26d318f02578cfe60dba7fbe4f9c9ba0f98dbd62bb06aaea6"
-            },
-            {
-              "role": "reference",
-              "path": "GeneralsMD/Code/GameEngine/Include/Common/MissionStats.h",
-              "sha256": "f4309b2915915008ccd8d14dbcfe3d3df955e6d3cafc8ff95c99b516cb65e694"
-            },
-            {
-              "role": "reference",
-              "path": "GeneralsRust/Code/Main/scripts/verify_mission_stats_parity.py",
-              "sha256": "bc11edfc1a20bef415ff967757c8418df70a8e7f987c7396087cc020c639fd3e"
-            }
-          ],
-          "commands": [
-            {
-              "argv": [
-                "python3",
-                "GeneralsRust/Code/Main/scripts/verify_mission_stats_parity.py"
-              ],
-              "exit_code": 0
-            }
-          ]
+          "kind": "prose",
+          "note": "ScoreKeeper matched the 34 mission counters across 8 cases. Only C++ exercised the legacy 137-byte Xfer layout and version rejection. The Rust probe uses ScoreKeeper snapshots. Reproduce with python3 GeneralsRust/Code/Main/scripts/verify_mission_stats_parity.py using the default scenario and C++ digest at 87c0e8350752feb777049caa06f6eb955341c0aa."
         }
       ]
     },
@@ -192,7 +110,7 @@
       "destinations": [
         {
           "path": "GeneralsRust/Code/GameEngine/Common/src/common/rts/handicap.rs",
-          "sha256": "afee239b294cc034e5fa29188123e892c5dce10a203e23f7178b1091ba1f5395"
+          "sha256": "179704e3fdae89d3803e8ff7d2b8be75c269263a7516de5d51ece093f1ccddb9"
         }
       ],
       "records": [
@@ -217,7 +135,7 @@
             {
               "role": "reference",
               "path": "GeneralsRust/Code/Main/scripts/verify_handicap_parity.py",
-              "sha256": "b747c01084e9b319ac5ab4dd9235207c5a791fe6463e435f8c8f147d54604e49"
+              "sha256": "1cf734f00c17397a18f0c4fb14e1d838f8e6de0267978afe86d36f530ca646c3"
             }
           ],
           "commands": [
@@ -229,6 +147,10 @@
               "exit_code": 0
             }
           ]
+        },
+        {
+          "kind": "prose",
+          "note": "All 330 queries across 11 cases matched the C++ f32 bits for defaults, sequential dictionary updates, resets and the tested KindOf masks."
         }
       ]
     },
@@ -238,7 +160,7 @@
       "destinations": [
         {
           "path": "GeneralsRust/Code/GameEngine/Common/src/common/rts/score_keeper.rs",
-          "sha256": "4c3e93c92f53989205bf8f45f46b93211a44df732b331bb849c7f6739a4c0802"
+          "sha256": "5c719ec2900589502ad063149c71c85eee1b92f8178081fb3f6a34a6aaccab3d"
         }
       ],
       "records": [
@@ -263,7 +185,7 @@
             {
               "role": "reference",
               "path": "GeneralsRust/Code/Main/scripts/verify_score_keeper_parity.py",
-              "sha256": "8137f75e294c9102e8d327efe542453ff684f04ea52c7dc3d474744f802c0058"
+              "sha256": "e2c1d484905c5cec94a71f2b6b716ff19afd44c3d140fad577abb90ac09874ab"
             }
           ],
           "commands": [
@@ -275,6 +197,10 @@
               "exit_code": 0
             }
           ]
+        },
+        {
+          "kind": "prose",
+          "note": "All 13 snapshots across 9 cases matched C++ for counters, calculated score and 16 KindOf filters per snapshot. The comparison excludes distinct-template counts, Xfer and signed overflow."
         }
       ]
     },
@@ -284,7 +210,7 @@
       "destinations": [
         {
           "path": "GeneralsRust/Code/GameEngine/Sim/src/sides.rs",
-          "sha256": "b03b3237969c6e8e1bd476f91dc7b9ff05cd24f67a7d19b598c26df6d1e0899c"
+          "sha256": "382e23ad84d9c9d0cf063ee08f2051b9073d0c6f76c1f4fa488577e612ad4c67"
         }
       ],
       "records": [
@@ -309,7 +235,22 @@
             {
               "role": "reference",
               "path": "GeneralsRust/Code/Main/scripts/verify_sides_list_parity.py",
-              "sha256": "fff28660854ed97b03cab64c0068132e65c1e1948319ee9acb7db99c2ffec63b"
+              "sha256": "42a0f5d80e672d7c10f96467c07f11f8d01af3a9dc6288b589e0ae9264d0686c"
+            },
+            {
+              "role": "reference",
+              "path": "GeneralsRust/Code/GameEngine/Common/src/common/dict.rs",
+              "sha256": "6f9e9df7d6cf3f7e304d62845bdc8c2fd55165c5273cb59de1cfcaef4d95dfa5"
+            },
+            {
+              "role": "reference",
+              "path": "GeneralsRust/Code/GameEngine/Common/src/common/ascii_string.rs",
+              "sha256": "8ff58d01e2644991c122e09a35404426c01bc32b7db0679666a9dff3ee18ae84"
+            },
+            {
+              "role": "reference",
+              "path": "GeneralsRust/Code/GameEngine/Sim/src/build_list/mod.rs",
+              "sha256": "e6108b2ab2e6db62a81505a2a2b3154c16a255efd4613b83a9015c11c94f7a2e"
             }
           ],
           "commands": [
@@ -321,6 +262,10 @@
               "exit_code": 0
             }
           ]
+        },
+        {
+          "kind": "prose",
+          "note": "All 137 operations across 10 cases matched C++ for side and team management, template-based player creation, validation and resets. The comparison excludes chunk I/O, Xfer, script handling, skirmish preparation, structure parsing and negative removal indices."
         }
       ]
     }
