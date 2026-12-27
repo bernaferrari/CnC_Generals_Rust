@@ -5,6 +5,7 @@ impl NativeCameraContinuation {
     pub(crate) fn validate(&self) -> Result<(), String> {
         let Self(camera, extras) = self;
         camera.validate_with_completed_view(extras.completed_view)?;
+        extras.planned_orders.validate()?;
         extras.constraints.validate()?;
         extras.camera_settings.validate()?;
         extras.shake_policy.validate()?;

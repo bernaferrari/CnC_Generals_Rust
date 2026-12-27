@@ -858,8 +858,8 @@ fn blueprint_groups_repeats_without_reordering_research() {
     );
 }
 
-// Save pending input separately from the authoritative GameState archive.
-// A slot may be overwritten or copied without its companion.
+// The companion owns staged sites and production jobs. Its deferred builds
+// also let older saves, or a site that lost its builder, find a new worker.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(in crate::cnc_game_engine) struct SavedPlans {
     save_date: std::time::SystemTime,
@@ -908,6 +908,36 @@ impl SavedPlans {
 }
 
 impl Schedule {
+    /// Native Shift orders have already been restored in the original builder's
+    /// queue. Only the factory's production list belongs in the schedule in
+    /// that case. A legacy save has no queue and keeps all its deferred sites.
+    fn resume_queued_builds<'a>(&mut self, builds: impl Iterator<Item = (&'a str, f32, Vec3)>) {
+        if self.waiting.is_empty() {
+            return;
+        }
+        // Both records originate from the same click. Terrain height can
+        // change without moving the site in the construction grid.
+        let queued: std::collections::HashSet<_> = builds
+            .map(|(name, _, p)| (name, p.x.to_bits(), p.z.to_bits()))
+            .collect();
+        if queued.is_empty() {
+            return;
+        }
+        for (site, deadline) in self.waiting.extract_if(.., |(site, _)| {
+            let p = site.position;
+            queued.contains(&(site.building.template.as_str(), p.x.to_bits(), p.z.to_bits()))
+        }) {
+            if !site.jobs.is_empty() {
+                self.factories.push(ProductionPlan {
+                    site,
+                    producer: None,
+                    missing_since: None,
+                    deadline,
+                });
+            }
+        }
+    }
+
     fn take_unstarted(&mut self, name: &str, facing: f32, position: Vec3) -> Site {
         // A factory waiting in a builder's Shift queue also owns its future
         // production list. Restore that site once, with its orders attached.
@@ -1005,9 +1035,10 @@ impl CnCGameEngine {
             return;
         }
         let player = self.current_player_id;
-        let Some(saved) = SavedPlans::read(path, date, player) else {
+        let Some(mut saved) = SavedPlans::read(path, date, player) else {
             return;
         };
+        saved.schedule.resume_queued_builds(self.planned_orders.pending_buildings());
         self.build_plans = BuildPlans {
             session: Some((self.host_direct_visual_world_epoch, player)),
             staged: saved.staged,
@@ -1045,9 +1076,22 @@ fn blueprint_save_reunites_queued_factory_and_jobs_and_rejects_overwrites() {
         serde_json::to_vec(&saved).unwrap(),
     )
     .unwrap();
-    let loaded = SavedPlans::read(&path, date, 1).unwrap();
+    let mut loaded = SavedPlans::read(&path, date, 1).unwrap();
+    loaded.schedule.resume_queued_builds(std::iter::empty());
     assert!(loaded.schedule.factories.is_empty());
     assert_eq!(loaded.schedule.waiting[0].0, site);
+    let deadline = loaded.schedule.waiting[0].1;
+    loaded.defer_construction("Power", 0., Vec3::Z, 10);
+    loaded.defer_construction("Factory", 0., Vec3::X * 100., 10);
+    let queued = [("Factory", 1., Vec3::X.with_y(4.)), ("Power", 0., Vec3::Z)];
+    for _ in 0..2 {
+        loaded.schedule.resume_queued_builds(queued.into_iter());
+        assert_eq!(loaded.schedule.waiting.len(), 1);
+        assert_eq!(loaded.schedule.waiting[0].0.position, Vec3::X * 100.);
+        assert_eq!(loaded.schedule.factories.len(), 1);
+        assert_eq!(loaded.schedule.factories[0].site, site);
+        assert_eq!(loaded.schedule.factories[0].deadline, deadline);
+    }
     assert!(SavedPlans::read(&path, date, 2).is_none());
     std::fs::write(&path, b"second").unwrap();
     assert!(SavedPlans::read(&path, date, 1).is_none());
