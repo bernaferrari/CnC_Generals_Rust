@@ -6,6 +6,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn smoke_command_waits_for_its_reply_then_advances_one_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let control = dir.path().join("control");
+        let mut state = SmokeRunState {
+            gameplay_step: 8,
+            commanded_at: Some(Instant::now()),
+            ..Default::default()
+        };
+        let mut result = ExecutableSmokeResult::default();
+        let mut advance = |state: &mut SmokeRunState, reply: &str| {
+            let snap = StatusSnap { last_gameplay_cmd: reply.to_owned(), ..Default::default() };
+            smoke_drive_gameplay_chain(state, &mut result, &snap, &control, ExecutableSmokeLaunch::HeadlessHost);
+        };
+        advance(&mut state, "sell_ok");
+        assert!(!control.exists());
+        advance(&mut state, "stop_ok:1");
+        assert!(state.saw_stop_ok);
+        assert_eq!(state.stop_detail, "stop_ok:1");
+        assert_eq!(state.gameplay_step, 9);
+        assert_eq!(fs::read_to_string(&control).unwrap().trim(), "sell|auto_target=1");
+        advance(&mut state, "sell_fail:blocked");
+        assert!(!state.saw_sell_ok);
+        assert_eq!(state.sell_detail, "sell_fail:blocked");
+        assert_eq!(state.gameplay_step, 10);
+        state.commanded_at = Some(Instant::now() - Duration::from_secs(6));
+        advance(&mut state, "unrelated");
+        assert!(!state.saw_guard_ok);
+        assert!(state.guard_detail.is_empty());
+        assert_eq!(state.gameplay_step, 11);
+        assert_eq!(fs::read_to_string(&control).unwrap().trim(), "attack_move|x=150|y=0|z=150|auto_target=1");
+    }
+
+    #[test]
     fn retail_build_smoke_requests_the_faction_its_orders_require() {
         let dir = tempfile::tempdir().unwrap();
         let control = dir.path().join("control");

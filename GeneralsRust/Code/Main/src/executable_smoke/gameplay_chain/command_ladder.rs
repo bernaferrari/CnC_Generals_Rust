@@ -2,9 +2,328 @@
 
 use super::*;
 
+fn send_smoke_control(path: &Path, lines: &[&str]) {
+    if let Err(error) = write_control(path, lines) {
+        log::warn!("Could not write smoke control file {}: {error}", path.display());
+    }
+}
+
 fn train_ranger_at_scaffold(control: &Path, id: u32) {
     let request = format!("train_unit|template=AmericaInfantryRanger|construction_id={id}");
-    let _ = write_control(control, &[&request]);
+    send_smoke_control(control, &[&request]);
+}
+
+/// Straight-line steps wait for a reply to the previous command, then submit
+/// the next one. Multi-part replies, pauses and dialog transitions stay in the driver.
+struct CommandStep<'a> {
+    prefix: &'static str,
+    timeout_secs: u64,
+    next: &'static str,
+    succeeded: &'a mut bool,
+    detail: &'a mut String,
+}
+
+impl CommandStep<'_> {
+    fn record(&mut self, reply: &str) {
+        if let Some(status) = reply.strip_prefix(self.prefix) {
+            *self.succeeded |= status.starts_with("ok");
+            self.detail.clear();
+            self.detail.push_str(reply);
+        }
+    }
+
+    fn ready(&self, reply: &str, sent: Option<Instant>) -> bool {
+        reply
+            .strip_prefix(self.prefix)
+            .is_some_and(|status| status.starts_with("ok") || status.starts_with("fail"))
+            || sent.is_some_and(|time| time.elapsed() > Duration::from_secs(self.timeout_secs))
+    }
+}
+
+fn command_step(st: &mut SmokeRunState, index: u8) -> Option<CommandStep<'_>> {
+    let (prefix, timeout_secs, next, succeeded, detail) = match index {
+        8 => (
+            "stop_",
+            4,
+            "sell|auto_target=1",
+            &mut st.saw_stop_ok,
+            &mut st.stop_detail,
+        ),
+        9 => (
+            "sell_",
+            5,
+            "guard|x=120|y=0|z=120|auto_target=1",
+            &mut st.saw_sell_ok,
+            &mut st.sell_detail,
+        ),
+        10 => (
+            "guard_",
+            5,
+            "attack_move|x=150|y=0|z=150|auto_target=1",
+            &mut st.saw_guard_ok,
+            &mut st.guard_detail,
+        ),
+        11 => (
+            "attack_move_",
+            5,
+            "scatter|auto_target=1",
+            &mut st.saw_attack_move_ok,
+            &mut st.attack_move_detail,
+        ),
+        12 => (
+            "scatter_",
+            5,
+            "patrol",
+            &mut st.saw_scatter_ok,
+            &mut st.scatter_detail,
+        ),
+        13 => (
+            "patrol_",
+            4,
+            "deploy",
+            &mut st.saw_patrol_ok,
+            &mut st.patrol_detail,
+        ),
+        14 => (
+            "deploy_",
+            4,
+            "cheer",
+            &mut st.saw_deploy_ok,
+            &mut st.deploy_detail,
+        ),
+        15 => (
+            "cheer_",
+            4,
+            "formation|spawn_buddy=1",
+            &mut st.saw_cheer_ok,
+            &mut st.cheer_detail,
+        ),
+        16 => (
+            "formation_",
+            5,
+            "capture",
+            &mut st.saw_formation_ok,
+            &mut st.formation_detail,
+        ),
+        17 => (
+            "capture_",
+            4,
+            "return_supplies|auto_target=1",
+            &mut st.saw_capture_ok,
+            &mut st.capture_detail,
+        ),
+        18 => (
+            "return_supplies_",
+            4,
+            "evacuate",
+            &mut st.saw_return_supplies_ok,
+            &mut st.return_supplies_detail,
+        ),
+        19 => (
+            "evacuate_",
+            4,
+            "repair",
+            &mut st.saw_evacuate_ok,
+            &mut st.evacuate_detail,
+        ),
+        20 => (
+            "repair_",
+            4,
+            "return_to_base",
+            &mut st.saw_repair_ok,
+            &mut st.repair_detail,
+        ),
+        21 => (
+            "return_to_base_",
+            4,
+            "attitude_aggressive",
+            &mut st.saw_return_to_base_ok,
+            &mut st.return_to_base_detail,
+        ),
+        22 => (
+            "attitude_",
+            4,
+            "rally|x=90|y=0|z=90|auto_target=1",
+            &mut st.saw_attitude_ok,
+            &mut st.attitude_detail,
+        ),
+        23 => (
+            "rally_",
+            4,
+            "switch_weapons",
+            &mut st.saw_rally_ok,
+            &mut st.rally_detail,
+        ),
+        24 => (
+            "switch_weapons_",
+            4,
+            "view_cc",
+            &mut st.saw_switch_weapons_ok,
+            &mut st.switch_weapons_detail,
+        ),
+        25 => (
+            "view_cc_",
+            4,
+            "clear_mines",
+            &mut st.saw_view_cc_ok,
+            &mut st.view_cc_detail,
+        ),
+        26 => (
+            "clear_mines_",
+            4,
+            "place_beacon|x=60|y=0|z=60",
+            &mut st.saw_clear_mines_ok,
+            &mut st.clear_mines_detail,
+        ),
+        27 => (
+            "beacon_",
+            4,
+            "hack_internet",
+            &mut st.saw_beacon_ok,
+            &mut st.beacon_detail,
+        ),
+        28 => (
+            "hack_",
+            4,
+            "cleanup_area",
+            &mut st.saw_hack_ok,
+            &mut st.hack_detail,
+        ),
+        29 => (
+            "cleanup_",
+            4,
+            "combat_drop|x=75|y=0|z=75",
+            &mut st.saw_cleanup_ok,
+            &mut st.cleanup_detail,
+        ),
+        30 => (
+            "combat_drop_",
+            4,
+            "toggle_overcharge|auto_target=1",
+            &mut st.saw_combat_drop_ok,
+            &mut st.combat_drop_detail,
+        ),
+        31 => (
+            "overcharge_",
+            4,
+            "special_power",
+            &mut st.saw_overcharge_ok,
+            &mut st.overcharge_detail,
+        ),
+        32 => (
+            "special_power_",
+            4,
+            "remove_beacon",
+            &mut st.saw_special_power_ok,
+            &mut st.special_power_detail,
+        ),
+        33 => (
+            "remove_beacon_",
+            4,
+            "demo_suicide",
+            &mut st.saw_remove_beacon_ok,
+            &mut st.remove_beacon_detail,
+        ),
+        35 => (
+            "view_radar_",
+            4,
+            "force_attack|x=110|y=0|z=110",
+            &mut st.saw_view_radar_ok,
+            &mut st.view_radar_detail,
+        ),
+        37 => (
+            "force_attack_object_",
+            4,
+            "select_all",
+            &mut st.saw_force_attack_object_ok,
+            &mut st.force_attack_object_detail,
+        ),
+        43 => (
+            "box_select_",
+            4,
+            "select_similar",
+            &mut st.saw_box_select_ok,
+            &mut st.box_select_detail,
+        ),
+        44 => (
+            "select_similar_",
+            4,
+            "select_on_screen",
+            &mut st.saw_select_similar_ok,
+            &mut st.select_similar_detail,
+        ),
+        45 => (
+            "select_on_screen_",
+            4,
+            "select_structures",
+            &mut st.saw_select_on_screen_ok,
+            &mut st.select_on_screen_detail,
+        ),
+        46 => (
+            "select_structures_",
+            4,
+            "select_aircraft",
+            &mut st.saw_select_structures_ok,
+            &mut st.select_structures_detail,
+        ),
+        47 => (
+            "select_aircraft_",
+            4,
+            "select_idle_harvesters",
+            &mut st.saw_select_aircraft_ok,
+            &mut st.select_aircraft_detail,
+        ),
+        48 => (
+            "select_idle_",
+            4,
+            "camera_reset",
+            &mut st.saw_select_idle_ok,
+            &mut st.select_idle_detail,
+        ),
+        49 => (
+            "camera_reset_",
+            4,
+            "camera_zoom|z=1.25",
+            &mut st.saw_camera_reset_ok,
+            &mut st.camera_reset_detail,
+        ),
+        50 => (
+            "camera_zoom_",
+            4,
+            "toggle_pause",
+            &mut st.saw_camera_zoom_ok,
+            &mut st.camera_zoom_detail,
+        ),
+        53 => (
+            "cancel_production_",
+            4,
+            "request_capture",
+            &mut st.saw_cancel_production_ok,
+            &mut st.cancel_production_detail,
+        ),
+        54 => (
+            "request_capture_",
+            4,
+            "auto_attack|on=1",
+            &mut st.saw_request_capture_ok,
+            &mut st.request_capture_detail,
+        ),
+        55 => (
+            "auto_attack_",
+            4,
+            "attack_nearest_enemy",
+            &mut st.saw_auto_attack_ok,
+            &mut st.auto_attack_detail,
+        ),
+        _ => return None,
+    };
+    Some(CommandStep {
+        prefix,
+        timeout_secs,
+        next,
+        succeeded,
+        detail,
+    })
 }
 
 /// Phase 2: InGame host command chain (select + move, then exit).
@@ -42,29 +361,43 @@ pub(super) fn smoke_drive_gameplay_chain(
         smoke_drive_present_frame_chain(st, result, snap, control_path);
         return;
     }
-    // Issue host gameplay commands (select + move), then exit.
-    // Not WND widget clicks — still not playable_claim.
+    let index = st.gameplay_step;
+    let sent = st.commanded_at;
+    if let Some(mut step) = command_step(st, index) {
+        if step.ready(&snap.last_gameplay_cmd, sent) {
+            step.record(&snap.last_gameplay_cmd);
+            if let Err(error) = write_control(control_path, &[step.next]) {
+                log::warn!("Smoke command {} could not be sent: {error}", step.next);
+                return;
+            }
+            st.gameplay_step += 1;
+            st.commanded_at = Some(Instant::now());
+        }
+        return;
+    }
     if st.gameplay_step == 0 {
-        let _ = write_control(&control_path, &["select_local_unit"]);
+        send_smoke_control(control_path, &["select_local_unit"]);
         st.gameplay_step = 1;
         st.commanded_at = Some(Instant::now());
     } else if st.gameplay_step == 1
         && (snap.last_gameplay_cmd.starts_with("select_ok")
             || snap.last_gameplay_cmd.starts_with("select_fail")
-            || st.commanded_at
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(6))
                 .unwrap_or(false))
     {
         if snap.last_gameplay_cmd.starts_with("select_ok") {
             st.saw_select_ok = true;
         }
-        let _ = write_control(&control_path, &["move_selected|x=100|y=0|z=100"]);
+        send_smoke_control(control_path, &["move_selected|x=100|y=0|z=100"]);
         st.gameplay_step = 2;
         st.commanded_at = Some(Instant::now());
     } else if st.gameplay_step == 2
         && (snap.last_gameplay_cmd.starts_with("move_ok")
             || snap.last_gameplay_cmd.starts_with("move_fail")
-            || st.commanded_at
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(6))
                 .unwrap_or(false))
     {
@@ -73,10 +406,12 @@ pub(super) fn smoke_drive_gameplay_chain(
         }
         // Windowed navigation can leave the initial order settling.
         let can_construct = launch != ExecutableSmokeLaunch::Windowed
-            || st.commanded_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(2));
+            || st
+                .commanded_at
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(2));
         if can_construct {
-            let _ = write_control(
-                &control_path,
+            send_smoke_control(
+                control_path,
                 &["construct|template=AmericaBarracks|auto_target=1"],
             );
             let now = Instant::now();
@@ -88,7 +423,8 @@ pub(super) fn smoke_drive_gameplay_chain(
         && (snap.last_gameplay_cmd.starts_with("construct_ok")
             || snap.last_gameplay_cmd.starts_with("construct_fail")
             || snap.last_gameplay_cmd.starts_with("construct_")
-            || st.commanded_at
+            || st
+                .commanded_at
                 .map(|t| {
                     t.elapsed()
                         > if launch == ExecutableSmokeLaunch::Windowed {
@@ -109,17 +445,17 @@ pub(super) fn smoke_drive_gameplay_chain(
             st.construct_detail = snap.last_gameplay_cmd.clone();
         }
         if launch == ExecutableSmokeLaunch::Windowed
-            && snap
-                .last_gameplay_cmd
-                .starts_with("construct_fail_no_building")
-            && st.construct_wait_started
+            && snap.last_gameplay_cmd.starts_with("construct_fail_no_building")
+            && st
+                .construct_wait_started
                 .is_none_or(|started| started.elapsed() <= Duration::from_secs(90))
-            && st.commanded_at
+            && st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(3))
                 .unwrap_or(false)
         {
-            let _ = write_control(
-                &control_path,
+            send_smoke_control(
+                control_path,
                 &["construct|template=AmericaBarracks|auto_target=1"],
             );
             st.commanded_at = Some(Instant::now());
@@ -157,7 +493,8 @@ pub(super) fn smoke_drive_gameplay_chain(
         && (snap.last_gameplay_cmd.starts_with("train_ok")
             || snap.last_gameplay_cmd.starts_with("train_fail")
             || snap.last_gameplay_cmd.starts_with("train_")
-            || st.commanded_at
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(8))
                 .unwrap_or(false))
     {
@@ -169,14 +506,14 @@ pub(super) fn smoke_drive_gameplay_chain(
         }
         // Barracks not ready yet — retry train, do not advance.
         if !st.saw_train_ok
-            && snap
-                .last_gameplay_cmd
-                .starts_with("train_fail_no_ready_barracks")
-            && st.train_retry_started
+            && snap.last_gameplay_cmd.starts_with("train_fail_no_ready_barracks")
+            && st
+                .train_retry_started
                 .map(|t| t.elapsed() < Duration::from_secs(75))
                 .unwrap_or(false)
         {
-            if st.commanded_at
+            if st
+                .commanded_at
                 .map(|t| t.elapsed() >= Duration::from_secs(4))
                 .unwrap_or(false)
             {
@@ -191,7 +528,8 @@ pub(super) fn smoke_drive_gameplay_chain(
             // local mobile exits so later formation/select residuals are honest.
             // Fail-closed timeout still advances so the chain cannot hang forever.
             let train_mobile_ready = snap.local_mobile_units >= 2;
-            let train_wait_expired = st.commanded_at
+            let train_wait_expired = st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(20))
                 .unwrap_or(false);
             if !train_mobile_ready && !train_wait_expired {
@@ -199,13 +537,11 @@ pub(super) fn smoke_drive_gameplay_chain(
             } else if !st.saw_early_combat_cmd {
                 // Issue combat early while InGame so match_damage
                 // counters have time to accumulate before late options steps.
-                let _ = write_control(
-                    &control_path,
-                    &["attack_nearest_enemy|auto_target=1"],
-                );
+                send_smoke_control(control_path, &["attack_nearest_enemy|auto_target=1"]);
                 st.saw_early_combat_cmd = true;
                 st.commanded_at = Some(Instant::now());
-            } else if st.commanded_at
+            } else if st
+                .commanded_at
                 .map(|t| t.elapsed() < Duration::from_secs(12))
                 .unwrap_or(false)
             {
@@ -224,23 +560,18 @@ pub(super) fn smoke_drive_gameplay_chain(
                     && elapsed >= Duration::from_secs(4)
                     && elapsed < Duration::from_secs(5)
                 {
-                    let _ = write_control(
-                        &control_path,
-                        &["attack_nearest_enemy|auto_target=1"],
-                    );
+                    send_smoke_control(control_path, &["attack_nearest_enemy|auto_target=1"]);
                 }
             } else if launch == ExecutableSmokeLaunch::Windowed {
-                let _ = write_control(
-                    &control_path,
-                    &[
-                        "upgrade|name=UpgradeAmericaRangerCaptureBuilding|auto_target=1",
-                    ],
+                send_smoke_control(
+                    control_path,
+                    &["upgrade|name=UpgradeAmericaRangerCaptureBuilding|auto_target=1"],
                 );
                 st.gameplay_step = 5;
                 st.commanded_at = Some(Instant::now());
             } else {
-                let _ = write_control(
-                    &control_path,
+                send_smoke_control(
+                    control_path,
                     &[
                         "upgrade|name=UpgradeAmericaRangerCaptureBuilding|grant_supplies=1|alias_fallback=1|auto_target=1",
                     ],
@@ -252,7 +583,8 @@ pub(super) fn smoke_drive_gameplay_chain(
     } else if st.gameplay_step == 5
         && (snap.last_gameplay_cmd.starts_with("upgrade_ok")
             || snap.last_gameplay_cmd.starts_with("upgrade_fail")
-            || st.commanded_at
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(6))
                 .unwrap_or(false))
     {
@@ -267,29 +599,37 @@ pub(super) fn smoke_drive_gameplay_chain(
         // path. Headless keeps host quicksave. Do not fake a pass if the
         // layout is missing (`save_fail_wnd_missing`).
         if launch == ExecutableSmokeLaunch::Windowed {
-            let _ = write_control(
-                &control_path,
+            send_smoke_control(
+                control_path,
                 &["pause_save|slot=wnd_pause|via=PopupSaveLoad.wnd"],
             );
         } else {
-            let _ = write_control(&control_path, &["quicksave"]);
+            send_smoke_control(control_path, &["quicksave"]);
         }
         st.gameplay_step = 6;
         st.commanded_at = Some(Instant::now());
     } else if st.gameplay_step == 6
         && launch == ExecutableSmokeLaunch::Windowed
         && snap.last_gameplay_cmd.starts_with("save_wait_wnd_quit")
-        && st.save_retry_started.map(|start| start.elapsed() < Duration::from_secs(30)).unwrap_or(true)
+        && st
+            .save_retry_started
+            .map(|start| start.elapsed() < Duration::from_secs(30))
+            .unwrap_or(true)
     {
         st.save_retry_started.get_or_insert_with(Instant::now);
-        if st.commanded_at.map(|sent| sent.elapsed() >= Duration::from_secs(1)).unwrap_or(true) {
-            let _ = write_control(&control_path, &["pause_save|slot=wnd_pause|via=PopupSaveLoad.wnd"]);
+        if st
+            .commanded_at
+            .map(|sent| sent.elapsed() >= Duration::from_secs(1))
+            .unwrap_or(true)
+        {
+            send_smoke_control(control_path, &["pause_save|slot=wnd_pause|via=PopupSaveLoad.wnd"]);
             st.commanded_at = Some(Instant::now());
         }
     } else if st.gameplay_step == 6
         && (snap.last_gameplay_cmd.starts_with("save_ok")
             || snap.last_gameplay_cmd.starts_with("save_fail")
-            || st.commanded_at
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(5))
                 .unwrap_or(false))
     {
@@ -301,12 +641,12 @@ pub(super) fn smoke_drive_gameplay_chain(
         }
         // Round-trip: windowed Pause/PopupSaveLoad load; headless quickload.
         if launch == ExecutableSmokeLaunch::Windowed {
-            let _ = write_control(
-                &control_path,
+            send_smoke_control(
+                control_path,
                 &["pause_load|slot=wnd_pause|via=PopupSaveLoad.wnd"],
             );
         } else {
-            let _ = write_control(&control_path, &["quickload"]);
+            send_smoke_control(control_path, &["quickload"]);
         }
         st.gameplay_step = 7;
         st.commanded_at = Some(Instant::now());
@@ -314,7 +654,8 @@ pub(super) fn smoke_drive_gameplay_chain(
         && (snap.last_gameplay_cmd.starts_with("load_ok")
             || snap.last_gameplay_cmd.starts_with("load_fail")
             || snap.last_gameplay_cmd.starts_with("load_wait_wnd_quit")
-            || st.commanded_at
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(20))
                 .unwrap_or(false))
     {
@@ -324,462 +665,43 @@ pub(super) fn smoke_drive_gameplay_chain(
         if snap.last_gameplay_cmd.starts_with("load_") {
             st.load_detail = snap.last_gameplay_cmd.clone();
         }
-        if launch == ExecutableSmokeLaunch::Windowed && !st.saw_load_ok && st.saw_save_ok
-        {
+        if launch == ExecutableSmokeLaunch::Windowed && !st.saw_load_ok && st.saw_save_ok {
             if st.load_retry_started.is_none() {
                 st.load_retry_started = Some(Instant::now());
             }
-            let retry_budget = st.load_retry_started
+            let retry_budget = st
+                .load_retry_started
                 .map(|t| t.elapsed() < Duration::from_secs(18))
                 .unwrap_or(false);
             if retry_budget
                 && (snap.last_gameplay_cmd.starts_with("load_fail")
                     || snap.last_gameplay_cmd.starts_with("load_wait_wnd_quit"))
-                && st.commanded_at
+                && st
+                    .commanded_at
                     .map(|t| t.elapsed() >= Duration::from_secs(2))
                     .unwrap_or(false)
             {
-                let _ = write_control(
-                    &control_path,
+                send_smoke_control(
+                    control_path,
                     &["pause_load|slot=wnd_pause|via=PopupSaveLoad.wnd"],
                 );
                 st.commanded_at = Some(Instant::now());
             } else if !retry_budget {
-                let _ = write_control(&control_path, &["stop_all"]);
+                send_smoke_control(control_path, &["stop_all"]);
                 st.gameplay_step = 8;
                 st.commanded_at = Some(Instant::now());
             }
             // stay on step 7 until load_ok or retry budget
         } else {
-            let _ = write_control(&control_path, &["stop_all"]);
+            send_smoke_control(control_path, &["stop_all"]);
             st.gameplay_step = 8;
             st.commanded_at = Some(Instant::now());
         }
-    } else if st.gameplay_step == 8
-        && (snap.last_gameplay_cmd.starts_with("stop_ok")
-            || snap.last_gameplay_cmd.starts_with("stop_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("stop_ok") {
-            st.saw_stop_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("stop_") {
-            st.stop_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["sell|auto_target=1"]);
-        st.gameplay_step = 9;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 9
-        && (snap.last_gameplay_cmd.starts_with("sell_ok")
-            || snap.last_gameplay_cmd.starts_with("sell_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(5))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("sell_ok") {
-            st.saw_sell_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("sell_") {
-            st.sell_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ =
-            write_control(&control_path, &["guard|x=120|y=0|z=120|auto_target=1"]);
-        st.gameplay_step = 10;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 10
-        && (snap.last_gameplay_cmd.starts_with("guard_ok")
-            || snap.last_gameplay_cmd.starts_with("guard_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(5))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("guard_ok") {
-            st.saw_guard_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("guard_") {
-            st.guard_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(
-            &control_path,
-            &["attack_move|x=150|y=0|z=150|auto_target=1"],
-        );
-        st.gameplay_step = 11;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 11
-        && (snap.last_gameplay_cmd.starts_with("attack_move_ok")
-            || snap.last_gameplay_cmd.starts_with("attack_move_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(5))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("attack_move_ok") {
-            st.saw_attack_move_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("attack_move_") {
-            st.attack_move_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["scatter|auto_target=1"]);
-        st.gameplay_step = 12;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 12
-        && (snap.last_gameplay_cmd.starts_with("scatter_ok")
-            || snap.last_gameplay_cmd.starts_with("scatter_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(5))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("scatter_ok") {
-            st.saw_scatter_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("scatter_") {
-            st.scatter_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["patrol"]);
-        st.gameplay_step = 13;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 13
-        && (snap.last_gameplay_cmd.starts_with("patrol_ok")
-            || snap.last_gameplay_cmd.starts_with("patrol_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("patrol_ok") {
-            st.saw_patrol_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("patrol_") {
-            st.patrol_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["deploy"]);
-        st.gameplay_step = 14;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 14
-        && (snap.last_gameplay_cmd.starts_with("deploy_ok")
-            || snap.last_gameplay_cmd.starts_with("deploy_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("deploy_ok") {
-            st.saw_deploy_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("deploy_") {
-            st.deploy_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["cheer"]);
-        st.gameplay_step = 15;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 15
-        && (snap.last_gameplay_cmd.starts_with("cheer_ok")
-            || snap.last_gameplay_cmd.starts_with("cheer_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("cheer_ok") {
-            st.saw_cheer_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("cheer_") {
-            st.cheer_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["formation|spawn_buddy=1"]);
-        st.gameplay_step = 16;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 16
-        && (snap.last_gameplay_cmd.starts_with("formation_ok")
-            || snap.last_gameplay_cmd.starts_with("formation_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(5))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("formation_ok") {
-            st.saw_formation_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("formation_") {
-            st.formation_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["capture"]);
-        st.gameplay_step = 17;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 17
-        && (snap.last_gameplay_cmd.starts_with("capture_ok")
-            || snap.last_gameplay_cmd.starts_with("capture_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("capture_ok") {
-            st.saw_capture_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("capture_") {
-            st.capture_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["return_supplies|auto_target=1"]);
-        st.gameplay_step = 18;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 18
-        && (snap.last_gameplay_cmd.starts_with("return_supplies_ok")
-            || snap.last_gameplay_cmd.starts_with("return_supplies_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("return_supplies_ok") {
-            st.saw_return_supplies_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("return_supplies_") {
-            st.return_supplies_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["evacuate"]);
-        st.gameplay_step = 19;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 19
-        && (snap.last_gameplay_cmd.starts_with("evacuate_ok")
-            || snap.last_gameplay_cmd.starts_with("evacuate_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("evacuate_ok") {
-            st.saw_evacuate_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("evacuate_") {
-            st.evacuate_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["repair"]);
-        st.gameplay_step = 20;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 20
-        && (snap.last_gameplay_cmd.starts_with("repair_ok")
-            || snap.last_gameplay_cmd.starts_with("repair_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("repair_ok") {
-            st.saw_repair_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("repair_") {
-            st.repair_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["return_to_base"]);
-        st.gameplay_step = 21;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 21
-        && (snap.last_gameplay_cmd.starts_with("return_to_base_ok")
-            || snap.last_gameplay_cmd.starts_with("return_to_base_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("return_to_base_ok") {
-            st.saw_return_to_base_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("return_to_base_") {
-            st.return_to_base_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["attitude_aggressive"]);
-        st.gameplay_step = 22;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 22
-        && (snap.last_gameplay_cmd.starts_with("attitude_ok")
-            || snap.last_gameplay_cmd.starts_with("attitude_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("attitude_ok") {
-            st.saw_attitude_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("attitude_") {
-            st.attitude_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ =
-            write_control(&control_path, &["rally|x=90|y=0|z=90|auto_target=1"]);
-        st.gameplay_step = 23;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 23
-        && (snap.last_gameplay_cmd.starts_with("rally_ok")
-            || snap.last_gameplay_cmd.starts_with("rally_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("rally_ok") {
-            st.saw_rally_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("rally_") {
-            st.rally_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["switch_weapons"]);
-        st.gameplay_step = 24;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 24
-        && (snap.last_gameplay_cmd.starts_with("switch_weapons_ok")
-            || snap.last_gameplay_cmd.starts_with("switch_weapons_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("switch_weapons_ok") {
-            st.saw_switch_weapons_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("switch_weapons_") {
-            st.switch_weapons_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["view_cc"]);
-        st.gameplay_step = 25;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 25
-        && (snap.last_gameplay_cmd.starts_with("view_cc_ok")
-            || snap.last_gameplay_cmd.starts_with("view_cc_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("view_cc_ok") {
-            st.saw_view_cc_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("view_cc_") {
-            st.view_cc_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["clear_mines"]);
-        st.gameplay_step = 26;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 26
-        && (snap.last_gameplay_cmd.starts_with("clear_mines_ok")
-            || snap.last_gameplay_cmd.starts_with("clear_mines_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("clear_mines_ok") {
-            st.saw_clear_mines_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("clear_mines_") {
-            st.clear_mines_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["place_beacon|x=60|y=0|z=60"]);
-        st.gameplay_step = 27;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 27
-        && (snap.last_gameplay_cmd.starts_with("beacon_ok")
-            || snap.last_gameplay_cmd.starts_with("beacon_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("beacon_ok") {
-            st.saw_beacon_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("beacon_") {
-            st.beacon_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["hack_internet"]);
-        st.gameplay_step = 28;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 28
-        && (snap.last_gameplay_cmd.starts_with("hack_ok")
-            || snap.last_gameplay_cmd.starts_with("hack_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("hack_ok") {
-            st.saw_hack_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("hack_") {
-            st.hack_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["cleanup_area"]);
-        st.gameplay_step = 29;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 29
-        && (snap.last_gameplay_cmd.starts_with("cleanup_ok")
-            || snap.last_gameplay_cmd.starts_with("cleanup_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("cleanup_ok") {
-            st.saw_cleanup_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("cleanup_") {
-            st.cleanup_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["combat_drop|x=75|y=0|z=75"]);
-        st.gameplay_step = 30;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 30
-        && (snap.last_gameplay_cmd.starts_with("combat_drop_ok")
-            || snap.last_gameplay_cmd.starts_with("combat_drop_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("combat_drop_ok") {
-            st.saw_combat_drop_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("combat_drop_") {
-            st.combat_drop_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["toggle_overcharge|auto_target=1"]);
-        st.gameplay_step = 31;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 31
-        && (snap.last_gameplay_cmd.starts_with("overcharge_ok")
-            || snap.last_gameplay_cmd.starts_with("overcharge_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("overcharge_ok") {
-            st.saw_overcharge_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("overcharge_") {
-            st.overcharge_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["special_power"]);
-        st.gameplay_step = 32;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 32
-        && (snap.last_gameplay_cmd.starts_with("special_power_ok")
-            || snap.last_gameplay_cmd.starts_with("special_power_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("special_power_ok") {
-            st.saw_special_power_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("special_power_") {
-            st.special_power_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["remove_beacon"]);
-        st.gameplay_step = 33;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 33
-        && (snap.last_gameplay_cmd.starts_with("remove_beacon_ok")
-            || snap.last_gameplay_cmd.starts_with("remove_beacon_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("remove_beacon_ok") {
-            st.saw_remove_beacon_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("remove_beacon_") {
-            st.remove_beacon_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["demo_suicide"]);
-        st.gameplay_step = 34;
-        st.commanded_at = Some(Instant::now());
     } else if st.gameplay_step == 34
         && (snap.last_gameplay_cmd.starts_with("demo_suicide_ok")
             || snap.last_gameplay_cmd.starts_with("demo_fail")
-            || st.commanded_at
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(4))
                 .unwrap_or(false))
     {
@@ -789,29 +711,14 @@ pub(super) fn smoke_drive_gameplay_chain(
         if snap.last_gameplay_cmd.starts_with("demo_") {
             st.demo_detail = snap.last_gameplay_cmd.clone();
         }
-        let _ = write_control(&control_path, &["view_radar"]);
+        send_smoke_control(control_path, &["view_radar"]);
         st.gameplay_step = 35;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 35
-        && (snap.last_gameplay_cmd.starts_with("view_radar_ok")
-            || snap.last_gameplay_cmd.starts_with("view_radar_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("view_radar_ok") {
-            st.saw_view_radar_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("view_radar_") {
-            st.view_radar_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["force_attack|x=110|y=0|z=110"]);
-        st.gameplay_step = 36;
         st.commanded_at = Some(Instant::now());
     } else if st.gameplay_step == 36
         && (snap.last_gameplay_cmd.starts_with("force_attack_ok")
             || snap.last_gameplay_cmd.starts_with("force_attack_fail")
-            || st.commanded_at
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(4))
                 .unwrap_or(false))
     {
@@ -823,31 +730,14 @@ pub(super) fn smoke_drive_gameplay_chain(
         {
             st.force_attack_detail = snap.last_gameplay_cmd.clone();
         }
-        let _ = write_control(&control_path, &["force_attack_object"]);
+        send_smoke_control(control_path, &["force_attack_object"]);
         st.gameplay_step = 37;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 37
-        && (snap.last_gameplay_cmd.starts_with("force_attack_object_ok")
-            || snap
-                .last_gameplay_cmd
-                .starts_with("force_attack_object_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("force_attack_object_ok") {
-            st.saw_force_attack_object_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("force_attack_object_") {
-            st.force_attack_object_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["select_all"]);
-        st.gameplay_step = 38;
         st.commanded_at = Some(Instant::now());
     } else if st.gameplay_step == 38
         && (snap.last_gameplay_cmd.starts_with("select_all_ok")
             || snap.last_gameplay_cmd.starts_with("select_all_fail")
-            || st.commanded_at
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(8))
                 .unwrap_or(false))
     {
@@ -859,81 +749,64 @@ pub(super) fn smoke_drive_gameplay_chain(
         {
             st.select_all_detail = snap.last_gameplay_cmd.clone();
         }
-        let _ = write_control(&control_path, &["assign_control_group|group=1"]);
+        send_smoke_control(control_path, &["assign_control_group|group=1"]);
         st.gameplay_step = 39;
         st.commanded_at = Some(Instant::now());
     } else if st.gameplay_step == 39
-        && (snap
-            .last_gameplay_cmd
-            .starts_with("control_group_assign_ok")
-            || snap
-                .last_gameplay_cmd
-                .starts_with("control_group_assign_fail")
-            || st.commanded_at
+        && (snap.last_gameplay_cmd.starts_with("control_group_assign_ok")
+            || snap.last_gameplay_cmd.starts_with("control_group_assign_fail")
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(4))
                 .unwrap_or(false))
     {
-        if snap
-            .last_gameplay_cmd
-            .starts_with("control_group_assign_ok")
-        {
+        if snap.last_gameplay_cmd.starts_with("control_group_assign_ok") {
             // partial — need recall too
             st.control_group_detail = snap.last_gameplay_cmd.clone();
         }
         if snap.last_gameplay_cmd.starts_with("control_group_") {
             st.control_group_detail = snap.last_gameplay_cmd.clone();
         }
-        let _ = write_control(&control_path, &["recall_control_group|group=1"]);
+        send_smoke_control(control_path, &["recall_control_group|group=1"]);
         st.gameplay_step = 40;
         st.commanded_at = Some(Instant::now());
     } else if st.gameplay_step == 40
-        && (snap
-            .last_gameplay_cmd
-            .starts_with("control_group_recall_ok")
-            || snap
-                .last_gameplay_cmd
-                .starts_with("control_group_recall_fail")
-            || st.commanded_at
+        && (snap.last_gameplay_cmd.starts_with("control_group_recall_ok")
+            || snap.last_gameplay_cmd.starts_with("control_group_recall_fail")
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(4))
                 .unwrap_or(false))
     {
-        if snap
-            .last_gameplay_cmd
-            .starts_with("control_group_recall_ok")
-            && st.control_group_detail.starts_with("control_group_assign_ok")
-        {
-            st.saw_control_group_ok = true;
-        } else if snap
-            .last_gameplay_cmd
-            .starts_with("control_group_recall_ok")
-        {
-            // assign detail may have been overwritten — still ok if recall ok after assign step
+        if snap.last_gameplay_cmd.starts_with("control_group_recall_ok") {
             st.saw_control_group_ok = true;
         }
         if snap.last_gameplay_cmd.starts_with("control_group_") {
-            st.control_group_detail =
-                format!("{};{}", st.control_group_detail, snap.last_gameplay_cmd);
+            st.control_group_detail.push(';');
+            st.control_group_detail.push_str(&snap.last_gameplay_cmd);
         }
-        let _ = write_control(&control_path, &["waypoint_mode|on=1"]);
+        send_smoke_control(control_path, &["waypoint_mode|on=1"]);
         st.gameplay_step = 41;
         st.commanded_at = Some(Instant::now());
     } else if st.gameplay_step == 41
         && (snap.last_gameplay_cmd.starts_with("waypoint_mode_ok")
             || snap.last_gameplay_cmd.starts_with("waypoint_mode_fail")
-            || st.commanded_at
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(4))
                 .unwrap_or(false))
     {
         if snap.last_gameplay_cmd.starts_with("waypoint_mode_") {
             st.waypoint_detail = snap.last_gameplay_cmd.clone();
         }
-        let _ = write_control(&control_path, &["add_waypoint|x=130|y=0|z=130"]);
+        send_smoke_control(control_path, &["add_waypoint|x=130|y=0|z=130"]);
         st.gameplay_step = 42;
         st.commanded_at = Some(Instant::now());
     } else if st.gameplay_step == 42
         && (snap.last_gameplay_cmd.starts_with("waypoint_ok")
             || snap.last_gameplay_cmd.starts_with("waypoint_fail")
-            || st.commanded_at
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(4))
                 .unwrap_or(false))
     {
@@ -941,260 +814,85 @@ pub(super) fn smoke_drive_gameplay_chain(
             st.saw_waypoint_ok = true;
         }
         if snap.last_gameplay_cmd.starts_with("waypoint_") {
-            st.waypoint_detail =
-                format!("{};{}", st.waypoint_detail, snap.last_gameplay_cmd);
+            st.waypoint_detail = format!("{};{}", st.waypoint_detail, snap.last_gameplay_cmd);
         }
-        let _ = write_control(
-            &control_path,
+        send_smoke_control(
+            control_path,
             &["box_select|min_x=-8000|max_x=8000|min_z=-8000|max_z=8000"],
         );
         st.gameplay_step = 43;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 43
-        && (snap.last_gameplay_cmd.starts_with("box_select_ok")
-            || snap.last_gameplay_cmd.starts_with("box_select_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("box_select_ok") {
-            st.saw_box_select_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("box_select_") {
-            st.box_select_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["select_similar"]);
-        st.gameplay_step = 44;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 44
-        && (snap.last_gameplay_cmd.starts_with("select_similar_ok")
-            || snap.last_gameplay_cmd.starts_with("select_similar_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("select_similar_ok") {
-            st.saw_select_similar_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("select_similar_") {
-            st.select_similar_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["select_on_screen"]);
-        st.gameplay_step = 45;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 45
-        && (snap.last_gameplay_cmd.starts_with("select_on_screen_ok")
-            || snap.last_gameplay_cmd.starts_with("select_on_screen_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("select_on_screen_ok") {
-            st.saw_select_on_screen_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("select_on_screen_") {
-            st.select_on_screen_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["select_structures"]);
-        st.gameplay_step = 46;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 46
-        && (snap.last_gameplay_cmd.starts_with("select_structures_ok")
-            || snap.last_gameplay_cmd.starts_with("select_structures_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("select_structures_ok") {
-            st.saw_select_structures_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("select_structures_") {
-            st.select_structures_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["select_aircraft"]);
-        st.gameplay_step = 47;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 47
-        && (snap.last_gameplay_cmd.starts_with("select_aircraft_ok")
-            || snap.last_gameplay_cmd.starts_with("select_aircraft_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("select_aircraft_ok") {
-            st.saw_select_aircraft_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("select_aircraft_") {
-            st.select_aircraft_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["select_idle_harvesters"]);
-        st.gameplay_step = 48;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 48
-        && (snap.last_gameplay_cmd.starts_with("select_idle_ok")
-            || snap.last_gameplay_cmd.starts_with("select_idle_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("select_idle_ok") {
-            st.saw_select_idle_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("select_idle_") {
-            st.select_idle_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["camera_reset"]);
-        st.gameplay_step = 49;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 49
-        && (snap.last_gameplay_cmd.starts_with("camera_reset_ok")
-            || snap.last_gameplay_cmd.starts_with("camera_reset_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("camera_reset_ok") {
-            st.saw_camera_reset_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("camera_reset_") {
-            st.camera_reset_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["camera_zoom|z=1.25"]);
-        st.gameplay_step = 50;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 50
-        && (snap.last_gameplay_cmd.starts_with("camera_zoom_ok")
-            || snap.last_gameplay_cmd.starts_with("camera_zoom_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("camera_zoom_ok") {
-            st.saw_camera_zoom_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("camera_zoom_") {
-            st.camera_zoom_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["toggle_pause"]);
-        st.gameplay_step = 51;
         st.commanded_at = Some(Instant::now());
     } else if st.gameplay_step == 51 {
         if snap.last_gameplay_cmd.starts_with("pause_ok") {
             st.pause_detail = snap.last_gameplay_cmd.clone();
             st.saw_pause_ok = true;
-            let _ = write_control(&control_path, &["toggle_pause"]);
+            send_smoke_control(control_path, &["toggle_pause"]);
             st.gameplay_step = 52;
             st.commanded_at = Some(Instant::now());
         } else if snap.last_gameplay_cmd.starts_with("pause_fail")
-            || st.commanded_at
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(12))
                 .unwrap_or(false)
         {
             if snap.last_gameplay_cmd.starts_with("pause_") {
                 st.pause_detail = snap.last_gameplay_cmd.clone();
             }
-            let _ = write_control(&control_path, &["cancel_production"]);
+            send_smoke_control(control_path, &["cancel_production"]);
             st.gameplay_step = 53;
             st.commanded_at = Some(Instant::now());
-        } else if st.commanded_at
+        } else if st
+            .commanded_at
             .map(|t| t.elapsed() > Duration::from_millis(1500))
             .unwrap_or(false)
         {
-            let _ = write_control(&control_path, &["toggle_pause"]);
+            send_smoke_control(control_path, &["toggle_pause"]);
             st.commanded_at = Some(Instant::now());
         }
     } else if st.gameplay_step == 52 {
         if snap.last_gameplay_cmd.starts_with("pause_ok") {
             st.pause_detail = format!("{};{}", st.pause_detail, snap.last_gameplay_cmd);
             st.saw_pause_ok = true;
-            let _ = write_control(&control_path, &["cancel_production"]);
+            send_smoke_control(control_path, &["cancel_production"]);
             st.gameplay_step = 53;
             st.commanded_at = Some(Instant::now());
         } else if snap.last_gameplay_cmd.starts_with("pause_fail")
-            || st.commanded_at
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(12))
                 .unwrap_or(false)
         {
-            let _ = write_control(&control_path, &["cancel_production"]);
+            send_smoke_control(control_path, &["cancel_production"]);
             st.gameplay_step = 53;
             st.commanded_at = Some(Instant::now());
-        } else if st.commanded_at
+        } else if st
+            .commanded_at
             .map(|t| t.elapsed() > Duration::from_millis(1500))
             .unwrap_or(false)
         {
-            let _ = write_control(&control_path, &["toggle_pause"]);
+            send_smoke_control(control_path, &["toggle_pause"]);
             st.commanded_at = Some(Instant::now());
         }
-    } else if st.gameplay_step == 53
-        && (snap.last_gameplay_cmd.starts_with("cancel_production_ok")
-            || snap.last_gameplay_cmd.starts_with("cancel_production_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("cancel_production_ok") {
-            st.saw_cancel_production_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("cancel_production_") {
-            st.cancel_production_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["request_capture"]);
-        st.gameplay_step = 54;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 54
-        && (snap.last_gameplay_cmd.starts_with("request_capture_ok")
-            || snap.last_gameplay_cmd.starts_with("request_capture_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("request_capture_ok") {
-            st.saw_request_capture_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("request_capture_") {
-            st.request_capture_detail = snap.last_gameplay_cmd.clone();
-        }
-        let _ = write_control(&control_path, &["auto_attack|on=1"]);
-        st.gameplay_step = 55;
-        st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 55
-        && (snap.last_gameplay_cmd.starts_with("auto_attack_ok")
-            || snap.last_gameplay_cmd.starts_with("auto_attack_fail")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(4))
-                .unwrap_or(false))
-    {
-        if snap.last_gameplay_cmd.starts_with("auto_attack_ok") {
-            st.saw_auto_attack_ok = true;
-        }
-        if snap.last_gameplay_cmd.starts_with("auto_attack_") {
-            st.auto_attack_detail = snap.last_gameplay_cmd.clone();
-        }
-        // Attack while still InGame (options/diplomacy leave match).
-        let _ = write_control(&control_path, &["attack_nearest_enemy"]);
-        st.gameplay_step = 56;
-        st.commanded_at = Some(Instant::now());
     } else if st.gameplay_step == 56
         && (snap.last_gameplay_cmd.starts_with("attack_ok")
             || snap.last_gameplay_cmd.starts_with("attack_fail")
-            || st.commanded_at
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(6))
                 .unwrap_or(false))
     {
         if snap.last_gameplay_cmd.starts_with("attack_ok") {
             st.saw_attack_ok = true;
         }
-        if snap.last_gameplay_cmd.starts_with("attack_") {
-            // keep prior attack detail path in final branch too
-        }
-        let _ = write_control(&control_path, &["options_probe"]);
+        send_smoke_control(control_path, &["options_probe"]);
         st.gameplay_step = 57;
         st.commanded_at = Some(Instant::now());
     } else if st.gameplay_step == 57
         && (snap.last_gameplay_cmd.starts_with("options_probe_ok")
             || snap.last_gameplay_cmd.starts_with("options_ok")
             || snap.last_gameplay_cmd.starts_with("options_fail")
-            || st.commanded_at
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(6))
                 .unwrap_or(false))
     {
@@ -1206,13 +904,14 @@ pub(super) fn smoke_drive_gameplay_chain(
         if snap.last_gameplay_cmd.starts_with("options_") {
             st.options_detail = snap.last_gameplay_cmd.clone();
         }
-        let _ = write_control(&control_path, &["open_diplomacy"]);
+        send_smoke_control(control_path, &["open_diplomacy"]);
         st.gameplay_step = 58;
         st.commanded_at = Some(Instant::now());
     } else if st.gameplay_step == 58
         && (snap.last_gameplay_cmd.starts_with("diplomacy_ok")
             || snap.last_gameplay_cmd.starts_with("diplomacy_fail")
-            || st.commanded_at
+            || st
+                .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(4))
                 .unwrap_or(false))
     {
@@ -1225,420 +924,221 @@ pub(super) fn smoke_drive_gameplay_chain(
         st.gameplay_step = 59;
         st.commanded_at = Some(Instant::now());
     } else if st.gameplay_step >= 59 {
-        if snap.last_gameplay_cmd.starts_with("move_ok") {
-            st.saw_move_ok = true;
+        finish_gameplay_chain(st, result, snap, control_path, launch);
+    }
+}
+
+fn finish_gameplay_chain(
+    st: &mut SmokeRunState,
+    result: &mut ExecutableSmokeResult,
+    snap: &StatusSnap,
+    control_path: &Path,
+    launch: ExecutableSmokeLaunch,
+) {
+    // Accept late replies for the same pre-selection commands as the
+    // original driver. A missing reply must never erase an earlier success.
+    for index in 8..=37 {
+        if let Some(mut step) = command_step(st, index) {
+            step.record(&snap.last_gameplay_cmd);
         }
-        if snap.last_gameplay_cmd.starts_with("construct_") {
-            st.construct_detail = snap.last_gameplay_cmd.clone();
+    }
+    if snap.last_gameplay_cmd.starts_with("move_ok") {
+        st.saw_move_ok = true;
+    }
+    if snap.last_gameplay_cmd.starts_with("construct_") {
+        st.construct_detail = snap.last_gameplay_cmd.clone();
+    }
+    if snap.last_gameplay_cmd.starts_with("train_ok") {
+        st.saw_train_ok = true;
+        st.train_detail = snap.last_gameplay_cmd.clone();
+    } else if snap.last_gameplay_cmd.starts_with("train_") {
+        st.train_detail = snap.last_gameplay_cmd.clone();
+    }
+    if snap.last_gameplay_cmd.starts_with("save_ok") {
+        st.saw_save_ok = true;
+        st.save_detail = snap.last_gameplay_cmd.clone();
+    } else if snap.last_gameplay_cmd.starts_with("save_") {
+        st.save_detail = snap.last_gameplay_cmd.clone();
+    }
+    if snap.last_gameplay_cmd.starts_with("load_ok") {
+        st.saw_load_ok = true;
+        st.load_detail = snap.last_gameplay_cmd.clone();
+    } else if snap.last_gameplay_cmd.starts_with("load_") {
+        st.load_detail = snap.last_gameplay_cmd.clone();
+    }
+    if snap.last_gameplay_cmd.starts_with("upgrade_ok") {
+        st.saw_upgrade_ok = true;
+        st.upgrade_detail = snap.last_gameplay_cmd.clone();
+    } else if snap.last_gameplay_cmd.starts_with("upgrade_") {
+        st.upgrade_detail = snap.last_gameplay_cmd.clone();
+    }
+    if snap.last_gameplay_cmd.starts_with("demo_suicide_ok") {
+        st.saw_demo_ok = true;
+        st.demo_detail = snap.last_gameplay_cmd.clone();
+    } else if snap.last_gameplay_cmd.starts_with("demo_") {
+        st.demo_detail = snap.last_gameplay_cmd.clone();
+    }
+    if snap.last_gameplay_cmd.starts_with("force_attack_ok") {
+        st.saw_force_attack_ok = true;
+        st.force_attack_detail = snap.last_gameplay_cmd.clone();
+    } else if snap.last_gameplay_cmd.starts_with("force_attack_")
+        && !snap.last_gameplay_cmd.starts_with("force_attack_object")
+    {
+        st.force_attack_detail = snap.last_gameplay_cmd.clone();
+    }
+    if snap.last_gameplay_cmd.starts_with("select_all_ok") {
+        st.saw_select_all_ok = true;
+        st.select_all_detail = snap.last_gameplay_cmd.clone();
+    } else if snap.last_gameplay_cmd.starts_with("select_all_")
+        && !snap.last_gameplay_cmd.starts_with("select_all_combat")
+    {
+        st.select_all_detail = snap.last_gameplay_cmd.clone();
+    }
+    if snap.last_gameplay_cmd.starts_with("control_group_") {
+        st.saw_control_group_ok |= snap.last_gameplay_cmd.starts_with("control_group_recall_ok");
+        st.control_group_detail.push(';');
+        st.control_group_detail.push_str(&snap.last_gameplay_cmd);
+    }
+    record_attack_success(&mut st.saw_attack_ok, &snap.last_gameplay_cmd);
+    if snap.last_gameplay_cmd.starts_with("select_ok") {
+        st.saw_select_ok = true;
+    }
+    // A completed scaffold can arrive during the independent late checks.
+    if !st.saw_train_ok
+        && st.saw_construct_ok
+        && let Some(id) = st
+            .construction_target
+            .filter(|id| snap.construction.is_some_and(|status| status.is_ready_for(*id)))
+        && st
+            .commanded_at
+            .is_none_or(|t| t.elapsed() >= Duration::from_secs(4))
+        && st
+            .train_retry_started
+            .is_none_or(|t| t.elapsed() < Duration::from_secs(75))
+    {
+        train_ranger_at_scaffold(control_path, id);
+        let now = Instant::now();
+        st.train_sent = true;
+        st.train_retry_started.get_or_insert(now);
+        st.commanded_at = Some(now);
+    }
+    let combat = st.saw_attack_ok || st.saw_attack_move_ok;
+    result.gameplay_cmd_ok = (st.saw_select_ok && st.saw_move_ok && (combat || st.saw_construct_ok))
+        || (st.saw_construct_ok && (combat || st.saw_combat_damage));
+    result.construct_cmd_ok = st.saw_construct_ok;
+    result.train_cmd_ok = st.saw_train_ok;
+    result.physical_build_and_produce = st.saw_physical_build_and_produce;
+    result.save_cmd_ok = st.saw_save_ok;
+    result.load_cmd_ok = st.saw_load_ok;
+    result.stop_cmd_ok = st.saw_stop_ok;
+    result.sell_cmd_ok = st.saw_sell_ok;
+    result.upgrade_cmd_ok = st.saw_upgrade_ok;
+    result.guard_cmd_ok = st.saw_guard_ok;
+    result.attack_move_cmd_ok = st.saw_attack_move_ok;
+    result.combat_damage_ok = st.saw_combat_damage;
+    result.scatter_cmd_ok = st.saw_scatter_ok;
+    result.patrol_cmd_ok = st.saw_patrol_ok;
+    result.deploy_cmd_ok = st.saw_deploy_ok;
+    result.cheer_cmd_ok = st.saw_cheer_ok;
+    result.formation_cmd_ok = st.saw_formation_ok;
+    result.capture_cmd_ok = st.saw_capture_ok;
+    result.return_supplies_cmd_ok = st.saw_return_supplies_ok;
+    result.physical_gather_resources = st.saw_physical_gather_resources;
+    result.physical_save_load_continue = st.saw_physical_save_load_continue;
+    result.evacuate_cmd_ok = st.saw_evacuate_ok;
+    result.repair_cmd_ok = st.saw_repair_ok;
+    result.return_to_base_cmd_ok = st.saw_return_to_base_ok;
+    result.attitude_cmd_ok = st.saw_attitude_ok;
+    result.rally_cmd_ok = st.saw_rally_ok;
+    result.switch_weapons_cmd_ok = st.saw_switch_weapons_ok;
+    result.view_cc_cmd_ok = st.saw_view_cc_ok;
+    result.clear_mines_cmd_ok = st.saw_clear_mines_ok;
+    result.beacon_cmd_ok = st.saw_beacon_ok;
+    result.hack_cmd_ok = st.saw_hack_ok;
+    result.cleanup_cmd_ok = st.saw_cleanup_ok;
+    result.combat_drop_cmd_ok = st.saw_combat_drop_ok;
+    result.overcharge_cmd_ok = st.saw_overcharge_ok;
+    result.special_power_cmd_ok = st.saw_special_power_ok;
+    result.remove_beacon_cmd_ok = st.saw_remove_beacon_ok;
+    result.demo_cmd_ok = st.saw_demo_ok;
+    result.view_radar_cmd_ok = st.saw_view_radar_ok;
+    result.force_attack_cmd_ok = st.saw_force_attack_ok;
+    result.force_attack_object_cmd_ok = st.saw_force_attack_object_ok;
+    result.select_all_cmd_ok = st.saw_select_all_ok;
+    result.control_group_cmd_ok = st.saw_control_group_ok;
+    result.waypoint_cmd_ok = st.saw_waypoint_ok;
+    result.box_select_cmd_ok = st.saw_box_select_ok;
+    result.presentation_frame_ok = st.saw_presentation_frame_ok;
+    result.presentation_live_fallback_ok = st.saw_presentation_live_fallback_ok;
+    result.max_shared_presentation_objects = st.max_shared_presentation_objects;
+    result.shell_wnd_ok = st.saw_shell_wnd_ok;
+    result.max_render_item_count = st.max_render_item_count;
+    result.max_render_alive_objects = st.max_render_alive_objects;
+    // Stable = at least 3 InGame polls with items (not a one-frame flash).
+    result.render_items_stable_ok = st.render_items_nonzero_polls >= 3 && st.max_render_item_count > 0;
+    result.select_similar_cmd_ok = st.saw_select_similar_ok;
+    result.select_on_screen_cmd_ok = st.saw_select_on_screen_ok;
+    result.select_structures_cmd_ok = st.saw_select_structures_ok;
+    result.select_aircraft_cmd_ok = st.saw_select_aircraft_ok;
+    result.select_idle_cmd_ok = st.saw_select_idle_ok;
+    result.camera_reset_cmd_ok = st.saw_camera_reset_ok;
+    result.camera_zoom_cmd_ok = st.saw_camera_zoom_ok;
+    result.pause_cmd_ok = st.saw_pause_ok;
+    result.cancel_production_cmd_ok = st.saw_cancel_production_ok;
+    result.diplomacy_cmd_ok = st.saw_diplomacy_ok;
+    result.live_frame_ok = st.saw_live_frame_ok;
+    result.window_visible = st.saw_window_visible;
+    result.wnd_widget_tree_nav = st.saw_wnd_widget_tree_nav;
+    result.interactive_gameplay = st.saw_interactive_gameplay;
+    result.auto_attack_cmd_ok = st.saw_auto_attack_ok;
+    result.options_cmd_ok = st.saw_options_ok;
+    result.request_capture_cmd_ok = st.saw_request_capture_ok;
+    result.skirmish_start_wnd_ok = st.saw_skirmish_start_wnd_ok || result.skirmish_start_wnd_ok;
+    for (key, value) in [
+        ("presentation", &st.presentation_detail),
+        ("last_cmd", &snap.last_gameplay_cmd),
+        ("construct", &st.construct_detail),
+        ("train", &st.train_detail),
+        ("save", &st.save_detail),
+        ("load", &st.load_detail),
+    ] {
+        if key == "last_cmd" || !value.is_empty() {
+            result.detail.push_str("; ");
+            result.detail.push_str(key);
+            result.detail.push('=');
+            result.detail.push_str(value);
         }
-        if snap.last_gameplay_cmd.starts_with("train_ok") {
-            st.saw_train_ok = true;
-            st.train_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("train_") {
-            st.train_detail = snap.last_gameplay_cmd.clone();
+    }
+
+    let waiting_for_deferred_train = launch == ExecutableSmokeLaunch::Windowed
+        && st.train_sent
+        && !st.saw_train_ok
+        && st
+            .train_retry_started
+            .is_some_and(|started| started.elapsed() < Duration::from_secs(10));
+    if waiting_for_deferred_train {
+        // Let the runtime consume the train request before replacing it.
+        return;
+    }
+    if launch == ExecutableSmokeLaunch::Windowed
+        && !st.saw_interactive_gameplay
+        && result.reached_ingame
+        && st.windowed_inject_step < 90
+        && st
+            .commanded_at
+            .map(|t| t.elapsed() > Duration::from_secs(2))
+            .unwrap_or(true)
+    {
+        if st.windowed_inject_step % 2 == 0 {
+            send_smoke_control(control_path, &["select_local_unit"]);
+        } else {
+            send_smoke_control(control_path, &["winit_gameplay_order"]);
+            result.detail.push_str(" windowed_late_winit_gameplay_order;");
         }
-        if snap.last_gameplay_cmd.starts_with("save_ok") {
-            st.saw_save_ok = true;
-            st.save_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("save_") {
-            st.save_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("load_ok") {
-            st.saw_load_ok = true;
-            st.load_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("load_") {
-            st.load_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("stop_ok") {
-            st.saw_stop_ok = true;
-            st.stop_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("stop_") {
-            st.stop_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("sell_ok") {
-            st.saw_sell_ok = true;
-            st.sell_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("sell_") {
-            st.sell_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("upgrade_ok") {
-            st.saw_upgrade_ok = true;
-            st.upgrade_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("upgrade_") {
-            st.upgrade_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("guard_ok") {
-            st.saw_guard_ok = true;
-            st.guard_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("guard_") {
-            st.guard_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("attack_move_ok") {
-            st.saw_attack_move_ok = true;
-            st.attack_move_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("attack_move_") {
-            st.attack_move_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("scatter_ok") {
-            st.saw_scatter_ok = true;
-            st.scatter_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("scatter_") {
-            st.scatter_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("patrol_ok") {
-            st.saw_patrol_ok = true;
-            st.patrol_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("patrol_") {
-            st.patrol_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("deploy_ok") {
-            st.saw_deploy_ok = true;
-            st.deploy_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("deploy_") {
-            st.deploy_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("cheer_ok") {
-            st.saw_cheer_ok = true;
-            st.cheer_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("cheer_") {
-            st.cheer_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("formation_ok") {
-            st.saw_formation_ok = true;
-            st.formation_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("formation_") {
-            st.formation_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("capture_ok") {
-            st.saw_capture_ok = true;
-            st.capture_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("capture_") {
-            st.capture_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("return_supplies_ok") {
-            st.saw_return_supplies_ok = true;
-            st.return_supplies_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("return_supplies_") {
-            st.return_supplies_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("evacuate_ok") {
-            st.saw_evacuate_ok = true;
-            st.evacuate_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("evacuate_") {
-            st.evacuate_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("repair_ok") {
-            st.saw_repair_ok = true;
-            st.repair_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("repair_") {
-            st.repair_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("return_to_base_ok") {
-            st.saw_return_to_base_ok = true;
-            st.return_to_base_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("return_to_base_") {
-            st.return_to_base_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("attitude_ok") {
-            st.saw_attitude_ok = true;
-            st.attitude_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("attitude_") {
-            st.attitude_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("rally_ok") {
-            st.saw_rally_ok = true;
-            st.rally_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("rally_") {
-            st.rally_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("switch_weapons_ok") {
-            st.saw_switch_weapons_ok = true;
-            st.switch_weapons_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("switch_weapons_") {
-            st.switch_weapons_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("view_cc_ok") {
-            st.saw_view_cc_ok = true;
-            st.view_cc_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("view_cc_") {
-            st.view_cc_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("clear_mines_ok") {
-            st.saw_clear_mines_ok = true;
-            st.clear_mines_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("clear_mines_") {
-            st.clear_mines_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("beacon_ok") {
-            st.saw_beacon_ok = true;
-            st.beacon_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("beacon_") {
-            st.beacon_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("hack_ok") {
-            st.saw_hack_ok = true;
-            st.hack_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("hack_") {
-            st.hack_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("cleanup_ok") {
-            st.saw_cleanup_ok = true;
-            st.cleanup_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("cleanup_") {
-            st.cleanup_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("combat_drop_ok") {
-            st.saw_combat_drop_ok = true;
-            st.combat_drop_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("combat_drop_") {
-            st.combat_drop_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("overcharge_ok") {
-            st.saw_overcharge_ok = true;
-            st.overcharge_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("overcharge_") {
-            st.overcharge_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("special_power_ok") {
-            st.saw_special_power_ok = true;
-            st.special_power_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("special_power_") {
-            st.special_power_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("remove_beacon_ok") {
-            st.saw_remove_beacon_ok = true;
-            st.remove_beacon_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("remove_beacon_") {
-            st.remove_beacon_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("demo_suicide_ok") {
-            st.saw_demo_ok = true;
-            st.demo_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("demo_") {
-            st.demo_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("view_radar_ok") {
-            st.saw_view_radar_ok = true;
-            st.view_radar_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("view_radar_") {
-            st.view_radar_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("force_attack_ok") {
-            st.saw_force_attack_ok = true;
-            st.force_attack_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("force_attack_")
-            && !snap.last_gameplay_cmd.starts_with("force_attack_object")
-        {
-            st.force_attack_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("force_attack_object_ok") {
-            st.saw_force_attack_object_ok = true;
-            st.force_attack_object_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("force_attack_object_") {
-            st.force_attack_object_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap.last_gameplay_cmd.starts_with("select_all_ok") {
-            st.saw_select_all_ok = true;
-            st.select_all_detail = snap.last_gameplay_cmd.clone();
-        } else if snap.last_gameplay_cmd.starts_with("select_all_")
-            && !snap.last_gameplay_cmd.starts_with("select_all_combat")
-        {
-            st.select_all_detail = snap.last_gameplay_cmd.clone();
-        }
-        if snap
-            .last_gameplay_cmd
-            .starts_with("control_group_assign_ok")
-            || snap
-                .last_gameplay_cmd
-                .starts_with("control_group_recall_ok")
-        {
-            if snap
-                .last_gameplay_cmd
-                .starts_with("control_group_recall_ok")
-            {
-                st.saw_control_group_ok = true;
-            }
-            st.control_group_detail =
-                format!("{};{}", st.control_group_detail, snap.last_gameplay_cmd);
-        } else if snap.last_gameplay_cmd.starts_with("control_group_") {
-            st.control_group_detail =
-                format!("{};{}", st.control_group_detail, snap.last_gameplay_cmd);
-        }
-        record_attack_success(&mut st.saw_attack_ok, &snap.last_gameplay_cmd);
-        if snap.last_gameplay_cmd.starts_with("select_ok") {
-            st.saw_select_ok = true;
-        }
-        // A completed scaffold can arrive during the independent late checks.
-        if !st.saw_train_ok
-            && st.saw_construct_ok
-            && let Some(id) = st.construction_target.filter(|id| {
-                snap.construction.is_some_and(|status| status.is_ready_for(*id))
-            })
-            && st.commanded_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(4))
-            && st.train_retry_started.is_none_or(|t| t.elapsed() < Duration::from_secs(75))
-        {
-            train_ranger_at_scaffold(control_path, id);
-            let now = Instant::now();
-            st.train_sent = true;
-            st.train_retry_started.get_or_insert(now);
-            st.commanded_at = Some(now);
-        }
-        // Primary: select+move+attack. Residual: production+attack proves
-        // host command path when early select timing is noisy.
-        // Honest host control.
-        result.gameplay_cmd_ok = (st.saw_select_ok && st.saw_move_ok && st.saw_attack_ok)
-            || (st.saw_select_ok && st.saw_move_ok && st.saw_construct_ok && st.saw_train_ok)
-            || (st.saw_construct_ok && st.saw_train_ok && st.saw_attack_ok)
-            || (st.saw_construct_ok
-                && (st.saw_attack_ok || st.saw_attack_move_ok || st.saw_combat_damage))
-            || (st.saw_select_ok
-                && st.saw_move_ok
-                && (st.saw_attack_ok || st.saw_attack_move_ok || st.saw_construct_ok));
-        result.construct_cmd_ok = st.saw_construct_ok;
-        result.train_cmd_ok = st.saw_train_ok;
-        result.physical_build_and_produce = st.saw_physical_build_and_produce;
-        result.save_cmd_ok = st.saw_save_ok;
-        result.load_cmd_ok = st.saw_load_ok;
-        result.stop_cmd_ok = st.saw_stop_ok;
-        result.sell_cmd_ok = st.saw_sell_ok;
-        result.upgrade_cmd_ok = st.saw_upgrade_ok;
-        result.guard_cmd_ok = st.saw_guard_ok;
-        result.attack_move_cmd_ok = st.saw_attack_move_ok;
-        result.combat_damage_ok = st.saw_combat_damage;
-        result.scatter_cmd_ok = st.saw_scatter_ok;
-        result.patrol_cmd_ok = st.saw_patrol_ok;
-        result.deploy_cmd_ok = st.saw_deploy_ok;
-        result.cheer_cmd_ok = st.saw_cheer_ok;
-        result.formation_cmd_ok = st.saw_formation_ok;
-        result.capture_cmd_ok = st.saw_capture_ok;
-        result.return_supplies_cmd_ok = st.saw_return_supplies_ok;
-        result.physical_gather_resources = st.saw_physical_gather_resources;
-        result.physical_save_load_continue = st.saw_physical_save_load_continue;
-        result.evacuate_cmd_ok = st.saw_evacuate_ok;
-        result.repair_cmd_ok = st.saw_repair_ok;
-        result.return_to_base_cmd_ok = st.saw_return_to_base_ok;
-        result.attitude_cmd_ok = st.saw_attitude_ok;
-        result.rally_cmd_ok = st.saw_rally_ok;
-        result.switch_weapons_cmd_ok = st.saw_switch_weapons_ok;
-        result.view_cc_cmd_ok = st.saw_view_cc_ok;
-        result.clear_mines_cmd_ok = st.saw_clear_mines_ok;
-        result.beacon_cmd_ok = st.saw_beacon_ok;
-        result.hack_cmd_ok = st.saw_hack_ok;
-        result.cleanup_cmd_ok = st.saw_cleanup_ok;
-        result.combat_drop_cmd_ok = st.saw_combat_drop_ok;
-        result.overcharge_cmd_ok = st.saw_overcharge_ok;
-        result.special_power_cmd_ok = st.saw_special_power_ok;
-        result.remove_beacon_cmd_ok = st.saw_remove_beacon_ok;
-        result.demo_cmd_ok = st.saw_demo_ok;
-        result.view_radar_cmd_ok = st.saw_view_radar_ok;
-        result.force_attack_cmd_ok = st.saw_force_attack_ok;
-        result.force_attack_object_cmd_ok = st.saw_force_attack_object_ok;
-        result.select_all_cmd_ok = st.saw_select_all_ok;
-        result.control_group_cmd_ok = st.saw_control_group_ok;
-        result.waypoint_cmd_ok = st.saw_waypoint_ok;
-        result.box_select_cmd_ok = st.saw_box_select_ok;
-        result.presentation_frame_ok = st.saw_presentation_frame_ok;
-        result.presentation_live_fallback_ok = st.saw_presentation_live_fallback_ok;
-        result.max_shared_presentation_objects = st.max_shared_presentation_objects;
-        result.shell_wnd_ok = st.saw_shell_wnd_ok;
-        result.max_render_item_count = st.max_render_item_count;
-        result.max_render_alive_objects = st.max_render_alive_objects;
-        // Stable = at least 3 InGame polls with items (not a one-frame flash).
-        result.render_items_stable_ok =
-            st.render_items_nonzero_polls >= 3 && st.max_render_item_count > 0;
-        result.select_similar_cmd_ok = st.saw_select_similar_ok;
-        result.select_on_screen_cmd_ok = st.saw_select_on_screen_ok;
-        result.select_structures_cmd_ok = st.saw_select_structures_ok;
-        result.select_aircraft_cmd_ok = st.saw_select_aircraft_ok;
-        result.select_idle_cmd_ok = st.saw_select_idle_ok;
-        result.camera_reset_cmd_ok = st.saw_camera_reset_ok;
-        result.camera_zoom_cmd_ok = st.saw_camera_zoom_ok;
-        result.pause_cmd_ok = st.saw_pause_ok;
-        result.cancel_production_cmd_ok = st.saw_cancel_production_ok;
-        result.diplomacy_cmd_ok = st.saw_diplomacy_ok;
-        result.live_frame_ok = st.saw_live_frame_ok;
-        result.window_visible = st.saw_window_visible;
-        result.wnd_widget_tree_nav = st.saw_wnd_widget_tree_nav;
-        result.interactive_gameplay = st.saw_interactive_gameplay;
-        result.auto_attack_cmd_ok = st.saw_auto_attack_ok;
-        result.options_cmd_ok = st.saw_options_ok;
-        result.request_capture_cmd_ok = st.saw_request_capture_ok;
-        result.skirmish_start_wnd_ok =
-            st.saw_skirmish_start_wnd_ok || result.skirmish_start_wnd_ok;
-        if !st.presentation_detail.is_empty() {
-            result.detail =
-                format!("{}; presentation={}", result.detail, st.presentation_detail);
-        }
-        result.detail =
-            format!("{}; last_cmd={}", result.detail, snap.last_gameplay_cmd);
-        if !st.construct_detail.is_empty() {
-            result.detail =
-                format!("{}; construct={}", result.detail, st.construct_detail);
-        }
-        if !st.train_detail.is_empty() {
-            result.detail = format!("{}; train={}", result.detail, st.train_detail);
-        }
-        if !st.save_detail.is_empty() {
-            result.detail = format!("{}; save={}", result.detail, st.save_detail);
-        }
-        if !st.load_detail.is_empty() {
-            result.detail = format!("{}; load={}", result.detail, st.load_detail);
-        }
-        // Exit only after the full host command chain finishes
-        // (step >= 59: pause/cancel/attack/options/diplomacy), or on
-        // hard stall / frame budget. Do not cut off mid-chain once
-        // construct/train/attack land — later residuals (pause, etc.)
-        // would stay false forever.
-        let chain_complete = st.gameplay_step >= 59;
-        // Only hard-stall once we're deep in the chain; early steps
-        // have their own per-command timeouts.
-        let hard_stall = st.gameplay_step >= 50
-            && st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(120))
-                .unwrap_or(false);
-        // Windowed: after the host chain finishes, keep retrying the
-        // RMB inject until interactive_gameplay (fifth claim flag)
-        // latches — do not exit solely on host gameplay_cmd_ok.
-        let want_exit = chain_complete
-            || hard_stall
-            || snap.frame
-                >= if launch == ExecutableSmokeLaunch::Windowed
-                    && !st.saw_interactive_gameplay
-                {
-                    2500u32
-                } else {
-                    500u32
-                };
-        let waiting_for_deferred_train = launch == ExecutableSmokeLaunch::Windowed
-            && st.train_sent
-            && !st.saw_train_ok
-            && st.train_retry_started
-                .is_some_and(|started| started.elapsed() < Duration::from_secs(10));
-        if waiting_for_deferred_train {
-            // Give the runtime time to consume the train request before another
-            // control message or exit can replace it.
-        } else if want_exit
-            && launch == ExecutableSmokeLaunch::Windowed
-            && !st.saw_interactive_gameplay
-            && result.reached_ingame
-            && st.windowed_inject_step < 90
-            && st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(2))
-                .unwrap_or(true)
-        {
-            if st.windowed_inject_step % 2 == 0 {
-                let _ = write_control(&control_path, &["select_local_unit"]);
-            } else {
-                let _ = write_control(&control_path, &["winit_gameplay_order"]);
-                result
-                    .detail
-                    .push_str(" windowed_late_winit_gameplay_order;");
-            }
-            st.windowed_inject_step = st.windowed_inject_step.saturating_add(1);
-            st.commanded_at = Some(Instant::now());
-        } else if want_exit {
-            let _ = write_control(&control_path, &["exit"]);
-            st.phase = 3;
-        }
+        st.windowed_inject_step = st.windowed_inject_step.saturating_add(1);
+        st.commanded_at = Some(Instant::now());
+    } else {
+        send_smoke_control(control_path, &["exit"]);
+        st.phase = 3;
     }
 }
