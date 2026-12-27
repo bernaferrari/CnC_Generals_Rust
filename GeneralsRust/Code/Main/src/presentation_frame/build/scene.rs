@@ -1,5 +1,7 @@
 //! Projection of the world roster into renderable rows. All borrows of
 //! simulation objects end here, before event delivery can mutate the world.
+#[cfg(feature = "game_client")]
+use super::super::surface_contact::SurfaceContact;
 use super::super::{kind_facts, live_draw_source, shadow};
 use super::*;
 use crate::game_logic::game_logic::world_objects::fog_ghosts::HostGhostScaleSource;
@@ -274,6 +276,24 @@ impl DrawColors {
             owner.map_or([0; 3], |&(_, rgb)| rgb)
         };
         Self { house, indicator }
+    }
+
+    fn visible_house(
+        &self,
+        obj: &Object,
+        passengers: &Passengers<'_>,
+        local_team: Team,
+    ) -> [f32; 4] {
+        if passengers.hidden {
+            passengers.apparent_team.get_color()
+        } else if obj.status.disguised
+            && obj.team != local_team
+            && let Some(team) = obj.disguise.shown_team
+        {
+            team.get_color()
+        } else {
+            self.house
+        }
     }
 }
 
@@ -552,6 +572,50 @@ fn ready_superweapon<'a>(
     })
 }
 
+fn projectile_clips(canonical: Option<&Object>) -> [Option<PresentationProjectileClipStatus>; 3] {
+    canonical
+        .map_or([None; 3], |object| {
+            object.drawable_projectile_clip_statuses()
+        })
+        .map(|clip| {
+            clip.map(
+                |(shots_remaining, max_shots)| PresentationProjectileClipStatus {
+                    shots_remaining,
+                    max_shots,
+                },
+            )
+        })
+}
+
+/// Terrain samples are only needed for units in motion, fire effects,
+/// structures and aircraft. Use the supported position before visual offsets.
+#[cfg(feature = "game_client")]
+fn surface_contact(
+    logic: &GameLogic,
+    obj: &Object,
+    is_aircraft: bool,
+    is_structure: bool,
+    model_condition_bits: u128,
+) -> Option<SurfaceContact> {
+    if is_aircraft
+        || is_structure
+        || {
+            use crate::game_logic::host_enum_table_residual::{
+                aflame_model_bit, smoldering_model_bit,
+            };
+            model_condition_bits
+                & ((1u128 << aflame_model_bit()) | (1u128 << smoldering_model_bit()))
+                != 0
+        }
+        || obj.movement.velocity.x != 0.
+        || obj.movement.velocity.z != 0.
+    {
+        SurfaceContact::at(logic, obj.get_position(), SurfaceContact::ride_height(obj))
+    } else {
+        None
+    }
+}
+
 fn carries_flame_weapon(logic: &GameLogic, obj: &Object) -> bool {
     (0..3).any(|slot| {
         obj.weapon_slot(slot).is_some()
@@ -650,6 +714,93 @@ impl ShadowSources {
     }
 }
 
+impl Scene {
+    /// The retained drawable still carries its transient tint. Publish the
+    /// same cleared tint as a fresh row and retain its path at the new slot.
+    fn retain_resting(
+        &mut self,
+        direct: &PresentationDirectHostDrawable,
+        lists: &mut kind_facts::SnapshotLists,
+    ) {
+        let reused = RenderableObject::reuse_unchanged(&direct.object);
+        lists.retain_path_row(self.objects.len(), &reused.path_waypoints);
+        let mut display = direct.clone();
+        display.object.status_tint = [0.; 3];
+        self.direct_host_drawables.push(display);
+        self.objects.push(reused);
+    }
+
+    /// A hidden wreck can still supply a pose or a fog ghost. Record those
+    /// before deciding whether there is an object row to publish.
+    fn prepare_row<'a>(
+        &mut self,
+        logic: &GameLogic,
+        input: ObjectInput<'a>,
+        colors: DrawColors,
+        enhanced: bool,
+    ) -> Option<SceneRow<'a>> {
+        let obj = input.obj;
+        let is_infantry = obj.is_kind_of(KindOf::Infantry);
+        if let Some(pose) = object_pose(obj, enhanced, is_infantry) {
+            self.object_poses.insert(obj.id, pose);
+        }
+        if input.hidden_dead && !input.remembers_ghost {
+            return None;
+        }
+        let draw_identity = logic.live_draw_playback_identity(obj);
+        if input.remembers_ghost {
+            let scale = obj.drawable_instance_scale;
+            let chart_only =
+                input.fow_visibility.fully_obscures_drawable() && logic.needs_landmark_capture(obj);
+            let ghost = |identity| HostGhostScaleSource {
+                identity,
+                asset_scale: scale,
+                chart_only,
+                instance_scale: scale,
+            };
+            if input.hidden_dead {
+                self.native_ghost_scale_sources
+                    .insert(obj.id, ghost(draw_identity));
+                return None;
+            }
+            self.native_ghost_scale_sources
+                .insert(obj.id, ghost(draw_identity.clone()));
+        }
+        Some(SceneRow {
+            input,
+            colors,
+            is_infantry,
+            draw_identity,
+        })
+    }
+}
+
+struct SceneRow<'a> {
+    input: ObjectInput<'a>,
+    colors: DrawColors,
+    is_infantry: bool,
+    draw_identity: crate::assets::LiveDrawPlaybackIdentity,
+}
+
+/// Only a full projection needs these lookups. Each cache lives for one
+/// viewer and one roster walk, including the borrowed template names.
+struct Projection<'a> {
+    logic: &'a GameLogic,
+    viewer: Viewer,
+    application_assets: Option<&'a std::sync::Mutex<crate::assets::AssetManager>>,
+    enhanced: bool,
+    weapon_ready_time_seconds: f32,
+    beacon_templates: game_engine::common::fast_hash::FxHashMap<
+        u32,
+        Option<&'a crate::game_logic::ThingTemplate>,
+    >,
+    templates: game_engine::common::fast_hash::FxHashMap<&'a str, FrameTemplate<'a>>,
+    fallback_draw_models: FallbackDrawModels<'a>,
+    dock_joints: Vec<(Vec3, u8)>,
+    rider_change_rosters: RiderChangeRosters,
+    shadows: ShadowSources,
+}
+
 pub(super) fn freeze(
     logic: &mut GameLogic,
     viewer: Viewer,
@@ -657,16 +808,7 @@ pub(super) fn freeze(
     storage: super::super::render_worker::SnapshotStorage,
     previous: Option<&PresentationFrame>,
 ) -> Scene {
-    let Viewer {
-        local_player_id,
-        local_team,
-        fow_shell_bypass,
-        is_night,
-    } = viewer;
     let mut lists = std::mem::take(&mut logic.snapshot_lists);
-    let mut rider_change_rosters = RiderChangeRosters::default();
-    let logic_frame = logic.frame;
-    let enhanced = logic.motion_rules.enhanced();
     let FrameInputs {
         rows,
         fow_grid,
@@ -675,24 +817,41 @@ pub(super) fn freeze(
         all_ownerless,
         superweapon_candidates,
         emoticon_candidates,
-    } = freeze_object_inputs(logic, local_player_id, local_team, fow_shell_bypass);
-    let frame_object_upper = rows.len();
-    let weapon_ready_time_seconds = logic_frame as f32 / 30.0;
-    let mut objects = storage.objects;
-    let mut direct_host_drawables = storage.drawables;
-    debug_assert!(objects.is_empty() && direct_host_drawables.is_empty());
-    objects.reserve(frame_object_upper);
-    direct_host_drawables.reserve(frame_object_upper);
-    let mut native_ghost_scale_sources = std::collections::HashMap::with_capacity(ghost_capacity);
-    // Only exceptional transforms need a matrix. Standing soldiers
-    // use ordinary yaw and should cost no space in this sparse map.
-    let mut object_poses = std::collections::HashMap::new();
-    let mut beacon_templates = game_engine::common::fast_hash::FxHashMap::default();
-    let mut dock_joints = Vec::new();
-    let player_colors = freeze_player_colors(logic, is_night);
-    let mut templates = game_engine::common::fast_hash::FxHashMap::default();
-    let mut fallback_draw_models_cache = FallbackDrawModels::default();
-    let mut shadows = ShadowSources::default();
+    } = freeze_object_inputs(
+        logic,
+        viewer.local_player_id,
+        viewer.local_team,
+        viewer.fow_shell_bypass,
+    );
+    let mut scene = Scene {
+        objects: storage.objects,
+        direct_host_drawables: storage.drawables,
+        native_ghost_scale_sources: std::collections::HashMap::with_capacity(ghost_capacity),
+        // Ordinary yaw does not need a matrix.
+        object_poses: std::collections::HashMap::new(),
+        fow_grid,
+        disabled_only_underpowered,
+        all_ownerless,
+        superweapon_candidates,
+        emoticon_candidates,
+    };
+    debug_assert!(scene.objects.is_empty() && scene.direct_host_drawables.is_empty());
+    scene.objects.reserve(rows.len());
+    scene.direct_host_drawables.reserve(rows.len());
+    let player_colors = freeze_player_colors(logic, viewer.is_night);
+    let mut projection = Projection {
+        logic,
+        viewer,
+        application_assets,
+        enhanced: logic.motion_rules.enhanced(),
+        weapon_ready_time_seconds: logic.frame as f32 / 30.0,
+        beacon_templates: Default::default(),
+        templates: Default::default(),
+        fallback_draw_models: Default::default(),
+        dock_joints: Vec::new(),
+        rider_change_rosters: RiderChangeRosters::default(),
+        shadows: ShadowSources::default(),
+    };
     let mut read_power = logic.presentation_power_reader();
     let mut prior_objects = previous.map_or(&[][..], |frame| frame.objects.as_slice());
     let mut prior_drawables =
@@ -700,63 +859,74 @@ pub(super) fn freeze(
     for input in rows {
         let colors = DrawColors::for_object(input.obj, &player_colors);
         if let Some(direct) = input.resting_drawable(logic, &colors, &mut prior_drawables) {
-            let reused = RenderableObject::reuse_unchanged(&direct.object);
-            lists.retain_path_row(objects.len(), &reused.path_waypoints);
-            let mut display = direct.clone();
-            display.object.status_tint = [0.; 3];
-            direct_host_drawables.push(display);
-            objects.push(reused);
+            scene.retain_resting(direct, &mut lists);
             continue;
         }
+        let Some(row) = scene.prepare_row(logic, input, colors, projection.enhanced) else {
+            continue;
+        };
+        let obj = row.input.obj;
+        let prior = previous_row(&mut prior_objects, obj.id, |row| row.id);
+        let powers = read_power(
+            obj,
+            &obj.get_template().special_power_modules,
+            prior.map(|row| &row.special_power_module_states),
+        );
+        projection.publish_row(&mut scene, row, prior, powers, &mut lists);
+    }
+    lists.finish(scene.objects.len());
+    drop(read_power);
+    drop(projection);
+    logic.snapshot_lists = lists;
+    scene
+}
+
+impl<'a> Projection<'a> {
+    fn is_beacon(&mut self, actor: &Object) -> bool {
+        let logic = self.logic;
+        let Some(owner) = actor.owner_player_id else {
+            return false;
+        };
+        let template = *self
+            .beacon_templates
+            .entry(owner)
+            .or_insert_with(|| crate::command_executor::host_beacon_template(logic, owner));
+        template.is_some_and(|template| actor.get_template().is_equivalent_to(template))
+    }
+
+    fn publish_row(
+        &mut self,
+        scene: &mut Scene,
+        row: SceneRow<'a>,
+        prior: Option<&RenderableObject>,
+        special_power_module_states: std::sync::Arc<
+            [generals_presentation::SpecialPowerModulePresentationState],
+        >,
+        lists: &mut kind_facts::SnapshotLists,
+    ) {
+        let logic = self.logic;
+        let logic_frame = logic.frame;
+        let enhanced = self.enhanced;
+        let local_player_id = self.viewer.local_player_id;
+        let local_team = self.viewer.local_team;
+        let SceneRow {
+            input,
+            colors,
+            is_infantry,
+            draw_identity,
+        } = row;
         let ObjectInput {
             obj,
             fow_visibility,
             drawable_shroud,
-            remembers_ghost,
-            hidden_dead,
             ground_height,
             ground_height_from_terrain,
+            ..
         } = input;
-        let is_infantry = obj.is_kind_of(KindOf::Infantry);
         let is_structure = obj.is_kind_of(KindOf::Structure);
         let is_vehicle = obj.is_kind_of(KindOf::Vehicle);
         let is_aircraft = obj.is_kind_of(KindOf::Aircraft);
         let is_unit = is_infantry || is_vehicle || is_aircraft;
-        if let Some(pose) = object_pose(obj, enhanced, is_infantry) {
-            object_poses.insert(obj.id, pose);
-        }
-        let draw_identity = if hidden_dead && !remembers_ghost {
-            continue;
-        } else {
-            logic.live_draw_playback_identity(obj)
-        };
-        if remembers_ghost {
-            let scale = obj.drawable_instance_scale;
-            let chart_only =
-                fow_visibility.fully_obscures_drawable() && logic.needs_landmark_capture(obj);
-            if hidden_dead {
-                native_ghost_scale_sources.insert(
-                    obj.id,
-                    HostGhostScaleSource {
-                        identity: draw_identity,
-                        asset_scale: scale,
-                        chart_only,
-                        instance_scale: scale,
-                    },
-                );
-                continue;
-            }
-            native_ghost_scale_sources.insert(
-                obj.id,
-                HostGhostScaleSource {
-                    identity: draw_identity.clone(),
-                    asset_scale: scale,
-                    chart_only,
-                    instance_scale: scale,
-                },
-            );
-        }
-
         let template = obj.get_template();
         // One ordinary lookup serves the snapshot. Keep its reset mask and
         // the existing per-field fallbacks for linked teardown objects.
@@ -766,33 +936,14 @@ pub(super) fn freeze(
             .power_plant_rods(obj.id)
             .unwrap_or_default();
         let body = canonical.unwrap_or(obj);
-        let is_beacon = canonical.is_some_and(|actor| {
-            let Some(owner) = actor.owner_player_id else {
-                return false;
-            };
-            let template = *beacon_templates
-                .entry(owner)
-                .or_insert_with(|| crate::command_executor::host_beacon_template(logic, owner));
-            template.is_some_and(|template| actor.get_template().is_equivalent_to(template))
-        });
+        let is_beacon = canonical.is_some_and(|actor| self.is_beacon(actor));
         let auth_health = body.health.current;
         let auth_dest = canonical.and_then(|object| object.movement.target_position);
         let auth_target = canonical.and_then(|object| object.target);
         let auth_ammo = canonical
             .and_then(|object| object.weapon.as_ref())
             .and_then(|weapon| weapon.ammo);
-        let projectile_clip_statuses = canonical
-            .map_or([None; 3], |object| {
-                object.drawable_projectile_clip_statuses()
-            })
-            .map(|clip| {
-                clip.map(
-                    |(shots_remaining, max_shots)| PresentationProjectileClipStatus {
-                        shots_remaining,
-                        max_shots,
-                    },
-                )
-            });
+        let projectile_clip_statuses = projectile_clips(canonical);
         let passengers = Passengers::observe(logic, obj, canonical, local_player_id);
         let containment = passengers.container;
         let redirected_capacity =
@@ -817,28 +968,22 @@ pub(super) fn freeze(
         let draw_models = resolve_draw_models(
             obj,
             model_condition_bits,
-            application_assets,
-            &mut fallback_draw_models_cache,
+            self.application_assets,
+            &mut self.fallback_draw_models,
         );
         // Freeze mesh scale (common combat = 1.0; CINE/weapon peels).
         let mesh_scale = obj.drawable_instance_scale;
 
-        let pos = obj.get_position();
         let ready_power = ready_superweapon(logic, obj);
         let building_data = obj.building_data.as_ref();
         let (ammo_pip_total, ammo_pip_full) = obj.get_ammo_pip_showing_info().unwrap_or_default();
         let (is_crate, is_salvage_crate) = logic.presentation_crate_flags(obj);
         let (bomb_type, bomb_timer_seconds) = freeze_sticky_bomb_overlay(obj, logic_frame);
         let name = obj.template_name.as_str();
-        let facts = templates
+        let facts = self
+            .templates
             .entry(name)
             .or_insert_with(|| FrameTemplate::resolve(logic, name));
-        let prior = previous_row(&mut prior_objects, obj.id, |row| row.id);
-        let special_power_module_states = read_power(
-            obj,
-            &template.special_power_modules,
-            prior.map(|row| &row.special_power_module_states),
-        );
         let braced = obj.holds_weapon_pose(logic_frame);
         let is_alive = obj.is_alive();
         let float_update = obj.float_update.as_ref();
@@ -856,24 +1001,15 @@ pub(super) fn freeze(
         let computed_position = visual_position(
             obj,
             body.get_position(),
-            &mut dock_joints,
+            &mut self.dock_joints,
             enhanced && is_infantry,
         );
         let (computed_orientation, computed_local_lean) =
             actor_attitude(logic, obj, enhanced, is_infantry, is_alive, logic_frame);
-        let computed_team_color = if passengers.hidden {
-            passengers.apparent_team.get_color()
-        } else if obj.status.disguised
-            && obj.team != local_team
-            && let Some(team) = obj.disguise.shown_team
-        {
-            team.get_color()
-        } else {
-            colors.house
-        };
+        let computed_team_color = colors.visible_house(obj, &passengers, local_team);
         let has_flame_weapon = carries_flame_weapon(logic, obj);
         let beacon_caption = logic.beacon_client.caption(obj.id);
-        let (shadow_type_bits, shadows_enabled, computed_shadow_receiver) = shadows.sample(
+        let (shadow_type_bits, shadows_enabled, computed_shadow_receiver) = self.shadows.sample(
             logic,
             obj,
             facts,
@@ -881,24 +1017,8 @@ pub(super) fn freeze(
             enhanced && is_infantry,
         );
         #[cfg(feature = "game_client")]
-        let computed_surface_contact = if is_aircraft
-            || is_structure
-            || {
-                use crate::game_logic::host_enum_table_residual::{
-                    aflame_model_bit, smoldering_model_bit,
-                };
-                model_condition_bits
-                    & ((1u128 << aflame_model_bit()) | (1u128 << smoldering_model_bit()))
-                    != 0
-            }
-            || obj.movement.velocity.x != 0.
-            || obj.movement.velocity.z != 0.
-        {
-            use super::super::surface_contact::SurfaceContact;
-            SurfaceContact::at(logic, pos, SurfaceContact::ride_height(obj))
-        } else {
-            None
-        };
+        let computed_surface_contact =
+            surface_contact(logic, obj, is_aircraft, is_structure, model_condition_bits);
         let ocl_timer_seconds = if facts.supply_drop_zone {
             logic
                 .supply_drop_zones()
@@ -924,7 +1044,7 @@ pub(super) fn freeze(
                 .unwrap_or(u32::MAX)
         });
         let weapon_ready_percent = obj.get_most_percent_ready_to_fire_any_weapon(
-            weapon_ready_time_seconds,
+            self.weapon_ready_time_seconds,
             &logic.solo_weapon_bonus_set,
         );
         let pick_box_half_extents = (is_structure
@@ -1050,7 +1170,7 @@ pub(super) fn freeze(
 
         // Test the most frequently changing data first. Keep list comparisons
         // last so a moving unit never scans its previous path for reuse.
-        let renderable = publish_object!(prior, lists, objects.len(), |old| {
+        let renderable = publish_object!(prior, lists, scene.objects.len(), |old| {
             id: obj.id,
             position: computed_position
                 => old.position == computed_position && old.position.is_negative_bitmask() == computed_position.is_negative_bitmask(),
@@ -1080,7 +1200,7 @@ pub(super) fn freeze(
                 })
                 .unwrap_or_default()
                 => production_empty && old.production_queue.is_empty(),
-            rider_change_allowed_templates: rider_change_rosters
+            rider_change_allowed_templates: self.rider_change_rosters
                 .allowed_templates(logic, containment)
                 => rider_change_empty && old.rider_change_allowed_templates.is_empty(),
             receiving_draw_models: template.receiving_draw_models(),
@@ -1429,7 +1549,7 @@ pub(super) fn freeze(
                 prior.map(|row| &row.applied_upgrades),
             )
                 => kind_facts::SnapshotLists::upgrades_match(&obj.applied_upgrades, &old.applied_upgrades),
-            path_waypoints: lists.path(objects.len(), obj.movement.path.iter().copied())
+            path_waypoints: lists.path(scene.objects.len(), obj.movement.path.iter().copied())
                 => kind_facts::SnapshotLists::path_matches(&old.path_waypoints, obj.movement.path.iter().copied()),
         });
         if !renderable.drawable_hidden {
@@ -1437,11 +1557,11 @@ pub(super) fn freeze(
             let visual = if name == visual_name {
                 facts
             } else {
-                templates
+                self.templates
                     .entry(visual_name)
                     .or_insert_with(|| FrameTemplate::resolve(logic, visual_name))
             };
-            direct_host_drawables.push(visual.direct_drawable(
+            scene.direct_host_drawables.push(visual.direct_drawable(
                 logic,
                 obj,
                 &renderable,
@@ -1450,20 +1570,6 @@ pub(super) fn freeze(
                 colors.indicator,
             ));
         }
-        objects.push(renderable);
-    }
-    lists.finish(objects.len());
-    drop(read_power);
-    logic.snapshot_lists = lists;
-    Scene {
-        objects,
-        direct_host_drawables,
-        native_ghost_scale_sources,
-        object_poses,
-        fow_grid,
-        disabled_only_underpowered,
-        all_ownerless,
-        superweapon_candidates,
-        emoticon_candidates,
+        scene.objects.push(renderable);
     }
 }
