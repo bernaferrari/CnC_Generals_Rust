@@ -18,6 +18,100 @@ pub(crate) use model_loading::FailedModelResolutions;
 pub(super) use model_loading::stamp_skinned_hierarchy_bind_pose;
 use model_loading::{object_definition_is_audio_only, real_w3d_name_resolved};
 
+/// Only a confirmed failure of a visible gameplay model qualifies. Deliberately
+/// empty Draw states, hidden units, deferred loads and fog memories stay empty.
+fn beacon_radius(
+    kind: crate::presentation_frame::PresentationObjectType,
+    selection_radius: f32,
+    visible: bool,
+    destroyed: bool,
+) -> Option<f32> {
+    use crate::presentation_frame::PresentationObjectType::*;
+    (visible && !destroyed && selection_radius.is_finite() && selection_radius > 0.
+        && matches!(kind, Infantry | Vehicle | Aircraft | Building))
+        .then(|| (selection_radius * 0.65).clamp(3., 10.))
+}
+
+#[test]
+fn unit_beacon_excludes_hidden_dead_and_non_unit_art() {
+    use crate::presentation_frame::PresentationObjectType::*;
+    assert_eq!(beacon_radius(Vehicle, 10., true, false), Some(6.5));
+    assert_eq!(beacon_radius(Infantry, 1., true, false), Some(3.));
+    assert_eq!(beacon_radius(Building, 80., true, false), Some(10.));
+    assert_eq!(beacon_radius(Aircraft, 10., false, false), None);
+    assert_eq!(beacon_radius(Infantry, 10., true, true), None);
+    assert_eq!(beacon_radius(Neutral, 10., true, false), None);
+    assert_eq!(beacon_radius(Projectile, 10., true, false), None);
+}
+
+/// Decide once for all the actor's draws. A missing-art marker represents
+/// the same direct Drawable as the original mesh. Diagnostic cubes do not.
+fn drawn_scene_candidate(
+    items: &[RenderItem],
+    sidecar: &HashMap<ObjectID, FrozenDirectDrawableShroudState>,
+    host_epoch: Option<u64>,
+    object_id: ObjectID,
+    facts: crate::presentation_frame::PresentationDrawableShroudFacts,
+) -> Option<FrozenDirectDrawableSceneCandidate> {
+    if !items
+        .iter()
+        .any(|item| !GraphicsSystem::is_fallback_model(&item.model_name))
+    {
+        return None;
+    }
+    frozen_direct_scene_candidate(sidecar, host_epoch, object_id, facts)
+}
+
+#[test]
+fn missing_art_beacon_obeys_the_final_hidden_drawable_decision() {
+    use crate::graphics::graphics_system::UNIT_BEACON;
+    use crate::presentation_frame::{
+        PresentationDrawableShroudFacts, PresentationObjectShroudStatus,
+    };
+
+    let id = ObjectID(5);
+    let state = FrozenDirectDrawableShroudState {
+        host_epoch: 3,
+        object_id: id,
+        drawable_id: 8,
+        binding_generation: 2,
+        scene_effectively_hidden: false,
+        fully_obscured: false,
+    };
+    let sidecar = HashMap::from([(id, state)]);
+    let facts = PresentationDrawableShroudFacts::direct_host_object(
+        PresentationObjectShroudStatus::Clear,
+        false,
+    );
+    let mut items = vec![RenderItem::new(
+        id,
+        UNIT_BEACON.into(),
+        0,
+        Vec3::ZERO,
+        Mat4::IDENTITY,
+        &crate::assets::W3DMaterial::default(),
+        RenderPass::ForwardOpaque,
+    )];
+    let epoch = Some(state.host_epoch);
+    let candidate = drawn_scene_candidate(&items, &sidecar, epoch, id, facts).unwrap();
+    let hidden = FrozenDirectDrawableSceneDecision {
+        host_epoch: state.host_epoch,
+        object_id: id,
+        drawable_id: state.drawable_id,
+        binding_generation: state.binding_generation,
+        outcome: FrozenDirectDrawableSceneOutcome::HiddenDirectDrawable,
+    };
+    apply_frozen_direct_scene_decisions_to_render_items(
+        &mut items,
+        &sidecar,
+        epoch,
+        &[candidate],
+        [hidden],
+    );
+    assert!(items.is_empty());
+    assert!(drawn_scene_candidate(&items, &sidecar, epoch, id, facts).is_none());
+}
+
 /// The fence or the scaffolding that came with the old game. Ours stands in
 /// for it, so nothing of the old one may show: not during the work, and not in
 /// the act that folds it up when the building is done.

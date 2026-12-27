@@ -8,6 +8,56 @@ fn cancel_mouse_device_capture(state: &mut game_client::input::mouse::MouseState
     state.latch_position();
 }
 
+/// OS auto-repeat can outlive the original gesture and even window focus.
+/// It must never cancel a new formation or open the menu after cancellation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeyDispatch {
+    Ignore,
+    CancelFormation,
+    Deliver { repeat: bool },
+}
+
+fn key_dispatch(
+    key: &Key,
+    pressed: bool,
+    os_repeat: bool,
+    held: bool,
+    forming: bool,
+) -> KeyDispatch {
+    if pressed && os_repeat && !held {
+        KeyDispatch::Ignore
+    } else if pressed && !held && forming && matches!(key, Key::Named(NamedKey::Escape)) {
+        KeyDispatch::CancelFormation
+    } else {
+        KeyDispatch::Deliver {
+            repeat: pressed && held,
+        }
+    }
+}
+
+#[test]
+fn escape_cancels_one_formation_and_never_rearms_on_repeat() {
+    let escape = Key::Named(NamedKey::Escape);
+    assert_eq!(
+        key_dispatch(&escape, true, false, false, true),
+        KeyDispatch::CancelFormation
+    );
+    for forming in [false, true] {
+        assert_eq!(
+            key_dispatch(&escape, true, true, false, forming),
+            KeyDispatch::Ignore
+        );
+    }
+    assert_eq!(
+        key_dispatch(&escape, true, true, true, true),
+        KeyDispatch::Deliver { repeat: true }
+    );
+    assert_eq!(
+        key_dispatch(&escape, false, false, true, true),
+        KeyDispatch::Deliver { repeat: false }
+    );
+}
+
 impl CnCGameEngine {
     /// Both HUDs must follow the same player and the same simulation frame.
     #[cfg(feature = "game_client")]
@@ -203,12 +253,18 @@ impl CnCGameEngine {
         }
     }
 
+    fn has_world_right_press(&self) -> bool {
+        self.is_rmb_scrolling
+            || self.rmb_scroll_anchor.is_some()
+            || self.look_at_modes.formation_drag.is_some()
+    }
+
     pub(super) fn cancel_world_right_press(&mut self) {
         self.rmb_scroll_started_physically = false;
         self.rmb_deselect_down_screen = None;
         self.rmb_deselect_down_at = None;
         self.rmb_deselect_down_camera = None;
-        if self.is_rmb_scrolling || self.rmb_scroll_anchor.is_some() {
+        if self.has_world_right_press() {
             self.stop_rmb_lookat_scroll();
         }
     }
@@ -404,21 +460,25 @@ impl CnCGameEngine {
         pressed: bool,
         os_repeat: bool,
     ) -> Result<(), String> {
+        let dispatch = key_dispatch(
+            key,
+            pressed,
+            os_repeat,
+            self.physical_keys.contains_key(physical_key),
+            self.look_at_modes.formation_drag.is_some(),
+        );
+        if dispatch == KeyDispatch::Ignore {
+            return Ok(());
+        }
         if self.game_logic.is_simulating() {
             self.sync_sim_worker()?;
         }
-        if pressed
-            && matches!(key, Key::Named(NamedKey::Escape))
-            && self.look_at_modes.formation_drag.is_some()
-        {
-            self.stop_rmb_lookat_scroll();
-            self.rmb_scroll_started_physically = false;
+        let KeyDispatch::Deliver { repeat } = dispatch else {
+            // The later button-up belongs to the cancelled formation, even
+            // when the drag ended at the original press coordinates.
+            self.cancel_world_right_press();
             return Ok(());
-        }
-        let repeat = pressed && self.physical_keys.contains_key(physical_key);
-        if pressed && os_repeat && !repeat {
-            return Ok(());
-        }
+        };
         #[cfg(feature = "game_client")]
         self.inject_game_client_key(physical_key, pressed);
         #[cfg(feature = "game_client")]
@@ -431,9 +491,6 @@ impl CnCGameEngine {
         let chat_open = self.chat_panel.is_open();
         let input_enabled = self.lookat_input_enabled();
         if !pressed {
-            if let Some(ui_key) = Self::to_ui_key_code(key) {
-                self.ui_manager.handle_key_release(ui_key);
-            }
             let Some(press) = finish_key_press(
                 &mut self.physical_keys,
                 &mut self.keys_pressed,
@@ -890,7 +947,7 @@ impl CnCGameEngine {
         // when that button consumed the release, without issuing an order.
         let pan_ended_on_hud = button == MouseButton::Right
             && (wnd_used || hud_cameo_consumed)
-            && (self.is_rmb_scrolling || self.rmb_scroll_anchor.is_some());
+            && self.has_world_right_press();
         if in_world && !pressed && (!world_input_enabled || pan_ended_on_hud) {
             match button {
                 MouseButton::Left => {
@@ -944,7 +1001,7 @@ impl CnCGameEngine {
                     (MouseButton::Right, false) => {
                         let physical_rmb_gesture = matches!(origin, MouseInputOrigin::Physical)
                             && self.rmb_scroll_started_physically;
-                        if self.is_rmb_scrolling || self.rmb_scroll_anchor.is_some() {
+                        if self.has_world_right_press() {
                             if self.rmb_release_is_deselect_click() {
                                 let had_selection =
                                     !self.ui_selected_ids(self.current_player_id).is_empty();

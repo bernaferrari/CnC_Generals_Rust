@@ -148,9 +148,38 @@ impl Default for DrawableXferPersist {
     }
 }
 
+// The v1 wire order and both directions for plain, instance-owned state.
+// Fields requiring identity remapping or validation against the receiving
+// roster (crews, commands) stay explicit at their respective boundaries.
+macro_rules! world_dynamics {
+    ($($name:ident: $ty:ty),+ $(,)?) => {
+        #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+        struct WorldDynamics {
+            $($name: $ty,)+
+        }
+
+        impl WorldDynamics {
+            fn capture(world: &GameLogic) -> Self {
+                Self { $($name: world.$name.clone(),)+ }
+            }
+
+            fn restore(&self, world: &mut GameLogic) {
+                $(world.$name.clone_from(&self.$name);)+
+            }
+        }
+    };
+}
+
+world_dynamics! {
+    landscape: generals_sim::environment::landscape::Landscape,
+    atmosphere: generals_sim::environment::atmosphere::Atmosphere,
+    fieldcraft: crate::game_logic::fieldcraft::Fieldcraft,
+    air_drops: crate::game_logic::air_drops::AirDrops,
+    last_bases: crate::game_logic::last_bases::LastBases,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorldRuntimeSnapshot {
-    #[serde(default)]
     pub(super) motion_rules: generals_sim::world_rules::MotionRules,
     pub rank_level_limit: i32,
     pub buildable_overrides: Vec<(String, i32)>,
@@ -186,17 +215,9 @@ pub struct WorldRuntimeSnapshot {
     /// Script state needed to continue the current mission.
     pub script_engine_tail: Option<ScriptContinuation>,
     pub side_scripts: Option<generals_sim::scripting::side_scripts::SideScriptContinuation>,
-    /// Active parcels and surface losses continue on the next simulation tick.
-    landscape: generals_sim::environment::landscape::Landscape,
-    atmosphere: generals_sim::environment::atmosphere::Atmosphere,
-    /// Who makes way for whom, and what soldiers under fire have in mind.
-    fieldcraft: crate::game_logic::fieldcraft::Fieldcraft,
-    /// The added skirmish rules of this match and where they stand.
+    dynamics: WorldDynamics,
     extras: game_engine::common::system::skirmish_game_info::MatchExtras,
-    air_drops: crate::game_logic::air_drops::AirDrops,
-    last_bases: crate::game_logic::last_bases::LastBases,
     /// Damage and rescues that are due after the saved frame.
-    #[serde(default)]
     pub(super) crews: crate::game_logic::crew::CrewContinuation,
     /// Inputs already admitted at save time but awaiting a simulation tick.
     pub(super) pending_commands: super::pending_commands::PendingCommands,
@@ -207,12 +228,8 @@ impl Default for WorldRuntimeSnapshot {
         Self {
             motion_rules: Default::default(),
             rank_level_limit: 1000,
-            landscape: Default::default(),
-            atmosphere: Default::default(),
-            fieldcraft: Default::default(),
+            dynamics: Default::default(),
             extras: Default::default(),
-            air_drops: Default::default(),
-            last_bases: Default::default(),
             crews: Default::default(),
             pending_commands: Default::default(),
             buildable_overrides: Vec::new(),
@@ -300,6 +317,16 @@ impl TacticalViewPersist {
 }
 
 impl WorldRuntimeSnapshot {
+    pub(super) fn validate_dynamics(&self, frame: u32) -> SaveLoadResult<()> {
+        if !self.dynamics.landscape.valid() || !self.dynamics.atmosphere.valid() {
+            return Err(SaveLoadError::Corrupted("invalid landscape or atmospheric state".into()));
+        }
+        if !self.dynamics.air_drops.valid_at(frame) {
+            return Err(SaveLoadError::Corrupted("invalid air drop state".into()));
+        }
+        Ok(())
+    }
+
     pub(crate) fn camera(&self) -> Option<CameraPersist> {
         self.camera
     }
@@ -382,15 +409,11 @@ fn capture_world_runtime_impl(
 
     persist.motion_rules = game_logic.motion_rules;
     persist.rank_level_limit = game_logic.rank_level_limit();
-    persist.landscape = game_logic.landscape.clone();
-    persist.atmosphere = game_logic.atmosphere.clone();
-    persist.fieldcraft = game_logic.fieldcraft.clone();
+    persist.dynamics = WorldDynamics::capture(game_logic);
     persist.extras = game_logic.skirmish_rules().extras;
-    persist.air_drops = game_logic.air_drops.clone();
-    persist.last_bases = game_logic.last_bases.clone();
     persist.crews = crate::game_logic::crew::CrewContinuation::capture(game_logic);
     persist.pending_commands = super::pending_commands::PendingCommands::capture(game_logic);
-    game_logic.note_held_up(&mut persist.fieldcraft.room);
+    game_logic.note_held_up(&mut persist.dynamics.fieldcraft.room);
     persist.show_behind_building_markers = game_logic.show_behind_building_markers();
     persist.draw_icon_ui = game_logic.get_draw_icon_ui();
     persist.show_dynamic_lod = game_logic.show_dynamic_lod();
@@ -695,20 +718,14 @@ pub(super) fn apply_world_runtime(
             }
         }
     }
-    if !persist.landscape.valid() || !persist.atmosphere.valid() {
-        return Err(SaveLoadError::Corrupted("invalid landscape or atmospheric state".into()));
-    }
+    persist.validate_dynamics(game_logic.get_frame())?;
     persist.crews.validate(
         game_logic.get_frame(),
         |id| game_logic.get_player(id).is_some(),
     ).map_err(|error| SaveLoadError::Corrupted(error.into()))?;
     game_logic.set_rank_level_limit(persist.rank_level_limit);
-    game_logic.landscape.clone_from(&persist.landscape);
-    game_logic.atmosphere.clone_from(&persist.atmosphere);
-    game_logic.fieldcraft.clone_from(&persist.fieldcraft);
+    persist.dynamics.restore(game_logic);
     game_logic.set_match_extras(persist.extras);
-    game_logic.air_drops.clone_from(&persist.air_drops);
-    game_logic.last_bases.clone_from(&persist.last_bases);
     persist.crews.restore(game_logic);
     persist.pending_commands.restore(game_logic);
     game_logic.restore_held_up();

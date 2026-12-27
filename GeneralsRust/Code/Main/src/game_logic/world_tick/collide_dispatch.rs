@@ -4,11 +4,18 @@
 use crate::game_logic::partition_coi::HostPartitionFootprint;
 use crate::game_logic::{KindOf, Object, ObjectId};
 
+/// Direction in the partition's (X, Z) plane. A positive host yaw turns
+/// from +X toward -Z, while the rectangle routines rotate toward +Z.
+#[inline]
+fn planar_angle(obj: &Object) -> f32 {
+    -obj.get_orientation()
+}
+
 /// Convert a host object into C++ `CollideInfo` inputs (XY = host XZ, Z = host Y).
 pub fn host_object_collide_geom(obj: &Object) -> (generals_sim::object::collision_geometry::GeometryInfo, f32) {
     use crate::game_logic::HostGeometryType;
     use generals_sim::object::collision_geometry::GeometryInfo;
-    let angle = obj.get_orientation();
+    let angle = planar_angle(obj);
     let authored = obj.geometry_info();
     if authored.authored || obj.thing().template.receiving_object_definition.is_some() {
         let geom = match authored.geom_type {
@@ -64,7 +71,7 @@ pub fn host_object_footprint(obj: &Object) -> HostPartitionFootprint {
         return HostPartitionFootprint {
             major_radius: major,
             minor_radius: minor,
-            angle: obj.get_orientation(),
+            angle: planar_angle(obj),
             is_small: authored.is_small,
             is_box,
         };
@@ -78,7 +85,7 @@ pub fn host_object_footprint(obj: &Object) -> HostPartitionFootprint {
     HostPartitionFootprint {
         major_radius: major,
         minor_radius: minor,
-        angle: obj.get_orientation(),
+        angle: planar_angle(obj),
         is_small: major <= 20.0 && !is_structure,
         is_box: is_structure && half_x > 0.0 && half_z > 0.0,
     }
@@ -120,6 +127,17 @@ pub fn host_geom_collides_at_pos(
     let that_bot = info_b.position.z - info_b.geom.get_max_height_below_position();
     if this_top < that_bot || this_bot > that_top {
         return None;
+    }
+    // Corner-in-rectangle misses crossing hulls and approximates a round
+    // foot with a rotating square. Sweeps and stationary contacts must agree.
+    use super::contact_geometry::Hull;
+    use generals_sim::object::collision_geometry::GeometryType::{Box, Cylinder};
+    if matches!((geom_a.get_geom_type(), geom_b.get_geom_type()),
+        (Box, Box | Cylinder) | (Cylinder, Box))
+    {
+        let height = (this_bot.max(that_bot) + this_top.min(that_top)) * 0.5;
+        return Hull::from_partition(pa, &geom_a, angle_a)
+            .planar_contact(Hull::from_partition(pb, &geom_b, angle_b), height);
     }
     let mut cinfo =
         CollideLocAndNormal::new(Coord3D::new(0.0, 0.0, 0.0), Coord3D::new(0.0, 0.0, 0.0));
@@ -178,6 +196,74 @@ mod tests {
         assert!((fp.minor_radius - 9.0).abs() < 1e-4);
         assert!(fp.is_box);
         assert!(fp.is_small);
+    }
+
+    #[test]
+    fn diagonal_contact_and_partition_follow_the_same_nose_as_the_sweep() {
+        use crate::game_logic::{HostGeometryInfo, HostGeometryType, Team, ThingTemplate};
+        use super::super::contact_geometry::Hull;
+        let make = |id, extent| {
+            let mut template = ThingTemplate::new("Probe");
+            template.add_kind_of(KindOf::Vehicle);
+            template.geometry_info = HostGeometryInfo {
+                geom_type: HostGeometryType::Box,
+                is_small: false,
+                height: 5.,
+                major_radius: extent,
+                minor_radius: 1.,
+                authored: true,
+            };
+            Object::new(template, ObjectId(id), Team::USA)
+        };
+        let mut tank = make(1, 15.);
+        let mut target = make(2, 1.);
+        for yaw in [-std::f32::consts::FRAC_PI_4, std::f32::consts::FRAC_PI_4] {
+            tank.set_orientation(yaw);
+            let forward = tank.unit_direction_vector_2d();
+            let footprint = host_object_footprint(&tank);
+            assert!(glam::Vec2::from_angle(footprint.angle).abs_diff_eq(forward, 1e-5));
+            for (dir, hits) in [(forward, true), (forward.perp(), false)] {
+                let delta = glam::Vec3::new(dir.x, 0., dir.y) * 12.;
+                target.set_position(tank.get_position() + delta);
+                let separation = Hull::of(&tank).separation(Hull::of(&target), delta);
+                assert_eq!(separation != glam::Vec3::ZERO, hits);
+                assert_eq!(host_geom_collides(&tank, &target).is_some(), hits);
+                assert_eq!(host_geom_collides(&target, &tank).is_some(), hits);
+            }
+        }
+    }
+
+    #[test]
+    fn crossed_hulls_touch_without_containing_corners_and_round_feet_stay_round() {
+        use crate::game_logic::{HostGeometryInfo, HostGeometryType, Team, ThingTemplate};
+        let make = |id, shape, major| {
+            let mut template = ThingTemplate::new("ContactProbe");
+            template.add_kind_of(KindOf::Vehicle);
+            template.geometry_info = HostGeometryInfo {
+                geom_type: shape,
+                is_small: false,
+                height: 6.,
+                major_radius: major,
+                minor_radius: 2.,
+                authored: true,
+            };
+            Object::new(template, ObjectId(id), Team::USA)
+        };
+        let horizontal = make(1, HostGeometryType::Box, 12.);
+        let mut vertical = make(2, HostGeometryType::Box, 12.);
+        vertical.set_orientation(std::f32::consts::FRAC_PI_2);
+        assert!(host_geom_collides(&horizontal, &vertical).is_some());
+        let mut disc = make(3, HostGeometryType::Cylinder, 2.);
+        for angle in [0., 0.4, 1.1] {
+            disc.set_orientation(angle);
+            disc.set_position(glam::Vec3::new(13.8, 0., 3.8));
+            assert!(host_geom_collides(&horizontal, &disc).is_none());
+            disc.set_position(glam::Vec3::new(13., 0., 3.));
+            let (a, n) = host_geom_collides(&horizontal, &disc).unwrap();
+            let (b, m) = host_geom_collides(&disc, &horizontal).unwrap();
+            assert!(a.abs_diff_eq(b, 1e-4));
+            assert!(n.abs_diff_eq(-m, 1e-4));
+        }
     }
 
     #[test]

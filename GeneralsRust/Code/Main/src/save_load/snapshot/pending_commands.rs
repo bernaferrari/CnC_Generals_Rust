@@ -332,13 +332,23 @@ mod tests {
     fn incomplete_world_runtime_cannot_silently_erase_orders_or_match_state() {
         use super::super::WorldRuntimeSnapshot;
         let runtime = serde_json::to_value(WorldRuntimeSnapshot::default()).unwrap();
-        for field in ["pending_commands", "air_drops", "fieldcraft", "extras", "last_bases"] {
+        let rejects_missing = |parent: Option<&str>, field: &str| {
             let mut damaged = runtime.clone();
-            damaged.as_object_mut().unwrap().remove(field).unwrap();
+            let record = match parent {
+                Some(key) => &mut damaged[key],
+                None => &mut damaged,
+            };
+            assert!(record.as_object_mut().unwrap().remove(field).is_some(), "{field}");
             let bytes = generals_save::named::encode(&damaged).unwrap();
             let error = generals_save::named::decode_exact::<WorldRuntimeSnapshot>(&bytes)
                 .unwrap_err();
-            assert!(error.to_string().contains(field), "{field}: {error}");
+            assert!(error.to_string().contains(field), "{field} missing from {parent:?}, got {error}");
+        };
+        for field in ["pending_commands", "dynamics", "extras", "motion_rules", "crews"] {
+            rejects_missing(None, field);
+        }
+        for field in ["landscape", "atmosphere", "fieldcraft", "air_drops", "last_bases"] {
+            rejects_missing(Some("dynamics"), field);
         }
     }
 }

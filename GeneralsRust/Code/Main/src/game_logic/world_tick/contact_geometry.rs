@@ -191,12 +191,25 @@ impl TrafficShape {
         push
     }
 
+    /// Conservative horizontal bounds for both attachment contact and
+    /// friendly clearance. Expanding a rotated box by d on both local axes
+    /// can add sqrt(2)*d on a world axis. Split that margin between peers.
+    pub(super) fn spacing_extent(self, extent: Vec3) -> Vec3 {
+        let room = Self::ELBOW_RATIO * self.width_radius() * std::f32::consts::SQRT_2;
+        extent + Vec3::splat(room + 0.001)
+    }
+
+    const ELBOW_RATIO: f32 = 0.34;
+
+    fn width_radius(self) -> f32 {
+        self.body.half.x.min(self.body.half.z)
+    }
+
     /// Sideways room a crew likes between its hull and the next: enough to
     /// open a hatch and to tell two tanks apart.
     pub(super) fn elbow_push(self, peer: Self) -> Vec3 {
-        let narrow = |h: Hull| h.half.x.min(h.half.z);
         let mut wide = self.body;
-        let room = 0.34 * (narrow(self.body) + narrow(peer.body));
+        let room = Self::ELBOW_RATIO * (self.width_radius() + peer.width_radius());
         wide.half += Vec3::new(room, 0., room);
         wide.separation(peer.body, peer.body.center - self.body.center)
     }
@@ -500,6 +513,41 @@ impl Hull {
             axis: self.axes[0].xz(),
             round: self.round,
         }
+    }
+
+    /// Static partition contacts can also be requested at a prospective
+    /// position during a sweep. The partition stores angles in the XZ plane.
+    pub(super) fn from_partition(
+        center: Vec3,
+        geometry: &generals_sim::object::collision_geometry::GeometryInfo,
+        angle: f32,
+    ) -> Self {
+        use generals_sim::object::collision_geometry::GeometryType;
+        let x = Vec3::new(angle.p_cos(), 0., angle.p_sin());
+        Self {
+            center,
+            axes: [x, Vec3::new(-x.z, 0., x.x)],
+            half: Vec3::new(geometry.get_major_radius(), geometry.get_height() * 0.5,
+                            geometry.get_minor_radius()),
+            round: geometry.get_geom_type() != GeometryType::Box,
+        }
+    }
+
+    /// Horizontal overlap and contact normal use the same closest face
+    /// as the separation pass. Use the overlapping spans for the contact
+    /// point so a small body inside a long one keeps a local contact.
+    pub(super) fn planar_contact(self, other: Self, height: f32) -> Option<(Vec3, Vec3)> {
+        let delta = (other.center - self.center).with_y(0.);
+        let normal = self.separation(other, delta).try_normalize()?;
+        let along = |axis: Vec3| {
+            let (a, b) = (self.span(axis), other.span(axis));
+            let distance = delta.dot(axis);
+            let lo = (-a).max(distance - b);
+            let hi = a.min(distance + b);
+            axis * (0.5 * (lo + hi))
+        };
+        let point = self.center + along(normal) + along(Vec3::Y.cross(normal));
+        Some((point.with_y(height), normal))
     }
 
     pub(super) fn of(o: &Object) -> Self {

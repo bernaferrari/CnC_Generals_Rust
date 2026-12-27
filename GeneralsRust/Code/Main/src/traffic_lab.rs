@@ -5,7 +5,11 @@
 //! drove through what, how much of the way was wasted, and the cost.
 //! `traffic_lab <scene> [picture.png]`; without a scene it lists them.
 //! `traffic_lab --check` checks every ordinary order, including reinforcements,
-//! against a single 20-second budget. Use --stress for the three mass crossings
+//! against arrival, jam, detour, overlap and p95 tick budgets. Use --budget
+//! to check the 1,000-unit mixed crossing for arrival, congestion, final
+//! separation and the same p95 target
+//! (one logic tick, or LAB_MAX_P95_MS on a calibrated runner). Use
+//! --stress to report all three mass crossings
 //! or --pileup for 1,000 to 2,000 infantry spawned on the exact same point.
 
 use crate::command_executor::CommandExecutor;
@@ -13,6 +17,7 @@ use crate::game_logic::{AIState, GameLogic, KindOf, ObjectId};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use game_engine::common::fast_hash::FxHashMap;
 use std::time::Instant;
+use crate::parallel_harness::RetailWorldDefinitions;
 
 const MAP: &str = "Maps/TournamentA/TournamentA.map";
 const TANK: &str = "AmericaTankCrusader";
@@ -84,39 +89,64 @@ fn sunk(a: (Vec2, f32, Vec2), b: (Vec2, f32, Vec2)) -> f32 {
     }).fold(f32::INFINITY, f32::min)
 }
 
+fn tick_budget_ms() -> Result<f64, String> {
+    match std::env::var("LAB_MAX_P95_MS") {
+        Err(std::env::VarError::NotPresent) => Ok(1000. / 30.),
+        value => value.ok().and_then(|v| v.parse::<f64>().ok())
+            .filter(|n| n.is_finite() && *n > 0.)
+            .ok_or_else(|| "LAB_MAX_P95_MS must be a positive finite time in milliseconds".into()),
+    }
+}
+
 pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
+    // Reuse the parsed retail definitions. Each run still gets a fresh world.
+    let definitions = RetailWorldDefinitions::load_for_verification().map_err(|e| format!("{e:?}"))?;
     if name == "--pileup" {
         for opposed in [false, true] {
-            for count in [1000, 1200, 2000] { pileup(count, opposed)?; }
+            for count in [1000, 1200, 2000] { pileup(&definitions, count, opposed)?; }
         }
         return Ok("Pileup contact checks complete.".into());
     }
     if name == "--stress" {
         for scene in CROSSINGS {
-            println!("{}", measure(scene, None)?.0);
+            println!("{}", measure(&definitions, scene, None)?.0);
         }
         return Ok("Mass crossings complete.".into());
     }
+    if name == "--budget" {
+        let budget = tick_budget_ms()?;
+        let (report, passed, p95) = measure(&definitions, &CROSSINGS[0], picture)?;
+        if !passed {
+            return Err(format!("{report} | mixed crossing missed its movement budget"));
+        }
+        return if p95 <= budget {
+            Ok(report)
+        } else {
+            Err(format!("{report} | exceeds p95 budget of {budget:.2} ms"))
+        };
+    }
     if name == "--check" {
+        let budget = tick_budget_ms()?;
         let mut failed = Vec::new();
         for scene in SCENES {
-            let (report, passed) = measure(scene, None)?;
+            let (report, passed, p95) = measure(&definitions, scene, None)?;
             println!("{report}");
-            if !passed { failed.push(scene.name); }
+            if !passed || p95 > budget {
+                failed.push(scene.name);
+            }
         }
         return if failed.is_empty() {
-            Ok("All formations settled within 20 seconds.".into())
+            Ok(format!("All formations passed movement checks and p95 <= {budget:.2} ms."))
         } else {
-            Err(format!("Unsettled, late, missing or overlapping units in {}", failed.join(", ")))
+            Err(format!("Movement or p95 ({budget:.2} ms) budget exceeded in {}", failed.join(", ")))
         };
     }
     let scene = SCENES.iter().chain(CROSSINGS).find(|s| s.name == name)
         .ok_or_else(|| SCENES.iter().chain(CROSSINGS).map(|s| s.name).collect::<Vec<_>>().join(" "))?;
-    Ok(measure(scene, picture)?.0)
+    Ok(measure(&definitions, scene, picture)?.0)
 }
 
-fn field() -> Result<GameLogic, String> {
-    let definitions = crate::parallel_harness::RetailWorldDefinitions::load().map_err(|e| format!("{e:?}"))?;
+fn field(definitions: &RetailWorldDefinitions) -> Result<GameLogic, String> {
     let mut world = definitions.boot_skirmish_world()?;
     world.with_own_services_mut(|world| -> Result<(), String> {
         crate::skirmish_config::apply_skirmish_config(world, &definitions.skirmish_config(MAP))?;
@@ -129,8 +159,8 @@ fn field() -> Result<GameLogic, String> {
 
 // Stress the actual partition pass without pathfinding, orders or rendering.
 // One spawn point makes every pair a potential contact in the same bucket.
-fn pileup(count: usize, opposed: bool) -> Result<(), String> {
-    let mut world = field()?;
+fn pileup(definitions: &RetailWorldDefinitions, count: usize, opposed: bool) -> Result<(), String> {
+    let mut world = field(definitions)?;
     let player = world.local_player_id().ok_or("nobody plays")?;
     let foe = world.get_players().keys().copied().filter(|&id| id != player &&
         world.player_relationship(player, id) == game_engine::common::game_common::Relationship::Enemies)
@@ -158,14 +188,16 @@ fn pileup(count: usize, opposed: bool) -> Result<(), String> {
         o.get_position().xz().distance_squared(at.xz()) > 0.001)).count();
     let label = if opposed { "opposed" } else { "friendly" };
     println!("{label} pileup {count} units, {pairs} contacts including scenery, {moved} separating, {elapsed:.2} ms");
-    if moved == 0 || pairs > count * 16 {
+    // A balanced set of simultaneous corrections may cancel on some
+    // interior actors. The majority must start separating on the first tick.
+    if moved <= count / 2 || pairs > count * 16 {
         return Err("Crowded contact pass stalled or exceeded its linear budget".into());
     }
     Ok(())
 }
 
-fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), String> {
-    let mut world = field()?;
+fn measure(definitions: &RetailWorldDefinitions, scene: &Scene, picture: Option<&str>) -> Result<(String, bool, f64), String> {
+    let mut world = field(definitions)?;
     let player = world.local_player_id().ok_or("nobody plays")?;
     let foe = world.get_players().keys().copied().filter(|&id| id != player && world.player_relationship(player, id) == game_engine::common::game_common::Relationship::Enemies).min().ok_or("no enemy")?;
     if let Some(Gate(x, z, wide)) = scene.gate {
@@ -205,7 +237,7 @@ fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), Strin
     })?;
     let tail = std::env::var("LAB_TAIL").is_ok();
     let watch: Option<u32> = std::env::var("LAB_WATCH").ok().and_then(|v| v.parse().ok());
-    let mut samples = Vec::with_capacity(scene.ticks as usize);
+
     let mut orders_ms = 0.;
     let (mut cost, mut worst) = (0f64, 0f64);
     let (mut waiting, mut last_wait, mut busy) = (0usize, 0u32, Vec::new());
@@ -240,7 +272,7 @@ fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), Strin
         world.with_own_services_mut(GameLogic::update);
         world.settle_ground_units();
         let spent = before.elapsed().as_secs_f64() * 1e3;
-        samples.push(spent);
+
         cost += spent;
         worst = worst.max(spent);
         busy.push(spent);
@@ -250,6 +282,15 @@ fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), Strin
         for a in &mut actors {
             let Some(o) = world.host_object(a.id) else { continue };
             if watch == Some(a.id.0) {
+                if tick % 30 == 0 && let Some(to) = o.movement.current_path_position() {
+                    let grid = &world.pathfinding_system.grid;
+                    let from = o.get_position();
+                    let route = o.movement.path.iter_from_raw(o.movement.path_cursor.current())
+                        .take(3).map(|(_, n)| n.position.xz().round()).collect::<Vec<_>>();
+                    let hits = grid.ground_contact(o, from, to).map(|(p, _)| p.xz());
+                    eprintln!("lane {tick} held {} layer {} ground {:?} contact {hits:?} route {route:?}",
+                        o.standstill.1, o.pathfind_layer, grid.cell_type(grid.world_to_grid(from)));
+                }
                 eprintln!("watch {tick} at {:.0?} turn {:.0} speed {:.1} goal {:?} next {:?} of {} away {} {:?} stuck {} blocked {} waiting {} attack-path {}", o.get_position().xz(), o.get_orientation().to_degrees(),
                     o.movement.velocity.xz().length(), o.requested_destination.map(|p| p.xz().round()), o.movement.target_position.map(|p| p.xz().round()), o.movement.path.len(), o.movement_yield.is_moving_away(), o.ai_state(), o.is_blocked_and_stuck, o.num_frames_blocked, o.waiting_for_path, o.is_attack_path);
             }
@@ -264,7 +305,9 @@ fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), Strin
     let mut spikes: Vec<_> = busy.iter().copied().enumerate().collect();
     spikes.sort_by(|a, b| b.1.total_cmp(&a.1));
     eprintln!("longest: {}", spikes.iter().take(14).map(|(tick, ms)| format!("{tick}={ms:.0}")).collect::<Vec<_>>().join(" "));
-    busy.sort_by(f64::total_cmp);
+    let tail_count = busy.len().min(60);
+    let late = busy.iter().rev().take(tail_count).sum::<f64>() / tail_count as f64;
+    busy.sort_unstable_by(f64::total_cmp);
     // A hostile casualty has no parking order. Score the entire friendly
     // formation through the final tick, retaining opponents in the drawing.
     let (friendly, opponents) = actors.split_at(actors.iter().position(|a|
@@ -275,9 +318,7 @@ fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), Strin
     let moving = friendly.iter().filter(|a| a.track.last().is_some_and(|t| t.2)).count();
     let at_twenty = scene.orders[0].0 as usize + 20 * 30 - 1;
     let moving_at_twenty = friendly.iter().filter(|a| a.track.get(at_twenty).is_some_and(|t| t.2)).count();
-    let late = samples.iter().rev().take(60).sum::<f64>() / 60.;
-    samples.sort_unstable_by(f64::total_cmp);
-    let p95 = samples[(samples.len() * 95).div_ceil(100) - 1];
+    let p95 = busy[(busy.len() * 95).div_ceil(100) - 1];
     let report = format!("{report}, p95 {p95:.2}, last 60 {late:.2} | orders {orders_ms:.2} ms | moving {moving} (at 20s {moving_at_twenty}) | quarter {:.2} median {:.2} p99 {:.2} | waited for a route {:.2}s each, last at {:.1}s",
         busy[busy.len() / 4], busy[busy.len() / 2], busy[busy.len() * 99 / 100],
         waiting as f64 / 30. / actors.len() as f64, f64::from(last_wait) / 30.);
@@ -306,7 +347,7 @@ fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), Strin
         let goals: Vec<_> = actors.iter().filter_map(|a| Some((a.goal?, a.man))).collect();
         draw(scene, &actors, blocked, &goals, path)?;
     }
-    Ok((report, passed))
+    Ok((report, passed, p95))
 }
 
 // Members may trade places, but a spot in the opposing column or in a
@@ -338,7 +379,11 @@ fn overlaps(actors: &[Actor], ticks: usize) -> ([usize; 2], [usize; 2]) {
     let mut cells = FxHashMap::<(i32, i32), Vec<&Actor>>::default();
     let order: Vec<_> = actors.iter().filter(|a| a.man)
         .chain(actors.iter().filter(|a| !a.man)).collect();
-    for t in (0..ticks).step_by(3) {
+    // Sample at the end of each three-tick window. Even a partial window
+    // must score the final pose, and only the ticks actually simulated.
+    for start in (0..ticks).step_by(3) {
+        let end = (start + 3).min(ticks);
+        let t = end - 1;
         for bucket in cells.values_mut() { bucket.clear(); }
         for &a in &order {
             let p = a.track[t];
@@ -352,8 +397,13 @@ fn overlaps(actors: &[Actor], ticks: usize) -> ([usize; 2], [usize; 2]) {
                             let q = b.track[t];
                             if p.0.distance_squared(q.0) > 2500. { continue; }
                             if sunk((p.0, p.1, a.half), (q.0, q.1, b.half)) > 1.5 {
-                                clash[usize::from(b.man)] += 3;
-                                if t + 3 >= ticks { rest[usize::from(b.man)] += 1; }
+                                clash[usize::from(b.man)] += end - start;
+                                if end == ticks {
+                                    rest[usize::from(b.man)] += 1;
+                                    if std::env::var_os("LAB_TAIL").is_some() {
+                                        eprintln!("unresolved overlap {:?} at {:?} with {:?} at {:?}", a.id, p, b.id, q);
+                                    }
+                                }
                             }
                         }
                     }
@@ -389,11 +439,11 @@ fn spatial_scoring_matches_exhaustive_measurements() {
         assert_eq!(goals.distance(a), expected);
         for b in &actors[..i] {
             if a.man && b.man { continue; }
-            for t in [0, 3, 6] {
+            for t in [2, 5, 6] {
                 let (p, q) = (a.track[t], b.track[t]);
                 if p.0.distance_squared(q.0) <= 2500.
                     && sunk((p.0, p.1, a.half), (q.0, q.1, b.half)) > 1.5 {
-                    clash[usize::from(a.man || b.man)] += 3;
+                    clash[usize::from(a.man || b.man)] += if t == 6 { 1 } else { 3 };
                     if t == 6 { rest[usize::from(a.man || b.man)] += 1; }
                 }
             }
@@ -402,7 +452,34 @@ fn spatial_scoring_matches_exhaustive_measurements() {
     assert_eq!(overlaps(&actors, 7), (clash, rest));
 }
 
+// Time spent waiting and overlap pair-seconds are normalized by group
+// size. Catch formations that arrive in time only after a prolonged jam,
+// repeatedly passing through each other, or taking a very long detour.
+fn within_motion_budget(jam_seconds: f32, detour_ratio: f32, overlap_seconds: f32) -> bool {
+    jam_seconds <= 3. && detour_ratio <= 2. && overlap_seconds <= 2.
+}
+
+// Simultaneous orders for a thousand mixed units spread across most of the
+// map. Check the long tail separately from the strict small-formation gate.
+// A missing actor or any unresolved overlap still fails the entire crossing.
+fn crossing_arrivals(total: usize, missed: usize, moving: usize, settled_p95: f32) -> bool {
+    total > 0 && missed <= total / 50 && moving <= total / 100 && settled_p95 < 20.
+}
+
+#[test]
+fn a_fast_tick_alone_cannot_pass_a_stranded_crossing() {
+    assert!(crossing_arrivals(1000, 0, 0, 15.));
+    assert!(!crossing_arrivals(1000, 21, 0, 15.));
+    assert!(!crossing_arrivals(1000, 0, 11, 15.));
+    assert!(!crossing_arrivals(1000, 0, 0, 20.));
+}
+
 fn score(scene: &Scene, actors: &[Actor], goals: &FormationGoals, cost: f64, worst: f64) -> (String, bool) {
+    // A missing friendly before the next order is a failed scene, not
+    // a reason to index beyond its truncated history while measuring it.
+    if actors.is_empty() || actors.iter().any(|a| a.track.len() != scene.ticks as usize) {
+        return (format!("{}: missing friendly units or incomplete history", scene.name), false);
+    }
     let first = scene.orders[0].0 as usize;
     let mut settled = Vec::new();
     let (mut jam, mut detour, mut ways, mut shoved) = (0usize, 0f32, 0f32, 0f32);
@@ -423,7 +500,7 @@ fn score(scene: &Scene, actors: &[Actor], goals: &FormationGoals, cost: f64, wor
     settled.sort_by(f32::total_cmp);
     let missed = actors.iter().filter(|a| {
         scene.orders.iter().any(|o| o.1.contains(&a.squad))
-            && (a.track.len() != scene.ticks as usize || goals.distance(a) >= 2. * a.half.length() + 6.)
+            && goals.distance(a) >= 2. * a.half.length() + 6.
     }).count();
     let at = |part: f32| settled[((settled.len() - 1) as f32 * part) as usize];
     let ticks = actors.iter().map(|a| a.track.len()).min().unwrap_or(0);
@@ -436,10 +513,20 @@ fn score(scene: &Scene, actors: &[Actor], goals: &FormationGoals, cost: f64, wor
     // Check unrounded times and every remaining tick. A stranded unit can
     // be perfectly stationary with an outstanding move order.
     let deadline = first + 20 * 30;
-    let passed = missed == 0 && rest == [0, 0] && at(1.) < 20. && ticks > deadline
-        && actors.iter().all(|a| a.track[deadline - 1..].iter().all(|t| !t.2));
+    let jam_seconds = jam as f32 / 30. / n;
+    let detour_ratio = detour / ways.max(1.);
+    let overlap_seconds = (clash[0] + clash[1]) as f32 / 30. / n;
+    let passed = rest == [0, 0] && ticks > deadline && if actors.len() >= 1000 {
+        let moving = actors.iter().filter(|a| a.track[ticks - 1].2).count();
+        crossing_arrivals(actors.len(), missed, moving, at(0.95))
+            && jam_seconds <= 3. && detour_ratio <= 2.
+    } else {
+        missed == 0 && at(1.) < 20.
+            && within_motion_budget(jam_seconds, detour_ratio, overlap_seconds)
+            && actors.iter().all(|a| a.track[deadline - 1..].iter().all(|t| !t.2))
+    };
     let report = format!("{:8} units {:3} missed {:2} | stand after 50% {:5.1}s 95% {:5.1}s all {:5.1}s | jammed {:5.2}s each | way x{:.2} | shoved {:4.1} | turned {:3.0}° | overlap tank-tank {:5.1}s tank-man {:5.1}s, left {}+{} | tick {:.2} ms, worst {:.1}",
-        scene.name, actors.len(), missed, at(0.5), at(0.95), at(1.), jam as f32 / 30. / n, detour / ways.max(1.), shoved / n,
+        scene.name, actors.len(), missed, at(0.5), at(0.95), at(1.), jam_seconds, detour_ratio, shoved / n,
         turned.to_degrees() / n, clash[0] as f32 / 30., clash[1] as f32 / 30., rest[0], rest[1], cost, worst);
     (report, passed)
 }
@@ -486,4 +573,79 @@ fn draw(scene: &Scene, actors: &[Actor], blocked: impl Fn(Vec2) -> bool, goals: 
         for &(g, man) in goals { for i in 0..9 { dot(g + Vec2::new((i % 3) as f32, (i / 3) as f32) / scale, if man { [90, 255, 120] } else { [255, 255, 255] }); } }
     }
     image.save(path).map_err(|e| e.to_string())
+}
+
+
+#[cfg(test)]
+#[test]
+fn traffic_checks_reject_jams_detours_and_prolonged_interpenetration() {
+    assert!(within_motion_budget(0.2, 1.3, 0.1));
+    assert!(!within_motion_budget(4., 1.3, 0.1));
+    assert!(!within_motion_budget(0.2, 2.5, 0.1));
+    assert!(!within_motion_budget(0.2, 1.3, 3.));
+    let actor = Actor { id: ObjectId(1), man: false, half: Vec2::ONE, squad: 0,
+        goal: Some(Vec2::ZERO), track: vec![(Vec2::ZERO, 0., false); 3] };
+    let actors = [actor];
+    let goals = FormationGoals::new(&actors);
+    assert!(!score(&SCENES[0], &actors, &goals, 0., 0.).1);
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires retail assets and a calibrated performance runner"]
+fn retail_traffic_budget() {
+    println!("{}", run("--check", None).unwrap());
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires retail assets and a calibrated performance runner"]
+fn retail_mixed_crossing_budget() {
+    println!("{}", run("--budget", None).unwrap());
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires retail assets"]
+fn retail_pileup_budget() {
+    println!("{}", run("--pileup", None).unwrap());
+}
+
+#[cfg(test)]
+fn verify_formation(name: &str) {
+    let definitions = RetailWorldDefinitions::load_for_verification().unwrap();
+    let scene = SCENES.iter().find(|s| s.name == name).unwrap();
+    let (report, passed, _) = measure(&definitions, scene, None).unwrap();
+    println!("{report}");
+    assert!(passed);
+}
+
+#[test]
+#[ignore = "requires retail assets"]
+fn retail_gate_crossing() {
+    verify_formation("gate");
+}
+
+#[test]
+#[ignore = "requires retail assets"]
+fn retail_through_crossing() {
+    verify_formation("through");
+}
+
+#[test]
+#[ignore = "requires retail assets"]
+fn retail_army_crossing() {
+    verify_formation("army");
+}
+
+#[test]
+#[ignore = "requires retail assets"]
+fn retail_mind_crossing() {
+    verify_formation("mind");
+}
+
+#[test]
+#[ignore = "requires retail assets"]
+fn retail_one_crossing() {
+    verify_formation("one");
 }

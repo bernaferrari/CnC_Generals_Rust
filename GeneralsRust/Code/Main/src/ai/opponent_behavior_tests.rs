@@ -703,3 +703,36 @@ fn a_ready_reinforcement_releases_its_scout_claim_and_is_not_sent_to_the_drop() 
     assert_eq!(world.host_object(scout).unwrap().requested_destination, before);
     assert!(ai.general.valid_continuation());
 }
+
+#[test]
+fn a_drop_party_leaves_earlier_when_the_walk_goes_around_a_wall() {
+    let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
+    world.air_drops.live.as_mut().unwrap().lands = 9_487;
+    assert_eq!(sent(&mut world, &mut ai), 0, "a direct walk can wait");
+    let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
+    world.air_drops.live.as_mut().unwrap().lands = 9_487;
+    let grid = &mut world.pathfinding_system.grid;
+    let wall = grid.world_to_grid(Vec3::new(150., 0., 0.)).x;
+    for y in 6..grid.height() {
+        grid.set_blocked(crate::game_logic::pathfinding::GridPos::new(wall, y), true);
+    }
+    assert_eq!(sent(&mut world, &mut ai), 4, "take the long way now");
+}
+
+#[test]
+fn the_drop_party_leaves_stranded_units_on_their_own_bank() {
+    let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
+    let reachable = riflemen(&mut world, AI, 2, Vec3::new(170., 0., 150.));
+    let grid = &mut world.pathfinding_system.grid;
+    let river = grid.world_to_grid(Vec3::new(150., 0., 0.)).x;
+    for y in 0..grid.height() {
+        grid.set_cell_type(
+            crate::game_logic::pathfinding::GridPos::new(river, y),
+            generals_sim::pathfinding::PathfindCellType::Water,
+        );
+    }
+    grid.rebuild_terrain_zones();
+    grid.rebuild_path_zones();
+    assert_eq!(sent(&mut world, &mut ai), 2);
+    assert!(reachable.iter().all(|&id| ai.general.party.has(id)));
+}

@@ -17,6 +17,9 @@ const SIGHT: f32 = 200.;
 // passages retain normal local steering until a ticket expires.
 const MAX_QUEUES: usize = 48;
 const STEP: f32 = 8.;
+/// Hold walkers outside the space needed to turn an exiting column.
+/// Use the same approach length for guidance when their turn begins.
+const FOOT_APPROACH: f32 = 65.;
 
 /// Those who will come through a gap: who, which way, and how far still.
 type Coming = Vec<(ObjectId, f32, f32)>;
@@ -30,6 +33,22 @@ impl Gap {
     fn aside(&self, p: Vec2) -> f32 { (p - self.at).dot(self.axis.perp()) }
     /// `out` before it as seen by those going its `side` way, `off` its middle.
     fn before(&self, side: f32, out: f32, off: f32) -> Vec2 { self.at - self.axis * side * out + self.axis.perp() * off }
+
+    // Distance to the mouth increases again after entry. Inside the passage,
+    // keep signed progress so the leader never appears behind its follower.
+    fn queue_distance(&self, position: Vec2, remaining: f32) -> f32 {
+        let outside = -self.flow * self.along(position) - self.half;
+        if outside > 0. && remaining > 0. { remaining } else { outside }
+    }
+
+    /// A stationary queue needs a full hull of clearance. A rolling queue
+    /// can also use the space its leader will clear during the next headway.
+    /// The live swept contact test still has final say over every step.
+    fn following_room(&self, spacing: f32, lengths: f32, velocity: Vec2) -> f32 {
+        let progress = velocity.dot(self.axis) * self.flow;
+        let lead = (progress * 0.5).clamp(0., lengths * 0.5);
+        (spacing + lead - lengths - 3.).max(0.)
+    }
 
     /// Line up before the entrance. A vehicle that has already passed the
     /// usual approach point must keep aiming ahead while it centers itself.
@@ -244,21 +263,32 @@ impl GameLogic {
             // One behind the other into the mouth, nearest first.
             let mut file: Vec<(f32, ObjectId, f32)> = coming.iter().filter(|c| c.1 == flow).filter_map(|&(id, _, left)| {
                 let b = &crowd.bodies[*crowd.places.get(&id)? as usize];
-                Some((if left > 0. { left } else { -flow * gap.along(b.at) - gap.half }, id, b.half + b.radius))
+                Some((gap.queue_distance(b.at, left), id, b.half + b.radius))
             }).collect();
             file.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             // Those who had stepped off the road line up with it first.
             for &(_, id, long) in &file {
                 let b = &crowd.bodies[crowd.places[&id] as usize];
                 let (out, over) = (-flow * gap.along(b.at), gap.aside(b.at));
-                if out > gap.half && out < 120. && over.abs() > (gap.width / 2. - b.radius - 3.).max(1.5) {
+                if out <= gap.half + long {
+                    // A cell-centre waypoint beside the wall can turn a hull
+                    // into the jamb. Steer through the centre to the far lip.
+                    let exit = gap.before(flow, -gap.half - long, 0.);
+                    if self.clear_run(b, exit) {
+                        crowd.leads.insert(id, exit);
+                    }
+                } else if out < 120. && over.abs() > (gap.width / 2. - b.radius - 3.).max(1.5) {
                     let lead = gap.entry_lead(flow, out, long);
                     if lead.distance(b.at) > 6. { crowd.leads.insert(id, lead); }
                 }
             }
             for pair in file.windows(2) {
                 let (front, back) = (pair[0], pair[1]);
-                if back.0 > 0. { crowd.queue.insert(back.1, (back.0 - front.0 - front.2 - back.2 - 3.).max(0.)); }
+                if back.0 > 0. {
+                    let leader = &crowd.bodies[crowd.places[&front.1] as usize];
+                    let room = gap.following_room(back.0 - front.0, front.2 + back.2, leader.going);
+                    crowd.queue.insert(back.1, room);
+                }
             }
             for &(id, side, _) in coming.iter() {
                 if side == flow { continue; }
@@ -271,12 +301,15 @@ impl GameLogic {
                 let hand = if over.abs() > 1. { over.signum() } else if id.0 % 2 == 0 { 1. } else { -1. };
                 let place = |s: f32, off: f32| gap.before(side, s, off);
                 // Wide of the way out if the ground allows, else just beside it.
-                let at = [long + b.radius + 6., 2. * b.radius + 2.].into_iter()
-                    .flat_map(|lane| [(hand, lane), (-hand, lane)])
-                    .find_map(|(hand, lane)| {
+                let shoulders = [(long + b.radius + 6., long), (2. * b.radius + 2., 0.)];
+                let at = shoulders.into_iter()
+                    .flat_map(|(lane, advance)| [(hand, lane, advance), (-hand, lane, advance)])
+                    .find_map(|(hand, lane, advance)| {
                         let off = if over * hand >= lane { over } else { hand * lane };
-                        // Over to the side while rolling on, not on the spot.
-                        let s = (out - 3. * (off - over).abs()).max(near).min(out.max(near)).min(near.max(out.min(near + 60.)));
+                        // A wide shoulder leaves room for the nose to swing
+                        // while the queue rolls up. In the narrow fallback
+                        // bay, finish the sidestep and hold clear of the wall.
+                        let s = (out - 3. * (off - over).abs() - advance).clamp(near, near + 60.);
                         let edge = gap.axis.perp() * (b.radius + 1.);
                         let at = place(s, off);
                         (self.open_to_hulls(at) && self.open_to_hulls(at + edge) && self.open_to_hulls(at - edge) && self.clear_run(&b, at)).then_some(at)
@@ -305,13 +338,13 @@ impl GameLogic {
                             else if b.id.0 % 2 == 0 { 1. } else { -1. };
                         // Keep the nearest shoulder, with space for a hull to
                         // emerge and turn. Never steer into a blocked shoulder.
-                        let wait = gap.before(side, gap.half + 42., hand * over.abs().max(40.));
+                        let wait = gap.before(side, gap.half + FOOT_APPROACH, hand * over.abs().max(40.));
                         if self.open_to_hulls(wait) && self.clear_run(b, wait) {
                             crowd.bays.insert(b.id, wait);
                             break;
                         }
                     }
-                    if gap.at.distance_squared(b.at) > 65. * 65. { continue; }
+                    if gap.at.distance_squared(b.at) > FOOT_APPROACH * FOOT_APPROACH { continue; }
                     let half_lane = (gap.width * 0.5 - b.radius - 2.).max(0.);
                     let offset = gap.aside(b.at).clamp(-half_lane, half_lane);
                     let to = if outside > gap.half && gap.aside(b.at).abs() > half_lane {
@@ -378,6 +411,24 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn queue_uses_only_bounded_forward_progress_of_its_leader() {
+        let mut gap = Gap { at: Vec2::ZERO, axis: Vec2::X, half: 10.,
+            width: 20., flow: 1., seen: 0 };
+        for flow in [-1., 1.] {
+            gap.flow = flow;
+            let inside = gap.before(flow, 6., 1.);
+            assert_eq!(gap.queue_distance(inside, 4.1), -4.);
+            assert_eq!(gap.queue_distance(gap.before(flow, 19., 0.), 9.), 9.);
+            let ahead = Vec2::X * flow * 12.;
+            assert_eq!(gap.following_room(24., 20., Vec2::ZERO), 1.);
+            assert_eq!(gap.following_room(24., 20., ahead), 7.);
+            assert_eq!(gap.following_room(24., 20., -ahead), 1.);
+            assert_eq!(gap.following_room(24., 20., ahead.perp()), 1.);
+            assert_eq!(gap.following_room(24., 20., 10. * ahead), 11.);
         }
     }
 

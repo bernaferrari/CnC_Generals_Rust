@@ -15,6 +15,7 @@ mod crossing_tests;
 
 use super::super::*;
 use super::contact_policy::{GroundRole, collidable, walker_radius, wreck_response};
+use crate::game_logic::elbow_room::reserved_leg;
 use game_engine::common::fast_hash::FxHashMap;
 use generals_game_domain::math::PortableMath as _;
 use glam::{Vec2, Vec3Swizzles, Vec4};
@@ -28,6 +29,8 @@ const TIGHT_TURN_TICKS: u16 = PROBE_TICKS / 2;
 /// After a third of a second with no useful displacement, an unreserved vehicle
 /// can make a short swept step to let the contact pass find a slide.
 const PROBE_TICKS: u16 = generals_sim::time::LOGIC_HZ as u16 / 3;
+/// Give normal steering and the first route retry time to clear a bend.
+const WALKER_PROBE_TICKS: u16 = 2 * generals_sim::time::LOGIC_HZ as u16;
 /// Directions tried, to either side of the wanted one.
 const FAN: [f32; 8] = [0., 0.18, 0.38, 0.62, 0.92, 1.25, 1.65, 2.1];
 
@@ -703,7 +706,7 @@ impl<'a> HeadingSearch<'a> {
         // has turned, while the current nose catches on the very first
         // step. Only widen the search after a third of a second without
         // progress. A builder or factory exit keeps its dedicated route.
-        let turning_room = !me.man && o.standstill.1 >= 10 && o.ignored_obstacle_id.is_none();
+        let turning_room = !me.man && o.needs_turning_room();
         let tries = if turning_room { LANES } else { tries };
         let clear = |i: usize| {
             if i == 0 && !turning_room { return true; }
@@ -850,7 +853,7 @@ impl Sight<'_> {
             plan.course = Some(Course::hold(me));
             return Some(plan);
         };
-        plan.content = !me.man && goal.left < 0.35 * (me.half + me.radius)
+        plan.content = !me.man && !reserved_leg(o) && goal.left < 0.35 * (me.half + me.radius)
             && goal.want.dot(me.axis) < 0.7 && !o.movement.has_next_path_node()
             && o.requested_destination.is_some_and(|to| self.room.bound_for(me.id, to.xz()));
         let pace = o.effective_max_speed().min(o.desired_speed.max(1.)).max(MIN_STEERING_SPEED);
@@ -969,6 +972,59 @@ impl HeadingSearch<'_> {
         if first { 0.4 * self.pace } else { self.look }
     }
 
+    fn detour_target(&self, grid: &PathfindingGrid, o: &Object, goal: &SteeringGoal,
+                     distance: f32, blocker: Body) -> Option<Vec2> {
+        if goal.stalled && goal.left.is_finite() { return Some(goal.want * goal.left); }
+        if distance > self.me.radius + 2. || grid.has_hazards() || o.ai_state() != AIState::Moving
+            || o.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+        {
+            return None;
+        }
+        let post = o.requested_destination?;
+        let delta = post.xz() - self.me.at;
+        let beyond = (post.xz() - blocker.at).dot(goal.want);
+        if delta.length_squared() > 60. * 60. || beyond <= blocker.half + blocker.radius + self.me.radius {
+            return None;
+        }
+        if !grid.ground_leg_clear(o.get_position(), post, o.ground_surfaces(), false) { return None; }
+        Some(delta)
+    }
+
+    // A stationary actor can have forward velocity but no displacement
+    // when a sweep repeatedly stops it against a corner. Give an
+    // unreserved walker one clear sideways step rather than continuing
+    // to accelerate into the same face. The normal physical sweep and
+    // the original route remain in charge of movement.
+    fn step_past_corner(&self, crowd: &Crowd, grid: &PathfindingGrid, o: &Object,
+                        free: &[f32; LANES]) -> Option<Course> {
+        if o.standstill.1 < WALKER_PROBE_TICKS || o.ai_state() != AIState::Moving
+            || o.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+            || o.ignored_obstacle_id.is_some() || grid.has_hazards()
+        {
+            return None;
+        }
+        // Leave a distant crossing to its queue even on a tick when
+        // the doorway controller has no temporary lead for this walker.
+        let from = o.get_position();
+        if o.requested_destination?.xz().distance_squared(from.xz()) > 60. * 60. { return None; }
+        let span = (self.me.radius * 2. + 1.).max(7.);
+        let hand = (o.standstill.1 / WALKER_PROBE_TICKS) % 2;
+        // Try a tangent first, then back away from a concave corner.
+        for turn in [1.65, 2.1, 1.25] {
+            for side in [hand, 1 - hand] {
+                let sign = if side == 0 { -1. } else { 1. };
+                let i = crowd.fan.iter().position(|lane| lane.2 == turn * sign)?;
+                if free[i] < span { continue; }
+                let dir = self.directions[i];
+                let heading = Vec3::new(dir.x, 0., dir.y);
+                if grid.ground_leg_clear(from, from + heading * span, o.ground_surfaces(), false) {
+                    return Some(Course { heading, speed_limit: self.pace * 0.75 });
+                }
+            }
+        }
+        None
+    }
+
     fn finish_plan(&self, crowd: &Crowd, grid: &PathfindingGrid, o: &Object,
                    goal: &SteeringGoal, plan: &mut Plan) {
         let (me, pace, look) = (self.me, self.pace, self.look);
@@ -976,11 +1032,28 @@ impl HeadingSearch<'_> {
         let best = self.choose(crowd, grid, o, &free, goal.close_pass);
         let errand = o.movement_yield.is_moving_away();
         let can_probe = !errand && !goal.doorway_guided && goal.queue.is_none();
-        // Prefer a real detour between parked rows to asking others to
-        // move. Taking it before a stall makes walkers circle their goal.
-        if can_probe && goal.stalled_walker(me) && !o.is_exact_path && goal.left.is_finite()
-            && let Some((_, blocker)) = self.parked_ahead
-            && let Some(heading) = crowd.around_parked(me, blocker, goal.want * goal.left, grid, o)
+        // The direct steering target can be a temporary bend beneath a
+        // parked tank. Aim the shoulder detour at the post on the far side
+        // when it is close and the terrain is clear. Keep the original
+        // route and leave scripted, hazardous and queued approaches alone.
+        if can_probe && goal.stalled && reserved_leg(o) {
+            // An exact order may not be repathed through the next row of
+            // tanks. Clear its current lane one idle friend at a time,
+            // even if steering can see an otherwise tempting side lane.
+            if let Some(&(_, id, _)) = self.asked.iter()
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            {
+                plan.asked.push((id, goal.want));
+            }
+        } else if can_probe && goal.stalled_walker(me) && best == 0
+            && let Some(course) = self.step_past_corner(crowd, grid, o, &free)
+        {
+            plan.course = Some(course);
+            return;
+        } else if can_probe && me.man && !reserved_leg(o)
+            && let Some((distance, blocker)) = self.parked_ahead
+            && let Some(target) = self.detour_target(grid, o, goal, distance, blocker)
+            && let Some(heading) = crowd.around_parked(me, blocker, target, grid, o)
         {
             plan.course = Some(Course {
                 heading: Vec3::new(heading.x, 0., heading.y),
@@ -991,7 +1064,7 @@ impl HeadingSearch<'_> {
 
         // Requests depend on the best unqueued route. Joining a queue
         // must not cause a vehicle to ask everyone ahead to step aside.
-        if !errand {
+        if !errand && plan.asked.is_empty() {
             let boxed = crowd.fan[best].2.abs() > 0.7 || free[best] < 0.45 * look;
             for &(way, id, man) in &self.asked {
                 if (man && !me.man && way < pace * 1.5)
@@ -1063,8 +1136,7 @@ impl GameLogic {
                 && o.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8) else { continue };
             // A retry may have deliberately routed around parked armor.
             // Preserve its bends until the unit is moving freely again.
-            if o.is_exact_path || o.is_safe_path || o.is_approach_path || o.is_attack_path
-                || self.fieldcraft.room.stalled(*id, self.frame)
+            if reserved_leg(o) || self.fieldcraft.room.stalled(*id, self.frame)
             {
                 continue;
             }
@@ -1175,6 +1247,15 @@ impl GameLogic {
             if need <= 0. { continue; }
             let side = if off >= 0. { -1. } else { 1. };
             let Some(o) = self.objects.get(&id) else { continue };
+            // Another command may have claimed the bystander since the
+            // shared pre-movement survey. Never divert that new order.
+            if o.ai_state() != AIState::Idle || !o.can_move() || o.is_disabled()
+                || o.status.using_ability || o.movement.target_position.is_some()
+                || !self.objects.get(&from).is_some_and(|driver|
+                    driver.pathfind_layer == o.pathfind_layer && driver.owner_player_id == o.owner_player_id)
+            {
+                continue;
+            }
             let height = o.get_position().y;
             let surfaces = o.ground_surfaces();
             let grid = &self.pathfinding_system.grid;
@@ -1338,4 +1419,114 @@ fn a_stalled_driver_checks_the_nose_before_committing_to_a_turn() {
     assert!(!grid.ground_step_clear(actor, from, probe(want)));
     let lane = search.choose(&crowd, &grid, actor, &search.distances(), false);
     assert!(grid.ground_step_clear(actor, from, probe(search.directions[lane])));
+}
+
+#[cfg(test)]
+#[test]
+fn special_routes_clear_the_nearest_blocker_without_losing_the_order() {
+    let mut world = GameLogic::new();
+    world.pathfinding_system.grid = PathfindingGrid::new(640., 640., 10.);
+    let mut template = ThingTemplate::new("ExactRouteTank");
+    template.add_kind_of(KindOf::Vehicle).set_health(100.);
+    let id = ObjectId(1);
+    let mut actor = Object::new(template, id, Team::USA);
+    actor.loco_appearance = LocomotorAppearance::Treads;
+    actor.set_position(Vec3::new(200., 0., 200.));
+    world.objects.insert(id, actor);
+    let crowd = Crowd::survey(&world);
+    let me = &crowd.bodies[crowd.places[&id] as usize];
+    let mut search = HeadingSearch::new(&crowd, me, Vec2::X, 30., 45.);
+    search.asked = vec![(31., ObjectId(2), false), (8., ObjectId(3), false)];
+    let mut goal = SteeringGoal { want: Vec2::X, left: 80., stalled: true,
+        doorway_guided: false, queue: None, close_pass: true };
+    for kind in 0..3 {
+        let o = world.objects.get_mut(&id).unwrap();
+        o.is_attack_path = kind == 0;
+        o.is_safe_path = kind == 1;
+        o.is_exact_path = kind == 2;
+        for queue in [None, Some(0.)] {
+            goal.queue = queue;
+            let mut plan = Plan::default();
+            search.finish_plan(&crowd, &world.pathfinding_system.grid, o, &goal, &mut plan);
+            if queue.is_none() {
+                assert_eq!(plan.asked, vec![(ObjectId(3), Vec2::X)]);
+            } else {
+                assert!(plan.asked.is_empty());
+            }
+            assert!(!plan.content);
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn walker_uses_the_far_post_to_pass_a_parked_tank_without_cutting_walls() {
+    let mut world = GameLogic::new();
+    world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+    let mut t = ThingTemplate::new("FootTraffic");
+    t.add_kind_of(KindOf::Infantry).set_health(100.);
+    let id = ObjectId(1);
+    let mut walker = Object::new(t, id, Team::USA);
+    walker.loco_appearance = LocomotorAppearance::LegsTwo;
+    let from = Vec3::new(110., 0., 150.);
+    let post = from + Vec3::X * 45.;
+    walker.set_position(from);
+    walker.set_ai_state(AIState::Moving, 1, &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
+    walker.requested_destination = Some(post);
+    world.objects.insert(id, walker);
+    let crowd = Crowd::survey(&world);
+    let me = &crowd.bodies[crowd.places[&id] as usize];
+    let blocker = Body { id: ObjectId(2), at: me.at + Vec2::X * 15., axis: Vec2::X,
+        man: false, moving: false, half: 4., radius: 7., ..*me };
+    let goal = SteeringGoal { want: Vec2::X, left: f32::INFINITY, stalled: false,
+        doorway_guided: false, queue: None, close_pass: false };
+    let mut search = HeadingSearch::new(&crowd, me, goal.want, 20., 30.);
+    search.parked_ahead = Some((1., blocker));
+    let o = &world.objects[&id];
+    let grid = &mut world.pathfinding_system.grid;
+    let mut plan = Plan::default();
+    search.finish_plan(&crowd, grid, o, &goal, &mut plan);
+    let course = plan.course.unwrap();
+    assert!(course.heading.z.abs() > 0.5);
+    assert!(plan.asked.is_empty());
+    grid.set_cell_obstacle(grid.world_to_grid(from + Vec3::X * 20.), false, false);
+    assert!(search.detour_target(grid, o, &goal, 1., blocker).is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn pinned_infantry_probe_the_shoulder_without_skipping_doorway_or_exact_orders() {
+    let mut world = GameLogic::new();
+    world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+    let mut t = ThingTemplate::new("CornerWalker");
+    t.add_kind_of(KindOf::Infantry).set_health(100.);
+    let id = ObjectId(1);
+    let mut walker = Object::new(t, id, Team::USA);
+    walker.loco_appearance = LocomotorAppearance::LegsTwo;
+    walker.set_position(Vec3::new(150., 0., 150.));
+    walker.set_ai_state(AIState::Moving, 1, &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
+    walker.requested_destination = Some(Vec3::new(210., 0., 150.));
+    walker.standstill.1 = WALKER_PROBE_TICKS - 1;
+    world.objects.insert(id, walker);
+    let crowd = Crowd::survey(&world);
+    let me = &crowd.bodies[crowd.places[&id] as usize];
+    let search = HeadingSearch::new(&crowd, me, Vec2::X, 20., 30.);
+    let mut goal = SteeringGoal { want: Vec2::X, left: 60., stalled: true,
+        doorway_guided: false, queue: None, close_pass: false };
+    let plan = |world: &GameLogic, goal: &SteeringGoal| {
+        let mut result = Plan::default();
+        search.finish_plan(&crowd, &world.pathfinding_system.grid, &world.objects[&id], goal, &mut result);
+        result.course
+    };
+    assert!(plan(&world, &goal).is_none());
+    world.objects.get_mut(&id).unwrap().standstill.1 = WALKER_PROBE_TICKS;
+    let first = plan(&world, &goal).unwrap().heading;
+    assert!(first.z.abs() > 0.9);
+    world.objects.get_mut(&id).unwrap().standstill.1 = WALKER_PROBE_TICKS * 2;
+    assert!(first.z * plan(&world, &goal).unwrap().heading.z < 0.);
+    goal.queue = Some(0.);
+    assert_eq!(plan(&world, &goal).unwrap().speed_limit, 0.);
+    goal.queue = None;
+    world.objects.get_mut(&id).unwrap().is_exact_path = true;
+    assert!(plan(&world, &goal).is_none());
 }

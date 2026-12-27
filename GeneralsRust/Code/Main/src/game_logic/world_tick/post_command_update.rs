@@ -192,6 +192,27 @@ impl FrameWorld for LiveFrame<'_, '_> {
     }
 }
 
+/// One census per frame, refreshed only when a module can have introduced
+/// a new object. Retirements can leave extra work enabled until the next frame.
+struct FrameModules {
+    mask: u64,
+    next: ObjectId,
+}
+
+impl FrameModules {
+    fn read(world: &mut GameLogic) -> Self {
+        Self { mask: world.objects.active_mask(), next: world.object_ids.next() }
+    }
+
+    #[inline]
+    fn has(&mut self, world: &mut GameLogic, bit: u64) -> bool {
+        if self.next != world.object_ids.next() {
+            *self = Self::read(world);
+        }
+        self.mask & bit != 0
+    }
+}
+
 impl GameLogic {
     /// Settle after each completed simulation tick. Rendering a batch as
     /// one scene must never change which bodies participate in contacts.
@@ -501,20 +522,58 @@ impl GameLogic {
         ui: &mut ScriptPresentationEffects<'_>,
         travel: &mut FrameTravel,
     ) -> GameLogicResult<()> {
+        let mut modules = FrameModules::read(self);
+        self.update_strike_fields(&mut modules, ui)?;
+        self.update_reinforcements_and_traps(&mut modules, ui)?;
+        self.update_unit_support(&mut modules, dt, ui)?;
+        self.update_defenses_and_reveals(&mut modules, ui)?;
+        self.update_hazards_and_regeneration(&mut modules, ui)?;
+        self.update_object_motion_and_deliveries(&mut modules, ui)?;
+        self.update_rail_and_detection(&mut modules, object_ids, ui)?;
+        self.update_production_exits_and_spawns(&mut modules, ui)?;
 
-        let mut active_mask = self.objects.active_mask();
-        let mut mask_next_id = self.object_ids.next();
-        macro_rules! has_active {
-            ($bit:expr) => {{
-                let cur_next_id = self.object_ids.next();
-                if cur_next_id != mask_next_id {
-                    active_mask = self.objects.active_mask();
-                    mask_next_id = cur_next_id;
-                }
-                (active_mask & $bit) != 0
-            }};
+        let (garrison_ids, sentries) = self.run_frame_combat(object_ids, dt, ui)?;
+        self.resolve_motion_and_impacts(dt, ui, travel)?;
+        self.sync_live_projectile_visuals(ui);
+        // C++ parity (GarrisonContain::onBodyDamageStateChange): when a garrisoned
+        // building drops to ReallyDamaged health (<= 30%), all occupants are
+        // force-ejected. This runs after combat so the health state is current.
+        if !garrison_ids.is_empty() {
+            let done = self.check_building_damage_states_with_effects(&garrison_ids, ui);
+            self.carry_on("check_building_damage_states_with_effects", done)?;
         }
 
+        // Object AI is part of the object/module pass, before the system AI
+        // queue drain (C++ GameLogic.cpp:3699-3743). The existing owned host
+        // executes these module families directly.
+        if sentries {
+            let mut active = std::mem::take(&mut self.combat_armed_ids_scratch);
+            if self.objects.ordered_ids() == object_ids {
+                active.extend(self.objects.awake().map(|(&id, _)| id));
+            } else {
+                active.extend(
+                    object_ids
+                        .iter()
+                        .copied()
+                        .filter(|id| !self.objects.is_resting(id)),
+                );
+            }
+            let result = self.update_ai_with_effects(&active, dt, ui);
+            active.clear();
+            self.combat_armed_ids_scratch = active;
+            result?;
+        } else {
+            let done = self.update_ai_with_effects(object_ids, dt, ui);
+            self.carry_on("update_ai_with_effects", done)?;
+        }
+        Ok(())
+    }
+
+    fn update_strike_fields(
+        &mut self,
+        modules: &mut FrameModules,
+        ui: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<()> {
         // Host superweapon: complete queued DaisyCutter / A10 / Scud /
         // ParticleCannon / NuclearMissile / AnthraxBomb / SpectreGunship /
         // CarpetBomb / ArtilleryBarrage / CruiseMissile strikes (area / line /
@@ -524,8 +583,8 @@ impl GameLogic {
         {
             self.update_special_power_strikes_with_mask(
                 ui,
-                active_mask & Self::BIT_WAVE_GUIDE != 0,
-                active_mask & Self::BIT_SUPERWEAPON_FX_OBJ != 0,
+                modules.mask & Self::BIT_WAVE_GUIDE != 0,
+                modules.mask & Self::BIT_SUPERWEAPON_FX_OBJ != 0,
             )?;
         }
         // Resolve new field objects only when a strike spawned radiation.
@@ -536,7 +595,7 @@ impl GameLogic {
         {
             self.spawn_nuke_radiation_field_objects_for_new_fields_with_effects(ui);
         }
-        if has_active!(Self::RADIATION_FIELD) {
+        if modules.has(self, Self::RADIATION_FIELD) {
             let done = self.update_nuke_radiation_field_objects_with_effects(ui);
             self.carry_on("update_nuke_radiation_field_objects_with_effects", done)?;
         }
@@ -548,14 +607,21 @@ impl GameLogic {
         {
             self.spawn_anthrax_toxin_field_objects_for_new_fields_with_effects(ui);
         }
-        if has_active!(Self::TOXIN_FIELD) {
+        if modules.has(self, Self::TOXIN_FIELD) {
             let done = self.update_anthrax_toxin_field_objects_with_effects(ui);
             self.carry_on("update_anthrax_toxin_field_objects_with_effects", done)?;
         }
+        Ok(())
+    }
 
+    fn update_reinforcements_and_traps(
+        &mut self,
+        modules: &mut FrameModules,
+        ui: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<()> {
         // Host America Paradrop: spawn infantry after approach delay.
         // Fail-closed vs full OCL cargo plane / parachute payload path.
-        if has_active!(Self::BIT_PARADROP_FLIGHT) || self.host_paradrops.mission_count() > 0 {
+        if modules.has(self, Self::BIT_PARADROP_FLIGHT) || self.host_paradrops.mission_count() > 0 {
             self.update_paradrop_cargo_planes_with_effects(ui);
         }
         // Gate: zero paradrop missions -> clear_frame_events/plan_due_drops
@@ -591,7 +657,7 @@ impl GameLogic {
         // Host USA Leaflet Drop: the B52 payload falls, HeightDie
         // kills the LeafletContainer, and LeafletDropBehavior::onDie applies
         // one enemy infantry/vehicle disable pulse at that death position.
-        if has_active!(Self::BIT_LEAFLET_FLIGHT) {
+        if modules.has(self, Self::BIT_LEAFLET_FLIGHT) {
             self.update_leaflet_b52_flights_with_effects(ui);
         }
         // Zero leaflet missions means there is no registry frame-event state to
@@ -612,46 +678,54 @@ impl GameLogic {
 
         // Host mine / demo-trap: proximity trigger + timed detonation.
         // Fail-closed vs full MinefieldBehavior / DemoTrapUpdate modules.
-        if has_active!(Self::BIT_MINES_AND_TRAPS) || self.booby_trap.plants().next().is_some() {
+        if modules.has(self, Self::BIT_MINES_AND_TRAPS) || self.booby_trap.plants().next().is_some() {
             let done = self.update_mines_and_demo_traps_with_effects(ui);
             self.carry_on("update_mines_and_demo_traps_with_effects", done)?;
         }
+        Ok(())
+    }
 
+    fn update_unit_support(
+        &mut self,
+        modules: &mut FrameModules,
+        dt: f32,
+        ui: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<()> {
         // Host USA Ambulance AutoHeal: heal ally infantry in radius.
         // Fail-closed vs full AutoHealBehavior particle / world-anim pulse FX.
-        if has_active!(Self::BIT_AMBULANCE) {
+        if modules.has(self, Self::BIT_AMBULANCE) {
             let done = self.update_ambulance_auto_heal_with_effects(dt, ui);
             self.carry_on("update_ambulance_auto_heal_with_effects", done)?;
         }
-        if has_active!(Self::BIT_DEFAULT_AUTO_HEAL) {
+        if modules.has(self, Self::BIT_DEFAULT_AUTO_HEAL) {
             let done = self.update_default_auto_heal_with_effects(ui);
             self.carry_on("update_default_auto_heal_with_effects", done)?;
         }
         // C++ AutoHealBehavior AffectsWholePlayer=Yes (TechHospital/TechRepairBay):
         // scan same-controlling-player objects and pulse matching damaged kinds.
-        if has_active!(Self::BIT_WHOLE_PLAYER_HEAL) {
+        if modules.has(self, Self::BIT_WHOLE_PLAYER_HEAL) {
             let done = self.update_whole_player_auto_heal_with_effects(dt, ui);
             self.carry_on("update_whole_player_auto_heal_with_effects", done)?;
         }
         // First TransportContain update creates InitialPayload before rider
         // regeneration. This Result must reach the native tick's caller.
-        if has_active!(Self::BIT_INITIAL_TRANSPORT_PAYLOAD) {
+        if modules.has(self, Self::BIT_INITIAL_TRANSPORT_PAYLOAD) {
             let done = self.update_initial_transport_payloads_with_effects(ui);
             self.carry_on("update_initial_transport_payloads_with_effects", done)?;
         }
         // C++ TransportContain::update HealthRegen%PerSec on embarked riders.
-        if has_active!(Self::BIT_OCCUPANTS) {
+        if modules.has(self, Self::BIT_OCCUPANTS) {
             let done = self.update_transport_health_regen_with_effects(dt, ui);
             self.carry_on("update_transport_health_regen_with_effects", done)?;
         }
 
         // Host China Propaganda / Speaker Tower: heal + ENTHUSIASTIC buff.
         // Fail-closed vs full PropagandaTowerBehavior sole-benefactor / PulseFX matrix.
-        if has_active!(Self::BIT_PROPAGANDA_TOWER) {
+        if modules.has(self, Self::BIT_PROPAGANDA_TOWER) {
             let done = self.update_propaganda_tower_pulse_with_effects(dt, ui);
             self.carry_on("update_propaganda_tower_pulse_with_effects", done)?;
         }
-        if has_active!(Self::BIT_OVERCHARGE) {
+        if modules.has(self, Self::BIT_OVERCHARGE) {
             let done = self.update_overcharge_drain_with_effects(dt, ui);
             self.carry_on("update_overcharge_drain_with_effects", done)?;
         }
@@ -662,22 +736,29 @@ impl GameLogic {
         // C++ HordeUpdate::update for every authored HordeUpdate module.
         // Vehicles run every frame for the decal (UPDATE_SLEEP_NONE) with
         // membership gated on UpdateRate; infantry UPDATE_SLEEP(UpdateRate).
-        if has_active!(Self::BIT_HORDE) {
+        if modules.has(self, Self::BIT_HORDE) {
             self.update_horde_modules();
         }
 
         // Host America Microwave Tank: DISABLE_SUBDUED on cooked structures.
         // Fail-closed vs full subdual accumulate/heal / laser stream / emitter field.
-        if has_active!(Self::BIT_MICROWAVE) {
+        if modules.has(self, Self::BIT_MICROWAVE) {
             let done = self.update_microwave_disable_with_effects(ui);
             self.carry_on("update_microwave_disable_with_effects", done)?;
             let done = self.update_microwave_emitter_field_with_effects(ui);
             self.carry_on("update_microwave_emitter_field_with_effects", done)?;
         }
+        Ok(())
+    }
 
+    fn update_defenses_and_reveals(
+        &mut self,
+        modules: &mut FrameModules,
+        ui: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<()> {
         // Host PointDefenseLaser: Paladin / Avenger / King Raptor intercept missiles.
         // Fail-closed vs full PointDefenseLaserUpdate velocity prediction / laser FX.
-        if has_active!(Self::BIT_POINT_DEFENSE) {
+        if modules.has(self, Self::BIT_POINT_DEFENSE) {
             let done = self.update_point_defense_intercept_with_effects(ui);
             self.carry_on("update_point_defense_intercept_with_effects", done)?;
         }
@@ -708,7 +789,7 @@ impl GameLogic {
 
         // Host RadarScan: expire temporary FOW reveals (undo lookers).
         // RadarVanPing DeletionUpdate residual + FOW undo.
-        if has_active!(Self::BIT_RADAR_VAN_PING) {
+        if modules.has(self, Self::BIT_RADAR_VAN_PING) {
             let done = self.update_radar_van_pings_with_effects(ui);
             self.carry_on("update_radar_van_pings_with_effects", done)?;
         }
@@ -716,7 +797,7 @@ impl GameLogic {
 
         // Host SpySatellite: expire temporary FOW reveals (undo lookers).
         // Fail-closed vs full OCL SpySatellitePing / DynamicShroudClearingRangeUpdate.
-        if has_active!(Self::BIT_SPY_SAT_PING) {
+        if modules.has(self, Self::BIT_SPY_SAT_PING) {
             let done = self.update_spy_satellite_pings_with_effects(ui);
             self.carry_on("update_spy_satellite_pings_with_effects", done)?;
         }
@@ -727,10 +808,17 @@ impl GameLogic {
         // Fail-closed vs full SpyVisionUpdate setUnitsVisionSpied module path.
         self.update_satellite_hack_spy_vision();
         self.update_cia_intelligence();
+        Ok(())
+    }
 
+    fn update_hazards_and_regeneration(
+        &mut self,
+        modules: &mut FrameModules,
+        ui: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<()> {
         // Host China FireWall: tick fire damage along wall segments.
         // FireWallSegment object DeletionUpdate residual + zone damage ticks.
-        if has_active!(Self::BIT_FIREWALL_SEG) || !self.fire_walls.active_walls().is_empty() {
+        if modules.has(self, Self::BIT_FIREWALL_SEG) || !self.fire_walls.active_walls().is_empty() {
             let done = self.update_firewall_segment_objects_with_effects(ui);
             self.carry_on("update_firewall_segment_objects_with_effects", done)?;
         }
@@ -745,7 +833,7 @@ impl GameLogic {
             let done = self.update_inferno_fire_zones_with_effects(ui);
             self.carry_on("update_inferno_fire_zones_with_effects", done)?;
         }
-        if has_active!(Self::FIRE_FIELD) {
+        if modules.has(self, Self::FIRE_FIELD) {
             let done = self.update_inferno_fire_field_objects_with_effects(ui);
             self.carry_on("update_inferno_fire_field_objects_with_effects", done)?;
         }
@@ -758,7 +846,7 @@ impl GameLogic {
             let done = self.update_helix_napalm_firestorms_with_effects(ui);
             self.carry_on("update_helix_napalm_firestorms_with_effects", done)?;
         }
-        if has_active!(Self::BIT_HELIX_NAPALM_PROJ) {
+        if modules.has(self, Self::BIT_HELIX_NAPALM_PROJ) {
             self.update_helix_napalm_bomb_projectiles_with_effects(ui);
         }
 
@@ -774,7 +862,7 @@ impl GameLogic {
             let done = self.update_scud_poison_zones_with_effects(ui);
             self.carry_on("update_scud_poison_zones_with_effects", done)?;
         }
-        if has_active!(Self::BIT_TENSILE) {
+        if modules.has(self, Self::BIT_TENSILE) {
             self.update_tensile_formations_with_effects(ui);
         }
         let done = self.release_stored_energy(ui);
@@ -782,70 +870,77 @@ impl GameLogic {
         self.turn_whirls();
         let done = self.exchange_with_bodies(ui);
         self.carry_on("exchange_with_bodies", done)?;
-        if has_active!(Self::BIT_FIRE_SPREAD) {
+        if modules.has(self, Self::BIT_FIRE_SPREAD) {
             let done = self.update_fire_spread_with_effects(ui);
             self.carry_on("update_fire_spread_with_effects", done)?;
         }
-        if has_active!(Self::BIT_BASE_REGEN) {
+        if modules.has(self, Self::BIT_BASE_REGEN) {
             let done = self.update_base_regenerate_with_effects(ui);
             self.carry_on("update_base_regenerate_with_effects", done)?;
         }
         let done = self.update_supply_warehouse_crippling_with_effects(ui);
         self.carry_on("update_supply_warehouse_crippling_with_effects", done)?;
+        Ok(())
+    }
 
+    fn update_object_motion_and_deliveries(
+        &mut self,
+        modules: &mut FrameModules,
+        ui: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<()> {
         if self.objects.has_proximity_updates() {
             self.update_enemy_near();
         }
-        if has_active!(Self::BIT_ANIM_STEER) {
+        if modules.has(self, Self::BIT_ANIM_STEER) {
             self.update_animation_steering();
         }
-        if has_active!(Self::BIT_FLOAT) {
+        if modules.has(self, Self::BIT_FLOAT) {
             let done = self.update_float_update_with_effects(ui);
             self.carry_on("update_float_update_with_effects", done)?;
         }
-        if has_active!(Self::BIT_PRONE) {
+        if modules.has(self, Self::BIT_PRONE) {
             self.update_prone_update();
         }
-        if has_active!(Self::BIT_RADIUS_DECAL) {
+        if modules.has(self, Self::BIT_RADIUS_DECAL) {
             self.update_radius_decal_update();
         }
         if self.objects.has_proximity_updates() {
             self.update_checkpoint_update();
         }
-        if has_active!(Self::BIT_SMART_BOMB) {
+        if modules.has(self, Self::BIT_SMART_BOMB) {
             self.update_smart_bomb_target_homing_with_effects(ui);
         }
-        if has_active!(Self::BIT_SPECTRE) {
+        if modules.has(self, Self::BIT_SPECTRE) {
             self.update_spectre_gunship_flights_with_effects(ui);
         }
-        if has_active!(Self::BIT_FUEL_AIR) {
+        if modules.has(self, Self::BIT_FUEL_AIR) {
             let done = self.update_fuel_air_gas_slow_death_with_effects(ui);
             self.carry_on("update_fuel_air_gas_slow_death_with_effects", done)?;
         }
         let done = self.update_neutron_missile_flights_with_effects(ui);
         self.carry_on("update_neutron_missile_flights_with_effects", done)?;
-        if has_active!(Self::BIT_SCUD_FLIGHT) || !self.scud_storm_missile_flight_reg.pending.is_empty() {
+        if modules.has(self, Self::BIT_SCUD_FLIGHT) || !self.scud_storm_missile_flight_reg.pending.is_empty() {
             let done = self.update_scud_storm_missile_flights_with_effects(ui);
             self.carry_on("update_scud_storm_missile_flights_with_effects", done)?;
         }
-        if has_active!(Self::BIT_CARPET_BOMB) || !self.carpet_bomb_flight_reg.deliveries.is_empty() {
+        if modules.has(self, Self::BIT_CARPET_BOMB) || !self.carpet_bomb_flight_reg.deliveries.is_empty() {
             let done = self.update_carpet_bomb_flights_with_effects(ui);
             self.carry_on("update_carpet_bomb_flights_with_effects", done)?;
         }
         // The artillery carrier releases its payload into the shared projectile system.
-        if has_active!(Self::BIT_ARTILLERY_FLIGHT) {
+        if modules.has(self, Self::BIT_ARTILLERY_FLIGHT) {
             let done = self.update_artillery_barrage_flights_with_effects(ui);
             self.carry_on("update_artillery_barrage_flights_with_effects", done)?;
         }
-        if has_active!(Self::BIT_A10_FLIGHT) {
+        if modules.has(self, Self::BIT_A10_FLIGHT) {
             let done = self.update_a10_strike_flights_with_effects(ui);
             self.carry_on("update_a10_strike_flights_with_effects", done)?;
         }
-        if has_active!(Self::BIT_DAISY_CUTTER_FLIGHT) {
+        if modules.has(self, Self::BIT_DAISY_CUTTER_FLIGHT) {
             let done = self.update_daisy_cutter_flights_with_effects(ui);
             self.carry_on("update_daisy_cutter_flights_with_effects", done)?;
         }
-        if has_active!(Self::BIT_ANTHRAX_BOMB) {
+        if modules.has(self, Self::BIT_ANTHRAX_BOMB) {
             let done = self.update_anthrax_bomb_flights_with_effects(ui);
             self.carry_on("update_anthrax_bomb_flights_with_effects", done)?;
         }
@@ -854,7 +949,7 @@ impl GameLogic {
         if !self.special_power_strikes.toxin_spawned_this_frame().is_empty() {
             self.spawn_anthrax_toxin_field_objects_for_new_fields_with_effects(ui);
         }
-        if has_active!(Self::BIT_CLUSTER_MINES_FLIGHT) {
+        if modules.has(self, Self::BIT_CLUSTER_MINES_FLIGHT) {
             let done = self.update_cluster_mines_flights_with_effects(ui);
             self.carry_on("update_cluster_mines_flights_with_effects", done)?;
         }
@@ -862,7 +957,7 @@ impl GameLogic {
             let done = self.update_emp_pulse_spheroids_with_effects(ui);
             self.carry_on("update_emp_pulse_spheroids_with_effects", done)?;
         }
-        if has_active!(Self::BIT_EMP_FLIGHT) {
+        if modules.has(self, Self::BIT_EMP_FLIGHT) {
             let done = self.update_emp_pulse_flights_with_effects(ui);
             self.carry_on("update_emp_pulse_flights_with_effects", done)?;
         }
@@ -899,13 +994,13 @@ impl GameLogic {
             let done = self.update_aurora_bombs_with_effects(ui);
             self.carry_on("update_aurora_bombs_with_effects", done)?;
         }
-        if has_active!(Self::BIT_AURORA_BOMB_PROJ) {
+        if modules.has(self, Self::BIT_AURORA_BOMB_PROJ) {
             self.update_aurora_bomb_projectiles_with_effects(ui);
         }
 
         // Host GLA Angry Mob: aggregate fire on nearby enemies + expand.
         // Fail-closed vs full SpawnBehavior member objects / MobMemberSlavedUpdate.
-        if has_active!(Self::BIT_ANGRY_MOB) || self.angry_mobs.active_count() > 0 {
+        if modules.has(self, Self::BIT_ANGRY_MOB) || self.angry_mobs.active_count() > 0 {
             let done = self.update_angry_mobs_with_effects(ui);
             self.carry_on("update_angry_mobs_with_effects", done)?;
         }
@@ -913,18 +1008,26 @@ impl GameLogic {
             let done = self.update_angry_mob_projectiles_with_effects(ui);
             self.carry_on("update_angry_mob_projectiles_with_effects", done)?;
         }
+        Ok(())
+    }
 
+    fn update_rail_and_detection(
+        &mut self,
+        modules: &mut FrameModules,
+        object_ids: &[ObjectId],
+        ui: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<()> {
         // C++ RailroadBehavior::update (RailroadGuideAIUpdate.cpp:652–832).
-        if has_active!(Self::BIT_RAILROAD) || self.railroad.has_cars() {
+        if modules.has(self, Self::BIT_RAILROAD) || self.railroad.has_cars() {
             let done = self.update_railroads_with_effects(ui);
             self.carry_on("update_railroads_with_effects", done)?;
         }
         // C++ RailedTransportAIUpdate::update parks at the nearest End and
         // opens the dock on arrival.
-        if has_active!(Self::BIT_RAILED_TRANSPORT) {
+        if modules.has(self, Self::BIT_RAILED_TRANSPORT) {
             self.update_railed_transports();
         }
-        if has_active!(Self::BIT_RAILED_DOCK) {
+        if modules.has(self, Self::BIT_RAILED_DOCK) {
             for &id in object_ids {
                 if let Some(config) = self.railed_dock_config(id) {
                     self.railed_dock_update(id, config, ui)
@@ -938,13 +1041,20 @@ impl GameLogic {
         // (no IR FX, kindof filters, or disguise).
         let done = self.update_stealth_and_detection_with_effects(ui);
         self.carry_on("update_stealth_and_detection_with_effects", done)?;
+        Ok(())
+    }
 
+    fn update_production_exits_and_spawns(
+        &mut self,
+        modules: &mut FrameModules,
+        ui: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<()> {
         // QueueProductionExitUpdate and SpawnBehavior are independent ordered
         // object modules. Capture births once so a replacement object with the
         // same ID, or a child created during spawning, is not ticked twice.
         let queue_epoch = self.visual_world_epoch;
-        let check_queue_exit = has_active!(Self::BIT_QUEUE_EXIT);
-        let check_spawn_behavior = has_active!(Self::BIT_SPAWN_BEHAVIOR);
+        let check_queue_exit = modules.has(self, Self::BIT_QUEUE_EXIT);
+        let check_spawn_behavior = modules.has(self, Self::BIT_SPAWN_BEHAVIOR);
         let mut queue_exit_updates: Vec<_> = Vec::new();
         let mut spawn_actors: Vec<(ObjectId, u64)> = Vec::new();
         if check_queue_exit || check_spawn_behavior {
@@ -1004,10 +1114,15 @@ impl GameLogic {
                 object.tick_queue_exit(metadata);
             }
         }
+        Ok(())
+    }
 
-        // -----------------------------------------------------------------------
-        // Phase 7: Combat Resolution (within object updates)
-        // -----------------------------------------------------------------------
+    fn run_frame_combat(
+        &mut self,
+        object_ids: &[ObjectId],
+        dt: f32,
+        ui: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<(Vec<ObjectId>, bool)> {
         // Coalesce Phase 7 combat/turret/attack/aircraft/garrison subsets in
         // one read scan so weaponless static props/trees/buildings (~115+ objs)
         // are not re-walked across 7 separate combat sub-passes every frame.
@@ -1159,6 +1274,15 @@ impl GameLogic {
         self.combat_armed_ids_scratch = armed_ids;
         combat_res?;
         self.tick_work.combat_us = combat_start.elapsed().as_micros() as u64;
+        Ok((garrison_ids, sentries))
+    }
+
+    fn resolve_motion_and_impacts(
+        &mut self,
+        dt: f32,
+        ui: &mut ScriptPresentationEffects<'_>,
+        travel: &mut FrameTravel,
+    ) -> GameLogicResult<()> {
         let impact_start = MonotonicInstant::now();
         // One swept motion step per body, including shock and landing.
         if self.integrate_owned_physics_motion_with_stun_hint(ui)? {
@@ -1181,7 +1305,7 @@ impl GameLogic {
         // Apply countermeasure diversion within the receiving projectile
         // operation, before committing damage; never repair health afterward.
         travel.finish(&self.objects);
-        let projectile_hits = self.update_travel_contacts(dt, ui, travel)?;
+        self.update_travel_contacts(dt, ui, travel)?;
         for victim in self.combat_system.take_pending_under_attack() {
             let _ = self.try_under_attack_from_damage(victim);
         }
@@ -1199,176 +1323,137 @@ impl GameLogic {
         }
         self.drain_historic_bonus_firestorms();
 
-        if !projectile_hits.is_empty() {
-            // Presentation/audio residual: WeaponFire already queued on shot;
-            // hit SFX is fail-closed via presentation audio events when present.
-            let _ = projectile_hits;
-        }
         // Apply Weapon.ini ProjectileDetonationFX and OCLs at impact.
         let done = self.flush_projectile_impact_fx_with_effects(ui);
         self.carry_on("flush_projectile_impact_fx_with_effects", done)?;
         self.tick_work.impacts_us = impact_start.elapsed().as_micros() as u64;
+        Ok(())
+    }
+
+    fn sync_live_projectile_visuals(&mut self, ui: &mut ScriptPresentationEffects<'_>) {
         // MissileAI exhaust attaches at IGNITION to this native manager;
         // its receiving lifecycle resolves actual Object/projectile poses.
-        {
-            let frame = self.frame;
-            let projectiles = self.combat_system.get_projectiles();
-            let mut exhausts: Vec<_> = if projectiles.is_empty() {
-                Vec::new()
-            } else {
-                projectiles
-                    .values()
-                    .filter_map(|p| {
-                        let position = if p.missile_motion.is_some() {
-                            let birth = p.projectile_actor_birth?;
-                            if !self.spawn_identity_matches(p.id, birth.0, birth.1) {
-                                return None;
-                            }
-                            self.objects.get(&p.id)?.get_position()
-                        } else {
-                            p.position
-                        };
-                        Some((
-                            p.id,
-                            p.shooter_id,
-                            position,
-                            p.live_exhaust_name().to_string(),
-                        ))
-                    })
-                    .collect()
-            };
-            // HashMap-backed projectile storage has no stable iteration order;
-            // stable creation order keeps host particle identities deterministic.
-            if exhausts.len() > 1 {
-                exhausts.sort_by_key(|(projectile_id, _, _, _)| *projectile_id);
-            }
-            self.combat_particles
-                .sync_projectile_exhausts(frame, &exhausts, ui);
-            self.sync_live_state_particles(ui);
-            // C++ ProjectileStreamUpdate: track projectile positions for stream draw.
-            // Re-adding every live shot each frame must not flip-flop targets (that
-            // would punch a hole every particle). Lock the stream to the newest
-            // projectile's victim so a retarget inserts one INVALID hole.
-            // C++ Weapon::m_projectileStreamID is per Weapon instance. Group by
-            // (shooter, slot) so concurrent PRIMARY/SECONDARY ribbons stay distinct.
-            let projectiles = self.combat_system.get_projectiles();
-            let mut stream_feeds: Vec<(
-                crate::game_logic::ObjectId,
-                u8,
-                crate::game_logic::ObjectId,
-                &str,
-                glam::Vec3,
-                Option<crate::game_logic::ObjectId>,
-                glam::Vec3,
-            )> = if projectiles.is_empty() {
-                Vec::new()
-            } else {
-                projectiles
-                    .values()
-                    .filter_map(|p| {
-                        // The accepted shot retains the original slot and authored
-                        // stream through later weapon selection or source removal.
-                        let binding = p.stream_binding.as_ref()?;
-                        if binding.name.is_empty() {
+        let frame = self.frame;
+        let projectiles = self.combat_system.get_projectiles();
+        let mut exhausts: Vec<_> = if projectiles.is_empty() {
+            Vec::new()
+        } else {
+            projectiles
+                .values()
+                .filter_map(|p| {
+                    let position = if p.missile_motion.is_some() {
+                        let birth = p.projectile_actor_birth?;
+                        if !self.spawn_identity_matches(p.id, birth.0, birth.1) {
                             return None;
                         }
-                        let position = if p.missile_motion.is_some() {
-                            let birth = p.projectile_actor_birth?;
-                            if !self.spawn_identity_matches(p.id, birth.0, birth.1) {
-                                return None;
-                            }
-                            self.objects.get(&p.id)?.get_position()
-                        } else {
-                            p.position
-                        };
-                        Some((
-                            p.shooter_id,
-                            binding.slot,
-                            p.id,
-                            binding.name.as_str(),
-                            position,
-                            p.target_id,
-                            p.target_position,
-                        ))
-                    })
-                    .collect()
-            };
-            stream_feeds.sort_by_key(|(shooter, slot, pid, _, _, _, _)| (*shooter, *slot, *pid));
-            let mut idx = 0;
-            while idx < stream_feeds.len() {
-                let shooter_id = stream_feeds[idx].0;
-                let slot = stream_feeds[idx].1;
-                let end = stream_feeds[idx..]
-                    .iter()
-                    .position(|(sid, sl, _, _, _, _, _)| *sid != shooter_id || *sl != slot)
-                    .map(|rel| idx + rel)
-                    .unwrap_or(stream_feeds.len());
-                let newest_target = stream_feeds[end - 1].5;
-                let newest_pos = stream_feeds[end - 1].6;
-                let sname = stream_feeds[idx].3;
-                for feed in &stream_feeds[idx..end] {
-                    self.projectile_streams.add_projectile(
-                        shooter_id,
-                        slot,
-                        sname,
-                        feed.4,
-                        newest_target,
-                        Some(newest_pos),
-                        frame,
-                    );
-                }
-                if let Some(owner) = self.objects.get(&shooter_id) {
-                    if owner.is_kind_of(crate::game_logic::KindOf::Vehicle) {
-                        let geom = &(*owner.geometry_info());
-                        self.projectile_streams.apply_vehicle_roof_skim(
-                            shooter_id,
-                            slot,
-                            owner.get_position(),
-                            geom.major_radius,
-                            geom.max_height_above_position(),
-                        );
+                        self.objects.get(&p.id)?.get_position()
+                    } else {
+                        p.position
+                    };
+                    Some((
+                        p.id,
+                        p.shooter_id,
+                        position,
+                        p.live_exhaust_name().to_string(),
+                    ))
+                })
+                .collect()
+        };
+        // HashMap-backed projectile storage has no stable iteration order;
+        // stable creation order keeps host particle identities deterministic.
+        if exhausts.len() > 1 {
+            exhausts.sort_by_key(|(projectile_id, _, _, _)| *projectile_id);
+        }
+        self.combat_particles
+            .sync_projectile_exhausts(frame, &exhausts, ui);
+        self.sync_live_state_particles(ui);
+        // C++ ProjectileStreamUpdate: track projectile positions for stream draw.
+        // Re-adding every live shot each frame must not flip-flop targets (that
+        // would punch a hole every particle). Lock the stream to the newest
+        // projectile's victim so a retarget inserts one INVALID hole.
+        // C++ Weapon::m_projectileStreamID is per Weapon instance. Group by
+        // (shooter, slot) so concurrent PRIMARY/SECONDARY ribbons stay distinct.
+        let projectiles = self.combat_system.get_projectiles();
+        let mut stream_feeds: Vec<(
+            crate::game_logic::ObjectId,
+            u8,
+            crate::game_logic::ObjectId,
+            &str,
+            glam::Vec3,
+            Option<crate::game_logic::ObjectId>,
+            glam::Vec3,
+        )> = if projectiles.is_empty() {
+            Vec::new()
+        } else {
+            projectiles
+                .values()
+                .filter_map(|p| {
+                    // The accepted shot retains the original slot and authored
+                    // stream through later weapon selection or source removal.
+                    let binding = p.stream_binding.as_ref()?;
+                    if binding.name.is_empty() {
+                        return None;
                     }
-                }
-                idx = end;
-            }
-            self.projectile_streams.cull_idle(frame, 45);
-        }
-
-        // -----------------------------------------------------------------------
-        // Phase 7b: Building Body Damage State Checks (C++ BodyModule update)
-        // -----------------------------------------------------------------------
-        // C++ parity (GarrisonContain::onBodyDamageStateChange): when a garrisoned
-        // building drops to ReallyDamaged health (<= 30%), all occupants are
-        // force-ejected. This runs after combat so the health state is current.
-        if !garrison_ids.is_empty() {
-            let done = self.check_building_damage_states_with_effects(&garrison_ids, ui);
-            self.carry_on("check_building_damage_states_with_effects", done)?;
-        }
-
-        // Object AI is part of the object/module pass, before the system AI
-        // queue drain (C++ GameLogic.cpp:3699-3743). The existing owned host
-        // executes these module families directly.
-        if sentries {
-            let mut active = std::mem::take(&mut self.combat_armed_ids_scratch);
-            if self.objects.ordered_ids() == object_ids {
-                active.extend(self.objects.awake().map(|(&id, _)| id));
-            } else {
-                active.extend(
-                    object_ids
-                        .iter()
-                        .copied()
-                        .filter(|id| !self.objects.is_resting(id)),
+                    let position = if p.missile_motion.is_some() {
+                        let birth = p.projectile_actor_birth?;
+                        if !self.spawn_identity_matches(p.id, birth.0, birth.1) {
+                            return None;
+                        }
+                        self.objects.get(&p.id)?.get_position()
+                    } else {
+                        p.position
+                    };
+                    Some((
+                        p.shooter_id,
+                        binding.slot,
+                        p.id,
+                        binding.name.as_str(),
+                        position,
+                        p.target_id,
+                        p.target_position,
+                    ))
+                })
+                .collect()
+        };
+        stream_feeds.sort_by_key(|(shooter, slot, pid, _, _, _, _)| (*shooter, *slot, *pid));
+        let mut idx = 0;
+        while idx < stream_feeds.len() {
+            let shooter_id = stream_feeds[idx].0;
+            let slot = stream_feeds[idx].1;
+            let end = stream_feeds[idx..]
+                .iter()
+                .position(|(sid, sl, _, _, _, _, _)| *sid != shooter_id || *sl != slot)
+                .map(|rel| idx + rel)
+                .unwrap_or(stream_feeds.len());
+            let newest_target = stream_feeds[end - 1].5;
+            let newest_pos = stream_feeds[end - 1].6;
+            let sname = stream_feeds[idx].3;
+            for feed in &stream_feeds[idx..end] {
+                self.projectile_streams.add_projectile(
+                    shooter_id,
+                    slot,
+                    sname,
+                    feed.4,
+                    newest_target,
+                    Some(newest_pos),
+                    frame,
                 );
             }
-            let result = self.update_ai_with_effects(&active, dt, ui);
-            active.clear();
-            self.combat_armed_ids_scratch = active;
-            result?;
-        } else {
-            let done = self.update_ai_with_effects(object_ids, dt, ui);
-            self.carry_on("update_ai_with_effects", done)?;
+            if let Some(owner) = self.objects.get(&shooter_id) {
+                if owner.is_kind_of(crate::game_logic::KindOf::Vehicle) {
+                    let geom = &(*owner.geometry_info());
+                    self.projectile_streams.apply_vehicle_roof_skim(
+                        shooter_id,
+                        slot,
+                        owner.get_position(),
+                        geom.major_radius,
+                        geom.max_height_above_position(),
+                    );
+                }
+            }
+            idx = end;
         }
-        Ok(())
+        self.projectile_streams.cull_idle(frame, 45);
     }
 
     fn run_frame_production(

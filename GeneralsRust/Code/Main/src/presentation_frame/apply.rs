@@ -23,6 +23,12 @@ pub struct PreResolvedPresentationAudio {
     pub events: Vec<PreResolvedAudioEvent>,
 }
 
+impl PreResolvedPresentationAudio {
+    pub(crate) fn retain_seek_controls(&mut self) {
+        self.events.retain(|pre| pre.event.is_playback_control());
+    }
+}
+
 impl PresentationFrame {
     /// Selected unit identity (health/name/type) from snapshot only.
     ///
@@ -694,7 +700,11 @@ impl PresentationFrame {
                 } else {
                     sound.as_str()
                 };
-                let mut req = AudioEventRequest::new(name).with_object(*unit).stopping();
+                // This unit may have been inaudible at loop start. A missing
+                // receipt must never cancel a same-name loop on another unit.
+                let mut req = AudioEventRequest::new(name)
+                    .with_object(*unit)
+                    .stopping_object_loop();
                 if let Some(pos) = pose(unit) {
                     req = req.with_position(pos);
                 }
@@ -874,11 +884,11 @@ impl PresentationFrame {
         receiving_world: &GameLogic,
         observer_look_at: Option<i32>,
     ) -> PreResolvedPresentationAudio {
-        let locality = self.receiving_audio_locality(observer_look_at);
+        let requests = self.collect_audio_events();
+        let locality = self.receiving_audio_locality(receiving_world, observer_look_at, &requests);
         let policy = receiving_world.queued_audio_events.policy().clone();
         let local_player = locality.local_player_index;
-        let events = self
-            .collect_audio_events()
+        let events = requests
             .into_iter()
             .map(|mut event| {
                 event.script_audio_policy = Some(policy.clone());
@@ -959,40 +969,38 @@ impl PresentationFrame {
 
     fn receiving_audio_locality(
         &self,
+        logic: &GameLogic,
         observer_look_at: Option<i32>,
+        requests: &[crate::game_logic::AudioEventRequest],
     ) -> crate::game_logic::audio_dispatch_impl::LiveAudioLocality {
         use crate::game_logic::audio_dispatch_impl::{LiveAudioLocality, LiveAudioPlayer};
         use game_engine::common::audio::AudioLocalityRelationship;
+        // The displayed player can differ from the host player during a
+        // replay. Use the same directed diplomacy as simulation audio.
+        use game_engine::common::game_common::Relationship;
+        let active = self.player_info(self.local_player_id).is_none_or(|p| p.is_alive);
         let mut snap = LiveAudioLocality {
             local_player_index: self.local_player_id as i32,
-            local_player_active: self
-                .player_info(self.local_player_id)
-                .map(|p| p.is_alive)
-                .unwrap_or(true),
+            local_player_active: active,
             observer_look_at,
-            players: std::collections::HashMap::new(),
-            object_owners: std::collections::HashMap::new(),
+            ..Default::default()
         };
-        let relationship_local = if snap.local_player_active {
-            self.local_player_id
-        } else {
-            observer_look_at
-                .and_then(|id| u32::try_from(id).ok())
-                .unwrap_or(self.local_player_id)
-        };
+        if requests.is_empty() {
+            return snap;
+        }
+        let listener = observer_look_at
+            .filter(|_| !active)
+            .and_then(|id| u32::try_from(id).ok())
+            .unwrap_or(self.local_player_id);
         for p in &self.players {
-            let relationship_to_local = if p.id == relationship_local {
+            let relationship_to_local = if p.id == listener {
                 AudioLocalityRelationship::Allies
-            } else if let Some(local) = self.player_info(relationship_local) {
-                if local.alliance_team >= 0 && local.alliance_team == p.alliance_team {
-                    AudioLocalityRelationship::Allies
-                } else if local.is_alive && p.is_alive {
-                    AudioLocalityRelationship::Enemies
-                } else {
-                    AudioLocalityRelationship::Neutral
-                }
             } else {
-                AudioLocalityRelationship::Neutral
+                match logic.player_relationship(p.id, listener) {
+                    Relationship::Allies => AudioLocalityRelationship::Allies,
+                    Relationship::Enemies => AudioLocalityRelationship::Enemies,
+                    _ => AudioLocalityRelationship::Neutral,
+                }
             };
             snap.players.insert(
                 p.id as i32,
@@ -1004,9 +1012,10 @@ impl PresentationFrame {
                 },
             );
         }
-        for o in &self.objects {
-            if let Some(pid) = o.owner_player_id {
-                snap.object_owners.insert(o.id.0, pid as i32);
+        // Keep the snapshot owner even when the source retired this tick.
+        for id in requests.iter().filter(|r| r.player_index.is_none()).filter_map(|r| r.object_id) {
+            if let Some(owner) = self.objects.last_by_id(id).and_then(|o| o.owner_player_id) {
+                snap.object_owners.insert(id.0, owner as i32);
             }
         }
         snap
@@ -1014,8 +1023,8 @@ impl PresentationFrame {
 
     /// Legacy dual-write (tests may still call). Prefer `dispatch_audio_events_direct`.
     pub fn apply_events_to_audio(&self, logic: &mut GameLogic) -> usize {
-        let locality = self.receiving_audio_locality(None);
         let events = self.collect_audio_events();
+        let locality = self.receiving_audio_locality(logic, None, &events);
         let n = events.len();
         for req in events {
             let Some(req) = crate::game_logic::audio_dispatch_impl::admit_audio_request(

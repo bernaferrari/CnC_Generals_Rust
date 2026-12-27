@@ -5,6 +5,7 @@ use log::info;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+pub(crate) const UNIT_BEACON: &str = "__unit_beacon__";
 const FALLBACK_CUBE_DIFFUSE: [f32; 4] = [0.58, 0.58, 0.58, 1.0];
 const FALLBACK_CUBE_SHADOW_DIFFUSE: [f32; 4] = [0.46, 0.46, 0.46, 1.0];
 
@@ -82,6 +83,8 @@ impl GraphicsSystem {
             loaded_models.insert("__fallback_cube__".to_string(), Arc::new(fallback));
             info!("GraphicsSystem: neutral fallback cube model cached for diagnostics");
         }
+
+        loaded_models.insert(UNIT_BEACON.to_owned(), Arc::new(Self::unit_beacon()));
 
         info!("GraphicsSystem initialized successfully and ready for first frame");
 
@@ -182,9 +185,12 @@ impl GraphicsSystem {
     }
 
     pub fn cache_model(&mut self, model_name: String, model: W3DModel) {
-        // Match the legacy cache behavior more closely: cache the model structure now and let
-        // the active render path materialize GPU bindings lazily when a mesh is actually drawn.
-        Arc::make_mut(&mut self.loaded_models).insert(model_name, Arc::new(model));
+        self.cache_shared_model(model_name, Arc::new(model));
+    }
+
+    /// File spelling aliases must share mesh buffers and pose-cache identity.
+    pub(crate) fn cache_shared_model(&mut self, model_name: String, model: Arc<W3DModel>) {
+        Arc::make_mut(&mut self.loaded_models).insert(model_name, model);
         self.model_revision += 1;
         // Note: Mesh buffer creation is handled by MeshRenderer when needed
     }
@@ -412,8 +418,51 @@ impl GraphicsSystem {
         material.diffuse_color = Vec3::new(0.58, 0.58, 0.58);
         material.emissive_color = Vec3::ZERO;
 
+        Self::solid_model("__fallback_cube__", "__fallback_cube_mesh__", vertices, indices, material)
+    }
+
+    /// A faceted, team-coloured diamond. Its point marks the selectable
+    /// footprint without implying a unit shape, facing or weapon.
+    fn unit_beacon() -> W3DModel {
+        let rim = [Vec3::X, Vec3::Z, -Vec3::X, -Vec3::Z];
+        let mut vertices = Vec::with_capacity(24);
+        for (i, &a) in rim.iter().enumerate() {
+            let b = rim[(i + 1) % rim.len()];
+            for tri in [[Vec3::Y, b, a], [-Vec3::Y, a, b]] {
+                let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize();
+                vertices.extend(tri.map(|point| W3DVertex {
+                    position: point.to_array(),
+                    normal: normal.to_array(),
+                    color: [1.; 4],
+                    uv: [0.; 2],
+                }));
+            }
+        }
+        let material = W3DMaterial {
+            name: UNIT_BEACON.to_owned(),
+            diffuse_color: Vec3::ONE,
+            emissive_color: Vec3::splat(0.12),
+            ..Default::default()
+        };
+        Self::solid_model(UNIT_BEACON, "HOUSECOLORBeacon", vertices, (0..24).collect(), material)
+    }
+
+    fn solid_model(
+        key: &str,
+        mesh_name: &str,
+        vertices: Vec<W3DVertex>,
+        indices: Vec<u32>,
+        material: W3DMaterial,
+    ) -> W3DModel {
+        let (min, max) = vertices.iter().fold(
+            (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+            |(min, max), vertex| {
+                let point = Vec3::from(vertex.position);
+                (min.min(point), max.max(point))
+            },
+        );
         let mesh = W3DMesh {
-            name: "__fallback_cube_mesh__".to_string(),
+            name: mesh_name.to_owned(),
             container_name: String::new(),
             vertices,
             indices,
@@ -443,13 +492,13 @@ impl GraphicsSystem {
         };
 
         W3DModel {
-            name: "__fallback_cube__".to_string(),
+            name: key.to_owned(),
             meshes: vec![mesh],
             materials: HashMap::new(),
             texture_names: Vec::new(),
             ww3d_mesh_models: HashMap::new(),
-            bounding_box_min: Vec3::new(-5.0, -5.0, -5.0),
-            bounding_box_max: Vec3::new(5.0, 5.0, 5.0),
+            bounding_box_min: min,
+            bounding_box_max: max,
             hierarchy: None,
             hierarchies: Vec::new(),
             hlods: Vec::new(),
@@ -528,6 +577,18 @@ pub struct GraphicsStatistics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unit_beacon_faces_outward_and_takes_the_house_colour() {
+        let model = GraphicsSystem::unit_beacon();
+        assert_eq!((model.bounding_box_min, model.bounding_box_max), (-Vec3::ONE, Vec3::ONE));
+        let mesh = &model.meshes[0];
+        assert!(crate::graphics::render_item::mesh_uses_house_color_vertex_material(&mesh.name));
+        assert_eq!(mesh.indices.len(), 24);
+        for vertex in &mesh.vertices {
+            assert!(Vec3::from(vertex.position).dot(Vec3::from(vertex.normal)) > 0.);
+        }
+    }
 
     #[test]
     fn test_fallback_cube_is_neutral_not_magenta() {

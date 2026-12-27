@@ -156,6 +156,218 @@ impl Drop for ApplicationRunState {
     }
 }
 
+/// One frame clock per window. A render-only callback cannot move the
+/// previous simulation start time forward.
+struct WindowFrames {
+    last_drive_frame_start: Option<Instant>,
+    last_slow_frame_log: Option<Instant>,
+    last_render_health_log: Instant,
+    slow: SlowFrames,
+}
+
+#[derive(Default)]
+struct SlowFrames {
+    count: u32,
+    frame: Duration,
+    ww3d: Duration,
+    update: Duration,
+    render: Duration,
+}
+
+impl WindowFrames {
+    fn new() -> Self {
+        Self {
+            last_drive_frame_start: None,
+            last_slow_frame_log: None,
+            last_render_health_log: Instant::now(),
+            slow: SlowFrames::default(),
+        }
+    }
+
+    fn observe(
+        &mut self,
+        engine: &CnCGameEngine,
+        HostFrameUpdate { frame_started, ww3d_elapsed, update_elapsed }: HostFrameUpdate,
+        render_elapsed: Duration,
+    ) {
+        let frame_elapsed = frame_started.elapsed();
+        if frame_elapsed >= Duration::from_millis(120) {
+            self.slow.count = self.slow.count.saturating_add(1);
+            self.slow.frame = self.slow.frame.max(frame_elapsed);
+            self.slow.ww3d = self.slow.ww3d.max(ww3d_elapsed);
+            self.slow.update = self.slow.update.max(update_elapsed);
+            self.slow.render = self.slow.render.max(render_elapsed);
+        }
+        if frame_elapsed >= Duration::from_millis(300) {
+            let should_log = self.last_slow_frame_log
+                .map(|last| frame_started.duration_since(last) >= Duration::from_secs(1))
+                .unwrap_or(true);
+            if should_log {
+                warn!(
+                    "Severe slow frame {:?} in {:?} (ww3d={:?}, update={:?}, render={:?}, startup_progress={:.0}%)",
+                    frame_elapsed,
+                    engine.get_state(),
+                    ww3d_elapsed,
+                    update_elapsed,
+                    render_elapsed,
+                    engine.startup_last_reported_progress * 100.0
+                );
+                self.last_slow_frame_log = Some(frame_started);
+            }
+        }
+        if frame_started.duration_since(self.last_render_health_log) >= Duration::from_secs(5) {
+            if self.slow.count == 0 {
+                info!(
+                    "Render health: ok (state={:?}, render_items={}, no slow frames >120ms in last 5s, startup_progress={:.0}%)",
+                    engine.get_state(),
+                    engine.render_pipeline.debug_render_item_count(),
+                    engine.startup_last_reported_progress * 100.0
+                );
+            } else {
+                info!(
+                    "Render health: slow_frames={} peak={:?} (ww3d_peak={:?}, update_peak={:?}, render_peak={:?}, state={:?}, render_items={}, startup_progress={:.0}%)",
+                    self.slow.count,
+                    self.slow.frame,
+                    self.slow.ww3d,
+                    self.slow.update,
+                    self.slow.render,
+                    engine.get_state(),
+                    engine.render_pipeline.debug_render_item_count(),
+                    engine.startup_last_reported_progress * 100.0
+                );
+            }
+            self.slow = SlowFrames::default();
+            self.last_render_health_log = frame_started;
+        }
+    }
+
+    fn drive(
+        &mut self,
+        engine: &mut CnCGameEngine,
+        current_window: &Arc<HostWindow>,
+        runtime_host_bridge: &mut Option<RuntimeHostBridge>,
+        render_frame: bool,
+        runtime_headless_mode: bool,
+        smoke_test: bool,
+        elwt: &winit::event_loop::ActiveEventLoop,
+    ) -> std::result::Result<(), String> {
+        if let Some(bridge) = runtime_host_bridge.as_mut() {
+            for command in bridge.drain_commands() {
+                let cmd_label = command.clone();
+                engine.apply_runtime_host_command(&command)?;
+                log::info!("runtime_host command applied: {cmd_label}");
+                // Publish after *each* command so menu_click + match_started
+                // land in status.txt before a later SIGSEGV.
+                let snapshot = engine.runtime_host_status_snapshot();
+                bridge.publish_status(&snapshot);
+            }
+            if engine.take_runtime_host_pending_capture() {
+                bridge.force_capture_request(&engine.ww3d);
+            }
+        }
+
+        let mut before_logic = |_: &mut CnCGameEngine, _: &FrameTiming| -> std::result::Result<(), String> { Ok(()) };
+        let started = Instant::now();
+        let film = engine.golden_movie_step();
+        let update = film.unwrap_or_else(|| engine.begin_window_frame(started, render_frame));
+        let HostFrameUpdate { frame_started, ww3d_elapsed, update_elapsed } = if update {
+            engine.drive_frame_update(&mut self.last_drive_frame_start, &mut before_logic)?
+        } else {
+            HostFrameUpdate { frame_started: started, ww3d_elapsed: Duration::ZERO, update_elapsed: Duration::ZERO }
+        };
+        if update && matches!(engine.get_state(), GameState::InGame)
+            && let Some(bridge) = runtime_host_bridge.as_mut()
+        {
+            bridge.note_update_cpu(update_elapsed);
+        }
+        let dfn = crate::main_services::main_services()
+            .drive_frame_count
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if dfn < 15 || (dfn < 50 && matches!(engine.get_state(), GameState::Menu)) {
+            info!("drive_frame #{} update_done {:?} state={:?} render_frame={}", dfn, update_elapsed, engine.get_state(), render_frame);
+        }
+
+        let render_started = Instant::now();
+        let render_frame = render_frame
+            && (runtime_headless_mode || film.is_some() || engine.render_limit.due(started))
+            && engine.should_present_w3d_frame();
+        if render_frame {
+            if dfn < 15 || (dfn < 50 && matches!(engine.get_state(), GameState::Menu)) {
+                info!("drive_frame #{} calling render()", dfn);
+            }
+            engine.golden_movie_before_draw();
+            match engine.render() {
+                Ok(_) => {
+                    engine.golden_after_present();
+                    // Both window targets produce real GPU color. Headless
+                    // still uses capture to publish a live frame.
+                    if !runtime_headless_mode
+                        && let Some(bridge) = runtime_host_bridge.as_mut()
+                        && let Some(output) = engine.render_pipeline.last_window_frame_output()
+                    {
+                        bridge.note_windowed_gpu_frame(output);
+                    }
+                }
+                Err(e) => {
+                    error!("❌ RENDER ERROR: {:?}", e);
+                    if let Some(source_err) = e.source() {
+                        if let Some(surface_err) =
+                            source_err.downcast_ref::<ww3d_gpu::GpuError>()
+                        {
+                            match surface_err {
+                                ww3d_gpu::GpuError::SurfaceLost => {
+                                    error!("🔄 SURFACE LOST: Attempting resize");
+                                    engine.resize(current_window.inner_size());
+                                }
+                                ww3d_gpu::GpuError::OutOfMemory => {
+                                    return Err("GPU ran out of memory while presenting the frame".into());
+                                }
+                                _ => {
+                                    error!("🚨 Other surface error: {:?}", surface_err);
+                                }
+                            }
+                        } else {
+                            error!("🚨 Non-surface error: {:?}", source_err);
+                        }
+                    } else {
+                        error!("🚨 No source error available");
+                    }
+                }
+            }
+        }
+        let render_elapsed = render_started.elapsed();
+
+        self.observe(engine, HostFrameUpdate { frame_started, ww3d_elapsed, update_elapsed }, render_elapsed);
+
+        if should_exit_for_smoke_test(
+            smoke_test,
+            engine.get_state(),
+            engine.startup_last_reported_progress,
+            engine.is_state_change_pending(GameState::Exiting),
+        ) {
+            info!("Smoke test reached main menu; exiting successfully");
+            engine.transition_to_state(GameState::Exiting)?;
+            elwt.exit();
+            return Ok(());
+        }
+
+        if let Some(bridge) = runtime_host_bridge.as_mut() {
+            let status_started = Instant::now();
+            let mut snapshot = engine.runtime_host_status_snapshot();
+            snapshot.status_build_ms = status_started.elapsed().as_secs_f32() * 1000.0;
+            snapshot.host_update_ms = update_elapsed.as_secs_f32() * 1000.0;
+            snapshot.host_render_ms = render_elapsed.as_secs_f32() * 1000.0;
+            if !runtime_headless_mode {
+                snapshot.present_period_ms = engine
+                    .render_limit.period()
+                    .map(|period| period.as_secs_f32() * 1000.0);
+            }
+            bridge.publish_runtime(&engine.ww3d, &snapshot);
+        }
+        Ok(())
+    }
+}
+
 pub async fn run_cnc_game_with_archive_images(
     event_loop: EventLoop<()>,
     window_attributes: WindowAttributes,
@@ -177,22 +389,7 @@ pub async fn run_cnc_game_with_archive_images(
     let mut engine_init_last_log_at: Option<Instant> = None;
     let mut shutdown_logged = false;
     let mut next_redraw_at = Instant::now();
-    let mut last_slow_frame_log = None::<Instant>;
-    /// Frame-start Instant of the previous drive_frame that fed the logic dt
-    /// chain (engine.ww3d.lock().update() + update_with_timing). Anchors the
-    /// DT-CHAIN GUARD inside drive_frame: engine.update_with_timing must
-    /// receive the true elapsed since the PREVIOUS frame start, never a span
-    /// cut short by a mid-frame clock stamp. C++ anchor: GameEngine::execute
-    /// (GameEngine.cpp:774-884) has ONE frame clock per iteration — update()
-    /// then draw() with no second stamp — so logic dt covers the full
-    /// previous frame (WW3D update + logic batch + render).
-    let mut last_drive_frame_start: Option<Instant> = None;
-    let mut slow_frame_count = 0u32;
-    let mut slow_frame_peak = Duration::ZERO;
-    let mut slow_ww3d_peak = Duration::ZERO;
-    let mut slow_update_peak = Duration::ZERO;
-    let mut slow_render_peak = Duration::ZERO;
-    let mut last_render_health_log = Instant::now();
+    let mut frames = WindowFrames::new();
     /// Headless present: keep live_frame/screenshot alive, but far below logic rate.
     const HEADLESS_PRESENT_INTERVAL: Duration = Duration::from_millis(250);
     const STARTUP_POLL_INTERVAL: Duration = Duration::from_millis(5);
@@ -230,176 +427,8 @@ pub async fn run_cnc_game_with_archive_images(
             runtime_host_bridge: &mut Option<RuntimeHostBridge>,
             render_frame: bool,
         | -> std::result::Result<(), String> {
-            if let Some(bridge) = runtime_host_bridge.as_mut() {
-                let mut applied = 0u32;
-                for command in bridge.drain_commands() {
-                    let cmd_label = command.clone();
-                    engine.apply_runtime_host_command(&command)?;
-                    applied = applied.saturating_add(1);
-                    log::info!("runtime_host command applied: {cmd_label}");
-                    // Publish after *each* command so menu_click + match_started
-                    // land in status.txt before a later SIGSEGV.
-                    let snapshot = engine.runtime_host_status_snapshot();
-                    bridge.publish_status(&snapshot);
-                }
-                if engine.take_runtime_host_pending_capture() {
-                    bridge.force_capture_request(&engine.ww3d);
-                }
-                let _ = applied;
-            }
-
-            let mut before_logic = |_: &mut CnCGameEngine, _: &FrameTiming| -> std::result::Result<(), String> { Ok(()) };
-            let started = Instant::now();
-            let film = engine.golden_movie_step();
-            let update = film.unwrap_or_else(|| engine.begin_window_frame(started, render_frame));
-            let HostFrameUpdate { frame_started, ww3d_elapsed, update_elapsed } = if update {
-                engine.drive_frame_update(&mut last_drive_frame_start, &mut before_logic)?
-            } else {
-                HostFrameUpdate { frame_started: started, ww3d_elapsed: Duration::ZERO, update_elapsed: Duration::ZERO }
-            };
-            if update && matches!(engine.get_state(), GameState::InGame)
-                && let Some(bridge) = runtime_host_bridge.as_mut()
-            {
-                bridge.note_update_cpu(update_elapsed);
-            }
-            let dfn = crate::main_services::main_services()
-                .drive_frame_count
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if dfn < 15 || (dfn < 50 && matches!(engine.get_state(), GameState::Menu)) {
-                info!("drive_frame #{} update_done {:?} state={:?} render_frame={}", dfn, update_elapsed, engine.get_state(), render_frame);
-            }
-
-            let render_started = Instant::now();
-            let render_frame = render_frame
-                && (runtime_headless_mode || film.is_some() || engine.render_limit.due(started))
-                && engine.should_present_w3d_frame();
-            if render_frame {
-                if dfn < 15 || (dfn < 50 && matches!(engine.get_state(), GameState::Menu)) {
-                    info!("drive_frame #{} calling render()", dfn);
-                }
-                engine.golden_movie_before_draw();
-                match engine.render() {
-                    Ok(_) => {
-                        engine.golden_after_present();
-                        // Both window targets produce real GPU color. Headless
-                        // still uses capture to publish a live frame.
-                        if !runtime_headless_mode
-                            && let Some(bridge) = runtime_host_bridge.as_mut()
-                            && let Some(output) = engine.render_pipeline.last_window_frame_output()
-                        {
-                            bridge.note_windowed_gpu_frame(output);
-                        }
-                    }
-                    Err(e) => {
-                        error!("❌ RENDER ERROR: {:?}", e);
-                        if let Some(source_err) = e.source() {
-                            if let Some(surface_err) =
-                                source_err.downcast_ref::<ww3d_gpu::GpuError>()
-                            {
-                                match surface_err {
-                                    ww3d_gpu::GpuError::SurfaceLost => {
-                                        error!("🔄 SURFACE LOST: Attempting resize");
-                                        engine.resize(current_window.inner_size());
-                                    }
-                                    ww3d_gpu::GpuError::OutOfMemory => {
-                                        error!("💥 OUT OF MEMORY: Exiting");
-                                        elwt.exit();
-                                    }
-                                    _ => {
-                                        error!("🚨 Other surface error: {:?}", surface_err);
-                                    }
-                                }
-                            } else {
-                                error!("🚨 Non-surface error: {:?}", source_err);
-                            }
-                        } else {
-                            error!("🚨 No source error available");
-                        }
-                    }
-                }
-            }
-            let render_elapsed = render_started.elapsed();
-
-            let frame_elapsed = frame_started.elapsed();
-            if frame_elapsed >= Duration::from_millis(120) {
-                slow_frame_count = slow_frame_count.saturating_add(1);
-                slow_frame_peak = slow_frame_peak.max(frame_elapsed);
-                slow_ww3d_peak = slow_ww3d_peak.max(ww3d_elapsed);
-                slow_update_peak = slow_update_peak.max(update_elapsed);
-                slow_render_peak = slow_render_peak.max(render_elapsed);
-            }
-            if frame_elapsed >= Duration::from_millis(300) {
-                let should_log = last_slow_frame_log
-                    .map(|last| frame_started.duration_since(last) >= Duration::from_secs(1))
-                    .unwrap_or(true);
-                if should_log {
-                    warn!(
-                        "Severe slow frame {:?} in {:?} (ww3d={:?}, update={:?}, render={:?}, startup_progress={:.0}%)",
-                        frame_elapsed,
-                        engine.get_state(),
-                        ww3d_elapsed,
-                        update_elapsed,
-                        render_elapsed,
-                        engine.startup_last_reported_progress * 100.0
-                    );
-                    last_slow_frame_log = Some(frame_started);
-                }
-            }
-            if frame_started.duration_since(last_render_health_log) >= Duration::from_secs(5) {
-                if slow_frame_count == 0 {
-                    info!(
-                        "Render health: ok (state={:?}, render_items={}, no slow frames >120ms in last 5s, startup_progress={:.0}%)",
-                        engine.get_state(),
-                        engine.render_pipeline.debug_render_item_count(),
-                        engine.startup_last_reported_progress * 100.0
-                    );
-                } else {
-                    info!(
-                        "Render health: slow_frames={} peak={:?} (ww3d_peak={:?}, update_peak={:?}, render_peak={:?}, state={:?}, render_items={}, startup_progress={:.0}%)",
-                        slow_frame_count,
-                        slow_frame_peak,
-                        slow_ww3d_peak,
-                        slow_update_peak,
-                        slow_render_peak,
-                        engine.get_state(),
-                        engine.render_pipeline.debug_render_item_count(),
-                        engine.startup_last_reported_progress * 100.0
-                    );
-                }
-                slow_frame_count = 0;
-                slow_frame_peak = Duration::ZERO;
-                slow_ww3d_peak = Duration::ZERO;
-                slow_update_peak = Duration::ZERO;
-                slow_render_peak = Duration::ZERO;
-                last_render_health_log = frame_started;
-            }
-
-            if should_exit_for_smoke_test(
-                cmd_args.wants_smoke_test(),
-                engine.get_state(),
-                engine.startup_last_reported_progress,
-                engine.is_state_change_pending(GameState::Exiting),
-            ) {
-                info!("Smoke test reached main menu; exiting successfully");
-                engine.transition_to_state(GameState::Exiting)?;
-                elwt.exit();
-                return Ok(());
-            }
-
-            if let Some(bridge) = runtime_host_bridge.as_mut() {
-                let status_started = Instant::now();
-                let mut snapshot = engine.runtime_host_status_snapshot();
-                snapshot.status_build_ms = status_started.elapsed().as_secs_f32() * 1000.0;
-                snapshot.host_update_ms = update_elapsed.as_secs_f32() * 1000.0;
-                snapshot.host_render_ms = render_elapsed.as_secs_f32() * 1000.0;
-                if !runtime_headless_mode {
-                    snapshot.present_period_ms = engine
-                        .render_limit.period()
-                        .map(|period| period.as_secs_f32() * 1000.0);
-                }
-                bridge.publish_runtime(&engine.ww3d, &snapshot);
-            }
-            Ok(())
+            frames.drive(engine, current_window, runtime_host_bridge, render_frame,
+                runtime_headless_mode, cmd_args.wants_smoke_test(), elwt)
         };
 
         if matches!(event, Event::Resumed) && engine.is_none() {

@@ -183,6 +183,81 @@ fn skirmish_queues_a_selected_team_without_waiting_for_team_seconds() {
     );
 }
 
+/// Unit AI never orders vehicles on its own. The team's work order goes
+/// through factory selection, the build command and the owner's money check.
+fn humvee_order(supplies: u32) -> (GameLogic, AIPlayer, ObjectId) {
+    use crate::fixture_content::{FixtureObject, admit_fixture_content_with_actions};
+
+    let mut world = GameLogic::new();
+    admit_fixture_content_with_actions(
+        &mut world,
+        &[
+            FixtureObject::new("WarFactory")
+                .kind_of("STRUCTURE SELECTABLE FS_WARFACTORY")
+                .health(1500.0)
+                .field("CommandSet = FactoryCommands")
+                .module("Behavior = ProductionUpdate Factory\nEnd")
+                .module("Behavior = DefaultProductionExitUpdate Exit\nEnd"),
+            FixtureObject::new("USA_Humvee")
+                .kind_of("VEHICLE SELECTABLE")
+                .health(250.0)
+                .build_cost(500)
+                .build_time(5.0),
+        ],
+        &[],
+        "CommandButton TrainHumvee\n Command = UNIT_BUILD\n Object = USA_Humvee\nEnd\n\
+         CommandSet FactoryCommands\n 1 = TrainHumvee\nEnd\n",
+    );
+    let mut player = crate::game_logic::Player::new(1, Team::USA, "AI", false);
+    player.resources.supplies = supplies;
+    world.add_player(player);
+    let factory = world
+        .create_object_for_player("WarFactory", 1, Vec3::ZERO)
+        .expect("constructed war factory");
+    let mut ai = ai_for_world(&world, 1, Team::USA, AIDifficulty::Medium);
+    ai.team_queue.push_back(AITeamQueue::new(
+        "scouts".into(),
+        vec![AIWorkOrder::new("USA_Humvee".into(), 1, 100)],
+        false,
+        0,
+    ));
+    (world, ai, factory)
+}
+
+#[test]
+fn ai_production_does_not_spawn_when_player_cannot_afford_unit() {
+    let (mut world, mut ai, factory) = humvee_order(250);
+    ai.process_team_queue(&mut world, 0.0);
+    assert_eq!(world.host_objects().registered_len(), 1);
+    assert_eq!(world.get_player(1).unwrap().effective_supplies(), 250);
+    let building = world.host_object(factory).unwrap().building_data.as_ref().unwrap();
+    assert!(building.production_queue.is_empty());
+    assert_eq!(ai.team_queue[0].work_orders[0].factory_id, None);
+
+    // A rejected order must be retryable once the player can afford it.
+    world.get_player_mut(1).unwrap().resources.supplies = 500;
+    ai.process_team_queue(&mut world, 1.0);
+    assert_eq!(ai.team_queue[0].work_orders[0].factory_id, Some(factory));
+    assert_eq!(world.get_player(1).unwrap().effective_supplies(), 0);
+}
+
+#[test]
+fn ai_production_queues_units_instead_of_spawning_immediately() {
+    let (mut world, mut ai, factory) = humvee_order(1_000);
+    // Reconsider the same work order before production completes.
+    for time in [0.0, 1.0] {
+        ai.process_team_queue(&mut world, time);
+        assert_eq!(world.host_objects().registered_len(), 1);
+        assert_eq!(world.get_player(1).unwrap().effective_supplies(), 500);
+        let building = world.host_object(factory).unwrap().building_data.as_ref().unwrap();
+        assert_eq!(building.production_queue.len(), 1);
+        assert_eq!(building.production_queue[0].template_name, "USA_Humvee");
+        let order = &ai.team_queue[0].work_orders[0];
+        assert_eq!(order.factory_id, Some(factory));
+        assert_eq!((order.queued_count, order.num_completed), (1, 0));
+    }
+}
+
 #[test]
 fn work_order_waits_for_live_factory_output_before_completing() {
     // C++ AIPlayer::onUnitProduced increments a WorkOrder only after

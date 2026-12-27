@@ -1331,29 +1331,20 @@ impl SnapshotBuilder {
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
         terrain_snapshot.validate()?;
-        let raw = match &terrain_snapshot.heights {
-            TerrainHeightSnapshot::Raw(raw)
-            | TerrainHeightSnapshot::RawWithSurface(raw, _)
-            | TerrainHeightSnapshot::RawWithMoisture(raw, _, _) => Some(raw),
-            _ => None,
+        let (raw, surface) = match &terrain_snapshot.heights {
+            TerrainHeightSnapshot::Raw(raw) => (Some(raw), None),
+            TerrainHeightSnapshot::RawWithSurface(raw, saved) => {
+                let surface = crate::game_logic::ground_surface::GroundSurface::restore(
+                    raw.width, raw.border, saved,
+                ).ok_or_else(|| SaveLoadError::Corrupted("invalid terrain moisture".into()))?;
+                (Some(raw), Some(surface))
+            }
+            _ => (None, None),
         };
         game_logic
             .admit_saved_terrain_height_map(raw)
             .map_err(SaveLoadError::Corrupted)?;
-        game_logic.ground_surface = match &terrain_snapshot.heights {
-            TerrainHeightSnapshot::RawWithSurface(raw, cells)
-            | TerrainHeightSnapshot::RawWithMoisture(raw, cells, _) => {
-                let mut surface = crate::game_logic::ground_surface::GroundSurface::new(
-                    raw.width, raw.border, cells.as_slice().into(),
-                );
-                if let TerrainHeightSnapshot::RawWithMoisture(_, _, values) = &terrain_snapshot.heights {
-                    surface.moisture = generals_sim::environment::SurfaceMoisture::restore(*values)
-                        .ok_or_else(|| SaveLoadError::Corrupted("invalid terrain moisture".into()))?;
-                }
-                Some(surface)
-            }
-            _ => None,
-        };
+        game_logic.ground_surface = surface;
         game_logic.rebuild_receiving_partition_terrain();
 
         if let TerrainHeightSnapshot::Coarse(samples) = &terrain_snapshot.heights

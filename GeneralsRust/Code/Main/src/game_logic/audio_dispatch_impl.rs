@@ -537,7 +537,28 @@ impl crate::game_logic::GameLogic {
     }
 }
 
+impl crate::game_logic::AudioEventRequest {
+    /// A stop or mute transition changes the state of already-playing
+    /// audio and must survive both shroud admission and replay seeking.
+    pub(crate) fn is_playback_control(&self) -> bool {
+        self.stop
+            || matches!(
+                self.event_type.as_str(),
+                "MusicEnable" | "MusicDisable" | "WeaponFireLoopStop" | "AfterburnerStop"
+            )
+    }
+}
+
 impl AdmittedAudioRequest {
+    /// A loop may have started during the skipped interval. Without its
+    /// receipt, a by-name stop would silence a different unit's loop.
+    pub(crate) fn retain_during_seek(&mut self) -> bool {
+        if self.stop && self.object_id.is_some() {
+            self.request.object_loop_stop_only = true;
+        }
+        self.is_playback_control()
+    }
+
     /// Use the same captured object pose as playback, falling back to a
     /// fixed point only when the request has no live object binding.
     pub(crate) fn acoustic_origin(&self) -> Option<glam::Vec3> {
@@ -848,13 +869,8 @@ pub(crate) fn admit_audio_request_with_info_lookup(
     if event.player_index.is_none() {
         event.player_index = owner;
     }
-    let removal = event.stop
-        || matches!(
-            event.event_type.as_str(),
-            "MusicEnable" | "MusicDisable" | "WeaponFireLoopStop" | "AfterburnerStop"
-        );
     let mut position_shroud_clear = None;
-    if !removal {
+    if !event.is_playback_control() {
         if is_invented_unit_voice_name(event.event_type.as_str())
             || is_generic_eva_sfx_name(event.event_type.as_str())
         {

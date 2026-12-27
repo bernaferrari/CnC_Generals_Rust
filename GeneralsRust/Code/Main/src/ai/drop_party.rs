@@ -1,7 +1,7 @@
 //! Who goes for a crate that comes down from the sky, and when to let it go.
 use super::*;
 use super::general::{FIGHT, Fighter, Skill, fighter, flat};
-use crate::game_logic::air_drops::{CIRCLE, Stage};
+use crate::game_logic::air_drops::{CIRCLE, DropRoutes, Stage};
 use std::collections::BTreeSet;
 
 const FEWEST: usize = 2;
@@ -91,10 +91,10 @@ impl AIPlayer {
     fn gather_party(&mut self, world: &mut GameLogic, army: &[Fighter], skill: &Skill, site: Vec3, lands: u32) {
         // An easy opponent leaves the crates to the player.
         if !skill.scouts { return; }
-        // Count everyone available, but keep only the ten earliest arrivals.
-        // Each travel estimate is computed once, even for a very large army.
-        let mut available = 0;
-        let mut waiting: Vec<(f32, &Fighter)> = Vec::with_capacity(MOST);
+        // Straight-line time is only a lower bound. Process the most
+        // promising units first so a large army seldom needs more than ten
+        // real route probes. Break ties consistently across save and restore.
+        let mut candidates = Vec::new();
         for f in army {
             if f.fighting || f.power <= 0. || f.speed <= 1. || self.general.scouts(f.id) || !f.can_depart() {
                 continue;
@@ -105,15 +105,27 @@ impl AIPlayer {
             } else if !f.idle && flat(f.at, self.base_center) >= 700. {
                 continue;
             }
-            available += 1;
-            let walk = distance * 1.3 / f.speed;
+            candidates.push((distance / f.speed, f));
+        }
+        if candidates.len() < FEWEST { return; }
+        candidates.sort_unstable_by(|(a, x), (b, y)| a.total_cmp(b).then(x.id.cmp(&y.id)));
+        let limit = (candidates.len() * 2 / 3).clamp(FEWEST, MOST);
+        let mut waiting: Vec<(f32, &Fighter)> = Vec::with_capacity(limit);
+        let mut routes = DropRoutes::new();
+        for (earliest, f) in candidates {
+            if waiting.len() == limit {
+                let (slowest, last) = waiting[limit - 1];
+                if (earliest, f.id) >= (slowest, last.id) { break; }
+            }
+            let Some(distance) = routes.distance(world, f.at, site) else { continue };
+            if self.general.marches_on(f.id) && distance >= 600. { continue; }
+            let walk = distance / f.speed;
             let at = waiting.partition_point(|&(time, other)| (time, other.id) < (walk, f.id));
-            if at == MOST { continue; }
-            if waiting.len() == MOST { waiting.pop(); }
+            if at == limit { continue; }
+            if waiting.len() == limit { waiting.pop(); }
             waiting.insert(at, (walk, f));
         }
-        if available < FEWEST { return; }
-        waiting.truncate((available * 2 / 3).clamp(FEWEST, MOST));
+        if waiting.len() < FEWEST { return; }
         // On time, not early: those who wait there are missed at home.
         let Some(&(slowest, _)) = waiting.last() else { return };
         if (lands.saturating_sub(world.frame)) as f32 > (slowest + 4.) * 30. { return; }

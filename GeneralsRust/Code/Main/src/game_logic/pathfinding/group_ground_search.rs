@@ -44,6 +44,7 @@ pub(super) fn find(
     clearance: &mut impl FnMut(Cell) -> i32,
     passable: &impl Fn(GridPos) -> bool,
     cleanup_cells: &mut usize,
+    max_cells: usize,
 ) -> Option<(Vec<Cell>, u32)> {
     let mut records = HashMap::new();
     let mut open = BinaryHeap::new();
@@ -58,6 +59,13 @@ pub(super) fn find(
         remaining(start, goal),
     );
     while let Some(std::cmp::Reverse((_, order, x, y, layer))) = open.pop() {
+        // Tactical estimates have a separate budget and must never stall
+        // a frame exploring an entire disconnected island. A single expansion
+        // can discover several neighbours before we get back to this check.
+        if records.len() > max_cells {
+            *cleanup_cells = records.len();
+            return None;
+        }
         let current = Cell {
             pos: GridPos::new(x, y),
             layer,
@@ -98,6 +106,9 @@ pub(super) fn find(
         }
         let mut previous = current;
         for pos in line_cells(current.pos, goal.pos).skip(1) {
+            if records.len() >= max_cells {
+                break;
+            }
             let next = grid.group_cell(pos, layer);
             if !grid.is_valid_pos(pos) {
                 break;

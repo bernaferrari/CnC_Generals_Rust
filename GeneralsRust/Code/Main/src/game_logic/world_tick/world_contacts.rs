@@ -141,6 +141,60 @@ fn air_separation(a: &Object, b: &Object, delta: Vec3) -> Vec3 {
     }
 }
 
+/// One frozen attachment pass. Only vehicles and structures need a pose.
+/// A rejected infantry or prop ID takes one small lookup entry.
+struct AttachmentCache<'a> {
+    world: &'a GameLogic,
+    by_id: game_engine::common::fast_hash::FxHashMap<u32, Option<usize>>,
+    peers: Vec<AttachmentPeer<'a>>,
+}
+
+impl<'a> AttachmentCache<'a> {
+    fn new(world: &'a GameLogic) -> Self {
+        Self { world, by_id: Default::default(), peers: Vec::new() }
+    }
+
+    fn get(&mut self, id: u32) -> Option<&AttachmentPeer<'a>> {
+        let index = (*self.by_id.entry(id).or_insert_with(|| {
+            let peer = AttachmentPeer::read(self.world, id)?;
+            let index = self.peers.len();
+            self.peers.push(peer);
+            Some(index)
+        }))?;
+        Some(&self.peers[index])
+    }
+}
+
+struct AttachmentPeer<'a> {
+    object: &'a Object,
+    shape: TrafficShape,
+    reach: Vec3,
+    fixed: bool,
+    yields: bool,
+}
+
+impl<'a> AttachmentPeer<'a> {
+    fn read(world: &'a GameLogic, id: u32) -> Option<Self> {
+        let object = world.objects.get(&ObjectId(id))?;
+        let fixed = object.is_kind_of(KindOf::Structure);
+        if !fixed && GroundRole::of(object) != Some(GroundRole::Vehicle) {
+            return None;
+        }
+        let hull = Hull::of(object);
+        let shape = if fixed { TrafficShape::obstacle(hull) } else { TrafficShape::new(hull, object) };
+        let yields = !fixed && matches!(
+            Body::of(object, world.frame, world.ground_surface.as_ref()), Some(Body::Chassis)
+        );
+        Some(Self { object, shape, reach: shape.spacing_extent(shape.extent()), fixed, yields })
+    }
+
+    fn in_reach(&self, at: Vec3, reach: Vec3) -> bool {
+        let delta = (self.object.get_position() - at).abs();
+        // Friendly spacing is planar even for chassis on uneven ground.
+        delta.x <= reach.x + self.reach.x && delta.z <= reach.z + self.reach.z
+    }
+}
+
 impl WorldContacts {
     // Limit the pair before dividing by mass so loaded transports yield less.
     // Position stabilization never integrates thrust or applies a second impulse.
@@ -156,7 +210,7 @@ impl WorldContacts {
             return;
         }
         self.separated = true;
-        self.changes
+        let change = self.changes
             .entry(o.id.0)
             .or_insert_with(|| Correction {
                 actor: o.visual_draw_identity_token.clone(),
@@ -166,8 +220,11 @@ impl WorldContacts {
                 yielded: 0.,
                 limit,
                 rolling: false,
-            })
-            .push += push;
+            });
+        // A parked neighbour and a passing column can request different
+        // limits. Respect the tighter one regardless of partition order.
+        change.limit = change.limit.min(limit);
+        change.push += push;
     }
 
     // Returns true only when this replaces an immobile bounce. Pedestrians
@@ -316,6 +373,7 @@ impl WorldContacts {
             }
         }
         world.max_gun_reach = max_reach;
+        let world: &GameLogic = world;
         let margin = world.partition_manager.sweep_cell_margin()
             + max_reach.max(TrafficShape::EXTRA_REACH);
         // Skip a whole field of friendly ranks when no foreign hull or
@@ -324,15 +382,21 @@ impl WorldContacts {
         let mut patches = crate::game_logic::partition_manager::ContactPatches::new(world.frame);
         let mut nearby = Vec::new();
         let mut correction_cells = WalkerCells::default();
+        let mut peers = AttachmentCache::new(world);
         for a in active {
             let ranks = world.fieldcraft.room.in_rank(a);
             let shape = TrafficShape::new(Hull::of(a), a);
             let extent = shape.extent();
+            let reach = shape.spacing_extent(extent);
             let radius = extent + Vec3::splat(margin);
             let pos = a.get_position();
             let partition = &world.partition_manager;
             let [x0,z0,x1,z1] = partition.cell_box_for_xz(pos - radius, pos + radius);
-            if ranks && x1.saturating_sub(x0) < 16 && z1.saturating_sub(z0) < 16
+            let small = x1.saturating_sub(x0) < 16 && z1.saturating_sub(z0) < 16;
+            let patched = small && world.objects.registered_len() >= 256;
+            // The patch walk already skips friendly cells. Only preflight
+            // a query when the fallback would visit all occupants.
+            if ranks && small && !patched
                 && (z0..=z1).all(|z| (x0..=x1).all(|x| partition.cell_slice(x,z)
                     .is_none_or(|rows| rows.is_empty() || cells.ranks_only(world, a, (x,z), rows))))
             { continue; }
@@ -340,26 +404,22 @@ impl WorldContacts {
                 if id == a.id.0 {
                     return;
                 }
-                let Some(b) = world.objects.get(&ObjectId(id)) else { return };
-                let fixed = b.is_kind_of(KindOf::Structure);
-                if !fixed && (GroundRole::of(b) != Some(GroundRole::Vehicle)
-                    || (ranks && world.yielding_rank_peer(a,b))) {
+                // Keep the original ordered ID sample from each patch.
+                // A distant artillery piece can enlarge the query, but
+                // cannot enlarge a pair of nearby tanks' contact bounds.
+                let Some(body) = peers.get(id) else { return };
+                if !body.in_reach(pos, reach) {
                     return;
                 }
-                if !super::contact_policy::solid_pair(a, b, world.frame)
+                let (b, fixed, yields) = (body.object, body.fixed, body.yields);
+                if (!fixed && ranks && world.yielding_rank_peer(a, b))
+                    || (yields && id < a.id.0 && TrafficShape::has_gun(b))
+                    || !super::contact_policy::solid_pair(a, b, world.frame)
                     || (!fixed && !separate_traffic(world, a, b))
                 {
                     return;
                 }
-                let yields = !fixed && movable(b);
-                if yields && id < a.id.0 && TrafficShape::has_gun(b) {
-                    return;
-                }
-                let peer = if fixed {
-                    TrafficShape::obstacle(Hull::of(b))
-                } else {
-                    TrafficShape::new(Hull::of(b), b)
-                };
+                let peer = body.shape;
                 let push = shape.attachment_push(peer);
                 if push == Vec3::ZERO {
                     // Friends ease apart, parked or jammed, until each has
@@ -380,9 +440,7 @@ impl WorldContacts {
             };
             // A gun can span several cells. Share the hull contact budget
             // in crowded patches and keep the original ID order for ties.
-            if world.objects.registered_len() >= 256 && x1.saturating_sub(x0) < 16
-                && z1.saturating_sub(z0) < 16
-            {
+            if patched {
                 nearby.clear();
                 for z in z0..=z1 {
                     for x in x0..=x1 {
@@ -643,7 +701,7 @@ impl GameLogic {
         // yield distance. A second forward push would add free speed.
         // Stationary overlaps still need passive separation.
         if matches!(body, Body::Flying) && o.horizontal_stepped_frame == Some(self.frame) {
-            let leg = o.movement.velocity.with_y(0.) / 30.;
+            let leg = o.movement.velocity.with_y(0.) * generals_sim::time::LOGIC_FRAME_TIMESTEP;
             if leg.length_squared() > 0.0001 {
                 let redirected = (leg + correction.with_y(0.)).clamp_length_max(leg.length());
                 correction = (redirected - leg).with_y(correction.y);
@@ -759,6 +817,80 @@ impl GameLogic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixed_parking_and_march_limits_are_independent_of_neighbor_order() {
+        let hull = Object::new(ThingTemplate::new("Vehicle"), ObjectId(1), Team::USA);
+        for caps in [[0.65, MARCH_LIMIT], [MARCH_LIMIT, 0.65]] {
+            let mut contacts = WorldContacts::default();
+            for cap in caps { contacts.add(&hull, Vec3::X, cap); }
+            let change = &contacts.changes[&hull.id.0];
+            assert_eq!(change.limit, 0.65);
+            assert_eq!(change.push, 2. * Vec3::X);
+        }
+    }
+
+    #[test]
+    fn attachment_cache_keeps_only_live_peer_shapes_for_the_current_pass() {
+        let mut world = GameLogic::new();
+        let mut vehicle = ThingTemplate::new("Vehicle");
+        vehicle.add_kind_of(KindOf::Vehicle).set_health(100.);
+        let id = ObjectId(257);
+        world.objects.insert(id, Object::new(vehicle, id, Team::USA));
+        let mut cache = AttachmentCache::new(&world);
+        for key in 1..=256 {
+            assert_eq!(cache.get(id.0).unwrap().object.id, id);
+            assert!(cache.get(key).is_none());
+        }
+        assert_eq!(cache.peers.len(), 1);
+        drop(cache);
+        let next = Vec3::new(420., 0., 100.);
+        world.objects.get_mut(&id).unwrap().set_position(next);
+        assert_eq!(AttachmentCache::new(&world).get(id.0).unwrap().object.get_position(), next);
+    }
+
+    #[test]
+    fn attachment_bounds_retain_rotated_clearance_and_long_barrels() {
+        let mut world = GameLogic::new();
+        let mut template = ThingTemplate::new("TestTank");
+        template.add_kind_of(KindOf::Vehicle).set_health(100.);
+        template.geometry_info.authored = true;
+        template.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+        template.geometry_info.major_radius = 10.;
+        template.geometry_info.minor_radius = 6.;
+        template.geometry_info.height = 6.;
+        for id in [ObjectId(1), ObjectId(2)] {
+            let mut tank = Object::new(template.clone(), id, Team::USA);
+            tank.loco_appearance = LocomotorAppearance::Treads;
+            tank.turret_ai.turret_enabled = true;
+            tank.set_orientation(0.);
+            tank.set_position(Vec3::ZERO);
+            world.objects.insert(id, tank);
+        }
+        let mut contacts = [0; 3];
+        for yaw in [0_f32, 15., 45., 90., 180.] {
+            for x in 1..90 {
+                let tank = world.objects.get_mut(&ObjectId(2)).unwrap();
+                tank.set_orientation(yaw.to_radians());
+                tank.set_position(Vec3::new(x as f32, 0., 2.));
+                tank.turret_runtime.gun = Some(crate::assets::models::Barrel {
+                    art_angles: (0., 0.), pitches: false,
+                    pivot: Vec3::new(0., 0., 3.), hinge: Vec3::new(0., 0., 3.),
+                    center: Vec3::new(25., 0., 3.), half: Vec3::new(25., 1., 1.),
+                });
+                let a = AttachmentPeer::read(&world, 1).unwrap();
+                let b = AttachmentPeer::read(&world, 2).unwrap();
+                let close = b.in_reach(a.object.get_position(), a.reach);
+                let hits = a.shape.attachment_push(b.shape) != Vec3::ZERO;
+                let spacing = a.shape.elbow_push(b.shape) != Vec3::ZERO;
+                assert!(close || (!hits && !spacing));
+                contacts[0] += usize::from(hits && x > 35);
+                contacts[1] += usize::from(spacing && !hits);
+                contacts[2] += usize::from(!close);
+            }
+        }
+        assert!(contacts.into_iter().all(|n| n > 0), "{contacts:?}");
+    }
 
     #[test]
     fn infantry_traffic_coincident_pairs_spread_in_two_dimensions() {

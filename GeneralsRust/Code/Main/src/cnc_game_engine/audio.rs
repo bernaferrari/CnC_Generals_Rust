@@ -24,12 +24,14 @@ impl CnCGameEngine {
 
     pub(super) fn queue_admitted_game_logic_audio(
         &mut self,
-        events: Vec<crate::game_logic::audio_dispatch_impl::AdmittedAudioRequest>,
+        mut events: Vec<crate::game_logic::audio_dispatch_impl::AdmittedAudioRequest>,
     ) {
-        // Keep the normal admission/drain path during replay seeking, but
-        // don't play a burst of historical sounds on the next visible frame.
+        // Suppress historical sounds before they can consume chatter pacing.
+        // Forward seeks keep the live device, so its loops still need stops.
         if self.replay_seek_target.is_some() {
-            return;
+            events.retain_mut(
+                crate::game_logic::audio_dispatch_impl::AdmittedAudioRequest::retain_during_seek,
+            );
         }
         if let Some(audio) = self
             .subsystem_manager
@@ -42,6 +44,7 @@ impl CnCGameEngine {
             for event in events {
                 #[cfg(gpui_menu_native)]
                 if event.unit_response
+                    && !event.is_playback_control()
                     && let Some(host) = self.gpui_menu.as_mut()
                     && !host.allow_unit_response(
                         self.host_direct_visual_world_epoch,
@@ -159,9 +162,6 @@ impl CnCGameEngine {
         // C++ CommandXlat.cpp:271-731 pickAndPlayUnitVoiceResponse — VoiceSelect /
         // VoiceMove / VoiceAttack from ThingTemplate. Never invent UnitSelect or
         // UnitCommand (those tokens are not in MiscAudio.ini / Voice.ini).
-        if matches!(sound_type, SoundType::Select | SoundType::Command) {
-            return;
-        }
         let kind = match sound_type {
             SoundType::Select | SoundType::Command => return,
             SoundType::ConstructionComplete => "ConstructionComplete",
@@ -327,4 +327,94 @@ impl CnCGameEngine {
         }
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::game_logic::audio_dispatch_impl::{
+        AdmittedAudioRequest, admit_audio_request_with_info_lookup,
+    };
+    use crate::game_logic::{AudioEventRequest, GameLogic, ObjectId};
+    use crate::presentation_frame::{PresentationEvent, PresentationFrame};
+    use crate::subsystem_manager::{AudioManagerSubsystem, SubsystemManager};
+
+    #[test]
+    fn replay_seek_keeps_loop_stops_and_music_state_without_replaying_sounds() {
+        let jet = ObjectId(7);
+        let mut events: Vec<_> = [
+            AudioEventRequest::new("RaptorAfterburner").with_object(jet).looping(),
+            AudioEventRequest::new("MusicDisable"),
+            AudioEventRequest::new("RaptorAfterburner").with_object(jet).stopping(),
+            AudioEventRequest::new("TankExplosion"),
+            AudioEventRequest::new("MusicEnable"),
+        ]
+        .into_iter()
+        .map(|request| {
+            admit_audio_request_with_info_lookup(request, None, &mut |_, _| true, |_| None)
+                .expect("unrestricted audio")
+        })
+        .collect();
+        events.retain_mut(AdmittedAudioRequest::retain_during_seek);
+        let names: Vec<_> = events.iter().map(|e| e.event_type.as_str()).collect();
+        assert_eq!(names, ["MusicDisable", "RaptorAfterburner", "MusicEnable"]);
+        assert!(events[1].stop && events[1].object_loop_stop_only);
+        assert_eq!(events[1].object_id, Some(jet));
+    }
+
+    #[test]
+    fn observer_presentation_audio_uses_the_watched_players_directed_diplomacy() {
+        use crate::game_logic::{Player, Team};
+        use game_engine::common::audio::AudioLocalityRelationship;
+        use game_engine::common::game_common::Relationship;
+        let mut world = GameLogic::new();
+        let mut spectator = Player::new(0, Team::USA, "Spectator", true);
+        spectator.is_alive = false;
+        let watched = Player::new(1, Team::China, "Watched", false);
+        let mut source = Player::new(2, Team::GLA, "Source", false);
+        source.set_map_relationship(1, Relationship::Allies);
+        for player in [spectator, watched, source] {
+            world.add_player(player);
+        }
+        let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        frame.events = vec![PresentationEvent::WeaponFireLoopStarted {
+            unit: ObjectId(9),
+            sound: "GunLoop".into(),
+        }];
+        let packet = frame.resolve_audio_events_from_logic(&world, Some(1));
+        assert_eq!(packet.locality.local_player_index, 0);
+        assert_eq!(
+            packet.locality.players[&2].relationship_to_local,
+            AudioLocalityRelationship::Allies,
+        );
+    }
+
+    #[test]
+    fn replay_seek_suppresses_presentation_starts_and_preserves_exact_weapon_stops() {
+        let mut world = GameLogic::new();
+        let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        frame.events = vec![
+            PresentationEvent::WeaponFireLoopStarted {
+                unit: ObjectId(9),
+                sound: "GunLoop".into(),
+            },
+            PresentationEvent::WeaponFireLoopStopped {
+                unit: ObjectId(7),
+                sound: "GunLoop".into(),
+            },
+        ];
+        let mut packet = frame.resolve_audio_events_from_logic(&world, None);
+        assert_eq!(packet.events.len(), 2);
+        packet.retain_seek_controls();
+        let mut manager = SubsystemManager::new();
+        AudioManagerSubsystem::install_test_queue(&mut manager);
+        PresentationFrame::dispatch_pre_resolved_audio_events(
+            manager.get_mut::<AudioManagerSubsystem>().unwrap(),
+            packet,
+        );
+        let delivered = AudioManagerSubsystem::take_test_queue(&mut manager);
+        assert_eq!(delivered.len(), 1);
+        assert_eq!(delivered[0].object_id, Some(ObjectId(7)));
+        assert_eq!(delivered[0].event_type, "GunLoop");
+        assert!(delivered[0].stop && delivered[0].object_loop_stop_only);
+    }
 }

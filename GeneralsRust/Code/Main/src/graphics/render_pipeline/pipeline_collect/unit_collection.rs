@@ -1,7 +1,8 @@
 use super::super::*;
 use crate::presentation_frame::building_life::{Stage, PLAN_OPACITY};
 use super::{
-    only_for_construction, real_w3d_name_resolved, selected_draw_models_for_collection, stamp_skinned_hierarchy_bind_pose,
+    beacon_radius, drawn_scene_candidate, only_for_construction, real_w3d_name_resolved,
+    selected_draw_models_for_collection, stamp_skinned_hierarchy_bind_pose,
 };
 
 /// Where and how a tree object stands, from the matrix its model would use.
@@ -302,6 +303,68 @@ fn draw_candidates(
     Ok(preview().map(Candidate::Mesh).collect())
 }
 
+fn unit_death_tint(unit: &crate::presentation_frame::UnitRenderInput) -> [f32; 3] {
+    if unit.object_type != crate::presentation_frame::PresentationObjectType::Infantry {
+        unit.status_tint
+    } else if unit.death_type_name.contains("BURNED") {
+        [-0.6; 3]
+    } else if unit.death_type_name.contains("POISONED") {
+        [-0.22, -0.02, -0.3]
+    } else {
+        unit.status_tint
+    }
+}
+
+/// Calculated once per actor, shared by every mesh and its attachments.
+struct UnitStyle {
+    visibility: ObjectVisibility,
+    flash: f32,
+    flash_color: [f32; 4],
+    death_tint: [f32; 3],
+}
+
+impl UnitStyle {
+    fn apply(&self, item: &mut RenderItem, u: &crate::presentation_frame::UnitRenderInput,
+             tint: [f32; 3], front: Option<(f32, u32)>) {
+        item.apply_frozen_presentation_visuals(
+            self.visibility, self.flash, u.team_color, u.poison_tinted, self.flash_color,
+        );
+        item.apply_status_tint(tint);
+        item.construction_front = front;
+    }
+}
+
+// Construction tracing and aggregate house colours use the unmodified opacity.
+fn apply_unit_opacity(item: &mut RenderItem, u: &crate::presentation_frame::UnitRenderInput) {
+    item.set_presentation_opacity(u.presentation_opacity);
+    item.apply_heat_vision_second_pass(u.second_material_pass_opacity);
+}
+
+/// The model selected for this specific Draw module. It borrows the frozen
+/// actor, so animation and materials cannot accidentally switch to live data.
+struct UnitDraw<'a> {
+    unit: &'a crate::presentation_frame::UnitRenderInput,
+    draw: &'a crate::assets::AuthoredDrawModel,
+    model: &'a Arc<crate::assets::W3DModel>,
+    world: Mat4,
+    instance: Option<Mat4>,
+    ghost_scale: Option<f32>,
+    visible: bool,
+    tint: Option<DrawableSceneLightTint>,
+    construction_front: Option<(f32, u32)>,
+    site: Option<(Stage, crate::presentation_frame::building_life::Look)>,
+    planned: bool,
+    framed: bool,
+    style: &'a UnitStyle,
+}
+
+struct DrawView<'a> {
+    frame: Option<&'a crate::presentation_frame::PresentationFrame>,
+    camera: Vec3,
+    delta_time: f32,
+    shots: &'a [&'a crate::presentation_frame::FrozenWeaponVisualDispatchPlan],
+}
+
 impl RenderPipeline {
     /// Collect render items from game objects - equivalent to C++ RenderPipeline::CollectRenderItems()
     /// Integrates FOW visibility filtering.
@@ -534,11 +597,6 @@ impl RenderPipeline {
                 Care::Take(kind) => taking = Some((object_id, index, kind, self.render_items.len())),
                 Care::Watch | Care::Living => {}
             }
-            // What killed a man shows on him: soot after fire, a sick pallor after gas.
-            let death_tint = if u.object_type != crate::presentation_frame::PresentationObjectType::Infantry { u.status_tint }
-                else if u.death_type_name.contains("BURNED") { [-0.6; 3] }
-                else if u.death_type_name.contains("POISONED") { [-0.22, -0.02, -0.3] }
-                else { u.status_tint };
             let native_ghost_scales = presentation
                 .as_ref()
                 .and_then(|frame| frame.native_ghost_scale_sources.get(&object_id))
@@ -626,10 +684,6 @@ impl RenderPipeline {
             let u = &*u;
             let template_name = u.template_name.as_str();
             let selection_radius = u.selection_radius;
-            let selection_flash_intensity = u.selection_flash_intensity();
-            // defector_flash folded into selection_flash_intensity(); poison via apply_poison_tint.
-            let team_color = u.team_color;
-            let selection_flash_color = u.selection_flash_color_rgba();
 
             // `UnitRenderInput::from_renderable` normalizes old snapshots to
             // one module. Keep the same compatibility at this boundary for
@@ -687,6 +741,13 @@ impl RenderPipeline {
                 }
             };
 
+            let style = UnitStyle {
+                visibility: fow_visibility,
+                flash: u.selection_flash_intensity(),
+                flash_color: u.selection_flash_color_rgba(),
+                death_tint: unit_death_tint(u),
+            };
+            let mut missing_unit_art = None;
             let mut expected_ghost_models = 0;
             let site_from = self.render_items.len();
             let mut ghost_render_objects = Vec::new();
@@ -714,7 +775,6 @@ impl RenderPipeline {
                     .native_draw_world
                     .pending_client_drawable_imports
                     .remove(&(object_id.0, draw_module_index));
-                let authored_primary_turret = &draw_model.primary_turret;
                 let model_name = draw_model.model_key.as_str();
                 if model_name.trim().is_empty() {
                     // An empty key cannot be an exact Draw submission.
@@ -725,22 +785,6 @@ impl RenderPipeline {
                     u, site, framed, planned, drawable_world_matrix,
                 );
                 if construction_front.is_some_and(|(ash, mode)| mode == 3 && ash > 0.85) { continue; }
-                let apply_unit_visuals = |item: &mut RenderItem, tint: [f32; 3]| {
-                    item.apply_frozen_presentation_visuals(
-                        fow_visibility,
-                        selection_flash_intensity,
-                        team_color,
-                        u.poison_tinted,
-                        selection_flash_color,
-                    );
-                    item.apply_status_tint(tint);
-                    item.construction_front = construction_front;
-                };
-                // Keep opacity after construction tracing and aggregate house colors.
-                let apply_unit_opacity = |item: &mut RenderItem| {
-                    item.set_presentation_opacity(u.presentation_opacity);
-                    item.apply_heat_vision_second_pass(u.second_material_pass_opacity);
-                };
                 let mut draw_world_matrix = drawable_world_matrix;
                 if !framed {
                     draw_model.adjust_construction_height(
@@ -851,343 +895,34 @@ impl RenderPipeline {
                                 .as_deref()
                                 .and_then(|frame| frame.objects.by_id(object_id));
                             let visual_plans = shots.get(&object_id).map_or(&[][..], Vec::as_slice);
-                            let PreparedModelPose {
-                                animation_binding, anim_frame, weapon_controls, authored_subobject_visibility,
-                            } = self.prepare_model_pose(
+                            let pose = self.prepare_model_pose(
                                 u, draw_model, &w3d_model, world_matrix, animation_object, pending_client_drawable_restore,
                                 visual_plans, &mut frame_binding_cache, &mut frame_topology_cache, trace_id,
                             );
-
-                            let mesh_pose_at = |frame, admitted| {
-                                w3d_model.draw_mesh_pose(
-                                    animation_binding.as_ref(),
-                                    frame,
-                                    authored_primary_turret,
-                                    (u.turret_angle_deg, u.turret_pitch_deg),
-                                    (u.alt_turret_angle_deg, u.alt_turret_pitch_deg),
-                                    &weapon_controls,
-                                    admitted,
-                                )
+                            let view = DrawView {
+                                frame: presentation.as_deref(), camera: camera_position, delta_time, shots: visual_plans,
                             };
-                            let pre_cull_frame = anim_frame;
-                            let pre_cull_mesh_pose = mesh_pose_at(pre_cull_frame, None);
-                            // Retain the real native ModelDraw pose before any
-                            // mesh visibility/frustum output is converted into
-                            // ordinary items. C++ clones hidden children too.
-                            let color = super::super::native_ghost_color(u.team_color);
-                            if let (Some(color), Some(scales)) = (color, native_ghost_scales) {
-                                // C++ asset creation scales geometry/HTree; the
-                                // Drawable instance scale remains in its matrix.
-                                // Geometry owns the absolute scale. Reuse the
-                                // pose kernel without it; never invert zero.
-                                let mut parent =
-                                    u.world_matrix_without_geometry_scale_and_instance(instance);
-                                parent.w_axis = draw_world_matrix.w_axis;
-                                let parent = gameplay_to_render_transform(parent);
-                                if let Some(render_object) = w3d_model
-                                    .capture_native_ghost_with_mesh_pose(
-                                        parent,
-                                        scales.asset_scale,
-                                        color,
-                                        animation_binding.is_some(),
-                                        &pre_cull_mesh_pose,
-                                        &weapon_controls,
-                                        &authored_subobject_visibility,
-                                        u.world_is_night,
-                                    )
-                                {
-                                    ghost_render_objects.push(render_object);
-                                }
-                            }
-
-                            // C++ ModelDraw updates its RenderObj even when
-                            // RTS3DScene later rejects it. A culled building
-                            // must not retain an earlier animation/turret pose
-                            // when PartitionData subsequently captures fog.
-                            if !in_frustum || scene_culled {
+                            let draw = UnitDraw {
+                                unit: u, draw: draw_model, model: &w3d_model, world: world_matrix, instance,
+                                ghost_scale: native_ghost_scales.map(|s| s.asset_scale),
+                                visible: in_frustum && !scene_culled, tint: scene_light_tint, construction_front,
+                                site, planned, framed, style: &style,
+                            };
+                            if !self.submit_unit_model(
+                                graphics_system, view, draw, pose, &mut frame_poses, &mut ghost_render_objects,
+                                #[cfg(feature = "game_client")] &mut native_receiver,
+                                #[cfg(feature = "game_client")] particle_draw_modules.iter().find(|row| row.module == draw_module_index),
+                                #[cfg(feature = "game_client")] binding,
+                            ) {
                                 continue;
-                            }
-
-                            // Parent RTS3DScene eligibility was accepted above.
-                            // Freeze ONE receiving RenderObj hierarchy now, before
-                            // mesh visibility/rigid transforms/aggregate palettes.
-                            // ForwardPass consumes those immutable results; it must
-                            // not advance a second clock or write another owner.
-                            let visual_state_key = (
-                                NativeDrawOwnerId::Actor(object_id.0),
-                                draw_module_index,
-                            );
-                            let visual_state = self
-                                .native_draw_world
-                                .drawable_visual_states
-                                .get_mut(&visual_state_key)
-                                .expect("Draw installed its exact owner");
-                            let anim_frame = match visual_state
-                                .admit_parent_with_samples(self.animation_sync_ms, Some(&mut frame_poses))
-                            {
-                                Ok(frame) => frame,
-                                Err(error) => {
-                                    warn!(
-                                        "Invalid owned RenderObj hierarchy for object {} Draw {}: {:?}",
-                                        object_id, draw_module_index, error
-                                    );
-                                    continue;
-                                }
-                            };
-
-                            #[cfg(feature = "game_client")]
-                            if let Some(pending) = particle_draw_modules.iter().find(|row| row.module == draw_module_index)
-                                && let Some(receiver) = native_receiver.as_deref_mut()
-                            {
-                                pending.install(
-                                    visual_state, self.animation_sync_ms, receiver, binding,
-                                    u.mesh_scale, world_matrix, object_id,
-                                );
-                            }
-
-                            // C++ `HLodClass::Update_Sub_Object_Transforms`
-                            // samples its additional-model parent bones after
-                            // the same turret/recoil controls that position
-                            // the rigid mesh children below. Retain the exact
-                            // aggregate poses before the mesh loop so every
-                            // resolvable external child sees that state once.
-                            let aggregate_poses = w3d_model
-                                .aggregate_attachment_poses_for_primary_turret_and_weapon_controls(
-                                    animation_binding.as_ref(),
-                                    anim_frame,
-                                    authored_primary_turret,
-                                    u.turret_angle_deg,
-                                    u.turret_pitch_deg,
-                                    (u.alt_turret_angle_deg, u.alt_turret_pitch_deg),
-                                    &weapon_controls,
-                                );
-
-                            // The admitted pose belongs to this Draw, after the
-                            // client clock advanced. Fog used the earlier frame.
-                            let admitted = visual_state.admitted_mesh_transforms();
-                            let admitted_mesh_pose = (admitted.is_some()
-                                || anim_frame.to_bits() != pre_cull_frame.to_bits())
-                                .then(|| mesh_pose_at(anim_frame, admitted));
-                            let mesh_pose =
-                                admitted_mesh_pose.as_ref().unwrap_or(&pre_cull_mesh_pose);
-
-                            let use_field_replacements = self
-                                .forward_pass
-                                .field_models
-                                .use_replacements(u.enhanced_models);
-                            let first_part = self.render_items.len();
-                            let mut chassis = None;
-                            let outfit = use_field_replacements
-                                .then(|| w3d_model.meshes.iter().find_map(|mesh| self.forward_pass.field_models.outfit(mesh)))
-                                .flatten();
-                            let mut dressed = false;
-                            let rocket = use_field_replacements
-                                .then(|| crate::game_logic::rocket::Rocket::of(template_name)).flatten();
-                            for (mesh_idx, mesh) in w3d_model.meshes.iter().enumerate() {
-                                // One body per man. Retail flashes and props
-                                // hang on bones that this body does not have.
-                                if outfit.is_some() && (dressed || !super::super::soldier::kit::is_body(mesh)) {
-                                    continue;
-                                }
-                                let Some(mesh_local_transform) = visible_mesh_transform(
-                                    &w3d_model, mesh_idx, mesh_pose, u.world_is_night, &weapon_controls,
-                                    &authored_subobject_visibility, template_name, model_name,
-                                    &mut self.debug_warned_bad_mesh_transforms,
-                                ) else { continue };
-
-                                let material = unit_mesh_material(
-                                    &mesh.material, template_name, model_name, object_id,
-                                    self.forward_pass.application_assets.as_deref(),
-                                    &mut self.template_fallback_texture_cache,
-                                    &mut self.missing_ini_objects,
-                                );
-                                let mut render_item = RenderItem::new(
-                                    object_id,
-                                    model_name.to_string(),
-                                    mesh_idx,
-                                    world_position,
-                                    world_matrix,
-                                    &material,
-                                    Self::render_pass_for_material(&material),
-                                );
-                                let is_tire = wheel_motion::tire(&mesh.name);
-                                let mut local = mesh_local_transform;
-                                if is_tire
-                                    && !crate::assets::W3DModel::mesh_declares_skin(mesh)
-                                    && let Some(bounds) = &mesh.source_object_bounds
-                                    && let Some((fitted, radius, half_width)) = wheel_motion::fit(local, bounds.min, bounds.max)
-                                {
-                                    let rig = chassis.get_or_insert_with(|| {
-                                        let mut rear = local.w_axis.x;
-                                        let mut front = rear;
-                                        for (index, part) in w3d_model.meshes.iter().enumerate() {
-                                            if wheel_motion::tire(&part.name)
-                                                && let Some((pose, true)) = mesh_pose(index)
-                                            {
-                                                rear = rear.min(pose.w_axis.x);
-                                                front = front.max(pose.w_axis.x);
-                                            }
-                                        }
-                                        wheel_motion::Chassis {
-                                            root: self.interpolation.projected_shadow_world(object_id, world_matrix),
-                                            generation: u.draw_playback_identity.as_ref().map_or(0, |id| id.object_generation()),
-                                            rear, front, dt: delta_time,
-                                        }
-                                    });
-                                    local = self.wheels.articulate(
-                                        (object_id, draw_module_index, mesh_idx), rig, fitted,
-                                        radius, presentation.as_deref().map(|frame| wheel_motion::Contact {
-                                            frame, half_width, item: self.render_items.len(),
-                                            #[cfg(feature = "game_client")]
-                                            terrain: self.native_terrain.as_ref(),
-                                            grounded: u.rests_on_ground,
-                                            #[cfg(feature = "game_client")]
-                                            relief: crate::presentation_frame::relief_grounding::drawn_relief(
-                                                self.native_terrain.as_ref().is_some(),
-                                                native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
-                                            ),
-                                            #[cfg(not(feature = "game_client"))]
-                                            relief: None,
-                                        }),
-                                    );
-                                }
-                                render_item.set_mesh_local_transform(local);
-                                stamp_skinned_hierarchy_bind_pose(&mut render_item, mesh);
-                                render_item.field_skin = use_field_replacements
-                                    && (super::super::soldier::kit::is_body(mesh)
-                                        || is_tire
-                                        || field_model::missile::supported(mesh)
-                                        || field_model::cargo::supported(mesh));
-                                render_item.distance = distance_to_camera;
-                                apply_unit_visuals(&mut render_item, death_tint);
-                                if (framed || planned) && self.sites.wants(object_id) {
-                                    self.sites.trace(object_id, &render_item, |plot| field_model::worksite::trace(plot, w3d_model.meshes.iter().enumerate()
-                                        .filter(|(_, m)| !m.material.alpha_test_enabled && matches!(m.material.blend_mode, crate::assets::models::BlendMode::Opaque))
-                                        .filter_map(|(i, m)| {
-                                            let (pose, true) = mesh_pose(i)? else { return None };
-                                            let axis = if m.vertices_in_render_space { Mat4::IDENTITY } else { crate::graphics::render_pipeline::gameplay_to_render_axis_matrix() };
-                                            Some((m, world_matrix * pose * axis))
-                                        })));
-                                }
-                                render_item.scene_light_tint = scene_light_tint;
-                                apply_unit_opacity(&mut render_item);
-                                render_item.apply_house_color_livery(&mesh.name);
-                                render_item.animation_frame = anim_frame;
-                                render_item.animation_binding = animation_binding.clone();
-                                if let Some(outfit) = &outfit {
-                                    let Some((palette, source)) = self.soldiers.follow(
-                                        (object_id, draw_module_index), outfit, u, animation_object,
-                                        presentation.as_deref(), visual_plans,
-                                        self.interpolation.shown_tick(u.logic_frame), self.interpolation.projected_shadow_world(object_id, world_matrix),
-                                        &|x, z| self.ruins.thick(x, z),
-                                        #[cfg(feature = "game_client")]
-                                        self.native_terrain.as_ref(),
-                                        #[cfg(feature = "game_client")]
-                                        crate::presentation_frame::relief_grounding::drawn_relief(
-                                            self.native_terrain.as_ref().is_some(),
-                                            native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
-                                        ),
-                                    ) else { continue };
-                                    render_item.pose_source = crate::graphics::render_item::PoseSource::Soldier(source);
-                                    render_item.admitted_skin = Some(crate::graphics::render_item::AdmittedSkin::Pose(palette));
-                                    // The pose already says where every joint is.
-                                    render_item.set_mesh_local_transform(Mat4::IDENTITY);
-                                    dressed = true;
-                                } else if matches!(render_item.bone_palette_source,
-                                    crate::graphics::render_item::RenderItemBonePaletteSource::HierarchyBindPose)
-                                    && render_item.capture_bone_controls.is_empty()
-                                {
-                                    render_item.admitted_skin = frame_poses.skin(
-                                        &w3d_model, animation_binding.as_ref(), anim_frame,
-                                    );
-                                }
-                                #[cfg(feature = "game_client")]
-                                if let Some(spec) = specialized_draw {
-                                    if let Some(uv) = spec.tread_uv_for_mesh(&mesh.name) {
-                                        render_item.uv_offset_override =
-                                            Some(glam::Vec2::new(uv[0], uv[1]));
-                                    }
-                                }
-
-                                if let Some(kind) = rocket {
-                                    field_model::missile::fly(&mut render_item, kind);
-                                    self.render_items.push(render_item);
-                                    break;
-                                }
-                                if framed && let Some((_, look)) = site {
-                                    if look.plan > 0.01 {
-                                        // The plan fades while the frame takes its place.
-                                        let mut plan = render_item.clone();
-                                        plan.construction_front = Some((0., 4));
-                                        plan.set_presentation_opacity(u.presentation_opacity * PLAN_OPACITY * look.plan);
-                                        self.render_items.push(plan);
-                                    }
-                                    // Its own yard fences and gratings are fitted last.
-                                    if mesh.material.alpha_test_enabled || matches!(mesh.material.blend_mode, crate::assets::models::BlendMode::Alpha) {
-                                        if look.trim < 0.01 { continue; }
-                                        render_item.construction_front = None;
-                                        render_item.set_presentation_opacity(u.presentation_opacity * look.trim);
-                                    }
-                                }
-                                self.render_items.push(render_item);
-                            }
-
-                            let mut world_matrix = world_matrix;
-                            if chassis.is_some() {
-                                world_matrix.w_axis.y +=
-                                    self.wheels.settle(&mut self.render_items, first_part);
-                            }
-                            // `HLodClass` renders each AdditionalModel after
-                            // its selected parent LOD. The independently
-                            // created child keeps the parent Drawable's world
-                            // transform/FOW ownership, while its exact HTree
-                            // attachment pose was frozen above with the same
-                            // HAnim, turret, and recoil controls as the rigid
-                            // source children.
-                            if let Some(aggregate_poses) = aggregate_poses {
-                                let fallback_parent_material = W3DMaterial::default();
-                                let parent_material = w3d_model
-                                    .meshes
-                                    .first()
-                                    .map(|mesh| &mesh.material)
-                                    .unwrap_or(&fallback_parent_material);
-                                let mut aggregate_parent_item = RenderItem::new(
-                                    object_id,
-                                    model_name.to_string(),
-                                    0,
-                                    world_position,
-                                    world_matrix,
-                                    parent_material,
-                                    Self::render_pass_for_material(parent_material),
-                                );
-                                aggregate_parent_item.field_skin = use_field_replacements;
-                                apply_unit_visuals(&mut aggregate_parent_item, u.status_tint);
-                                aggregate_parent_item.scene_light_tint = scene_light_tint;
-                                aggregate_parent_item.apply_house_color_livery(
-                                    w3d_model
-                                        .meshes
-                                        .first()
-                                        .map(|m| m.name.as_str())
-                                        .unwrap_or(""),
-                                );
-                                apply_unit_opacity(&mut aggregate_parent_item);
-                                self.render_items.extend(
-                                    super::super::hlod_aggregate_render::collect_cached_hlod_aggregate_render_items(
-                                        self.forward_pass.application_assets.as_deref(),
-                                        graphics_system,
-                                        &aggregate_parent_item,
-                                        &aggregate_poses,
-                                        camera_position,
-                                    ),
-                                );
                             }
                         }
 
                         // Only actual source meshes and aggregates qualify, never debug cubes.
                         if self.render_items.len() > render_item_count_before_model {
-                            self.record_submitted_draw(
-                                u, render_item_count_before_model, draw_module_index, mirror_only,
-                                &mut direct_scene_candidate_bindings, direct_scene_candidates,
+                            #[cfg(feature = "game_client")]
+                            self.mark_model_passes(
+                                render_item_count_before_model, draw_module_index, mirror_only,
                             );
                             trace!(
                                 "Object {} will render with FOW alpha={}, explored={}",
@@ -1217,6 +952,12 @@ impl RenderPipeline {
                         None
                     }
                     RenderModelLoadResult::Failed => {
+                        if u.enhanced_models && !scene_culled && in_frustum && !mirror_only
+                            && real_w3d_name_resolved(model_name)
+                            && !model_name.eq_ignore_ascii_case("none")
+                        {
+                            missing_unit_art = Some(world_position);
+                        }
                         if self.debug_last_missing_model_samples.len() < 16 {
                             // Empty names have already been rejected before model resolution.
                             self.debug_last_missing_model_samples.push(format!(
@@ -1243,12 +984,33 @@ impl RenderPipeline {
                         RenderPass::ForwardOpaque,
                     );
                     item.distance = distance;
-                    apply_unit_visuals(&mut item, death_tint);
-                    apply_unit_opacity(&mut item);
+                    style.apply(&mut item, u, style.death_tint, construction_front);
+                    apply_unit_opacity(&mut item, u);
                     item.sea_mirror_only = mirror_only;
                     self.render_items.push(item);
                 }
                 if let Some(start) = render_item_build_started { render_item_build_elapsed += start.elapsed(); }
+            }
+            // A failed accessory must never put a marker over a healthy model.
+            if self.render_items.len() == site_from && let Some(at) = missing_unit_art {
+                self.mark_missing_unit(graphics_system, u, at, camera_position, fow_visibility);
+            }
+            if let Some(candidate) = drawn_scene_candidate(
+                &self.render_items[site_from..],
+                &self.presentation_direct_shroud_states,
+                self.presentation_direct_shroud_host_epoch,
+                object_id,
+                u.drawable_shroud,
+            ) {
+                let key = (
+                    candidate.host_epoch,
+                    candidate.object_id.0,
+                    candidate.drawable_id,
+                    candidate.binding_generation,
+                );
+                if direct_scene_candidate_bindings.insert(key) {
+                    direct_scene_candidates.push(candidate);
+                }
             }
             // Called off, its walls come down again although it is gone.
             if site.is_some_and(|s| s.0 == Stage::Building) { self.sites.keep(object_id, &self.render_items[site_from..]); }
@@ -1307,6 +1069,398 @@ impl RenderPipeline {
         self.interpolation_apply(0);
 
         Ok(volume_shadow_casters)
+    }
+
+    /// Update the model's fog memory before admitting its meshes. A hidden
+    /// actor may advance playback but cannot submit gameplay geometry.
+    fn submit_unit_model(
+        &mut self,
+        graphics_system: &mut GraphicsSystem,
+        view: DrawView<'_>,
+        draw: UnitDraw<'_>,
+        pose: PreparedModelPose,
+        frame_poses: &mut installed_draw_pose::FramePoses,
+        ghost_render_objects: &mut Vec<generals_sim::w3d_ghost::RenderObjectState>,
+        #[cfg(feature = "game_client")] native_receiver: &mut Option<&mut dyn NativeFrameRenderReceiver>,
+        #[cfg(feature = "game_client")] particles: Option<&PendingParticleModule<'_>>,
+        #[cfg(feature = "game_client")] binding: Option<game_client::core::PresentationDirectDrawableBindingKey>,
+    ) -> bool {
+        let DrawView { frame: presentation, camera: camera_position, delta_time, shots: visual_plans } = view;
+        let UnitDraw {
+            unit: u, draw: draw_model, model: w3d_model, world: world_matrix, instance,
+            ghost_scale, visible: in_frustum, tint: scene_light_tint, construction_front,
+            site, planned, framed, style,
+        } = draw;
+        let PreparedModelPose {
+            animation_binding, anim_frame, weapon_controls, authored_subobject_visibility,
+        } = pose;
+        let object_id = u.id;
+        let template_name = u.template_name.as_str();
+        let draw_module_index = draw_model.module_index;
+        let authored_primary_turret = &draw_model.primary_turret;
+        let model_name = draw_model.model_key.as_str();
+        let world_position = world_matrix.w_axis.truncate();
+        let distance_to_camera = world_position.distance(camera_position);
+        let animation_object = presentation.and_then(|f| f.objects.by_id(object_id));
+        #[cfg(feature = "game_client")]
+        let specialized_draw = u.specialized_draw.as_deref();
+        let mesh_pose_at = |frame, admitted| {
+            w3d_model.draw_mesh_pose(
+                animation_binding.as_ref(),
+                frame,
+                authored_primary_turret,
+                (u.turret_angle_deg, u.turret_pitch_deg),
+                (u.alt_turret_angle_deg, u.alt_turret_pitch_deg),
+                &weapon_controls,
+                admitted,
+            )
+        };
+        let pre_cull_frame = anim_frame;
+        let pre_cull_mesh_pose = mesh_pose_at(pre_cull_frame, None);
+        // Retain the real native ModelDraw pose before any
+        // mesh visibility/frustum output is converted into
+        // ordinary items. C++ clones hidden children too.
+        let color = super::super::native_ghost_color(u.team_color);
+        if let (Some(color), Some(scale)) = (color, ghost_scale) {
+            // C++ asset creation scales geometry/HTree; the
+            // Drawable instance scale remains in its matrix.
+            // Geometry owns the absolute scale. Reuse the
+            // pose kernel without it; never invert zero.
+            let mut parent =
+                u.world_matrix_without_geometry_scale_and_instance(instance);
+            parent.w_axis = world_matrix.w_axis;
+            let parent = gameplay_to_render_transform(parent);
+            if let Some(render_object) = w3d_model
+                .capture_native_ghost_with_mesh_pose(
+                    parent,
+                    scale,
+                    color,
+                    animation_binding.is_some(),
+                    &pre_cull_mesh_pose,
+                    &weapon_controls,
+                    &authored_subobject_visibility,
+                    u.world_is_night,
+                )
+            {
+                ghost_render_objects.push(render_object);
+            }
+        }
+
+        // C++ ModelDraw updates its RenderObj even when
+        // RTS3DScene later rejects it. A culled building
+        // must not retain an earlier animation/turret pose
+        // when PartitionData subsequently captures fog.
+        if !in_frustum {
+            return false;
+        }
+
+        // Parent RTS3DScene eligibility was accepted above.
+        // Freeze ONE receiving RenderObj hierarchy now, before
+        // mesh visibility/rigid transforms/aggregate palettes.
+        // ForwardPass consumes those immutable results; it must
+        // not advance a second clock or write another owner.
+        let visual_state_key = (
+            NativeDrawOwnerId::Actor(object_id.0),
+            draw_module_index,
+        );
+        let visual_state = self
+            .native_draw_world
+            .drawable_visual_states
+            .get_mut(&visual_state_key)
+            .expect("Draw installed its exact owner");
+        let anim_frame = match visual_state
+            .admit_parent_with_samples(self.animation_sync_ms, Some(frame_poses))
+        {
+            Ok(frame) => frame,
+            Err(error) => {
+                warn!(
+                    "Invalid owned RenderObj hierarchy for object {} Draw {}: {:?}",
+                    object_id, draw_module_index, error
+                );
+                return false;
+            }
+        };
+
+        #[cfg(feature = "game_client")]
+        if let Some(pending) = particles
+            && let Some(receiver) = native_receiver.as_deref_mut()
+        {
+            pending.install(
+                visual_state, self.animation_sync_ms, receiver, binding,
+                u.mesh_scale, world_matrix, object_id,
+            );
+        }
+
+        // C++ `HLodClass::Update_Sub_Object_Transforms`
+        // samples its additional-model parent bones after
+        // the same turret/recoil controls that position
+        // the rigid mesh children below. Retain the exact
+        // aggregate poses before the mesh loop so every
+        // resolvable external child sees that state once.
+        let aggregate_poses = w3d_model
+            .aggregate_attachment_poses_for_primary_turret_and_weapon_controls(
+                animation_binding.as_ref(),
+                anim_frame,
+                authored_primary_turret,
+                u.turret_angle_deg,
+                u.turret_pitch_deg,
+                (u.alt_turret_angle_deg, u.alt_turret_pitch_deg),
+                &weapon_controls,
+            );
+
+        // The admitted pose belongs to this Draw, after the
+        // client clock advanced. Fog used the earlier frame.
+        let admitted = visual_state.admitted_mesh_transforms();
+        let admitted_mesh_pose = (admitted.is_some()
+            || anim_frame.to_bits() != pre_cull_frame.to_bits())
+            .then(|| mesh_pose_at(anim_frame, admitted));
+        let mesh_pose =
+            admitted_mesh_pose.as_ref().unwrap_or(&pre_cull_mesh_pose);
+
+        let use_field_replacements = self
+            .forward_pass
+            .field_models
+            .use_replacements(u.enhanced_models);
+        let first_part = self.render_items.len();
+        let mut chassis = None;
+        let outfit = use_field_replacements
+            .then(|| w3d_model.meshes.iter().find_map(|mesh| self.forward_pass.field_models.outfit(mesh)))
+            .flatten();
+        let mut dressed = false;
+        let rocket = use_field_replacements
+            .then(|| crate::game_logic::rocket::Rocket::of(template_name)).flatten();
+        for (mesh_idx, mesh) in w3d_model.meshes.iter().enumerate() {
+            // One body per man. Retail flashes and props
+            // hang on bones that this body does not have.
+            if outfit.is_some() && (dressed || !super::super::soldier::kit::is_body(mesh)) {
+                continue;
+            }
+            let Some(mesh_local_transform) = visible_mesh_transform(
+                w3d_model, mesh_idx, mesh_pose, u.world_is_night, &weapon_controls,
+                &authored_subobject_visibility, template_name, model_name,
+                &mut self.debug_warned_bad_mesh_transforms,
+            ) else { continue };
+
+            let material = unit_mesh_material(
+                &mesh.material, template_name, model_name, object_id,
+                self.forward_pass.application_assets.as_deref(),
+                &mut self.template_fallback_texture_cache,
+                &mut self.missing_ini_objects,
+            );
+            let mut render_item = RenderItem::new(
+                object_id,
+                model_name.to_string(),
+                mesh_idx,
+                world_position,
+                world_matrix,
+                &material,
+                Self::render_pass_for_material(&material),
+            );
+            let is_tire = wheel_motion::tire(&mesh.name);
+            let mut local = mesh_local_transform;
+            if is_tire
+                && !crate::assets::W3DModel::mesh_declares_skin(mesh)
+                && let Some(bounds) = &mesh.source_object_bounds
+                && let Some((fitted, radius, half_width)) = wheel_motion::fit(local, bounds.min, bounds.max)
+            {
+                let rig = chassis.get_or_insert_with(|| {
+                    let mut rear = local.w_axis.x;
+                    let mut front = rear;
+                    for (index, part) in w3d_model.meshes.iter().enumerate() {
+                        if wheel_motion::tire(&part.name)
+                            && let Some((pose, true)) = mesh_pose(index)
+                        {
+                            rear = rear.min(pose.w_axis.x);
+                            front = front.max(pose.w_axis.x);
+                        }
+                    }
+                    wheel_motion::Chassis {
+                        root: self.interpolation.projected_shadow_world(object_id, world_matrix),
+                        generation: u.draw_playback_identity.as_ref().map_or(0, |id| id.object_generation()),
+                        rear, front, dt: delta_time,
+                    }
+                });
+                local = self.wheels.articulate(
+                    (object_id, draw_module_index, mesh_idx), rig, fitted,
+                    radius, presentation.map(|frame| wheel_motion::Contact {
+                        frame, half_width, item: self.render_items.len(),
+                        #[cfg(feature = "game_client")]
+                        terrain: self.native_terrain.as_ref(),
+                        grounded: u.rests_on_ground,
+                        #[cfg(feature = "game_client")]
+                        relief: crate::presentation_frame::relief_grounding::drawn_relief(
+                            self.native_terrain.as_ref().is_some(),
+                            native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
+                        ),
+                        #[cfg(not(feature = "game_client"))]
+                        relief: None,
+                    }),
+                );
+            }
+            render_item.set_mesh_local_transform(local);
+            stamp_skinned_hierarchy_bind_pose(&mut render_item, mesh);
+            render_item.field_skin = use_field_replacements
+                && (super::super::soldier::kit::is_body(mesh)
+                    || is_tire
+                    || field_model::missile::supported(mesh)
+                    || field_model::cargo::supported(mesh));
+            render_item.distance = distance_to_camera;
+            style.apply(&mut render_item, u, style.death_tint, construction_front);
+            if (framed || planned) && self.sites.wants(object_id) {
+                self.sites.trace(object_id, &render_item, |plot| field_model::worksite::trace(plot, w3d_model.meshes.iter().enumerate()
+                    .filter(|(_, m)| !m.material.alpha_test_enabled && matches!(m.material.blend_mode, crate::assets::models::BlendMode::Opaque))
+                    .filter_map(|(i, m)| {
+                        let (pose, true) = mesh_pose(i)? else { return None };
+                        let axis = if m.vertices_in_render_space { Mat4::IDENTITY } else { crate::graphics::render_pipeline::gameplay_to_render_axis_matrix() };
+                        Some((m, world_matrix * pose * axis))
+                    })));
+            }
+            render_item.scene_light_tint = scene_light_tint;
+            apply_unit_opacity(&mut render_item, u);
+            render_item.apply_house_color_livery(&mesh.name);
+            render_item.animation_frame = anim_frame;
+            render_item.animation_binding = animation_binding.clone();
+            if let Some(outfit) = &outfit {
+                let Some((palette, source)) = self.soldiers.follow(
+                    (object_id, draw_module_index), outfit, u, animation_object,
+                    presentation, visual_plans,
+                    self.interpolation.shown_tick(u.logic_frame), self.interpolation.projected_shadow_world(object_id, world_matrix),
+                    &|x, z| self.ruins.thick(x, z),
+                    #[cfg(feature = "game_client")]
+                    self.native_terrain.as_ref(),
+                    #[cfg(feature = "game_client")]
+                    crate::presentation_frame::relief_grounding::drawn_relief(
+                        self.native_terrain.as_ref().is_some(),
+                        native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
+                    ),
+                ) else { continue };
+                render_item.pose_source = crate::graphics::render_item::PoseSource::Soldier(source);
+                render_item.admitted_skin = Some(crate::graphics::render_item::AdmittedSkin::Pose(palette));
+                // The pose already says where every joint is.
+                render_item.set_mesh_local_transform(Mat4::IDENTITY);
+                dressed = true;
+            } else if matches!(render_item.bone_palette_source,
+                crate::graphics::render_item::RenderItemBonePaletteSource::HierarchyBindPose)
+                && render_item.capture_bone_controls.is_empty()
+            {
+                render_item.admitted_skin = frame_poses.skin(
+                    w3d_model, animation_binding.as_ref(), anim_frame,
+                );
+            }
+            #[cfg(feature = "game_client")]
+            if let Some(spec) = specialized_draw {
+                if let Some(uv) = spec.tread_uv_for_mesh(&mesh.name) {
+                    render_item.uv_offset_override =
+                        Some(glam::Vec2::new(uv[0], uv[1]));
+                }
+            }
+
+            if let Some(kind) = rocket {
+                field_model::missile::fly(&mut render_item, kind);
+                self.render_items.push(render_item);
+                break;
+            }
+            if framed && let Some((_, look)) = site {
+                if look.plan > 0.01 {
+                    // The plan fades while the frame takes its place.
+                    let mut plan = render_item.clone();
+                    plan.construction_front = Some((0., 4));
+                    plan.set_presentation_opacity(u.presentation_opacity * PLAN_OPACITY * look.plan);
+                    self.render_items.push(plan);
+                }
+                // Its own yard fences and gratings are fitted last.
+                if mesh.material.alpha_test_enabled || matches!(mesh.material.blend_mode, crate::assets::models::BlendMode::Alpha) {
+                    if look.trim < 0.01 { continue; }
+                    render_item.construction_front = None;
+                    render_item.set_presentation_opacity(u.presentation_opacity * look.trim);
+                }
+            }
+            self.render_items.push(render_item);
+        }
+
+        let mut world_matrix = world_matrix;
+        if chassis.is_some() {
+            world_matrix.w_axis.y +=
+                self.wheels.settle(&mut self.render_items, first_part);
+        }
+        // `HLodClass` renders each AdditionalModel after
+        // its selected parent LOD. The independently
+        // created child keeps the parent Drawable's world
+        // transform/FOW ownership, while its exact HTree
+        // attachment pose was frozen above with the same
+        // HAnim, turret, and recoil controls as the rigid
+        // source children.
+        if let Some(aggregate_poses) = aggregate_poses {
+            let fallback_parent_material = W3DMaterial::default();
+            let parent_material = w3d_model
+                .meshes
+                .first()
+                .map(|mesh| &mesh.material)
+                .unwrap_or(&fallback_parent_material);
+            let mut aggregate_parent_item = RenderItem::new(
+                object_id,
+                model_name.to_string(),
+                0,
+                world_position,
+                world_matrix,
+                parent_material,
+                Self::render_pass_for_material(parent_material),
+            );
+            aggregate_parent_item.field_skin = use_field_replacements;
+            style.apply(&mut aggregate_parent_item, u, u.status_tint, construction_front);
+            aggregate_parent_item.scene_light_tint = scene_light_tint;
+            aggregate_parent_item.apply_house_color_livery(
+                w3d_model
+                    .meshes
+                    .first()
+                    .map(|m| m.name.as_str())
+                    .unwrap_or(""),
+            );
+            apply_unit_opacity(&mut aggregate_parent_item, u);
+            self.render_items.extend(
+                super::super::hlod_aggregate_render::collect_cached_hlod_aggregate_render_items(
+                    self.forward_pass.application_assets.as_deref(),
+                    graphics_system,
+                    &aggregate_parent_item,
+                    &aggregate_poses,
+                    camera_position,
+                ),
+            );
+        }
+        true
+    }
+
+    fn mark_missing_unit(
+        &mut self,
+        graphics: &GraphicsSystem,
+        unit: &crate::presentation_frame::UnitRenderInput,
+        at: Vec3,
+        camera: Vec3,
+        visibility: ObjectVisibility,
+    ) {
+        use crate::graphics::graphics_system::UNIT_BEACON;
+        use crate::presentation_frame::PresentationObjectShroudStatus;
+        let visible = visibility.visibility_alpha >= 1.
+            && unit.drawable_shroud.raw_status == PresentationObjectShroudStatus::Clear
+            && unit.presentation_opacity > 0.;
+        let Some(radius) = beacon_radius(unit.object_type, unit.selection_radius, visible, unit.destroyed)
+            else { return };
+        let Some(mesh) = graphics.get_model(UNIT_BEACON).and_then(|model| model.meshes.first())
+            else { return };
+        let center = at + Vec3::Y * (radius + 0.5);
+        let mut item = RenderItem::new(
+            unit.id, UNIT_BEACON.into(), 0, center,
+            Mat4::from_translation(center) * Mat4::from_scale(Vec3::splat(radius)),
+            &mesh.material, RenderPass::ForwardOpaque,
+        );
+        item.distance = center.distance(camera);
+        item.apply_frozen_presentation_visuals(
+            visibility, unit.selection_flash_intensity(), unit.team_color,
+            unit.poison_tinted, unit.selection_flash_color_rgba(),
+        );
+        item.apply_house_color_livery(&mesh.name);
+        item.set_presentation_opacity(unit.presentation_opacity);
+        self.render_items.push(item);
     }
 
     fn prepare_collection_inputs(
@@ -1572,53 +1726,15 @@ impl RenderPipeline {
         pending
     }
 
-    /// A direct Drawable reaches W3DScene::renderOneObject once per binding,
-    /// even when several selected models contribute source geometry.
-    fn record_submitted_draw(
-        &mut self,
-        u: &crate::presentation_frame::UnitRenderInput,
-        render_item_count_before_model: usize,
-        draw_module_index: u32,
-        mirror_only: bool,
-        direct_scene_candidate_bindings: &mut game_engine::common::fast_hash::FxHashSet<(
-            u64,
-            u32,
-            u32,
-            u64,
-        )>,
-        direct_scene_candidates: &mut Vec<FrozenDirectDrawableSceneCandidate>,
-    ) {
-        let object_id = u.id;
-        #[cfg(not(feature = "game_client"))]
-        let _ = (
-            render_item_count_before_model,
-            draw_module_index,
-            mirror_only,
-        );
-        #[cfg(feature = "game_client")]
+    /// Only authored geometry contributes to mirrors and projected shadows.
+    #[cfg(feature = "game_client")]
+    fn mark_model_passes(&mut self, from: usize, module: u32, mirror_only: bool) {
         if mirror_only {
-            for item in &mut self.render_items[render_item_count_before_model..] {
+            for item in &mut self.render_items[from..] {
                 item.sea_mirror_only = true;
             }
         } else {
-            self.render_items[render_item_count_before_model].native_projected_shadow_module_index =
-                Some(draw_module_index);
-        }
-        if let Some(candidate) = frozen_direct_scene_candidate(
-            &self.presentation_direct_shroud_states,
-            self.presentation_direct_shroud_host_epoch,
-            object_id,
-            u.drawable_shroud,
-        ) {
-            let binding_key = (
-                candidate.host_epoch,
-                candidate.object_id.0,
-                candidate.drawable_id,
-                candidate.binding_generation,
-            );
-            if direct_scene_candidate_bindings.insert(binding_key) {
-                direct_scene_candidates.push(candidate);
-            }
+            self.render_items[from].native_projected_shadow_module_index = Some(module);
         }
     }
 

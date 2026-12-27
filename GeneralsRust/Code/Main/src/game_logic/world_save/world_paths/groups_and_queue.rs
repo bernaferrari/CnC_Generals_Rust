@@ -542,8 +542,7 @@ impl GameLogic {
                 && let Some(goal) = actor.requested_destination
                 && self.path_layer_for_point(goal) == actor.pathfind_layer
                 && let Some(points) = ranks.route(
-                    &self.pathfinding_system.grid, actor.get_position(), goal,
-                    !actor.is_kind_of(KindOf::Infantry), self.fieldcraft.room.stalled(unit, self.frame),
+                    &self.pathfinding_system.grid, actor, goal, self.fieldcraft.room.stalled(unit, self.frame),
                 )
             {
                 let start = actor.get_position();

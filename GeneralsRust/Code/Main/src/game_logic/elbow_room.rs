@@ -111,7 +111,7 @@ impl ElbowRoom {
             && matches!(o.loco_appearance, super::LocomotorAppearance::LegsTwo
                 | super::LocomotorAppearance::Treads | super::LocomotorAppearance::WheelsFour
                 | super::LocomotorAppearance::Motorcycle)
-            && !o.is_attack_path && !o.is_approach_path && !o.is_safe_path
+            && !reserved_leg(o)
             && o.requested_destination.is_some_and(|goal| self.berths.get(&o.id)
                 .is_some_and(|b| b.mass && b.at.distance_squared(goal.xz()) < 4.))
     }
@@ -144,6 +144,14 @@ impl ElbowRoom {
         let errand = self.errands.entry(id).or_insert(Errand { post: from, since: now, back: false, tries: 0 });
         (errand.since, errand.back) = (now, false);
     }
+}
+
+/// These legs belong to a combat, scripted, hazard avoidance or approach
+/// controller. Steering can request room, but formation shortcuts and
+/// retries must not replace the leg with a plain move.
+pub(super) fn reserved_leg(o: &Object) -> bool {
+    o.is_exact_path || o.is_attack_path || o.is_safe_path || o.is_approach_path
+        || o.unit_ai_runtime.linked_waypoint().is_some()
 }
 
 /// Driving to or from a dock is a journey like any other.
@@ -219,7 +227,7 @@ impl GameLogic {
             let Some(o) = self.objects.get(&id) else { return false };
             if shuffle.to.is_none() && o.ai_state() != AIState::Idle { return false; }
             if shuffle.to.is_none() { return true; }
-            let on_the_way = o.ai_state() == AIState::Moving
+            let on_the_way = o.ai_state() == AIState::Moving && !reserved_leg(o)
                 && o.requested_destination.zip(shuffle.to).is_some_and(|(goal, to)| goal.xz().distance(to) < 12.);
             if on_the_way && now < shuffle.since + 120 { return true; }
             if on_the_way { self.fieldcraft.halt.push(id); }
@@ -311,7 +319,7 @@ impl GameLogic {
             if berth.at.distance_squared(destination.xz()) > reach * reach { continue; }
             let Some(unit) = self.objects.get(&id) else { continue };
             if unit.owner_player_id == Some(player) && unit.ai_state() == AIState::Moving
-                && unit.is_alive() && unit.contained_by.is_none()
+                && unit.is_alive() && unit.contained_by.is_none() && !reserved_leg(unit)
                 && unit.requested_destination.is_some_and(|goal| goal.xz().distance_squared(berth.at) < 4.)
             {
                 ids.push(id);
@@ -332,7 +340,7 @@ impl GameLogic {
     /// trouble of getting past each other: whoever already stands moves up,
     /// and the one behind takes the place that falls free.
     pub(super) fn trade_places(&mut self) {
-        struct Mate { id: ObjectId, at: Vec2, berth: Berth, size: f32, man: bool, parked: bool }
+        struct Mate { id: ObjectId, at: Vec2, berth: Berth, size: f32, man: bool, parked: bool, layer: u8 }
         if self.fieldcraft.room.berths.is_empty() { return; }
         let mut berths = std::mem::take(&mut self.fieldcraft.room.berths);
         let mut mates: Vec<Mate> = Vec::new();
@@ -341,6 +349,7 @@ impl GameLogic {
             let at = o.get_position().xz();
             let man = o.is_kind_of(KindOf::Infantry);
             let size = if man { 5. } else { o.geometry_info().bounding_circle_radius() };
+            if o.ai_state() == AIState::Moving && reserved_leg(o) { return false; }
             let parked = match o.ai_state() {
                 AIState::Moving if o.movement_yield.is_moving_away() => return true,
                 AIState::Idle if !man && o.movement_yield.is_moving_away() => return true,
@@ -353,7 +362,7 @@ impl GameLogic {
             if berth.mass { return true; }
             let slow = o.movement.velocity.xz().length() < 0.35 * o.effective_max_speed();
             berth.slow = if !parked && slow && !o.waiting_for_path { (berth.slow + 1).min(40) } else { 0 };
-            mates.push(Mate { id, at, berth: *berth, size, man, parked });
+            mates.push(Mate { id, at, berth: *berth, size, man, parked, layer: o.pathfind_layer });
             true
         });
         // Only small orders trade. Keep unrelated orders out of each
@@ -371,10 +380,11 @@ impl GameLogic {
             let best = (lo..mates.len()).take_while(|&k| mates[k].berth.order == me.berth.order
                 && mates[k].at.x <= me.at.x + reach).filter(|&k| {
                 let you = &mates[k];
-                k != i && you.man == me.man
+                k != i && you.man == me.man && you.layer == me.layer
                     && (you.size - me.size).abs() < 0.05 * me.size && you.at.distance(me.at) < reach
                     // Preserve the line assigned to each unit type. Similar
                     // footprints alone let a light vehicle trade into the tank line.
+                    && self.objects[&me.id].owner_player_id == self.objects[&you.id].owner_player_id
                     && self.objects[&me.id].template_name == self.objects[&you.id].template_name
             }).filter_map(|k| {
                 let you = &mates[k];
@@ -434,6 +444,7 @@ impl GameLogic {
                     let g = b.geometry_info();
                     let size = if b.is_kind_of(KindOf::Infantry) { 3. } else { g.major_radius };
                     (b.is_kind_of(KindOf::Infantry) || b.is_kind_of(KindOf::Vehicle)) && !b.is_kind_of(KindOf::Aircraft)
+                        && b.pathfind_layer == o.pathfind_layer && b.is_alive()
                         && b.contained_by.is_none() && b.get_position().xz().distance(p) < size + room
                 })
             });
@@ -491,7 +502,19 @@ impl GameLogic {
             // well lead away from the goal first.
             if stall.route != o.path_timestamp { (stall.left, stall.route) = (left, o.path_timestamp); }
             else if left + 5. < stall.left { (stall.left, stall.since) = (left, now); }
-            let patience = if self.fieldcraft.room.marching(o) { 30 } else { 75 };
+            // A bend hidden beneath a parked hull needs a new route.
+            // On the final leg give the walker time to round the shoulder
+            // before replacing a route that already leads to the post.
+            let at_posts = o.is_kind_of(KindOf::Infantry)
+                && o.get_position().xz().distance_squared(bound) < 60. * 60.
+                && self.fieldcraft.room.bound_for(o.id, bound);
+            let patience = if self.fieldcraft.room.marching(o) || (at_posts && o.movement.has_next_path_node()) {
+                30
+            } else if at_posts {
+                60
+            } else {
+                75
+            };
             if now >= stall.since + patience { stuck.push((o.id, stall, o.get_position())); }
             stalls.insert(o.id, stall);
         }
@@ -508,7 +531,16 @@ impl GameLogic {
                 o.geometry_info().major_radius.clamp(5., 11.)
             };
             let to = Vec3::new(stall.bound.x, at.y, stall.bound.y);
-            if !hauls && at.xz().distance(stall.bound) < tolerance
+            // The pathfinder can assign infantry a free point beside
+            // their formation post. A man already at that adjusted end
+            // should not retry the occupied post forever. Require both
+            // the original post and the adjusted end to be nearby.
+            let at_adjusted_post = o.is_kind_of(KindOf::Infantry)
+                && self.fieldcraft.room.bound_for(id, stall.bound)
+                && at.xz().distance(stall.bound) < 2. * tolerance
+                && !o.movement.has_next_path_node()
+                && o.movement.path.last().is_some_and(|end| at.xz().distance(end.xz()) < tolerance);
+            if !hauls && (at.xz().distance(stall.bound) < tolerance || at_adjusted_post)
                 && self.pathfinding_system.grid.ground_leg_clear(
                     at, to, o.ground_surfaces(), o.crusher_level > 0,
                 )
@@ -621,6 +653,30 @@ mod tests {
     }
 
     #[test]
+    fn crossing_berths_do_not_trade_across_a_bridge_or_after_capture() {
+        use generals_sim::pathfinding::PathfindLayerEnum;
+        for separate_layers in [true, false] {
+            let (mut world, ids) = parked_tanks(&[396., 424.]);
+            let goals = [Vec3::new(445., 0., 400.), Vec3::new(375., 0., 400.)];
+            for (&id, goal) in ids.iter().zip(goals) {
+                world.set_ai_state_decision_aware_for_test(id, AIState::Moving);
+                world.host_object_mut(id).unwrap().requested_destination = Some(goal);
+            }
+            world.share_berths(&ids);
+            if separate_layers {
+                world.set_owned_pathfinder_layer(ids[1], PathfindLayerEnum::Bridge1 as u8);
+            } else {
+                world.host_object_mut(ids[1]).unwrap().owner_player_id = Some(2);
+            }
+            world.trade_places();
+            for (&id, goal) in ids.iter().zip(goals) {
+                assert!(world.fieldcraft.room.bound_for(id, goal.xz()));
+                assert_eq!(world.objects[&id].requested_destination, Some(goal));
+            }
+        }
+    }
+
+    #[test]
     fn parking_pressure_reaches_nearby_hulls_but_not_a_distant_base() {
         // Radius 12 gives an overlap threshold of 18.2 and a clearance
         // distance of 24.2. The pair at 400 and 419 is content as it stands.
@@ -689,6 +745,40 @@ mod tests {
     }
 
     #[test]
+    fn a_stalled_walker_can_accept_a_nearby_adjusted_post_on_the_same_side_of_a_wall() {
+        let can_settle = |wall, assigned| {
+            let mut world = GameLogic::new();
+            world.motion_rules = MotionRules::Enhanced;
+            world.pathfinding_system.grid = crate::game_logic::PathfindingGrid::new(640., 640., 10.);
+            let mut walker = ThingTemplate::new("AdjustedPost");
+            walker.add_kind_of(KindOf::Infantry).set_health(100.);
+            world.templates.insert("AdjustedPost".into(), walker);
+            let at = Vec3::new(406., 0., 400.);
+            let post = at + Vec3::X * 9.;
+            let id = world.create_object("AdjustedPost", Team::USA, at).unwrap();
+            let o = world.host_object_mut(id).unwrap();
+            o.owner_player_id = Some(1);
+            o.set_ai_state(AIState::Moving, 1, &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
+            o.requested_destination = Some(post);
+            o.movement.set_path_coords(vec![at - Vec3::X * 24., at - Vec3::X * 4.]);
+            o.movement.path_cursor = o.movement.path.cursor_at_ordinal(1);
+            if assigned { world.share_berths(&[id]); }
+            if wall {
+                let grid = &mut world.pathfinding_system.grid;
+                grid.set_cell_obstacle(grid.world_to_grid(post), false, false);
+            }
+            world.frame = 1;
+            world.think_again();
+            world.frame = 100;
+            world.think_again();
+            world.fieldcraft.halt.contains(&id)
+        };
+        assert!(can_settle(false, true));
+        assert!(!can_settle(false, false));
+        assert!(!can_settle(true, true));
+    }
+
+    #[test]
     fn a_second_squad_respects_only_current_friendly_arrivals() {
         let (mut world, [first, second]) = hands([KindOf::Selectable; 2]);
         let goal = Vec3::new(100., 0., 100.);
@@ -706,6 +796,9 @@ mod tests {
         };
         assert_eq!(arriving(&world, 1), vec![first]);
         assert_eq!(arriving(&world, 2), vec![second]);
+        world.host_object_mut(first).unwrap().is_safe_path = true;
+        assert!(arriving(&world, 1).is_empty(), "a safety detour owns its destination");
+        world.host_object_mut(first).unwrap().is_safe_path = false;
         world.host_object_mut(first).unwrap().requested_destination = Some(Vec3::ZERO);
         assert!(arriving(&world, 1).is_empty(), "a previous order cannot reserve the site");
         world.host_object_mut(second).unwrap().health.current = 0.;
@@ -726,6 +819,21 @@ mod tests {
         assert_eq!(unit.movement.target_position.map(|p| p.xz()), Some(post));
         world.fieldcraft.room.assign([(id, Vec2::new(500., 100.))].into_iter());
         assert!(world.fieldcraft.room.errand(id).is_none());
+    }
+
+    #[test]
+    fn returning_to_a_post_checks_only_live_traffic_on_the_same_layer() {
+        use generals_sim::pathfinding::PathfindLayerEnum;
+        let (mut world, ids) = parked_tanks(&[365., 400.]);
+        let post = Vec2::splat(400.);
+        world.fieldcraft.room.ask(ids[0], post, 1);
+        world.frame = 25;
+        world.go_back();
+        assert!(world.objects[&ids[0]].movement.target_position.is_none());
+        world.set_owned_pathfinder_layer(ids[1], PathfindLayerEnum::Bridge1 as u8);
+        world.frame = 50;
+        world.go_back();
+        assert_eq!(world.objects[&ids[0]].movement.target_position.map(|p| p.xz()), Some(post));
     }
 
     #[test]

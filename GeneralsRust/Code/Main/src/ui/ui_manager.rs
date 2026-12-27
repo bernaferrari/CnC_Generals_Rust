@@ -14,7 +14,6 @@ use crate::{
 };
 use super::options_menu::TerrainLodEffect;
 use log::info;
-use std::collections::HashMap;
 use std::time::Duration;
 #[cfg(test)]
 #[path = "camera_input_preferences_tests.rs"]
@@ -146,8 +145,6 @@ pub struct UIManager {
     event_queue: Vec<UIEvent>,
     /// Input state
     mouse_position: (i32, i32),
-    /// Keys currently pressed
-    keys_pressed: HashMap<KeyCode, bool>,
 
     /// Screen size
     screen_size: (u32, u32),
@@ -231,7 +228,6 @@ impl UIManager {
 
             event_queue: Vec::new(),
             mouse_position: (0, 0),
-            keys_pressed: HashMap::new(),
 
             screen_size: (screen_width, screen_height),
             ui_scale: 1.0,
@@ -536,8 +532,6 @@ impl UIManager {
         terrain_lod: Option<&mut dyn FnMut(TerrainLodEffect)>,
         effects: HostWindowEventEffects<'_, '_>,
     ) -> bool {
-        self.keys_pressed.insert(key, true);
-
         // Global key handlers
         match key {
             KeyCode::Escape => {
@@ -641,11 +635,6 @@ impl UIManager {
             }
         }
         handled
-    }
-
-    /// Handle key releases
-    pub fn handle_key_release(&mut self, key: KeyCode) {
-        self.keys_pressed.insert(key, false);
     }
 
     /// Queue an event for processing
@@ -857,7 +846,6 @@ impl UIManager {
         self.transitioning = false;
         self.transition_elapsed = 0.0;
         self.event_queue.clear();
-        self.keys_pressed.clear();
     }
 
     /// Process queued events

@@ -136,7 +136,13 @@ impl Material {
     }
 
     fn classify_lower(name: &str) -> Self {
-        let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
+        Self::classify_words(
+            |words| words.iter().any(|word| name.contains(word)),
+            || has_rock(name),
+        )
+    }
+
+    fn classify_words(has: impl Fn(&[&str]) -> bool, rock: impl FnOnce() -> bool) -> Self {
         if has(&["water", "ocean", "river", "lake"]) {
             Material::Water
         } else if has(&["mud", "swamp", "marsh"]) {
@@ -149,7 +155,7 @@ impl Material {
             Material::Turf
         } else if has(&["tree", "shrub", "bush", "palm", "hedge", "foliage", "plant", "cactus"]) {
             Material::Foliage
-        } else if is_stone(name) || has(&["cliff", "granite"]) {
+        } else if has(&["stone", "boulder", "cliff", "granite"]) || rock() {
             Material::Stone
         } else if has(&["pavement", "concrete", "asphalt", "road", "brick", "cement"]) {
             Material::Concrete
@@ -164,7 +170,7 @@ impl Material {
 
     fn classify_body_lower(lower: &str) -> Self {
         let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
-        if is_stone(lower) {
+        if has(&["stone", "boulder"]) || has_rock(lower) {
             Material::Stone
         } else if has(&["tree", "shrub", "bush", "palm", "hedge", "cactus"]) {
             Material::Foliage
@@ -194,16 +200,20 @@ impl Material {
     /// surface of a road over the landscape in its name.
     pub fn from_tile(name: &str) -> Self {
         let lower = name.to_ascii_lowercase();
-        if lower.contains("dirt") || lower.contains("gravel") {
+        let has = |words: &[&str]| {
+            words.iter().any(|word| tile_has_word(name, &lower, word))
+        };
+        if has(&["dirt", "gravel"]) {
             Self::Soil
-        } else if lower.contains("sand") {
+        } else if has(&["sand"]) {
             Self::Sand
-        } else if ["asphalt", "pavement", "road", "lane", "sidewalk", "parking", "parkspace", "helipad", "cobble"]
-            .iter().any(|paved| lower.contains(paved))
-        {
+        } else if has(&[
+            "asphalt", "pavement", "road", "lane", "sidewalk", "parking", "parkspace",
+            "helipad", "cobble", "street",
+        ]) {
             Self::Concrete
         } else {
-            Self::classify_lower(&lower)
+            Self::classify_words(has, || has(&["rock"]))
         }
     }
 
@@ -303,9 +313,41 @@ impl Material {
 }
 
 // Template names concatenate words. A rocket is not rock scenery.
-fn is_stone(name: &str) -> bool {
-    name.contains("stone") || name.contains("boulder")
-        || name.split("rocket").any(|part| part.contains("rock"))
+fn has_rock(name: &str) -> bool {
+    name.split("rocket").any(|part| part.contains("rock"))
+}
+
+/// Material stems usually start an asset word (GrassRock, Ice_02).
+/// Some archives fold the case. Accept the authored compound qualifiers
+/// there too, without treating arbitrary suffixes like office as ice.
+fn tile_has_word(name: &str, lower: &str, word: &str) -> bool {
+    let bytes = name.as_bytes();
+    lower.match_indices(word).any(|(start, _)| {
+        if word == "rock" && lower[start..].starts_with("rocket") {
+            return false;
+        }
+        if start == 0 || !bytes[start - 1].is_ascii_alphabetic() {
+            return true;
+        }
+        // A single variant letter can follow a number (Type17bsnowy).
+        if start >= 2 && bytes[start - 2].is_ascii_digit() {
+            return true;
+        }
+        if bytes[start].is_ascii_uppercase()
+            && (bytes[start - 1].is_ascii_lowercase()
+                || bytes.get(start + 1).is_some_and(u8::is_ascii_lowercase))
+        {
+            return true;
+        }
+        let prefix = &lower[..start];
+        prefix == "t"
+            || [
+                "one", "two", "four", "six", "paved", "bridge", "wide", "greece", "strip",
+                "grass", "sand", "road", "snow", "dark", "light", "wet", "dry", "rock",
+            ]
+            .iter()
+            .any(|qualifier| prefix.ends_with(qualifier))
+    })
 }
 
 /// Coarse size class read from authored names or extents. Mass, looseness
@@ -559,6 +601,32 @@ mod tests {
         }
         assert_eq!(Material::from_tile("DirtRoad2"), Material::Soil);
         assert_eq!(Material::from_tile("SandRoad1"), Material::Sand);
+    }
+
+    #[test]
+    fn tile_words_respect_boundaries_and_case_folded_compounds() {
+        for name in ["Office", "OFFICE_01", "Airplane", "Broadway", "Driver", "Rocket", "Spice"] {
+            assert_eq!(Material::from_tile(name), Material::Soil, "{name}");
+        }
+        for (name, material) in [
+            ("FourLaneDark", Material::Concrete),
+            ("EuropeanBridgeTwoLane", Material::Concrete),
+            ("EuropeanBridgeWideSNOWDeep", Material::Snow),
+            ("GrassStripSnow", Material::Snow),
+            ("CliffMediumType17bsnowy", Material::Snow),
+            ("GrassSandTransitionType", Material::Sand),
+            ("TBeachSand02", Material::Sand),
+            ("StreetHoleCover", Material::Concrete),
+            ("Ice_02", Material::Snow),
+            ("PavedRoad", Material::Concrete),
+            ("Airplane_Grass", Material::Turf),
+            ("OfficeBrick", Material::Concrete),
+        ] {
+            assert_eq!(Material::from_tile(name), material, "{name}");
+        }
+        for name in ["fourlanedark", "europeanbridgetwolane", "pavedroad"] {
+            assert_eq!(Material::from_tile(name), Material::Concrete, "{name}");
+        }
     }
 
     #[test]

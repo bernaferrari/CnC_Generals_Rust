@@ -21,7 +21,7 @@ fn heightmap_reader(chunky: &ChunkyMap) -> DecodeResult<Option<(u16, BinaryReade
 
 /// A height sample can require a pathfinding cell plus terrain and visibility
 /// storage. Limit the product before any consumer derives an allocation.
-const MAX_HEIGHT_SAMPLES: i32 = 4096 * 4096;
+pub const MAX_HEIGHT_SAMPLES: i32 = 4096 * 4096;
 
 type HeightHeader = (i32, i32, i32, Vec<(i32, i32)>);
 

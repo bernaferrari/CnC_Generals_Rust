@@ -129,3 +129,130 @@ fn off_means_off_and_one_player_has_nobody_to_fight() {
     w.create_object_for_player("Hall", A, Vec3::new(100., 0., 100.)).unwrap();
     assert_eq!(w.drop_site(), None);
 }
+
+#[test]
+fn staged_and_saved_squads_share_the_same_limit() {
+    let limit = gamelogic::commands::MAX_SELECTION_SIZE;
+    let mut w = world();
+    w.stage_air_drop(Vec3::ZERO, &format!("Rifle*{limit}"));
+    let accepted = w.air_drops.clone();
+    assert_eq!(
+        accepted.live.as_ref().unwrap().prize,
+        Prize::Squad { template: "Rifle".into(), count: limit as u32 },
+    );
+    assert!(accepted.valid_at(w.get_frame()));
+    for wish in ["Rifle*0", "Rifle*oops", "*1", "Rifle*4294967296", &format!("Rifle*{}", limit + 1)] {
+        w.stage_air_drop(Vec3::X, wish);
+        assert_eq!(w.air_drops, accepted, "{wish}");
+    }
+    for &(name, count) in SQUADS {
+        assert!(Prize::Squad { template: name.into(), count }.valid());
+    }
+}
+
+#[test]
+fn invalid_drops_are_rejected_before_a_live_world_is_replaced() {
+    use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot};
+
+    let builder = SnapshotBuilder::new();
+    let mut source = GameLogic::new();
+    let mut receiver = GameLogic::new();
+    receiver.frame = 900;
+    receiver.air_drops.live = Some(landed(Prize::Money(3_500)));
+    let original = receiver.air_drops.clone();
+    let oversized = Prize::Squad { template: "Rifle".into(), count: u32::MAX };
+    let mut broken_flight = landed(Prize::Money(1));
+    broken_flight.from.x = f32::INFINITY;
+    let mut impossible_claim = landed(Prize::Money(1));
+    impossible_claim.held = u32::MAX;
+    impossible_claim.stage = Stage::Landed { plane: None, crate_id: ObjectId(1), since: 0 };
+    for invalid in [
+        AirDrops { live: Some(landed(oversized.clone())), ..Default::default() },
+        AirDrops { live: Some(broken_flight), ..Default::default() },
+        AirDrops { live: Some(impossible_claim), ..Default::default() },
+        AirDrops { last: Some(Taken { at: Vec3::ZERO, by: None, prize: oversized, frame: 0 }), ..Default::default() },
+    ] {
+        source.air_drops = invalid;
+        let snapshot = builder.create_world_snapshot(&source).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
+        let error = WorldSnapshot::from_bytes(&bytes).unwrap_err();
+        assert!(error.to_string().contains("invalid air drop"), "{error}");
+        let error = builder.restore_from_snapshot(&snapshot, &mut receiver).unwrap_err();
+        assert!(error.to_string().contains("invalid air drop"), "{error}");
+        assert_eq!(receiver.get_frame(), 900);
+        assert_eq!(receiver.air_drops, original);
+    }
+}
+
+#[test]
+fn a_drop_uses_reachable_reinforcements_even_when_the_first_soldier_is_stranded() {
+    use crate::game_logic::pathfinding::GridPos;
+    use generals_sim::pathfinding::PathfindCellType;
+
+    let mut w = world();
+    w.override_world_size(2400., 1800.);
+    for (owner, x) in [(A, -850.), (B, 850.)] {
+        w.create_object_for_player("Hall", owner, Vec3::new(x, 0., -500.)).unwrap();
+        soldier(&mut w, owner, x);
+    }
+    let grid = &mut w.pathfinding_system.grid;
+    let river = grid.world_to_grid(Vec3::new(-400., 0., 0.)).x;
+    for y in 0..grid.height() {
+        grid.set_cell_type(GridPos::new(river, y), PathfindCellType::Water);
+    }
+    grid.rebuild_terrain_zones();
+    grid.rebuild_path_zones();
+    assert_eq!(w.drop_site(), None, "nobody can cross the river");
+    soldier(&mut w, A, 820.);
+    let site = w.drop_site().expect("both players can now reach the eastern bank");
+    assert!(site.x > -400.);
+}
+
+#[test]
+fn walking_to_the_drop_accounts_for_detours_without_spending_movement_requests() {
+    let mut w = world();
+    w.override_world_size(400., 400.);
+    let from = Vec3::new(-115., 0., 5.);
+    let site = Vec3::new(125., 0., 5.);
+    let mut routes = DropRoutes::new();
+    assert_eq!(routes.distance(&w, from, site), Some(240.));
+    for y in 0..32 {
+        w.set_pathfinding_static_block(20, y, true);
+    }
+    let walk = routes.distance(&w, from, site).expect("pass at the north end");
+    assert!(walk > 300., "the walk must go around the wall, got {walk}");
+    let mut small = DropRoutes { cells_left: 2 };
+    assert_eq!(small.distance(&w, from, site), None);
+    assert_eq!(small.cells_left, 0);
+    assert_eq!(small.distance(&w, from, from), Some(0.));
+    assert_eq!(w.pathfinding_system.pending_path_count(), 0);
+    assert_eq!(w.pathfinding_system.cumulative_cells_allocated(), 0);
+}
+
+#[test]
+fn drop_walk_requires_a_live_bridge_across_water() {
+    use crate::game_logic::pathfinding::{GridPos, PathfindingGround, PathfindingSystem};
+    use generals_sim::pathfinding::PathfindCellType;
+
+    let mut w = world();
+    w.pathfinding_system = PathfindingSystem::new(400., 400.);
+    for y in 0..40 {
+        for x in 15..25 {
+            w.pathfinding_system.grid.set_cell_type(GridPos::new(x, y), PathfindCellType::Water);
+        }
+    }
+    let from = Vec3::new(80., 0., 200.);
+    let site = Vec3::new(320., 0., 200.);
+    for destroyed in [false, true] {
+        let grid = &mut w.pathfinding_system.grid;
+        grid.stamp_bridge_deck(
+            Vec3::new(100., 20., 150.), Vec3::new(100., 20., 250.),
+            Vec3::new(300., 20., 150.), Vec3::new(300., 20., 250.),
+            destroyed, &PathfindingGround::Flat(0.),
+        );
+        grid.rebuild_terrain_zones();
+        grid.rebuild_path_zones();
+        let walk = DropRoutes::new().distance(&w, from, site);
+        assert_eq!(walk.is_some(), !destroyed, "bridge destroyed = {destroyed}");
+    }
+}

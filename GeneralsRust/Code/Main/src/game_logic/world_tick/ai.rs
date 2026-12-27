@@ -2,6 +2,242 @@
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
 
+#[cfg(feature = "game_client")]
+use crate::game_logic::host_fx_list_dispatch::ObjectFxEnvironment;
+use crate::game_logic::host_height_die::HeightDieIni;
+use generals_sim::GameLogicResult;
+
+/// The resolved template may differ from the requested name. In that case we
+/// have to ask the legacy INI lookup. Match the template just once per tick.
+struct LegacyModules {
+    needs_height_die: bool,
+    check_lifetime: bool,
+    check_launcher: bool,
+}
+
+impl LegacyModules {
+    fn may_expire(&self, obj: &Object) -> bool {
+        obj.lifetime_update.is_some()
+            || (obj.thing().template.native_lifecycle_definitions.is_none() && self.check_lifetime)
+    }
+
+    fn for_object(obj: &Object) -> Self {
+        let template = obj.get_template();
+        let traits = template.legacy_traits_for_name(&obj.template_name);
+        let needs_height_die = obj.native_lifecycle.is_none()
+            && (obj.height_die.is_some()
+                || (obj.thing().template.native_lifecycle_definitions.is_none()
+                    && traits.map_or_else(
+                        || obj.legacy_height_die_ini().is_some(),
+                        |t| t.height_die.is_some(),
+                    )));
+        Self {
+            needs_height_die,
+            check_lifetime: traits.is_none_or(|t| t.lifetime_msec_range.is_some()),
+            check_launcher: template.has_missile_launcher_behavior != Some(false)
+                || traits.is_none_or(|t| t.missile_launcher.is_some()),
+        }
+    }
+}
+
+/// Height death and topple must run the kill pipeline. Slow death already
+/// delivered onDie and needs only final removal. A callback may retire the
+/// actor itself, in which case we must stop before touching a reused ID.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DeathStep {
+    Continue,
+    Kill,
+    Destroy,
+    Retired,
+}
+
+struct Stump {
+    name: String,
+    pos: glam::Vec3,
+    orientation: f32,
+    burned: bool,
+}
+
+impl Stump {
+    fn take(obj: &mut Object) -> Option<Self> {
+        let topple = obj.topple_data.as_mut()?;
+        let name = topple.take_pending_stump_name()?;
+        let burned = topple.burned_at_topple;
+        Some(Self {
+            name,
+            burned,
+            pos: obj.get_position(),
+            orientation: obj.get_orientation(),
+        })
+    }
+}
+
+struct LauncherAudio {
+    play: Option<String>,
+    stop: Option<String>,
+    pos: glam::Vec3,
+}
+
+/// The common frame-clock path refreshes the clip directly on the object.
+/// Only these three edges require releasing the object to call the world.
+struct WeaponUpdate {
+    reenabled: bool,
+    coast_due: bool,
+    armed: bool,
+    needs_rates: bool,
+}
+
+impl WeaponUpdate {
+    fn after_coast(obj: &mut Object, was_subdued: bool, frame: u32) -> Self {
+        // ActiveBody::onSubdualChange clears the aggregate disabled
+        // edge only when subdual was the last disable reason.
+        let reenabled_from_subdual =
+            was_subdued && !obj.status.disabled_subdued && !obj.has_disabled_type();
+        obj.tick_repulsor_status(frame);
+        obj.tick_force_reload_when_idle(frame);
+        let firing_coast_due = obj.continuous_fire_coast_until_frame != 0
+            && frame > obj.continuous_fire_coast_until_frame;
+        let has_weapons =
+            obj.weapon.is_some() || obj.secondary_weapon.is_some() || obj.tertiary_weapon.is_some();
+        // `refresh_weapon_fire_status_at_frame` only reads `rates` on the
+        // legacy non-frame-clock fallback without a native weapon rule.
+        let needs_legacy_weapon_rates = has_weapons
+            && obj
+                .weapon_slot(obj.active_weapon_slot)
+                .is_some_and(|weapon| !weapon.frame_clock_active)
+            && obj
+                .selected_native_weapon_rule(obj.active_weapon_slot)
+                .is_none();
+
+        Self {
+            reenabled: reenabled_from_subdual,
+            coast_due: firing_coast_due,
+            armed: has_weapons,
+            needs_rates: needs_legacy_weapon_rates,
+        }
+    }
+
+    fn needs_world(&self) -> bool {
+        self.reenabled || self.coast_due || self.needs_rates
+    }
+
+    fn resolve(&self, world: &mut GameLogic, object_id: ObjectId) -> Option<[f32; 3]> {
+        if self.reenabled {
+            world.admit_host_radar_disabled_edges(object_id);
+            world.admit_owned_producer_energy_edge(object_id, false);
+        }
+        if self.coast_due {
+            world.tick_owned_firing_tracker_coast(object_id);
+        }
+        if self.needs_rates {
+            return world
+                .objects
+                .get(&object_id)
+                .map(|o| world.receiving_weapon_rates_of_fire(o));
+        }
+        None
+    }
+}
+
+/// Only callbacks that must wait for death FX and AI_DEAD entry.
+#[derive(Default)]
+struct AfterDamage {
+    lifetime_kill: bool,
+    poison_kill: bool,
+    missile_idle_audio: Option<LauncherAudio>,
+    disguise_halfpoint: Option<(glam::Vec3, bool, bool)>,
+}
+
+impl AfterDamage {
+    fn is_empty(&self) -> bool {
+        !self.lifetime_kill
+            && !self.poison_kill
+            && self.missile_idle_audio.is_none()
+            && self.disguise_halfpoint.is_none()
+    }
+}
+
+/// Work already due before the first damage callback. Later callbacks can
+/// enqueue more work, so bone FX and creation requests are checked again.
+struct DamageWork {
+    helicopter: bool,
+    topple: bool,
+    weapon: bool,
+    effects: bool,
+}
+
+impl DamageWork {
+    fn for_object(obj: &Object, death: DeathStep) -> Self {
+        let has_heli_slow_death = obj.helicopter_slow_death.is_some();
+        let has_active_structure_topple = death == DeathStep::Continue
+            && obj.structure_topple_data.as_ref().is_some_and(|data| {
+                !matches!(
+                    data.state,
+                    crate::game_logic::host_structure_topple::HostStructureToppleState::Standing
+                        | crate::game_logic::host_structure_topple::HostStructureToppleState::Done
+                )
+            });
+        let has_temp_weapon_damaged = !obj.temporary_weapon_runtime.damaged.is_empty();
+        let has_effects = !obj.death_effects.pending_transition_damage_fx.is_empty()
+            || obj.death_effects.pending_death_fx.is_some()
+            || obj.death_effects.pending_death_audio.is_some();
+
+        Self {
+            helicopter: has_heli_slow_death,
+            topple: has_active_structure_topple,
+            weapon: has_temp_weapon_damaged,
+            effects: has_effects,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        !self.helicopter && !self.topple && !self.weapon && !self.effects
+    }
+}
+
+fn take_power_shot(obj: &mut Object) -> bool {
+    let Some(req) = obj
+        .fire_weapon_power
+        .as_ref()
+        .filter(|req| req.shots_remaining > 0)
+    else {
+        return false;
+    };
+    let (x, z) = if req.has_location {
+        (req.target_x, req.target_z)
+    } else {
+        let pos = obj.get_position();
+        (pos.x, pos.z)
+    };
+    obj.target_location = Some(glam::Vec3::new(x, 0., z));
+    if let Some(req) = obj.fire_weapon_power.as_mut() {
+        req.shots_remaining -= 1;
+        if req.shots_remaining == 0 {
+            obj.fire_weapon_power = None;
+        }
+    }
+    true
+}
+
+struct DeathPhase {
+    #[cfg(feature = "game_client")]
+    environment: Option<ObjectFxEnvironment>,
+    viewer: Option<u32>,
+    height_die_terrain: Option<(f32, Option<HeightDieIni>)>,
+    pending_stump: Option<Stump>,
+}
+
+impl DeathPhase {
+    fn has_modules(obj: &Object) -> bool {
+        obj.topple_data.is_some()
+            || obj.jet_slow_death.is_some()
+            || obj.helicopter_slow_death.is_some()
+            || obj.native_die_runtime.slow_death.is_some()
+            || obj.slow_death.is_some()
+            || obj.structure_collapse_data.is_some()
+    }
+}
+
 /// Facts sampled once at the start of the object pass. Callbacks can mutate
 /// the world while later actors still need the same schedule.
 #[derive(Clone, Copy)]
@@ -15,6 +251,37 @@ struct AiPass {
 }
 
 impl AiPass {
+    fn can_skip_decisions(self, obj: &Object) -> bool {
+        let has_bone_fx = obj.bone_fx_damage.is_some();
+        let has_create_die = obj.native_die_runtime.pending_create.is_some()
+            || !obj
+                .death_effects
+                .pending_create_object_die_spawns
+                .is_empty();
+        let needs_ai_dead_entry = obj.ai_death_pending() && obj.ai_state() != AIState::Dead;
+
+        !has_bone_fx
+            && !has_create_die
+            && !needs_ai_dead_entry
+            && !obj.is_parachuting()
+            && !obj.status.rappelling
+            && obj.get_template().pilot_find_vehicle.is_none()
+            && !self.auto_heal_scan_due
+            && (!self.enable_repulsors || !obj.is_kind_of(KindOf::CanBeRepulsed))
+            && obj.crate_created.is_none()
+            && !(obj.is_hunting()
+                && matches!(obj.ai_state(), AIState::Idle)
+                && obj.target.is_none()
+                && obj.is_alive())
+            && !(matches!(obj.unit_ai_runtime.current_leaf_state(), AIState::Idle)
+                && (obj.unit_ai_runtime.machine().idle_initialized || obj.idle_mood_reset_pending))
+            && matches!(obj.ai_state(), AIState::Idle)
+            && !obj.has_temporary_ai_move()
+            && !obj.face_active()
+            && !obj.dozer_tasks.primary.control.initialized
+            && !obj.dozer_tasks.requests.iter().any(|r| r.target.is_some())
+    }
+
     /// Static props still advance decals and selection flashes. Any pending
     /// lifecycle, command or damage work needs the full actor update.
     fn is_inert(self, obj: &Object, active_topple: bool) -> bool {
@@ -63,7 +330,10 @@ impl AiPass {
                 == 0
             && obj.death_effects.pending_transition_damage_fx.is_empty()
             && obj.temporary_weapon_runtime.damaged.is_empty()
-            && obj.death_effects.pending_create_object_die_spawns.is_empty()
+            && obj
+                .death_effects
+                .pending_create_object_die_spawns
+                .is_empty()
             && obj.status_damage_tracked.is_empty()
             && !obj.is_parachuting()
             && !obj.ai_death_pending()
@@ -253,883 +523,859 @@ impl GameLogic {
         Ok(())
     }
 
+    fn has_pending_topple_work(obj: &Object) -> bool {
+        obj.topple_data.as_ref().is_some_and(|td| {
+            td.state != crate::game_logic::host_topple::HostToppleState::Upright
+                || (td.ash > 0. && td.ash < 1.)
+                || !td.pending_stump_name.is_empty()
+                || !td.pending_topple_fx.is_empty()
+        })
+    }
+
     fn tick_ai_object(
         &mut self,
         object_id: ObjectId,
         pass: AiPass,
         falls: &mut Vec<crate::game_logic::falling_tree::Sweep>,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
-        let AiPass {
-            auto_heal_scan_due, enable_repulsors,
-            #[cfg(feature = "game_client")]
-            fx_player,
-            ..
-        } = pass;
+        presentation_effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<()> {
         // Advance local update timers. DISABLED_HACKED/EMP expire in
         // the separate end-of-frame disabled-status phase.
-        let mut topple_kill = false;
-        let mut final_death_destroy = false;
-        let mut lifetime_kill = false;
-        let mut poison_kill = false;
-        let mut pending_stump: Option<(String, glam::Vec3, f32, bool)> = None;
-        let mut disguise_halfpoint: Option<(glam::Vec3, bool, bool)> = None;
-        let mut missile_idle_audio: Option<(Option<String>, bool, Option<String>, glam::Vec3)> =
-            None;
-        let mut fire_weapon_power_shot = false;
         let Some(mut obj) = self.objects.get_mut(&object_id) else {
             return Ok(());
         };
-        let active_topple = obj.topple_data.as_ref().is_some_and(|td| {
-            td.state != crate::game_logic::host_topple::HostToppleState::Upright
-                || (td.ash > 0. && td.ash < 1.)
-                || !td.pending_stump_name.is_empty()
-                || !td.pending_topple_fx.is_empty()
-        });
-        if pass.is_inert(&obj, active_topple) {
+        let active_topple = Self::has_pending_topple_work(obj);
+        if pass.is_inert(obj, active_topple) {
             obj.tick_terrain_decal_fade();
             obj.tick_selection_flash();
             return Ok(());
         }
-        // Resolve `LegacyTemplateTraits` ONCE per object per frame instead
-        // of repeating `memcmp` across height-die, lifetime, and missile-launcher
-        // checks on every static prop and unit.
-        let (
-            traits_matched,
-            traits_has_height_die,
-            traits_has_lifetime,
-            traits_has_missile_launcher,
-            has_ml_behavior_false,
-        ) = {
-            let tmpl = obj.get_template();
-            let ml_false = tmpl.has_missile_launcher_behavior == Some(false);
-            match tmpl.legacy_traits_for_name(&obj.template_name) {
-                Some(traits) => (
-                    true,
-                    traits.height_die.is_some(),
-                    traits.lifetime_msec_range.is_some(),
-                    traits.missile_launcher.is_some(),
-                    ml_false,
-                ),
-                None => (false, false, false, false, ml_false),
-            }
-        };
-        // Pre-compute rare read-only inputs that borrow `&self` only when
-        // the object actually carries those modules.
-        let needs_height_die = obj.native_lifecycle.is_none()
-            && (obj.height_die.is_some()
-                || (obj.thing().template.native_lifecycle_definitions.is_none()
-                    && if traits_matched {
-                        traits_has_height_die
-                    } else {
-                        obj.legacy_height_die_ini().is_some()
-                    }));
+
+        let modules = LegacyModules::for_object(obj);
+        let mut after = AfterDamage::default();
+        let mut height_die_terrain = None;
+        let mut defection_fx_available = false;
         let frenzy_expired = obj.weapon_bonus_frenzy
             && obj.weapon_bonus_frenzy_until_frame > 0
             && self.frame >= obj.weapon_bonus_frenzy_until_frame;
-        let needs_defection_fx = obj
+        let defection_fx = obj
             .defection_helper
             .as_ref()
-            .is_some_and(|helper| helper.undetected_defector && helper.do_defector_fx);
-        let mut height_die_terrain = None;
-        let mut defection_fx_available = false;
-        if needs_height_die || frenzy_expired || needs_defection_fx {
-            let _ = obj;
-            if needs_height_die || needs_defection_fx {
-                if let Some(object) = self.objects.get(&object_id) {
-                    if needs_height_die {
-                        let ini = object.legacy_height_die_ini();
-                        let terrain = self.height_die_terrain_at(
-                            object.get_position(),
-                            ini,
-                            object.ground_height,
-                        );
-                        height_die_terrain = Some((terrain, ini));
-                    }
-                    if needs_defection_fx {
-                        defection_fx_available =
-                            self.receiving_drawable_available(object, presentation_effects);
-                    }
-                }
+            .is_some_and(|h| h.undetected_defector && h.do_defector_fx);
+        if modules.needs_height_die || frenzy_expired || defection_fx {
+            let Some(object) = self.objects.get(&object_id) else {
+                return Ok(());
+            };
+            if modules.needs_height_die {
+                let ini = object.legacy_height_die_ini();
+                let terrain =
+                    self.height_die_terrain_at(object.get_position(), ini, object.ground_height);
+                height_die_terrain = Some((terrain, ini));
             }
+            defection_fx_available =
+                defection_fx && self.receiving_drawable_available(object, presentation_effects);
             if frenzy_expired {
                 self.set_owned_frenzy_bonus(object_id, None, 0);
+            }
+            let Some(current) = self.objects.get_mut(&object_id) else {
+                return Ok(());
+            };
+            obj = current;
+        }
+        // CPP Drawable.cpp:1174-1204 advances opacity once per frame.
+        obj.tick_terrain_decal_fade();
+        let pending_stump = Stump::take(obj);
+        obj.tick_selection_flash();
+        obj.tick_faerie_fire(self.frame);
+        obj.tick_status_damage(self.frame);
+        obj.tick_eject_invulnerable(self.frame);
+        let defection_flash = if obj.defection_helper.is_some() {
+            obj.tick_defection_helper(self.frame, defection_fx_available)
+        } else {
+            None
+        };
+
+        let fire_weapon_power_shot = take_power_shot(obj);
+        if defection_flash.is_some() || fire_weapon_power_shot {
+            if let Some(flash) = defection_flash {
+                self.present_defection_flash(object_id, flash);
+            }
+            if fire_weapon_power_shot {
+                self.unit_command_set_ai_state_with_effects(
+                    object_id,
+                    crate::game_logic::AIState::Attacking,
+                    presentation_effects,
+                )?;
             }
             let Some(reborrowed) = self.objects.get_mut(&object_id) else {
                 return Ok(());
             };
             obj = reborrowed;
         }
+
+        if obj.poisoned_behavior.is_some()
+            || obj.native_lifecycle.is_some()
+            || modules.may_expire(obj)
         {
-            // CPP Drawable.cpp:1174-1204 advances opacity once per frame.
-            obj.tick_terrain_decal_fade();
-            if let Some(td) = obj.topple_data.as_mut() {
-                if let Some(name) = td.take_pending_stump_name() {
-                    let burned = td.burned_at_topple;
-                    pending_stump = Some((name, obj.get_position(), obj.get_orientation(), burned));
-                }
-            }
-            obj.tick_selection_flash();
-            obj.tick_faerie_fire(self.frame);
-            obj.tick_status_damage(self.frame);
-            obj.tick_eject_invulnerable(self.frame);
-            let defection_flash = if obj.defection_helper.is_some() {
-                obj.tick_defection_helper(self.frame, defection_fx_available)
-            } else {
-                None
+            self.tick_actor_lifetime(object_id, &modules, &mut after, presentation_effects)?;
+            let Some(current) = self.objects.get_mut(&object_id) else {
+                return Ok(());
             };
-            // Snapshot FireWeaponPower residual before further mut uses.
-            let fwp_shot = obj.fire_weapon_power.as_ref().and_then(|req| {
-                if req.shots_remaining == 0 {
-                    None
-                } else if req.has_location {
-                    Some((req.target_x, req.target_z, true))
-                } else {
-                    let p = obj.get_position();
-                    Some((p.x, p.z, false))
-                }
-            });
-            if let Some((tx, tz, _has_loc)) = fwp_shot {
-                obj.target_location = Some(glam::Vec3::new(tx, 0.0, tz));
-                fire_weapon_power_shot = true;
-                if let Some(req) = obj.fire_weapon_power.as_mut() {
-                    req.shots_remaining = req.shots_remaining.saturating_sub(1);
-                    if req.shots_remaining == 0 {
-                        obj.fire_weapon_power = None;
-                    }
-                }
-            }
-            if defection_flash.is_some() || fire_weapon_power_shot {
-                let _ = obj;
-                if let Some(flash) = defection_flash {
-                    self.present_defection_flash(object_id, flash);
-                }
-                if fire_weapon_power_shot {
-                    self.unit_command_set_ai_state_with_effects(
-                        object_id,
-                        crate::game_logic::AIState::Attacking,
-                        presentation_effects,
-                    )?;
-                }
-                let Some(reborrowed) = self.objects.get_mut(&object_id) else {
-                    return Ok(());
-                };
-                obj = reborrowed;
-            }
-            // CPP PoisonedBehavior owns its timer on this Object. Movement
-            // authority only changes pose ownership; its diagnostic shadow
-            // does not schedule or apply another poison pulse.
-            let poison_damage = if obj.poisoned_behavior.is_some() {
-                obj.tick_poisoned_behavior(self.frame)
-            } else {
-                None
+            obj = current;
+        }
+
+        let launcher_due = !obj.status.under_construction
+            && (obj.missile_launcher_building.is_some()
+                || (modules.check_launcher && obj.missile_launcher_ini().is_some()));
+        #[cfg(feature = "game_client")]
+        let environment = if active_topple || obj.structure_collapse_data.is_some() || launcher_due
+        {
+            let env = self.observe_object_fx_environment_for(object_id);
+            after.missile_idle_audio =
+                self.tick_launcher_audio(object_id, pass.fx_player, &env, presentation_effects);
+            let Some(current) = self.objects.get_mut(&object_id) else {
+                return Ok(());
             };
-            if let Some((dot, death_ty)) = poison_damage {
-                let _ = obj;
-                poison_kill = self.apply_settled_damage_owned_with_effects(
-                    object_id,
-                    dot,
-                    None,
-                    crate::game_logic::combat::DamageType::Unresistable,
-                    death_ty,
-                    Some(crate::game_logic::host_poisoned_behavior::poison_dot_fx_override()),
-                    presentation_effects,
-                )?;
-                let Some(reborrowed) = self.objects.get_mut(&object_id) else {
-                    return Ok(());
-                };
-                obj = reborrowed;
+            obj = current;
+            Some(env)
+        } else {
+            None
+        };
+        #[cfg(not(feature = "game_client"))]
+        if launcher_due {
+            let pos = obj.get_position();
+            let action = obj.tick_missile_launcher_building(self.frame);
+            after.missile_idle_audio = Self::launcher_audio(obj, pos, action);
+        }
+        let was_subdued = obj.status.disabled_subdued;
+        obj.tick_continuous_fire_coast(
+            self.frame,
+            &mut self.combat_system.fire_sound_loop_events,
+            &mut self.health_events,
+            &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+        );
+        let weapon = WeaponUpdate::after_coast(obj, was_subdued, self.frame);
+        let rates = if weapon.needs_world() {
+            let rates = weapon.resolve(self, object_id);
+            let Some(current) = self.objects.get_mut(&object_id) else {
+                return Ok(());
+            };
+            obj = current;
+            rates
+        } else {
+            None
+        };
+
+        // C++ ObjectWeaponStatusHelper every-frame getStatus:
+        // refill auto-reload clips and flip READY when ClipReloadTime elapses.
+        if weapon.armed {
+            obj.refresh_weapon_fire_status_at_frame(self.frame, rates.as_ref().unwrap_or(&[1.0; 3]));
+        }
+        obj.tick_spy_vision_disabled(self.frame);
+
+        if obj.tick_disguise_transition() {
+            after.disguise_halfpoint = self.advance_disguise_visual(object_id);
+            let Some(current) = self.objects.get_mut(&object_id) else {
+                return Ok(());
+            };
+            obj = current;
+        }
+        let mut death = DeathStep::Continue;
+        if DeathPhase::has_modules(obj) || height_die_terrain.is_some() || pending_stump.is_some() {
+            let phase = DeathPhase {
+                #[cfg(feature = "game_client")]
+                environment,
+                #[cfg(feature = "game_client")]
+                viewer: pass.fx_player,
+                #[cfg(not(feature = "game_client"))]
+                viewer: self.local_player_id(),
+                height_die_terrain,
+                pending_stump,
+            };
+            death = self.tick_death_modules(object_id, phase, falls, presentation_effects)?;
+            if death == DeathStep::Retired {
+                return Ok(());
             }
-            // CPP LifetimeUpdate::update calls Object::kill at this point,
-            // then sleeps forever. End the module/Object loan before the
-            // receiving Body dispatch; its immediate callbacks can reenter.
-            let lifetime_due = if obj.native_lifecycle.is_some()
-                || (obj.lifetime_update.is_none()
-                    && (obj.thing().template.native_lifecycle_definitions.is_some()
-                        || (traits_matched && !traits_has_lifetime)))
-            {
-                false
-            } else {
-                obj.tick_lifetime_update_with_hulk_override(
-                    self.frame,
-                    self.native_hulk_max_lifetime_override,
-                )
+            let Some(current) = self.objects.get_mut(&object_id) else {
+                return Ok(());
             };
-            let has_native_lifecycle = obj.native_lifecycle.is_some();
-            if has_native_lifecycle || lifetime_due {
-                let _ = obj;
-                if has_native_lifecycle {
-                    let done = self.tick_native_lifecycle_with_effects(object_id, presentation_effects);
-                    self.carry_on("tick_native_lifecycle_with_effects", done)?;
-                }
-                if lifetime_due {
-                    lifetime_kill = self
-                        .apply_owned_kill_with_effects(
-                            object_id,
-                            crate::game_logic::combat::DamageType::Unresistable,
-                            crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-                            presentation_effects,
-                        )?
-                        .is_some_and(|result| result.destroyed());
-                }
-                let Some(reborrowed) = self.objects.get_mut(&object_id) else {
-                    return Ok(());
-                };
-                obj = reborrowed;
+            obj = current;
+        } else {
+            obj.poll_slow_death_phase_fx(self.frame);
+        }
+        let work = DamageWork::for_object(obj, death);
+        if death == DeathStep::Continue
+            && work.is_empty()
+            && after.is_empty()
+            && pass.can_skip_decisions(obj)
+        {
+            if obj.consume_due_path_retry(self.frame) {
+                self.requeue_expired_path_request(object_id);
             }
-            let maybe_missile_launcher = !obj.status.under_construction
-                && (obj.missile_launcher_building.is_some()
-                    || !(has_ml_behavior_false && traits_matched && !traits_has_missile_launcher)
-                        && obj.missile_launcher_ini().is_some());
-            #[cfg(feature = "game_client")]
-            let needs_fx_env = active_topple
-                || obj.structure_collapse_data.is_some()
-                || maybe_missile_launcher;
-            #[cfg(feature = "game_client")]
-            let fx_operation_environment = if needs_fx_env {
-                let _ = obj;
-                let env = Some(self.observe_object_fx_environment_for(object_id));
-                let Some(reborrowed) = self.objects.get_mut(&object_id) else {
-                    return Ok(());
-                };
-                obj = reborrowed;
-                env
-            } else {
-                None
+            return Ok(());
+        }
+
+        if !self.deliver_actor_damage(object_id, work, death, presentation_effects)? {
+            return Ok(());
+        }
+        self.finish_actor_update(object_id, pass, after, death, presentation_effects)
+    }
+
+    /// Poison pulses can destroy the actor or install a native lifecycle.
+    /// Reacquire it before deciding which lifetime provider owns this tick.
+    fn tick_actor_lifetime(
+        &mut self,
+        object_id: ObjectId,
+        modules: &LegacyModules,
+        after: &mut AfterDamage,
+        presentation_effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<()> {
+        let Some(mut obj) = self.objects.get_mut(&object_id) else {
+            return Ok(());
+        };
+        // CPP PoisonedBehavior owns its timer on this Object. Movement
+        // authority only changes pose ownership; its diagnostic shadow
+        // does not schedule or apply another poison pulse.
+        let poison_damage = if obj.poisoned_behavior.is_some() {
+            obj.tick_poisoned_behavior(self.frame)
+        } else {
+            None
+        };
+        if let Some((dot, death_ty)) = poison_damage {
+            after.poison_kill = self.apply_settled_damage_owned_with_effects(
+                object_id,
+                dot,
+                None,
+                crate::game_logic::combat::DamageType::Unresistable,
+                death_ty,
+                Some(crate::game_logic::host_poisoned_behavior::poison_dot_fx_override()),
+                presentation_effects,
+            )?;
+            let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+                return Ok(());
             };
-            // C++ MissileLauncherBuildingUpdate::update (ready-frame door SM).
-            let ml_pos = obj.get_position();
-            #[cfg(feature = "game_client")]
-            let (play, stop) = if let Some(fx_operation_environment) =
-                fx_operation_environment.as_ref()
-            {
-                Self::with_object_fx_services(
-                    &mut self.session_view,
-                    &mut self.queued_audio_events,
-                    fx_player,
-                    self.world_services.shroud(),
-                    presentation_effects,
-                    &fx_operation_environment,
-                    self.world_services.terrain(),
-                    &self.pathfinding_system.grid,
-                    &self.logic_random,
-                    |view| {
-                        let shroud = self.world_services.shroud();
-                        let mut dispatch = |name: &str, object: &Object, at_object: bool| {
-                            Self::dispatch_object_phase_fx_with_view(
-                                name, object, at_object, fx_player, shroud, view,
-                            );
-                        };
-                        obj.tick_missile_launcher_building_with_fx(self.frame, &mut dispatch)
-                    },
-                )
-            } else {
-                (None, false)
-            };
-            #[cfg(not(feature = "game_client"))]
-            let (play, stop) = if maybe_missile_launcher {
-                obj.tick_missile_launcher_building(self.frame)
-            } else {
-                (None, false)
-            };
-            if play.is_some() || stop {
-                let stop_name = obj
-                    .missile_launcher_building
-                    .as_ref()
-                    .and_then(|d| d.ini.open_idle_audio.clone());
-                missile_idle_audio = Some((play, stop, stop_name, ml_pos));
-            }
-            let was_subdued = obj.status.disabled_subdued;
-            obj.tick_continuous_fire_coast(
+            obj = reborrowed;
+        }
+
+        // Native and legacy lifetime timers are mutually exclusive.
+        if obj.native_lifecycle.is_some() {
+            let done = self.tick_native_lifecycle_with_effects(object_id, presentation_effects);
+            self.carry_on("tick_native_lifecycle_with_effects", done)?;
+        } else if modules.may_expire(obj)
+            && obj.tick_lifetime_update_with_hulk_override(
                 self.frame,
-                &mut self.combat_system.fire_sound_loop_events,
-                &mut self.health_events,
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            );
-            // ActiveBody::onSubdualChange clears the aggregate disabled
-            // edge only when subdual was the last disable reason.
-            let reenabled_from_subdual =
-                was_subdued && !obj.status.disabled_subdued && !obj.has_disabled_type();
-            obj.tick_repulsor_status(self.frame);
-            {
-                obj.tick_force_reload_when_idle(self.frame);
-            }
-            let firing_coast_due = obj.continuous_fire_coast_until_frame != 0
-                && self.frame > obj.continuous_fire_coast_until_frame;
-            let has_weapons = obj.weapon.is_some()
-                || obj.secondary_weapon.is_some()
-                || obj.tertiary_weapon.is_some();
-            // `refresh_weapon_fire_status_at_frame` only reads `rates` on the
-            // legacy non-frame-clock fallback without a native weapon rule.
-            let needs_legacy_weapon_rates = has_weapons
-                && obj
-                    .weapon_slot(obj.active_weapon_slot)
-                    .is_some_and(|weapon| !weapon.frame_clock_active)
-                && obj
-                    .selected_native_weapon_rule(obj.active_weapon_slot)
-                    .is_none();
-            let rates = if reenabled_from_subdual
-                || firing_coast_due
-                || needs_legacy_weapon_rates
-            {
-                let _ = obj;
-                if reenabled_from_subdual {
-                    self.admit_host_radar_disabled_edges(object_id);
-                    self.admit_owned_producer_energy_edge(object_id, false);
-                }
-                if firing_coast_due {
-                    self.tick_owned_firing_tracker_coast(object_id);
-                }
-                let rates = if needs_legacy_weapon_rates {
-                    let Some(object) = self.objects.get(&object_id) else {
-                        return Ok(());
-                    };
-                    Some(self.receiving_weapon_rates_of_fire(object))
-                } else {
-                    None
-                };
-                let Some(reborrowed) = self.objects.get_mut(&object_id) else {
-                    return Ok(());
-                };
-                obj = reborrowed;
-                rates
-            } else {
-                None
-            };
-            #[cfg(not(feature = "game_client"))]
-            let topple_viewer = self.local_player_id();
-            // C++ ObjectWeaponStatusHelper every-frame getStatus:
-            // refill auto-reload clips and flip READY when ClipReloadTime elapses.
-            if let Some(rates) = rates {
-                obj.refresh_weapon_fire_status_at_frame(self.frame, &rates);
-            } else if has_weapons {
-                obj.refresh_weapon_fire_status_at_frame(self.frame, &[1.0; 3]);
-            }
-            obj.tick_spy_vision_disabled(self.frame);
-            if obj.tick_disguise_transition() {
-                // changeVisualDisguise constructs a replacement Drawable.
-                let visual_template = if obj.status.disguised {
-                    obj.disguise.shown_template
-                        .as_deref()
-                        .and_then(|name| self.templates.get(name))
-                } else {
-                    None
-                }
-                .unwrap_or_else(|| obj.get_template());
-                obj.drawable_instance_scale =
-                    crate::assets::mesh_asset_resolve::mesh_scale_from_template(
-                        visual_template,
-                    );
-
-                self.bomb_truck_disguise.record_transition_halfpoint();
-                disguise_halfpoint = Some((
-                    obj.get_position(),
-                    obj.status.disguise_transitioning_to,
-                    obj.target.is_some(),
-                ));
-            }
-            if disguise_halfpoint.is_some_and(|(_, gaining, _)| !gaining) {
-                let _ = obj;
-                self.refresh_sub_objects_after_disguise(object_id);
-                let Some(revealed) = self.objects.get_mut(&object_id) else {
-                    return Ok(());
-                };
-                obj = revealed;
-            }
-            if let Some(td) = obj.topple_data.as_mut() {
-                td.ash = generals_sim::environment::landscape::crumble(td.ash);
-            }
-            // Advance the receiving object's topple state before height death.
-            if obj.topple_data.is_some() {
-                if self.motion_rules.enhanced() && obj.is_kind_of(KindOf::Shrubbery) {
-                    if let Some(fall) = crate::game_logic::falling_tree::Sweep::from_object(
-                        obj, self.ground_surface.as_ref(), self.frame,
-                    ) {
-                        fall.advance_object(self, falls);
-                        let Some(current) = self.objects.get_mut(&object_id) else { return Ok(()) };
-                        obj = current;
-                    }
-                }
-                // Enhanced: a toppled prop lies where it fell instead of
-                // dying on landing. The choice is saved with the topple.
-                if self.motion_rules.enhanced()
-                    && let Some(td) = obj.topple_data.as_mut()
-                    && td.state == crate::game_logic::host_topple::HostToppleState::Falling
-                {
-                    td.kill_when_toppled = false;
-                }
-                #[cfg(feature = "game_client")]
-                {
-                    topple_kill = if let Some(fx_operation_environment) =
-                        fx_operation_environment.as_ref()
-                    {
-                        Self::with_object_fx_services(
-                            &mut self.session_view,
-                            &mut self.queued_audio_events,
-                            fx_player,
-                            self.world_services.shroud(),
-                            presentation_effects,
-                            fx_operation_environment,
-                            self.world_services.terrain(),
-                            &self.pathfinding_system.grid,
-                            &self.logic_random,
-                            |view| {
-                                let shroud = self.world_services.shroud();
-                                let mut dispatch =
-                                    |name: &str, object: &Object, at_object: bool| {
-                                        Self::dispatch_object_phase_fx_with_view(
-                                            name, object, at_object, fx_player, shroud, view,
-                                        );
-                                    };
-                                obj.tick_topple_with_fx(&mut dispatch)
-                            },
-                        )
-                    } else {
-                        false
-                    };
-                }
-                #[cfg(not(feature = "game_client"))]
-                {
-                    let mut dispatch = |name: &str, object: &Object, at_object: bool| {
-                        crate::game_logic::host_fx_list_dispatch::queue_detached_phase_fx(
-                            name,
-                            object,
-                            at_object,
-                            topple_viewer,
-                            self.world_services.shroud(),
-                            &self.world_services.common().ini.fx_list,
-                            &mut self.queued_audio_events,
-                        );
-                    };
-                    topple_kill = obj.tick_topple_with_fx(&mut dispatch);
-                }
-                if let Some(td) = obj.topple_data.as_mut() {
-                    if let Some(name) = td.take_pending_stump_name() {
-                        let burned = td.burned_at_topple;
-                        pending_stump =
-                            Some((name, obj.get_position(), obj.get_orientation(), burned));
-                    }
-                }
-            }
-            // C++ StructureToppleUpdate::update (buildings).
-            // C++ HeightDieUpdate (bombs/missiles).
-            // Apply the receiving object's height-death result.
-            if !topple_kill
-                && let Some((terrain, ini)) = height_die_terrain
-                && obj.height_die_due(self.frame, terrain, ini)
-            {
-                // Restored legacy HeightDie uses the same armed payload
-                // as an authored module or a direct collision.
-                let birth = (obj.visual_object_generation, self.visual_world_epoch);
-                let _ = obj;
-                if self.objects.neutron_missile_flight(object_id).is_some() {
-                    let done = self.detonate_strike_missile(object_id, presentation_effects);
-                    self.carry_on("detonate_strike_missile", done)?;
-                    if !self.spawn_identity_matches(object_id, birth.0, birth.1) {
-                        return Ok(());
-                    }
-                }
-                let Some(current) = self.objects.get_mut(&object_id) else { return Ok(()) };
-                obj = current;
-                obj.finish_height_die(self.frame);
-                topple_kill = true;
-            }
-            // JetSlowDeathBehavior::update extends the base update in the same slot.
-            if !topple_kill && obj.jet_slow_death.as_ref().is_some_and(|jet| jet.is_active()) {
-                if obj.native_die_runtime.slow_death.is_some() {
-                    let birth = (obj.visual_object_generation, self.visual_world_epoch);
-                    let _ = obj;
-                    let done = self.tick_authored_jet_slow_death(object_id, presentation_effects)?;
-                    if done || !self.spawn_identity_matches(object_id, birth.0, birth.1) {
-                        return Ok(());
-                    }
-                    let Some(reborrowed) = self.objects.get_mut(&object_id) else {
-                        return Ok(());
-                    };
-                    obj = reborrowed;
-                } else {
-                    let pos = obj.get_position();
-                    let ori = obj.get_orientation();
-                    let tick = obj.jet_slow_death.as_mut().map(|jet| {
-                        let (dy, d_roll, done) = jet.tick(self.frame, pos.y.max(0.0));
-                        let event = jet.take_pending_effects();
-                        (dy, d_roll, done, event)
-                    });
-                    if let Some((dy, d_roll, done, event)) = tick {
-                        let mut position = pos;
-                        position.y = (position.y + dy).max(0.0);
-                        let _ = obj;
-                        if !self.set_owned_object_position_with_effects(object_id, position, self.frame, presentation_effects) {
-                            return Ok(());
-                        }
-                        let Some(reborrowed) = self.objects.get_mut(&object_id) else { return Ok(()) };
-                        reborrowed.set_orientation_with_effects(ori + d_roll, &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory));
-                        reborrowed.apply_jet_death_phase(event);
-                        topple_kill = done;
-                        final_death_destroy = done;
-                        obj = reborrowed;
-                    }
-                }
-            }
-            if !topple_kill
-                && obj.native_die_runtime.slow_death.is_some_and(|state| state.helicopter.is_some())
-            {
-                let birth = (obj.visual_object_generation, self.visual_world_epoch);
-                let _ = obj;
-                let done = self.tick_authored_helicopter_slow_death(object_id, presentation_effects)?;
-                if done || !self.spawn_identity_matches(object_id, birth.0, birth.1) {
-                    return Ok(());
-                }
-                let Some(reborrowed) = self.objects.get_mut(&object_id) else { return Ok(()) };
-                obj = reborrowed;
-            }
-            {
-                // C++ HelicopterSlowDeathBehavior.
-                if !topple_kill
-                    && obj
-                        .helicopter_slow_death
-                        .as_ref()
-                        .map(|h| h.is_active())
-                        .unwrap_or(false)
-                {
-                    let pos = obj.get_position();
-                    let ori = obj.get_orientation();
-                    let birth = obj.visual_object_generation;
-                    let tick = obj.helicopter_slow_death.as_mut().map(|helicopter| {
-                        let (dx, dy, dz, dori, done, _) = helicopter.tick(self.frame, pos.y.max(0.0));
-                        let event = helicopter.take_pending_effects();
-                        (dx, dy, dz, dori, done, event)
-                    });
-                    if let Some((dx, dy, dz, dori, done, mut event)) = tick {
-                        let epoch = self.visual_world_epoch;
-                        let position = glam::Vec3::new(pos.x + dx, (pos.y + dy).max(0.0), pos.z + dz);
-                        let _ = obj;
-                        if !self.set_owned_object_position_with_effects(object_id, position, self.frame, presentation_effects) {
-                            return Ok(());
-                        }
-                        let Some(reborrowed) = self.objects.get_mut(&object_id) else { return Ok(()) };
-                        reborrowed.set_orientation_with_effects(ori + dori, &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory));
-                        let reborrowed = if std::mem::take(&mut event.held) {
-                            self.set_owned_passenger_held(object_id, true, presentation_effects);
-                            if !self.spawn_identity_matches(object_id, birth, epoch) {
-                                return Ok(());
-                            }
-                            let Some(r) = self.objects.get_mut(&object_id) else { return Ok(()) };
-                            r
-                        } else {
-                            reborrowed
-                        };
-                        reborrowed.apply_heli_death_phase(event);
-                        topple_kill = done;
-                        final_death_destroy = done;
-                        obj = reborrowed;
-                    }
-                }
-            }
-            let ordinary_death_active = !topple_kill
-                && obj.native_die_runtime.slow_death.is_none_or(|state| {
-                    obj.jet_slow_death.is_none() && state.helicopter.is_none()
-                })
-                && obj.slow_death.as_ref().is_some_and(|timer| timer.is_active());
-            if ordinary_death_active && obj.native_die_runtime.slow_death.is_some() {
-                let birth = (obj.visual_object_generation, self.visual_world_epoch);
-                let _ = obj;
-                let done = self.tick_authored_slow_death_base(
-                    object_id, presentation_effects,
-                )?;
-                if done || !self.spawn_identity_matches(object_id, birth.0, birth.1) {
-                    return Ok(());
-                }
-                let Some(reborrowed) = self.objects.get_mut(&object_id) else { return Ok(()) };
-                obj = reborrowed;
-            } else if ordinary_death_active {
-                topple_kill = obj.tick_slow_death(self.frame);
-                final_death_destroy = topple_kill;
-            }
-            // Optional movement authority advances the animation; DONE never deletes.
-            if !topple_kill && obj.structure_collapse_data.is_some() {
-                let collapse_birth = (obj.visual_object_generation, self.visual_world_epoch);
-                let mut collapse_phase_ocls = Vec::new();
-                #[cfg(feature = "game_client")]
-                let completed = Self::with_object_fx_services(
-                    &mut self.session_view,
-                    &mut self.queued_audio_events,
-                    fx_player,
-                    self.world_services.shroud(),
+                self.native_hulk_max_lifetime_override,
+            )
+        {
+            after.lifetime_kill = self
+                .apply_owned_kill_with_effects(
+                    object_id,
+                    crate::game_logic::combat::DamageType::Unresistable,
+                    crate::game_logic::host_usa_pilot::HostDeathType::Normal,
                     presentation_effects,
-                    fx_operation_environment
-                        .as_ref()
-                        .expect("collapse requires an FX environment"),
-                    self.world_services.terrain(),
-                    &self.pathfinding_system.grid,
-                    &self.logic_random,
-                    |view| {
-                        let shroud = self.world_services.shroud();
-                        let logic_random = view.logic_random;
-                        let mut dispatch =
-                            |name: &str, object: &Object, at_object: bool| {
-                                Self::dispatch_object_phase_fx_with_view(
-                                    name, object, at_object, fx_player, shroud, view,
-                                );
-                            };
-                        let completed = obj.tick_structure_collapse_with_fx(
-                            self.frame,
-                            &mut dispatch,
-                            logic_random,
-                        );
-                        collapse_phase_ocls = obj
-                            .structure_collapse_data
-                            .as_mut()
-                            .map(|data| data.take_pending_phase_ocl())
-                            .unwrap_or_default();
-                        completed
-                    },
-                );
-                #[cfg(not(feature = "game_client"))]
-                let completed = {
-                    let completed = obj.tick_structure_collapse(self.frame, &self.logic_random);
-                    collapse_phase_ocls = obj
-                        .structure_collapse_data
-                        .as_mut()
-                        .map(|data| data.take_pending_phase_ocl())
-                        .unwrap_or_default();
-                    completed
-                };
-                // Enhanced: open the footprint to everybody once the
-                // building starts to come down, not when it is removed.
-                if self.motion_rules.enhanced()
-                    && let Some(data) = obj.structure_collapse_data.as_mut()
-                    && data.state == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Collapsing
-                    && !data.nav_released
-                {
-                    data.nav_released = true;
-                    let _ = obj;
-                    let fall_dir = self.collapse_fall_direction(object_id);
-                    if let Some(data) = self
-                        .objects
-                        .get_mut(&object_id)
-                        .and_then(|o| o.structure_collapse_data.as_mut())
-                    {
-                        data.fall_dir = fall_dir;
-                    }
-                    self.release_collapsing_footprint(object_id);
-                    let done = self.drop_structure(object_id, fall_dir.unwrap_or_default().into(), presentation_effects);
-                    self.carry_on("drop_structure", done)?;
-                    if !self.spawn_identity_matches(object_id, collapse_birth.0, collapse_birth.1) {
-                        return Ok(());
-                    }
-                    let Some(reborrowed) = self.objects.get_mut(&object_id) else {
-                        return Ok(());
-                    };
-                    obj = reborrowed;
-                }
-                if !collapse_phase_ocls.is_empty() {
-                    let _ = obj;
-                    self.execute_structure_collapse_phase_ocls_with_effects(
-                        object_id,
-                        collapse_phase_ocls,
-                        presentation_effects,
-                    );
-                    if !self.spawn_identity_matches(object_id, collapse_birth.0, collapse_birth.1) {
-                        return Ok(());
-                    }
-                    let Some(reborrowed) = self.objects.get_mut(&object_id) else {
-                        return Ok(());
-                    };
-                    obj = reborrowed;
-                }
-                if completed {
-                    let _ = obj;
-                    self.finish_owned_structure_collapse(object_id, presentation_effects);
-                    let Some(reborrowed) = self.objects.get_mut(&object_id) else {
-                        return Ok(());
-                    };
-                    obj = reborrowed;
-                }
-            }
-            // StructureTopple lends this Object only for bounded phases;
-            // its original FX/crushing callbacks run on the owner below.
-            if pending_stump.is_none() && obj.structure_collapse_data.is_none() {
-                obj.poll_slow_death_phase_fx(self.frame);
-            } else {
-                let _ = obj;
-                if let Some((name, pos, ori, burned)) = pending_stump.take() {
-                    self.spawn_topple_stump_with_effects(
-                        &name,
-                        pos,
-                        ori,
-                        burned,
-                        presentation_effects,
-                    );
-                }
-                #[cfg(feature = "game_client")]
-                let collapse_fx_env = self
-                    .objects
-                    .get(&object_id)
-                    .is_some_and(|object| object.structure_collapse_data.is_some())
-                    .then(|| self.observe_object_fx_environment_for(object_id));
-                let Some(reborrowed) = self.objects.get_mut(&object_id) else {
-                    return Ok(());
-                };
-                reborrowed.poll_slow_death_phase_fx(self.frame);
-                let collapse_poll_birth =
-                    (reborrowed.visual_object_generation, self.visual_world_epoch);
-                let mut collapse_poll_ocls = Vec::new();
-                #[cfg(feature = "game_client")]
-                if let Some(fx_operation_environment) = collapse_fx_env.as_ref() {
-                    let _ = Self::with_object_fx_services(
-                        &mut self.session_view,
-                        &mut self.queued_audio_events,
-                        fx_player,
-                        self.world_services.shroud(),
-                        presentation_effects,
-                        fx_operation_environment,
-                        self.world_services.terrain(),
-                        &self.pathfinding_system.grid,
-                        &self.logic_random,
-                        |view| {
-                            let shroud = self.world_services.shroud();
-                            let logic_random = view.logic_random;
-                            let mut dispatch = |name: &str, object: &Object, at_object: bool| {
-                                Self::dispatch_object_phase_fx_with_view(
-                                    name, object, at_object, fx_player, shroud, view,
-                                );
-                            };
-                            reborrowed.poll_structure_collapse_phase_with_fx(
-                                self.frame,
-                                &mut dispatch,
-                                logic_random,
-                            );
-                            collapse_poll_ocls = reborrowed
-                                .structure_collapse_data
-                                .as_mut()
-                                .map(|data| data.take_pending_phase_ocl())
-                                .unwrap_or_default();
-                        },
-                    );
-                }
-                #[cfg(not(feature = "game_client"))]
-                {
-                    let _ = reborrowed
-                        .poll_structure_collapse_phase_fx(self.frame, &self.logic_random);
-                    collapse_poll_ocls = reborrowed
-                        .structure_collapse_data
-                        .as_mut()
-                        .map(|data| data.take_pending_phase_ocl())
-                        .unwrap_or_default();
-                }
-                if !collapse_poll_ocls.is_empty() {
-                    let _ = reborrowed;
-                    self.execute_structure_collapse_phase_ocls_with_effects(
-                        object_id,
-                        collapse_poll_ocls,
-                        presentation_effects,
-                    );
-                    if !self.spawn_identity_matches(
-                        object_id,
-                        collapse_poll_birth.0,
-                        collapse_poll_birth.1,
-                    ) {
-                        return Ok(());
-                    }
-                    let Some(reborrowed) = self.objects.get_mut(&object_id) else {
-                        return Ok(());
-                    };
-                    obj = reborrowed;
-                } else {
-                    obj = reborrowed;
-                }
-            }
+                )?
+                .is_some_and(|result| result.destroyed());
+        }
 
-            // Fast-check rare death/effect/lifecycle tail passes while we
-            // already hold `obj` mutably.
-            let has_heli_slow_death = obj.helicopter_slow_death.is_some();
-            let has_active_structure_topple = !topple_kill
-                && obj.structure_topple_data.as_ref().is_some_and(|data| {
-                    !matches!(
-                        data.state,
-                        crate::game_logic::host_structure_topple::HostStructureToppleState::Standing
-                            | crate::game_logic::host_structure_topple::HostStructureToppleState::Done
-                    )
-                });
-            let has_temp_weapon_damaged = !obj.temporary_weapon_runtime.damaged.is_empty();
-            let has_effects = !obj.death_effects.pending_transition_damage_fx.is_empty()
-                || obj.death_effects.pending_death_fx.is_some()
-                || obj.death_effects.pending_death_audio.is_some();
-            let has_bone_fx = obj.bone_fx_damage.is_some();
-            let has_create_die = obj.native_die_runtime.pending_create.is_some()
-                || !obj.death_effects.pending_create_object_die_spawns.is_empty();
-            let needs_ai_dead_entry =
-                obj.ai_death_pending() && obj.ai_state() != AIState::Dead;
+        Ok(())
+    }
 
-            // Single-borrow fast path for ordinary live objects (static props,
-            // structures, idle units with no active death/effect/special states).
-            if !final_death_destroy
-                && !has_heli_slow_death
-                && !has_active_structure_topple
-                && !has_temp_weapon_damaged
-                && !has_effects
-                && !has_bone_fx
-                && !has_create_die
-                && !needs_ai_dead_entry
-                && !lifetime_kill
-                && missile_idle_audio.is_none()
-                && disguise_halfpoint.is_none()
-                && !poison_kill
-                && !topple_kill
-                && !obj.is_parachuting()
-                && !obj.status.rappelling
-                && obj.get_template().pilot_find_vehicle.is_none()
-                && !auto_heal_scan_due
-                && (!enable_repulsors || !obj.is_kind_of(KindOf::CanBeRepulsed))
-                && obj.crate_created.is_none()
-                && !(obj.is_hunting()
-                    && matches!(obj.ai_state(), AIState::Idle)
-                    && obj.target.is_none()
-                    && obj.is_alive())
-                && !(matches!(obj.unit_ai_runtime.current_leaf_state(), AIState::Idle)
-                    && (obj.unit_ai_runtime.machine().idle_initialized
-                        || obj.idle_mood_reset_pending))
-                && matches!(obj.ai_state(), AIState::Idle)
-                && !obj.has_temporary_ai_move()
-                && !obj.face_active()
-                && !obj.dozer_tasks.primary.control.initialized
-                && !obj.dozer_tasks.requests.iter().any(|r| r.target.is_some())
-            {
-                let retry_due = obj.consume_due_path_retry(self.frame);
-                let _ = obj;
-                if retry_due {
-                    self.requeue_expired_path_request(object_id);
-                }
-                return Ok(());
+    fn launcher_audio(
+        obj: &Object,
+        pos: glam::Vec3,
+        (play, stop): (Option<String>, bool),
+    ) -> Option<LauncherAudio> {
+        if play.is_none() && !stop {
+            return None;
+        }
+        let stop = if stop {
+            obj.missile_launcher_building
+                .as_ref()
+                .and_then(|d| d.ini.open_idle_audio.clone())
+        } else {
+            None
+        };
+        Some(LauncherAudio { pos, play, stop })
+    }
+
+    #[cfg(feature = "game_client")]
+    fn tick_launcher_audio(
+        &mut self,
+        object_id: ObjectId,
+        player: Option<u32>,
+        env: &ObjectFxEnvironment,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> Option<LauncherAudio> {
+        let frame = self.frame;
+        self.with_ai_phase_fx(object_id, player, env, effects, |obj, dispatch, _| {
+            let pos = obj.get_position();
+            let action = obj.tick_missile_launcher_building_with_fx(frame, dispatch);
+            Self::launcher_audio(obj, pos, action)
+        })?
+    }
+
+    /// All module FX for the borrowed actor use the same receiver, shroud
+    /// and deterministic RNG. Collapse re-samples the environment after spawns.
+    #[cfg(feature = "game_client")]
+    fn with_ai_phase_fx<R>(
+        &mut self,
+        object_id: ObjectId,
+        fx_player: Option<u32>,
+        env: &ObjectFxEnvironment,
+        effects: &mut ScriptPresentationEffects<'_>,
+        run: impl FnOnce(
+            &mut Object,
+            &mut dyn FnMut(&str, &Object, bool),
+            &game_engine::common::random_value::SessionRandom,
+        ) -> R,
+    ) -> Option<R> {
+        let obj = self.objects.get_mut(&object_id)?;
+        let shroud = self.world_services.shroud();
+        Some(Self::with_object_fx_services(
+            &mut self.session_view,
+            &mut self.queued_audio_events,
+            fx_player,
+            shroud,
+            effects,
+            env,
+            self.world_services.terrain(),
+            &self.pathfinding_system.grid,
+            &self.logic_random,
+            |view| {
+                let rng = view.logic_random;
+                let mut dispatch = |name: &str, object: &Object, at_object: bool| {
+                    Self::dispatch_object_phase_fx_with_view(
+                        name, object, at_object, fx_player, shroud, view,
+                    );
+                };
+                run(obj, &mut dispatch, rng)
+            },
+        ))
+    }
+
+    fn advance_disguise_visual(&mut self, object_id: ObjectId) -> Option<(glam::Vec3, bool, bool)> {
+        let obj = self.objects.get_mut(&object_id)?;
+        // changeVisualDisguise constructs a replacement Drawable.
+        let visual_template = if obj.status.disguised {
+            obj.disguise
+                .shown_template
+                .as_deref()
+                .and_then(|name| self.templates.get(name))
+        } else {
+            None
+        }
+        .unwrap_or_else(|| obj.get_template());
+        obj.drawable_instance_scale =
+            crate::assets::mesh_asset_resolve::mesh_scale_from_template(visual_template);
+
+        self.bomb_truck_disguise.record_transition_halfpoint();
+        let halfpoint = (
+            obj.get_position(),
+            obj.status.disguise_transitioning_to,
+            obj.target.is_some(),
+        );
+        if !halfpoint.1 {
+            self.refresh_sub_objects_after_disguise(object_id);
+        }
+        Some(halfpoint)
+    }
+
+    /// Topple and height death take precedence over slow death. Stump
+    /// creation and phase polling still run after a kill is requested.
+    fn tick_death_modules(
+        &mut self,
+        object_id: ObjectId,
+        mut phase: DeathPhase,
+        falls: &mut Vec<crate::game_logic::falling_tree::Sweep>,
+        presentation_effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<DeathStep> {
+        let Some(mut obj) = self.objects.get_mut(&object_id) else {
+            return Ok(DeathStep::Retired);
+        };
+        let mut death = DeathStep::Continue;
+        if obj.topple_data.is_some() {
+            let Some(kill) =
+                self.advance_actor_topple(object_id, &phase, falls, presentation_effects)
+            else {
+                return Ok(DeathStep::Retired);
+            };
+            let Some(current) = self.objects.get_mut(&object_id) else {
+                return Ok(DeathStep::Retired);
+            };
+            obj = current;
+            if let Some(stump) = Stump::take(obj) {
+                phase.pending_stump = Some(stump);
             }
-            let _ = obj;
-            let effects_due = has_effects || final_death_destroy || has_heli_slow_death
-                || has_active_structure_topple || has_temp_weapon_damaged;
-            if final_death_destroy && !self.finish_death_weapon(object_id, presentation_effects)? {
-                return Ok(());
-            }
-            if has_heli_slow_death {
-                self.sync_helicopter_attach_particle(object_id);
-            }
-            if has_active_structure_topple {
-                self.update_owned_structure_topple_with_effects(object_id, presentation_effects)
-                    .map_err(generals_sim::GameLogicError::Configuration)?;
-            }
-            // Reactions ran in the Body callback. Only continuous weapons tick here.
-            if has_temp_weapon_damaged
-                || self
-                    .objects
-                    .get(&object_id)
-                    .is_some_and(|object| !object.temporary_weapon_runtime.damaged.is_empty())
-            {
-                let done = self.execute_temporary_weapon_continuous_with_effects(object_id, presentation_effects);
-                self.carry_on("execute_temporary_weapon_continuous_with_effects", done)?;
-            }
-            if effects_due && !self.apply_damage_transitions(object_id, presentation_effects)? {
-                return Ok(());
+            if kill {
+                death = DeathStep::Kill;
             }
         }
+        // C++ HeightDieUpdate (bombs/missiles).
+        // Apply the receiving object's height-death result.
+        if death == DeathStep::Continue
+            && let Some((terrain, ini)) = phase.height_die_terrain
+            && obj.height_die_due(self.frame, terrain, ini)
+        {
+            // Restored legacy HeightDie uses the same armed payload
+            // as an authored module or a direct collision.
+            let birth = (obj.visual_object_generation, self.visual_world_epoch);
+            if self.objects.neutron_missile_flight(object_id).is_some() {
+                let done = self.detonate_strike_missile(object_id, presentation_effects);
+                self.carry_on("detonate_strike_missile", done)?;
+                if !self.spawn_identity_matches(object_id, birth.0, birth.1) {
+                    return Ok(DeathStep::Retired);
+                }
+            }
+            let Some(current) = self.objects.get_mut(&object_id) else {
+                return Ok(DeathStep::Retired);
+            };
+            obj = current;
+            obj.finish_height_die(self.frame);
+
+            death = DeathStep::Kill;
+        }
+        if death == DeathStep::Continue {
+            death = self.advance_slow_death(object_id, presentation_effects)?;
+            if death == DeathStep::Retired {
+                return Ok(death);
+            }
+            if death == DeathStep::Continue
+                && self
+                    .objects
+                    .get(&object_id)
+                    .is_some_and(|o| o.structure_collapse_data.is_some())
+                && !self.advance_actor_collapse(object_id, &phase, presentation_effects)?
+            {
+                return Ok(DeathStep::Retired);
+            }
+        }
+        if let Some(Stump {
+            name,
+            pos,
+            orientation,
+            burned,
+        }) = phase.pending_stump
+        {
+            self.spawn_topple_stump_with_effects(
+                &name,
+                pos,
+                orientation,
+                burned,
+                presentation_effects,
+            );
+        }
+        if !self.poll_actor_death_fx(object_id, phase.viewer, presentation_effects) {
+            return Ok(DeathStep::Retired);
+        }
+        Ok(death)
+    }
+
+    fn advance_actor_topple(
+        &mut self,
+        object_id: ObjectId,
+        phase: &DeathPhase,
+        falls: &mut Vec<crate::game_logic::falling_tree::Sweep>,
+        _effects: &mut ScriptPresentationEffects<'_>,
+    ) -> Option<bool> {
+        let mut obj = self.objects.get_mut(&object_id)?;
+        if let Some(td) = obj.topple_data.as_mut() {
+            td.ash = generals_sim::environment::landscape::crumble(td.ash);
+        }
+        if self.motion_rules.enhanced() && obj.is_kind_of(KindOf::Shrubbery) {
+            if let Some(fall) = crate::game_logic::falling_tree::Sweep::from_object(
+                obj,
+                self.ground_surface.as_ref(),
+                self.frame,
+            ) {
+                fall.advance_object(self, falls);
+                obj = self.objects.get_mut(&object_id)?;
+            }
+        }
+        // Enhanced: a toppled prop lies where it fell instead of
+        // dying on landing. The choice is saved with the topple.
+        if self.motion_rules.enhanced()
+            && let Some(td) = obj.topple_data.as_mut()
+            && td.state == crate::game_logic::host_topple::HostToppleState::Falling
+        {
+            td.kill_when_toppled = false;
+        }
+
+        #[cfg(feature = "game_client")]
+        {
+            let Some(env) = phase.environment.as_ref() else {
+                return Some(false);
+            };
+            self.with_ai_phase_fx(
+                object_id,
+                phase.viewer,
+                env,
+                _effects,
+                |obj, dispatch, _| obj.tick_topple_with_fx(dispatch),
+            )
+        }
+        #[cfg(not(feature = "game_client"))]
+        {
+            let mut dispatch = |name: &str, object: &Object, at_object: bool| {
+                crate::game_logic::host_fx_list_dispatch::queue_detached_phase_fx(
+                    name,
+                    object,
+                    at_object,
+                    phase.viewer,
+                    self.world_services.shroud(),
+                    &self.world_services.common().ini.fx_list,
+                    &mut self.queued_audio_events,
+                );
+            };
+
+            Some(obj.tick_topple_with_fx(&mut dispatch))
+        }
+    }
+
+    fn advance_slow_death(
+        &mut self,
+        object_id: ObjectId,
+        presentation_effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<DeathStep> {
+        let Some(mut obj) = self.objects.get_mut(&object_id) else {
+            return Ok(DeathStep::Retired);
+        };
+        // JetSlowDeathBehavior::update extends the base update in the same slot.
+        if obj
+            .jet_slow_death
+            .as_ref()
+            .is_some_and(|jet| jet.is_active())
+        {
+            if obj.native_die_runtime.slow_death.is_some() {
+                let birth = (obj.visual_object_generation, self.visual_world_epoch);
+
+                let done = self.tick_authored_jet_slow_death(object_id, presentation_effects)?;
+                if done || !self.spawn_identity_matches(object_id, birth.0, birth.1) {
+                    return Ok(DeathStep::Retired);
+                }
+                let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+                    return Ok(DeathStep::Retired);
+                };
+                obj = reborrowed;
+            } else {
+                let pos = obj.get_position();
+                let ori = obj.get_orientation();
+                let tick = obj.jet_slow_death.as_mut().map(|jet| {
+                    let (dy, d_roll, done) = jet.tick(self.frame, pos.y.max(0.0));
+                    let event = jet.take_pending_effects();
+                    (dy, d_roll, done, event)
+                });
+                if let Some((dy, d_roll, done, event)) = tick {
+                    let mut position = pos;
+                    position.y = (position.y + dy).max(0.0);
+
+                    if !self.set_owned_object_position_with_effects(
+                        object_id,
+                        position,
+                        self.frame,
+                        presentation_effects,
+                    ) {
+                        return Ok(DeathStep::Retired);
+                    }
+                    let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+                        return Ok(DeathStep::Retired);
+                    };
+                    reborrowed.set_orientation_with_effects(
+                        ori + d_roll,
+                        &mut presentation_effects.reborrow_for_world(
+                            &mut self.partition_manager,
+                            &self.host_trigger_world,
+                            &self.team_factory,
+                        ),
+                    );
+                    reborrowed.apply_jet_death_phase(event);
+
+                    if done {
+                        return Ok(DeathStep::Destroy);
+                    }
+                    obj = reborrowed;
+                }
+            }
+        }
+        if obj
+            .native_die_runtime
+            .slow_death
+            .is_some_and(|state| state.helicopter.is_some())
+        {
+            let birth = (obj.visual_object_generation, self.visual_world_epoch);
+
+            let done = self.tick_authored_helicopter_slow_death(object_id, presentation_effects)?;
+            if done || !self.spawn_identity_matches(object_id, birth.0, birth.1) {
+                return Ok(DeathStep::Retired);
+            }
+            let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+                return Ok(DeathStep::Retired);
+            };
+            obj = reborrowed;
+        }
+        {
+            // C++ HelicopterSlowDeathBehavior.
+            if obj
+                .helicopter_slow_death
+                .as_ref()
+                .map(|h| h.is_active())
+                .unwrap_or(false)
+            {
+                let pos = obj.get_position();
+                let ori = obj.get_orientation();
+                let birth = obj.visual_object_generation;
+                let tick = obj.helicopter_slow_death.as_mut().map(|helicopter| {
+                    let (dx, dy, dz, dori, done, _) = helicopter.tick(self.frame, pos.y.max(0.0));
+                    let event = helicopter.take_pending_effects();
+                    (dx, dy, dz, dori, done, event)
+                });
+                if let Some((dx, dy, dz, dori, done, mut event)) = tick {
+                    let epoch = self.visual_world_epoch;
+                    let position = glam::Vec3::new(pos.x + dx, (pos.y + dy).max(0.0), pos.z + dz);
+
+                    if !self.set_owned_object_position_with_effects(
+                        object_id,
+                        position,
+                        self.frame,
+                        presentation_effects,
+                    ) {
+                        return Ok(DeathStep::Retired);
+                    }
+                    let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+                        return Ok(DeathStep::Retired);
+                    };
+                    reborrowed.set_orientation_with_effects(
+                        ori + dori,
+                        &mut presentation_effects.reborrow_for_world(
+                            &mut self.partition_manager,
+                            &self.host_trigger_world,
+                            &self.team_factory,
+                        ),
+                    );
+                    let reborrowed = if std::mem::take(&mut event.held) {
+                        self.set_owned_passenger_held(object_id, true, presentation_effects);
+                        if !self.spawn_identity_matches(object_id, birth, epoch) {
+                            return Ok(DeathStep::Retired);
+                        }
+                        let Some(r) = self.objects.get_mut(&object_id) else {
+                            return Ok(DeathStep::Retired);
+                        };
+                        r
+                    } else {
+                        reborrowed
+                    };
+                    reborrowed.apply_heli_death_phase(event);
+
+                    if done {
+                        return Ok(DeathStep::Destroy);
+                    }
+                    obj = reborrowed;
+                }
+            }
+        }
+        let ordinary_death_active = obj
+            .native_die_runtime
+            .slow_death
+            .is_none_or(|state| obj.jet_slow_death.is_none() && state.helicopter.is_none())
+            && obj
+                .slow_death
+                .as_ref()
+                .is_some_and(|timer| timer.is_active());
+        if ordinary_death_active && obj.native_die_runtime.slow_death.is_some() {
+            let birth = (obj.visual_object_generation, self.visual_world_epoch);
+
+            let done = self.tick_authored_slow_death_base(object_id, presentation_effects)?;
+            if done || !self.spawn_identity_matches(object_id, birth.0, birth.1) {
+                return Ok(DeathStep::Retired);
+            }
+        } else if ordinary_death_active && obj.tick_slow_death(self.frame) {
+            return Ok(DeathStep::Destroy);
+        }
+        Ok(DeathStep::Continue)
+    }
+
+    fn advance_actor_collapse(
+        &mut self,
+        object_id: ObjectId,
+        _phase: &DeathPhase,
+        presentation_effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<bool> {
+        let frame = self.frame;
+        #[cfg(feature = "game_client")]
+        let Some(completed) = self.with_ai_phase_fx(
+            object_id,
+            _phase.viewer,
+            _phase
+                .environment
+                .as_ref()
+                .expect("collapse requires an FX environment"),
+            presentation_effects,
+            |obj, dispatch, rng| obj.tick_structure_collapse_with_fx(frame, dispatch, rng),
+        ) else {
+            return Ok(false);
+        };
+        let Some(obj) = self.objects.get_mut(&object_id) else {
+            return Ok(false);
+        };
+        #[cfg(not(feature = "game_client"))]
+        let completed = obj.tick_structure_collapse(frame, &self.logic_random);
+        let collapse_birth = (obj.visual_object_generation, self.visual_world_epoch);
+        let collapse_phase_ocls = obj
+            .structure_collapse_data
+            .as_mut()
+            .map(|data| data.take_pending_phase_ocl())
+            .unwrap_or_default();
+        // Enhanced: open the footprint to everybody once the
+        // building starts to come down, not when it is removed.
+        use crate::game_logic::host_structure_collapse::HostStructureCollapseState;
+        if self.motion_rules.enhanced()
+            && let Some(data) = obj.structure_collapse_data.as_mut()
+            && data.state == HostStructureCollapseState::Collapsing
+            && !data.nav_released
+        {
+            data.nav_released = true;
+
+            let fall_dir = self.collapse_fall_direction(object_id);
+            if let Some(data) = self
+                .objects
+                .get_mut(&object_id)
+                .and_then(|o| o.structure_collapse_data.as_mut())
+            {
+                data.fall_dir = fall_dir;
+            }
+            self.release_collapsing_footprint(object_id);
+            let done = self.drop_structure(
+                object_id,
+                fall_dir.unwrap_or_default().into(),
+                presentation_effects,
+            );
+            self.carry_on("drop_structure", done)?;
+            if !self.spawn_identity_matches(object_id, collapse_birth.0, collapse_birth.1) {
+                return Ok(false);
+            }
+        }
+        if !collapse_phase_ocls.is_empty() {
+            self.execute_structure_collapse_phase_ocls_with_effects(
+                object_id,
+                collapse_phase_ocls,
+                presentation_effects,
+            );
+            if !self.spawn_identity_matches(object_id, collapse_birth.0, collapse_birth.1) {
+                return Ok(false);
+            }
+        }
+        if completed {
+            self.finish_owned_structure_collapse(object_id, presentation_effects);
+        }
+        Ok(true)
+    }
+
+    fn poll_actor_death_fx(
+        &mut self,
+        object_id: ObjectId,
+        _viewer: Option<u32>,
+        presentation_effects: &mut ScriptPresentationEffects<'_>,
+    ) -> bool {
+        let Some(obj) = self.objects.get_mut(&object_id) else {
+            return false;
+        };
+        if obj.structure_collapse_data.is_none() {
+            obj.poll_slow_death_phase_fx(self.frame);
+            return true;
+        }
+        let frame = self.frame;
+        let birth = (obj.visual_object_generation, self.visual_world_epoch);
+        #[cfg(feature = "game_client")]
+        {
+            let env = self.observe_object_fx_environment_for(object_id);
+            let Some(()) = self.with_ai_phase_fx(
+                object_id,
+                _viewer,
+                &env,
+                presentation_effects,
+                |obj, dispatch, rng| {
+                    obj.poll_slow_death_phase_fx(frame);
+                    obj.poll_structure_collapse_phase_with_fx(frame, dispatch, rng);
+                },
+            ) else {
+                return false;
+            };
+        }
+        #[cfg(not(feature = "game_client"))]
+        {
+            obj.poll_slow_death_phase_fx(frame);
+            obj.poll_structure_collapse_phase_fx(frame, &self.logic_random);
+        }
+        let Some(data) = self
+            .objects
+            .get_mut(&object_id)
+            .and_then(|o| o.structure_collapse_data.as_mut())
+        else {
+            return true;
+        };
+        let requests = data.take_pending_phase_ocl();
+        if requests.is_empty() {
+            return true;
+        }
+        self.execute_structure_collapse_phase_ocls_with_effects(
+            object_id,
+            requests,
+            presentation_effects,
+        );
+        self.spawn_identity_matches(object_id, birth.0, birth.1)
+    }
+
+    fn deliver_actor_damage(
+        &mut self,
+        object_id: ObjectId,
+        work: DamageWork,
+        death: DeathStep,
+        presentation_effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<bool> {
+        let effects_due = !work.is_empty() || death == DeathStep::Destroy;
+        if death == DeathStep::Destroy
+            && !self.finish_death_weapon(object_id, presentation_effects)?
+        {
+            return Ok(false);
+        }
+        if work.helicopter {
+            self.sync_helicopter_attach_particle(object_id);
+        }
+        if work.topple {
+            self.update_owned_structure_topple_with_effects(object_id, presentation_effects)
+                .map_err(generals_sim::GameLogicError::Configuration)?;
+        }
+        // Reactions ran in the Body callback. Only continuous weapons tick here.
+        if work.weapon
+            || self
+                .objects
+                .get(&object_id)
+                .is_some_and(|object| !object.temporary_weapon_runtime.damaged.is_empty())
+        {
+            let done = self
+                .execute_temporary_weapon_continuous_with_effects(object_id, presentation_effects);
+            self.carry_on("execute_temporary_weapon_continuous_with_effects", done)?;
+        }
+        if effects_due && !self.apply_damage_transitions(object_id, presentation_effects)? {
+            return Ok(false);
+        }
+
+        Ok(true)
+    }
+
+    fn finish_actor_update(
+        &mut self,
+        object_id: ObjectId,
+        pass: AiPass,
+        after: AfterDamage,
+        death: DeathStep,
+        presentation_effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<()> {
+        let AfterDamage {
+            lifetime_kill,
+            poison_kill,
+            missile_idle_audio,
+            disguise_halfpoint,
+        } = after;
         let mut ai_dead_entered_this_tick = false;
         // C++ BoneFXUpdate::update: bounded borrow -> effect -> timer -> next slot.
         if self
@@ -1143,17 +1389,23 @@ impl GameLogic {
         // C++ CreateObjectDie (spawn after death FX).
         if self.objects.get(&object_id).is_some_and(|object| {
             object.native_die_runtime.pending_create.is_some()
-                || !object.death_effects.pending_create_object_die_spawns.is_empty()
+                || !object
+                    .death_effects
+                    .pending_create_object_die_spawns
+                    .is_empty()
         }) {
-            let done = self.apply_pending_create_object_die_with_effects(object_id, presentation_effects);
+            let done =
+                self.apply_pending_create_object_die_with_effects(object_id, presentation_effects);
             self.carry_on("apply_pending_create_object_die_with_effects", done)?;
         }
         // C++ AIUpdateInterface::update transitions a marked AI to AI_DEAD
         // only after the die callbacks and provider update have run. The
         // transition locks AI commands but does not skip locomotor/physics.
-        if self.objects.get(&object_id).is_some_and(|object| {
-            object.ai_death_pending() && object.ai_state() != AIState::Dead
-        }) {
+        if self
+            .objects
+            .get(&object_id)
+            .is_some_and(|object| object.ai_death_pending() && object.ai_state() != AIState::Dead)
+        {
             ai_dead_entered_this_tick =
                 match self.enter_base_ai_dead_owned(object_id, presentation_effects) {
                     Ok(entered) => entered,
@@ -1166,7 +1418,7 @@ impl GameLogic {
             // Never turn a retained corpse into a second forced destroy.
             return Ok(());
         }
-        if let Some((play, stop, stop_name, pos)) = missile_idle_audio {
+        if let Some(LauncherAudio { play, stop, pos }) = missile_idle_audio {
             let request = |name: &str| {
                 AudioEventRequest::new(name)
                     .with_object(object_id)
@@ -1176,48 +1428,42 @@ impl GameLogic {
             if let Some(name) = play.filter(|name| !name.is_empty()) {
                 self.queue_audio_event(request(&name).looping());
             }
-            if stop && let Some(name) = stop_name.filter(|name| !name.is_empty()) {
+            if let Some(name) = stop.filter(|name| !name.is_empty()) {
                 self.queue_audio_event(request(&name).stopping());
             }
         }
         if let Some((pos, gaining, has_victim)) = disguise_halfpoint {
-            self.present_disguise_transition(object_id, pos, gaining, has_victim, presentation_effects);
-        }
-        if poison_kill {
-            self.mark_object_for_destruction_with_effects(
+            self.present_disguise_transition(
                 object_id,
-                None,
+                pos,
+                gaining,
+                has_victim,
                 presentation_effects,
-            )?;
+            );
+        }
+
+        if poison_kill || death == DeathStep::Kill {
+            self.mark_object_for_destruction_with_effects(object_id, None, presentation_effects)?;
             return Ok(());
         }
-        if topple_kill {
-            if final_death_destroy {
-                // CPP SlowDeath/JetSlowDeath/HelicopterSlowDeath finish with
-                // destroyObject; they must not re-enter the onDie latch.
-                // Preserve the team admitted at lethal for DestructionEvent.killer
-                // (scoreTheKill already ran; destroy_list fallback still needs credit).
-                let credit = self
-                    .objects
-                    .get(&object_id)
-                    .and_then(|object| object.deferred_destruction_credit);
-                self.request_object_destruction_with_effects(
-                    object_id,
-                    credit,
-                    presentation_effects,
-                )?;
-            } else {
-                // Topple and HeightDie trigger damage/kill. Preserve the
-                // existing structure completion policy separately.
-                self.mark_object_for_destruction_with_effects(
-                    object_id,
-                    None,
-                    presentation_effects,
-                )?;
-            }
+        if death == DeathStep::Destroy {
+            // CPP SlowDeath/JetSlowDeath/HelicopterSlowDeath finish with
+            // destroyObject; they must not re-enter the onDie latch.
+            // Preserve the team admitted at lethal for DestructionEvent.killer
+            // (scoreTheKill already ran; destroy_list fallback still needs credit).
+            let credit = self
+                .objects
+                .get(&object_id)
+                .and_then(|object| object.deferred_destruction_credit);
+            self.request_object_destruction_with_effects(object_id, credit, presentation_effects)?;
             return Ok(());
         }
-        self.dispatch_surviving_ai(object_id, pass, ai_dead_entered_this_tick, presentation_effects)
+        self.dispatch_surviving_ai(
+            object_id,
+            pass,
+            ai_dead_entered_this_tick,
+            presentation_effects,
+        )
     }
 
     fn present_disguise_transition(

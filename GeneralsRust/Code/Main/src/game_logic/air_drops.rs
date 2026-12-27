@@ -13,6 +13,7 @@ use game_engine::common::system::radar::RadarEventType;
 use generals_game_domain::math::PortableMath as _;
 use generals_sim::pathfinding::SURFACE_GROUND;
 use glam::{Vec2, Vec3, Vec3Swizzles};
+use std::collections::BTreeMap;
 
 const SECOND: u32 = 30;
 /// The first one comes when both sides have an army worth the name.
@@ -54,6 +55,32 @@ pub(crate) enum Prize {
     /// Seasoned soldiers who sign on with whoever finds them.
     Squad { template: String, count: u32 },
     Vehicle { template: String },
+}
+
+impl Prize {
+    /// A single pickup can enlist at most one selectable group. The count is
+    /// just four bytes on disk but each recruit needs placement and a new actor.
+    fn valid(&self) -> bool {
+        let valid_name = |name: &str| name.len() <= 4096 && !name.trim().is_empty();
+        match self {
+            Self::Money(_) => true,
+            Self::Vehicle { template } => valid_name(template),
+            Self::Squad { template, count } => {
+                (1..=gamelogic::commands::MAX_SELECTION_SIZE as u32).contains(count) && valid_name(template)
+            }
+        }
+    }
+
+    fn from_wish(wish: &str) -> Option<Self> {
+        let prize = if let Ok(amount) = wish.parse() {
+            Self::Money(amount)
+        } else if let Some((name, count)) = wish.split_once('*') {
+            Self::Squad { template: name.into(), count: count.parse().ok()? }
+        } else {
+            Self::Vehicle { template: wish.into() }
+        };
+        prize.valid().then_some(prize)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -102,6 +129,26 @@ impl Drop {
             holder: None, held: 0, contested: false, smoke: None }
     }
 
+    fn valid_at(&self, frame: u32) -> bool {
+        let (Stage::Called { plane } | Stage::Falling { plane, .. } | Stage::Landed { plane, .. }) = self.stage;
+        // A destroyed plane or crate can disappear before the next drop tick.
+        // Its ID must still be distinct and nonzero while the drop refers to it.
+        self.prize.valid()
+            && [self.site, self.from, self.to].iter().all(|p| p.length_squared().is_finite())
+            && plane != Some(ObjectId(0))
+            && self.crate_id().is_none_or(|id| id.0 != 0 && Some(id) != plane)
+            && self.lands.checked_add(20 * SECOND).is_some()
+            && match self.stage {
+                Stage::Called { .. } | Stage::Falling { .. } => {
+                    self.holder.is_none() && self.held == 0 && !self.contested
+                }
+                Stage::Landed { since, .. } => {
+                    since <= frame && since.checked_add(SPOILS).is_some()
+                        && self.held < HOLD && (self.held == 0 || self.holder.is_some())
+                }
+            }
+    }
+
     pub(crate) fn crate_id(&self) -> Option<ObjectId> {
         match self.stage {
             Stage::Called { .. } => None,
@@ -131,6 +178,13 @@ impl Drop {
 }
 
 impl AirDrops {
+    pub(crate) fn valid_at(&self, frame: u32) -> bool {
+        self.live.as_ref().is_none_or(|drop| drop.valid_at(frame))
+            && self.last.as_ref().is_none_or(|taken| {
+                taken.frame <= frame && taken.at.length_squared().is_finite() && taken.prize.valid()
+            })
+    }
+
     /// The crate belongs to whoever holds the ground, not to whoever bumps into it.
     pub(in crate::game_logic) fn guards(&self, id: ObjectId) -> bool {
         self.live.as_ref().is_some_and(|d| d.crate_id() == Some(id))
@@ -154,6 +208,49 @@ impl AirDrops {
 fn holds_ground(o: &Object) -> bool {
     o.is_alive() && !o.is_contained() && o.is_mobile() && !o.is_kind_of(KindOf::Aircraft) && !o.is_kind_of(KindOf::Projectile)
         && (o.is_kind_of(KindOf::Infantry) || o.is_kind_of(KindOf::Vehicle))
+}
+
+/// One budget per site selection or army review, shared by all origins.
+/// Direct walks still qualify once the budget for winding paths runs out.
+pub(crate) struct DropRoutes {
+    cells_left: usize,
+}
+
+impl DropRoutes {
+    pub(crate) fn new() -> Self {
+        Self { cells_left: 8192 }
+    }
+
+    pub(crate) fn distance(&mut self, world: &GameLogic, from: Vec3, site: Vec3) -> Option<f32> {
+        let grid = &world.pathfinding_system.grid;
+        let terrain = crate::read_or_recover(world.world_services.terrain());
+        let ground = super::pathfinding::PathfindingGround::receiving(terrain.geometry());
+        grid.ground_route_distance(from, site, &ground, &mut self.cells_left)
+    }
+
+    // A closer unit can be stranded on an island. Try origins in order
+    // until even an unobstructed walk couldn't improve the best route.
+    fn nearest(&mut self, world: &GameLogic, origins: &mut [(ObjectId, Vec3)], site: Vec3) -> Option<f32> {
+        let straight = |p: Vec3| site.xz().distance_squared(p.xz());
+        if origins.is_empty() { return None; }
+        let compare = |(a, p): &(ObjectId, Vec3), (b, q): &(ObjectId, Vec3)| {
+            straight(*p).total_cmp(&straight(*q)).then(a.cmp(b))
+        };
+        // The nearest unit usually has a clear walk. Only sort the rest if
+        // a detour gives another origin a chance to arrive first.
+        let (_, nearest, others) = origins.select_nth_unstable_by(0, compare);
+        let first = nearest.1;
+        let mut best = self.distance(world, first, site).unwrap_or(f32::INFINITY);
+        if best <= straight(first).sqrt() { return Some(best); }
+        others.sort_unstable_by(compare);
+        for &(_, from) in others.iter() {
+            if straight(from) >= best * best { break; }
+            if let Some(length) = self.distance(world, from, site) {
+                best = best.min(length);
+            }
+        }
+        best.is_finite().then_some(best)
+    }
 }
 
 impl GameLogic {
@@ -414,15 +511,14 @@ impl GameLogic {
     /// Calls a drop on this very spot, for a staged picture of one. The wish
     /// is an amount, a vehicle, or soldiers and how many.
     pub(crate) fn stage_air_drop(&mut self, at: Vec3, wish: &str) {
+        if !at.length_squared().is_finite() { return; }
+        let requested = if wish.is_empty() { None } else {
+            let Some(prize) = Prize::from_wish(wish) else { return };
+            Some(prize)
+        };
         let site = at.with_y(self.terrain_ground_height_at(at).unwrap_or(at.y));
         let mut drop = self.call_drop_on(site);
-        if let Ok(amount) = wish.parse() {
-            drop.prize = Prize::Money(amount);
-        } else if let Some((name, count)) = wish.split_once('*') {
-            drop.prize = Prize::Squad { template: name.into(), count: count.parse().unwrap_or(1) };
-        } else if !wish.is_empty() {
-            drop.prize = Prize::Vehicle { template: wish.into() };
-        }
+        if let Some(prize) = requested { drop.prize = prize; }
         self.air_drops.live = Some(drop);
     }
 
@@ -468,26 +564,22 @@ impl GameLogic {
     /// Open ground that everybody can walk to, about as far for one as for the other.
     fn drop_site(&self) -> Option<Vec3> {
         let contenders = self.contenders();
-        let mut homes: std::collections::BTreeMap<u32, (Vec2, f32)> = Default::default();
+        let mut walkers: BTreeMap<u32, Vec<(ObjectId, Vec3)>> = BTreeMap::new();
         let mut roofs = Vec::new();
-        for o in self.objects.registered_values() {
-            if !o.is_alive() || !o.is_kind_of(KindOf::Structure) { continue; }
-            let Some(owner) = o.owner_player_id.filter(|id| contenders.contains(id)) else { continue };
-            let at = o.get_position().xz();
-            roofs.push(at);
-            let home = homes.entry(owner).or_default();
-            home.0 += at;
-            home.1 += 1.;
-        }
-        if homes.len() < 2 { return None; }
-        let homes: Vec<_> = homes.into_values().map(|(sum, n)| sum / n).collect();
-        // Somebody of each side who walks there shows that it can be reached.
-        let mut walkers: std::collections::BTreeMap<u32, (ObjectId, Vec3)> = Default::default();
+        let mut bases = std::collections::BTreeSet::new();
         for (&id, o) in self.objects.registered() {
-            let Some(owner) = o.owner_player_id.filter(|p| holds_ground(o) && contenders.contains(p)) else { continue };
-            let first = walkers.entry(owner).or_insert((id, o.get_position()));
-            if id < first.0 { *first = (id, o.get_position()); }
+            let Some(owner) = o.owner_player_id.filter(|p| contenders.contains(p)) else { continue };
+            if o.is_alive() && o.is_kind_of(KindOf::Structure) {
+                roofs.push(o.get_position().xz());
+                bases.insert(owner);
+            } else if holds_ground(o) {
+                walkers.entry(owner).or_default().push((id, o.get_position()));
+            }
         }
+        if bases.len() < 2 || bases.iter().any(|owner| !walkers.contains_key(owner)) {
+            return None;
+        }
+        let mut routes = DropRoutes::new();
         let (lo, hi) = self.world_bounds();
         let grid = &self.pathfinding_system.grid;
         let open = |at: Vec3| {
@@ -498,7 +590,7 @@ impl GameLogic {
         for _ in 0..48 {
             let along = |lo: f32, hi: f32| lo + (hi - lo) * self.logic_random.next_int(80, 920) as f32 / 1_000.;
             let at = Vec3::new(along(lo.x, hi.x), 0., along(lo.z, hi.z));
-            if roofs.iter().any(|roof| roof.distance(at.xz()) < FROM_BUILDINGS) { continue; }
+            if roofs.iter().any(|roof| roof.distance_squared(at.xz()) < FROM_BUILDINGS * FROM_BUILDINGS) { continue; }
             let ground = self.terrain_ground_height_at(at).unwrap_or(0.);
             let level = (0..8).all(|i| {
                 let angle = i as f32 * std::f32::consts::FRAC_PI_4;
@@ -508,12 +600,17 @@ impl GameLogic {
                 })
             });
             if !level || !open(at) { continue; }
-            let ways: Vec<_> = homes.iter().map(|home| home.distance(at.xz())).collect();
-            let (near, far) = ways.iter().fold((f32::INFINITY, 0f32), |(a, b), &w| (a.min(w), b.max(w)));
+            let at = at.with_y(ground);
+            let distances = walkers.values_mut().try_fold(
+                (f32::INFINITY, 0f32),
+                |(near, far), origins| {
+                    let walk = routes.nearest(self, origins, at)?;
+                    Some((near.min(walk), far.max(walk)))
+                },
+            );
+            let Some((near, far)) = distances else { continue };
             let unfair = (far - near) / far.max(1.);
             if best.is_some_and(|(least, _)| least <= unfair) { continue; }
-            let at = at.with_y(ground);
-            if !walkers.values().all(|w| self.quick_path_exists_in_world(w.1, at, SURFACE_GROUND)) { continue; }
             best = Some((unfair, at));
             // Good enough, and not always the very middle.
             if unfair < 0.12 { break; }

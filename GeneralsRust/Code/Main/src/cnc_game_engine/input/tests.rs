@@ -268,6 +268,39 @@ mod tests {
     }
 
     #[test]
+    fn number_row_release_cannot_clear_a_keypad_hold_after_shift_changes() {
+        use super::{Key, KeyPress, KeyRelease, PhysicalPresses, finish_key_press};
+        let digit = Key::Character("1".into());
+        let row = PhysicalKey::Code(KeyCode::Digit1);
+        let keypad = PhysicalKey::Code(KeyCode::Numpad1);
+        let mut keys = super::HashSet::from([digit.clone()]);
+        let mut presses = PhysicalPresses::from([
+            (
+                row,
+                KeyPress {
+                    logical: None,
+                    release: KeyRelease::None,
+                },
+            ),
+            (
+                keypad,
+                KeyPress {
+                    logical: Some(digit.clone()),
+                    release: KeyRelease::Hud,
+                },
+            ),
+        ]);
+        // The number row was consumed by a control group. Its release might
+        // now read "!", but only the original physical key identifies it.
+        let up = finish_key_press(&mut presses, &mut keys, &row).unwrap();
+        assert_eq!(up.release, KeyRelease::None);
+        assert!(keys.contains(&digit));
+        let up = finish_key_press(&mut presses, &mut keys, &keypad).unwrap();
+        assert_eq!(up.logical, Some(digit));
+        assert!(keys.is_empty() && presses.is_empty());
+    }
+
+    #[test]
     fn captured_and_abandoned_releases_cannot_dispatch_a_hud_or_mapped_order() {
         use super::{KeyPress, KeyRelease, PhysicalPresses, finish_key_press};
         let mut keys = super::HashSet::new();

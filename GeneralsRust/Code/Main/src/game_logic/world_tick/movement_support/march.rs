@@ -1064,7 +1064,97 @@ struct MarchAim {
     departure: Option<HoverDeparture>,
 }
 
+impl Object {
+    pub(in crate::game_logic) fn needs_turning_room(&self) -> bool {
+        self.standstill.1 >= 10 && self.ignored_obstacle_id.is_none()
+    }
+}
+
+struct RankDrive {
+    direction: Vec3,
+    course: Vec3,
+    dist: f32,
+    grip: f32,
+    footing: f32,
+}
+
 impl GameLogic {
+    // A point route may turn closer to a building than a hull can follow.
+    // Only stalled drivers pay for a sweep. At a blocked corner return to
+    // the normal steering search, which checks all candidate headings.
+    fn rank_lane_clear(&self, obj: &Object, direction: Vec3, distance: f32) -> bool {
+        if !obj.needs_turning_room() || obj.is_kind_of(KindOf::Infantry) {
+            return true;
+        }
+        let from = obj.get_position();
+        let reach = obj.geometry_info().minor_radius.max(1.).min(distance);
+        self.pathfinding_system.grid.ground_step_clear(obj, from, from + direction * reach)
+    }
+
+    fn advance_rank(
+        &mut self,
+        id: ObjectId,
+        goal: &MarchGoal,
+        drive: RankDrive,
+        outcome: &mut MarchOutcome,
+        travel_pass: &mut super::super::motion_sweep::TravelPass,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<bool> {
+        let Some(obj) = self.objects.get(&id) else { return Ok(false) };
+        let current_pos = obj.get_position();
+        let pose_frame = goal.pose_frame;
+        let RankDrive { direction, course, dist, grip, footing } = drive;
+        let final_leg = !obj.movement.has_next_path_node();
+        let stop = if obj.is_kind_of(KindOf::Infantry) { 1.6 } else { 3. };
+        let arrived = if final_leg {
+            obj.movement.path.last().is_some_and(|end| horiz(*end, current_pos) <= stop)
+        } else { dist < 4. };
+        let speed = obj.effective_max_speed().min(obj.desired_speed).max(0.) * footing;
+        let pace = (dist / goal.dt.max(0.001)).min(speed);
+        // A blocked column must not orbit its next corner. As
+        // progress slows, give the planned lane priority over drift.
+        let recover = (obj.standstill.1 as f32 / 15.).min(0.95);
+        let mut velocity = course.lerp(direction, recover) * pace;
+        if final_leg && dist < 18. {
+            velocity = (direction * pace).lerp(velocity, dist / 18.);
+        }
+        let step = (velocity - obj.movement.velocity.with_y(0.))
+            .clamp_length_max(goal.dt * (obj.heft(self.motion_rules).0 * grip).max(speed * 2.5));
+        let v = obj.movement.velocity.with_y(0.) + step;
+        // Brake before a tight turn. Passing a corner at cruise
+        // velocity otherwise sends the driver back around it in a loop.
+        let v = if !final_leg && dist < 20. {
+            v.lerp(direction * pace, 1. - dist / 20.)
+        } else { v }.clamp_length_max(pace);
+        let v = if final_leg && dist < 10. { direction * pace }
+            else { travel_pass.crowd.rank_stride(obj, v, goal.dt) };
+        // Face down the lane, with small lateral corrections absorbed
+        // by the suspension instead of steering left and right each tick.
+        let facing = direction * 0.75 + v.normalize_or_zero() * 0.25;
+        let mut aim = current_pos + facing * 80.;
+        // Back into the last parking space without circling the post.
+        if final_leg && dist < 25. && !obj.is_kind_of(KindOf::Infantry)
+            && obj.unit_direction_vector_2d().dot(glam::Vec2::new(direction.x, direction.z)) < 0. {
+            aim = current_pos - facing * 80.;
+        }
+        if !arrived && v.length_squared() > 4. && obj.standstill.1 < 12
+            && self.rotate_owned_towards_position_with_effects(id, aim, goal.dt, pose_frame, effects).is_none()
+        {
+            return Ok(false);
+        }
+        let Some(unit) = self.objects.get_mut(&id) else { return Ok(false) };
+        unit.is_braking = false;
+        unit.maintain_pos_valid = false;
+        unit.set_physical_velocity(v.with_y(unit.physical_velocity().y));
+        outcome.blocked = false;
+        if !self.apply_owned_locomotor_z_with_effects(id, None, pose_frame, effects)?
+            || !self.advance_chassis(id, goal, current_pos, false, travel_pass, effects)
+        {
+            return Ok(false);
+        }
+        Ok(!arrived || self.arrive_at_goal(id, goal, Arrival::Travel, outcome, travel_pass, effects))
+    }
+
     pub(super) fn march_toward_goal(
         &mut self,
         id: ObjectId,
@@ -1114,15 +1204,6 @@ impl GameLogic {
             return self.maintain_coincident_goal(id, &goal, outcome, travel_pass, effects);
         }
         let grip = obj.ground_grip(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
-        let tracked = obj.loco_appearance == LocomotorAppearance::Treads;
-        let braking = obj.heft(self.motion_rules).1 * crate::game_logic::ground_surface::braking_bite(grip, tracked);
-        let sides = obj.side_grip(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
-        let rates = DriveRates {
-            grip,
-            braking,
-            pull: sides.pull(),
-            traction: sides.traction(),
-        };
         let footing =
             obj.ground_footing(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
         // A field of ranks shares one snapshot. Use a bounded, continuous
@@ -1132,58 +1213,23 @@ impl GameLogic {
         if angle_position_goal.is_none() && goal.allow_2d_motive && self.motion_rules.enhanced()
             && obj.pathfind_layer == PathfindLayerEnum::Ground as u8
             && !obj.waiting_for_path && self.fieldcraft.room.marching(obj)
+            && self.rank_lane_clear(obj, direction, dist)
             && let Some(course) = travel_pass.crowd.rank_course(obj, direction)
         {
-            let final_leg = !obj.movement.has_next_path_node();
-            let stop = if obj.is_kind_of(KindOf::Infantry) { 1.6 } else { 3. };
-            let arrived = if final_leg {
-                obj.movement.path.last().is_some_and(|end| horiz(*end, current_pos) <= stop)
-            } else { dist < 4. };
-            let speed = obj.effective_max_speed().min(obj.desired_speed).max(0.) * footing;
-            let pace = (dist / goal.dt.max(0.001)).min(speed);
-            // A blocked column must not orbit its next corner. As
-            // progress slows, give the planned lane priority over drift.
-            let recover = (obj.standstill.1 as f32 / 15.).min(0.95);
-            let mut velocity = course.lerp(direction, recover) * pace;
-            if final_leg && dist < 18. {
-                velocity = (direction * pace).lerp(velocity, dist / 18.);
-            }
-            let step = (velocity - obj.movement.velocity.with_y(0.))
-                .clamp_length_max(goal.dt * (obj.heft(self.motion_rules).0 * grip).max(speed * 2.5));
-            let v = obj.movement.velocity.with_y(0.) + step;
-            // Brake before a tight turn. Passing a corner at cruise
-            // velocity otherwise sends the driver back around it in a loop.
-            let v = if !final_leg && dist < 20. {
-                v.lerp(direction * pace, 1. - dist / 20.)
-            } else { v }.clamp_length_max(pace);
-            let v = if final_leg && dist < 10. { direction * pace }
-                else { travel_pass.crowd.rank_stride(obj, v, goal.dt) };
-            // Face down the lane, with small lateral corrections absorbed
-            // by the suspension instead of steering left and right each tick.
-            let facing = direction * 0.75 + v.normalize_or_zero() * 0.25;
-            let mut aim = current_pos + facing * 80.;
-            // Back into the last parking space without circling the post.
-            if final_leg && dist < 25. && !obj.is_kind_of(KindOf::Infantry)
-                && obj.unit_direction_vector_2d().dot(glam::Vec2::new(direction.x, direction.z)) < 0. {
-                aim = current_pos - facing * 80.;
-            }
-            if !arrived && v.length_squared() > 4. && obj.standstill.1 < 12
-                && self.rotate_owned_towards_position_with_effects(id, aim, goal.dt, pose_frame, effects).is_none()
-            {
-                return Ok(false);
-            }
-            let Some(unit) = self.objects.get_mut(&id) else { return Ok(false) };
-            unit.is_braking = false;
-            unit.maintain_pos_valid = false;
-            unit.set_physical_velocity(v.with_y(unit.physical_velocity().y));
-            outcome.blocked = false;
-            if !self.apply_owned_locomotor_z_with_effects(id, None, pose_frame, effects)?
-                || !self.advance_chassis(id, &goal, current_pos, false, travel_pass, effects)
-            {
-                return Ok(false);
-            }
-            return Ok(!arrived || self.arrive_at_goal(id, &goal, Arrival::Travel, outcome, travel_pass, effects));
+            return self.advance_rank(
+                id, &goal, RankDrive { direction, course, dist, grip, footing },
+                outcome, travel_pass, effects,
+            );
         }
+        let tracked = obj.loco_appearance == LocomotorAppearance::Treads;
+        let braking = obj.heft(self.motion_rules).1 * crate::game_logic::ground_surface::braking_bite(grip, tracked);
+        let sides = obj.side_grip(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
+        let rates = DriveRates {
+            grip,
+            braking,
+            pull: sides.pull(),
+            traction: sides.traction(),
+        };
         let traffic = if angle_position_goal.is_none() {
             let left = if obj.movement.has_next_path_node() { f32::INFINITY } else { dist };
             self.find_way(&mut travel_pass.crowd, obj, direction, left)
@@ -1300,4 +1346,29 @@ impl GameLogic {
         }
         Ok(!reached || self.arrive_at_goal(id, &goal, Arrival::Travel, outcome, travel_pass, effects))
     }
+}
+
+#[test]
+fn stalled_rank_rechecks_the_hull_only_at_a_blocked_bend() {
+    let mut world = GameLogic::new();
+    let grid = &mut world.pathfinding_system.grid;
+    *grid = PathfindingGrid::new(400., 400., 10.);
+    let cell = grid.world_to_grid(Vec3::new(105., 0., 105.));
+    grid.set_blocked(cell, true);
+
+    let mut template = ThingTemplate::new("RankProbe");
+    template.add_kind_of(KindOf::Vehicle);
+    template.geometry_info.authored = true;
+    template.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+    template.geometry_info.major_radius = 8.;
+    template.geometry_info.minor_radius = 4.;
+    template.geometry_info.height = 10.;
+    let mut tank = Object::new(template, ObjectId(1), Team::USA);
+    tank.loco_appearance = LocomotorAppearance::Treads;
+    tank.set_position(Vec3::new(91., 0., 105.));
+    assert!(world.rank_lane_clear(&tank, Vec3::X, 20.));
+    tank.standstill.1 = 10;
+    assert!(!world.rank_lane_clear(&tank, Vec3::X, 20.));
+    assert!(world.rank_lane_clear(&tank, -Vec3::X, 20.));
+    assert!(world.rank_lane_clear(&tank, Vec3::X, 0.25));
 }

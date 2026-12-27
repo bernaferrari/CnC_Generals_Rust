@@ -498,7 +498,10 @@ impl CnCGameEngine {
         // side while the previous Metal frame finishes submitting; the main/audio
         // thread consumes them without borrowing GameLogic.
         let audio_observer = self.receiving_audio_observer_target();
-        let audio_packet = pres.resolve_audio_events_from_logic(&self.game_logic, audio_observer);
+        let mut audio_packet = pres.resolve_audio_events_from_logic(&self.game_logic, audio_observer);
+        if self.replay_seek_target.is_some() {
+            audio_packet.retain_seek_controls();
+        }
         // Earlier sounds have already been dispatched in tick order.
         receipts.attach(&mut pres);
         let tick_meta = std::sync::Arc::new(self.capture_published_tick_meta(&pres));

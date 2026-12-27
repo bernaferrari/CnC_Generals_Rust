@@ -1,8 +1,8 @@
 //! Shared scratch for a batch of ground orders. Discover terrain clearance
 //! once per visited cell, independent of transient occupancy. On a retry, price
-//! parked hulls separately so the search can find another lane. Special surfaces and difficult searches fall
-//! back to the ordinary layered solver.
-use super::{GridPos, PathfindingGrid, SURFACE_GROUND};
+//! parked hulls separately and check that the vehicle can enter its first leg.
+//! Special surfaces and difficult searches fall back to the layered solver.
+use super::{GridPos, KindOf, Object, PathfindingGrid, SURFACE_GROUND};
 use glam::Vec3;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -77,9 +77,8 @@ impl RankRoutes {
     pub(in crate::game_logic) fn route(
         &mut self,
         grid: &PathfindingGrid,
-        from: Vec3,
+        actor: &Object,
         to: Vec3,
-        vehicle: bool,
         retry: bool,
     ) -> Option<Vec<Vec3>> {
         if self.clearance.is_empty() {
@@ -94,13 +93,33 @@ impl RankRoutes {
         }
         self.searches += 1;
         self.avoid_parked = retry && !grid.parked.is_empty();
+        let from = actor.get_position();
+        let vehicle = !actor.is_kind_of(KindOf::Infantry);
+        let sweep_exit = vehicle && retry;
         let (a, b) = (grid.world_to_grid(from), grid.world_to_grid(to));
-        if self.clearance(grid, a) == 0 || self.clearance(grid, b) == 0 {
+        // A blocked spawn can leave its own cell. Never extend that exception
+        // to a blocked goal, another blocked cell, or a start outside the map.
+        let can_escape = sweep_exit && grid.is_valid_pos(a) && grid.in_logical_extent(a);
+        if (!can_escape && self.clearance(grid, a) == 0) || self.clearance(grid, b) == 0 {
             return None;
         }
+
+        // The actual hull can be off-center or still pointing into a corner.
+        // Check the same first leg during expansion and shortcut selection.
+        let point = |cell| {
+            if cell == b {
+                return to;
+            }
+            let (x, z) = grid.cell_center_xz(cell);
+            Vec3::new(x, from.y, z)
+        };
+        let can_leave = |cell| !sweep_exit || grid.ground_step_clear(actor, from, point(cell));
         let width = if vehicle { 2 } else { 1 };
-        if self.clear(grid, a, b, width) {
+        if self.clear(grid, a, b, width) && can_leave(b) {
             return Some(vec![from, to]);
+        }
+        if a == b {
+            return None;
         }
 
         let index = |p: GridPos| (p.y * grid.width + p.x) as usize;
@@ -149,6 +168,9 @@ impl RankRoutes {
                 {
                     continue;
                 }
+                if p == a && !can_leave(q) {
+                    continue;
+                }
                 // A parked tank is expensive but never seals off a goal.
                 // Keep the same distinction during shortcut selection above.
                 let toll = if self.avoid_parked {
@@ -157,8 +179,13 @@ impl RankRoutes {
                         Some(false) if vehicle => 9,
                         _ => 0,
                     }
-                } else { 0 };
-                let g = cost + toll + if diagonal { 14 } else { 10 } + if room < width { 36 } else { 0 };
+                } else {
+                    0
+                };
+                let g = cost
+                    + toll
+                    + if diagonal { 14 } else { 10 }
+                    + if room < width { 36 } else { 0 };
                 let j = index(q);
                 if self.seen[j] == self.generation && self.cost[j] <= g {
                     continue;
@@ -176,9 +203,10 @@ impl RankRoutes {
         let (mut end, mut here) = (b, b);
         while here != a {
             let prev = pos(self.parent[index(here)]);
-            if end != here && !self.clear(grid, end, prev, width) {
-                let (x, z) = grid.cell_center_xz(here);
-                path.push(Vec3::new(x, from.y, z));
+            if end != here
+                && (!self.clear(grid, end, prev, width) || (prev == a && !can_leave(end)))
+            {
+                path.push(point(here));
                 end = here;
             }
             here = prev;
@@ -192,16 +220,74 @@ impl RankRoutes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_logic::{HostGeometryType, LocomotorAppearance, ObjectId, Team, ThingTemplate};
     use generals_sim::pathfinding::PathfindCellType;
+
+    fn mover(kind: KindOf, at: Vec3) -> Object {
+        let mut template = ThingTemplate::new("RankMover");
+        template.add_kind_of(kind).set_health(100.);
+        if kind == KindOf::Vehicle {
+            template.geometry_info.authored = true;
+            template.geometry_info.geom_type = HostGeometryType::Box;
+            template.geometry_info.major_radius = 18.;
+            template.geometry_info.minor_radius = 17.;
+            template.geometry_info.height = 10.;
+        }
+        let mut actor = Object::new(template, ObjectId(1), Team::USA);
+        actor.loco_appearance = if kind == KindOf::Vehicle {
+            LocomotorAppearance::Treads
+        } else {
+            LocomotorAppearance::LegsTwo
+        };
+        actor.set_position(at);
+        actor
+    }
+
+    #[test]
+    fn stalled_tank_keeps_a_clear_first_leg_even_after_smoothing() {
+        let mut grid = PathfindingGrid::new(320., 320., 10.);
+        grid.set_blocked(GridPos::new(10, 10), true);
+        let (from, to) = (Vec3::new(81., 0., 84.), Vec3::new(205., 0., 85.));
+        let tank = mover(KindOf::Vehicle, from);
+        let mut routes = RankRoutes::default();
+        // The centerline has a full cell of clearance. The near corner of
+        // this tank still clips the wall on the first eastbound step.
+        assert_eq!(routes.route(&grid, &tank, to, false).unwrap(), [from, to]);
+        assert!(!grid.ground_step_clear(&tank, from, Vec3::new(95., 0., 85.)));
+        assert!(!grid.ground_step_clear(&tank, from, to));
+        let detour = routes.route(&grid, &tank, to, true).unwrap();
+        assert!(detour.len() > 2);
+        assert!(grid.ground_step_clear(&tank, from, detour[1]));
+        assert_eq!(detour.last(), Some(&to));
+        let same_cell = Vec3::new(89., 0., 85.);
+        assert!(routes.route(&grid, &tank, same_cell, true).is_none());
+    }
+
+    #[test]
+    fn a_stalled_vehicle_can_exit_a_blocked_start_but_not_enter_it() {
+        let mut grid = PathfindingGrid::new(320., 320., 10.);
+        grid.set_blocked(GridPos::new(10, 10), true);
+        let (from, to) = (Vec3::new(105., 0., 105.), Vec3::new(115., 0., 105.));
+        let mut tank = mover(KindOf::Vehicle, from);
+        let mut routes = RankRoutes::default();
+        assert_eq!(routes.route(&grid, &tank, to, true).unwrap(), [from, to]);
+        tank.set_position(to);
+        assert!(routes.route(&grid, &tank, from, true).is_none());
+    }
 
     #[test]
     fn retries_route_around_parked_armor_and_release_the_lane_when_it_leaves() {
         let mut grid = PathfindingGrid::new(320., 320., 10.);
         let (a, b) = (Vec3::new(35., 0., 155.), Vec3::new(285., 0., 155.));
-        let tank = (glam::Vec2::splat(155.), glam::Vec2::X, glam::Vec2::new(16., 9.));
+        let tank = (
+            glam::Vec2::splat(155.),
+            glam::Vec2::X,
+            glam::Vec2::new(16., 9.),
+        );
         grid.mark_parked(std::iter::once(tank));
         let mut routes = RankRoutes::default();
-        let detour = routes.route(&grid, a, b, true, true).unwrap();
+        let actor = mover(KindOf::Vehicle, a);
+        let detour = routes.route(&grid, &actor, b, true).unwrap();
         assert!(detour.len() > 2);
         for leg in detour.windows(2) {
             let from = grid.world_to_grid(leg[0]);
@@ -210,7 +296,7 @@ mod tests {
             assert!(routes.clear(&grid, from, to, 2));
         }
         grid.mark_parked(std::iter::empty());
-        assert_eq!(routes.route(&grid, a, b, true, true).unwrap(), [a, b]);
+        assert_eq!(routes.route(&grid, &actor, b, true).unwrap(), [a, b]);
     }
 
     #[test]
@@ -222,7 +308,9 @@ mod tests {
         let mut routes = RankRoutes::default();
         let (a, b) = (Vec3::new(35., 0., 35.), Vec3::new(255., 0., 35.));
         for (from, to) in [(a, b), (b, a)] {
-            let path = routes.route(&grid, from, to, true, false).unwrap();
+            let path = routes
+                .route(&grid, &mover(KindOf::Vehicle, from), to, false)
+                .unwrap();
             assert_eq!((path.first(), path.last()), (Some(&from), Some(&to)));
             assert!(path.len() >= 3);
             assert!(
@@ -231,13 +319,21 @@ mod tests {
             );
         }
         let above = Vec3::new(35., 0., 255.);
-        assert_eq!(routes.route(&grid, a, above, false, false), Some(vec![a, above]));
         assert_eq!(
-            routes.route(&grid, above, above, true, false),
+            routes.route(&grid, &mover(KindOf::Infantry, a), above, false),
+            Some(vec![a, above])
+        );
+        assert_eq!(
+            routes.route(&grid, &mover(KindOf::Vehicle, above), above, false),
             Some(vec![above, above])
         );
         assert_eq!(
-            routes.route(&grid, a, Vec3::new(125., 0., 35.), false, false),
+            routes.route(
+                &grid,
+                &mover(KindOf::Infantry, a),
+                Vec3::new(125., 0., 35.),
+                false
+            ),
             None
         );
         assert_eq!(routes.searches, 5);
@@ -249,9 +345,10 @@ mod tests {
         grid.set_cell_type(GridPos::new(1, 0), PathfindCellType::Water);
         grid.set_cell_type(GridPos::new(0, 1), PathfindCellType::Impassable);
         let mut routes = RankRoutes::default();
+        let actor = mover(KindOf::Infantry, Vec3::new(5., 0., 5.));
         assert!(
             routes
-                .route(&grid, Vec3::new(5., 0., 5.), Vec3::new(45., 0., 45.), false, false)
+                .route(&grid, &actor, Vec3::new(45., 0., 45.), false)
                 .is_none()
         );
     }

@@ -89,8 +89,70 @@ impl PathfindingGrid {
         if !self.zones_connected(start.pos, goal.pos, SURFACE_GROUND, false) {
             return None;
         }
-        let (cells, _) = search::find(self, start, goal, &mut clearance, &passable, cleanup_cells)?;
+        let (cells, _) = search::find(
+            self, start, goal, &mut clearance, &passable, cleanup_cells, usize::MAX,
+        )?;
         Some(optimize::build(self, from, &cells, &mut clearance, ground_source))
+    }
+
+    /// Compare walking distances without claiming a destination, changing
+    /// seeker state or spending the movement queue's cell allowance. A single
+    /// infantry column can contest an objective through a narrow pass, so
+    /// use one-cell clearance and keep the exact goal instead of snapping it
+    /// to a spot that fits an entire formation.
+    pub(in crate::game_logic) fn ground_route_distance(
+        &self,
+        from: Vec3,
+        to: Vec3,
+        ground: &PathfindingGround<'_>,
+        remaining: &mut usize,
+    ) -> Option<f32> {
+        use glam::Vec3Swizzles as _;
+        let start = self.world_to_grid(from);
+        let goal = self.world_to_grid(to);
+        if !from.is_finite() || !to.is_finite()
+            || !self.is_valid_pos(start) || !self.is_valid_pos(goal)
+            || !self.in_logical_extent(goal)
+            || !self.cell_passable_for(goal, SURFACE_GROUND, false)
+        {
+            return None;
+        }
+        let layer = self.layer_for_destination(from, ground);
+        let direct = from.xz().distance(to.xz());
+        if layer == PathfindLayerEnum::Ground && self.ground_leg_clear(from, to, SURFACE_GROUND, false) {
+            return Some(direct);
+        }
+        if *remaining == 0 || !self.quick_path_exists_on_layers(
+            start, layer, goal, PathfindLayerEnum::Ground, SURFACE_GROUND, false,
+        ) {
+            return None;
+        }
+        let mut clearance = |cell: Cell| {
+            let layer = PathfindLayerEnum::from_u32(cell.layer as u32);
+            if self.resolved_cell_type(layer, cell.pos) == PathfindCellType::Clear
+                && (layer != PathfindLayerEnum::Ground || (self.in_logical_extent(cell.pos) && !self.is_pinched(cell.pos)))
+            {
+                6
+            } else {
+                0
+            }
+        };
+        let mut visited = 0;
+        let result = search::find(
+            self,
+            self.group_cell(start, layer as u8),
+            self.group_cell(goal, PathfindLayerEnum::Ground as u8),
+            &mut clearance,
+            &|p| self.in_logical_extent(p),
+            &mut visited,
+            (*remaining).min(4096),
+        );
+        *remaining = remaining.saturating_sub(visited);
+        let (cells, _) = result?;
+        let path = optimize::build(self, from, &cells, &mut clearance, ground);
+        let mut distance: f32 = path.windows(2).map(|p| p[0].xz().distance(p[1].xz())).sum();
+        distance += path.last()?.xz().distance(to.xz());
+        Some(distance.max(direct))
     }
 
     #[cfg(test)]
@@ -124,6 +186,7 @@ impl PathfindingGrid {
             &mut |cell| self.group_clearance(cell, 6, objects),
             &|_| true,
             &mut 0,
+            usize::MAX,
         )?;
         Some((cells.into_iter().map(|c| (c.pos, c.layer)).collect(), cost))
     }

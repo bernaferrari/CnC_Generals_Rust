@@ -252,6 +252,20 @@ impl RenderPipeline {
             return RenderModelLoadResult::Failed;
         }
 
+        // RenderItem preserves the authored spelling. Mesh prep looks up that
+        // exact name, even on a canonical hit or a filesystem fallback. Avoid
+        // dirtying retained frame snapshots on repeated alias hits.
+        let ready = |graphics: &mut GraphicsSystem, model: Arc<crate::assets::W3DModel>| {
+            if model_name != resolved_key
+                && !graphics
+                    .get_model(model_name)
+                    .is_some_and(|entry| Arc::ptr_eq(entry, &model))
+            {
+                graphics.cache_shared_model(model_name.to_owned(), Arc::clone(&model));
+            }
+            RenderModelLoadResult::Ready(model)
+        };
+
         if let Some(model) = graphics_system.get_model(resolved_key).cloned() {
             if trace_this_attempt {
                 info!(
@@ -259,12 +273,12 @@ impl RenderPipeline {
                     template_name, resolved_key
                 );
             }
-            return RenderModelLoadResult::Ready(model);
+            return ready(graphics_system, model);
         }
         if resolved_key != model_name {
             if let Some(model) = graphics_system.get_model(model_name).cloned() {
-                graphics_system.cache_model(resolved_key.to_string(), model.as_ref().clone());
-                return RenderModelLoadResult::Ready(model);
+                graphics_system.cache_shared_model(resolved_key.to_string(), Arc::clone(&model));
+                return ready(graphics_system, model);
             }
         }
         // Known-failed negative cache: the full chain (asset manager +
@@ -321,11 +335,10 @@ impl RenderPipeline {
             *deferred_model_load_budget -= 1;
         }
 
-        let requested_model_name = resolved_key.to_string();
         if trace_this_attempt {
             info!(
                 "Startup model load: template='{}' exact_model='{}' requested='{}'",
-                template_name, model_name, requested_model_name
+                template_name, model_name, resolved_key
             );
         }
 
@@ -336,107 +349,43 @@ impl RenderPipeline {
             return RenderModelLoadResult::Failed;
         }
 
-        match asset_manager.load_w3d_model(&requested_model_name) {
-            Ok(model) => {
-                drop(asset_manager);
-                graphics_system.cache_model(requested_model_name.clone(), model.clone());
-                if requested_model_name != resolved_key {
-                    graphics_system.cache_model(resolved_key.to_string(), model.clone());
-                }
-                if requested_model_name != model_name {
-                    graphics_system.cache_model(model_name.to_string(), model.clone());
-                }
-                if trace_this_attempt {
-                    info!(
-                        "Startup model load: success template='{}' requested='{}'",
-                        template_name, requested_model_name
-                    );
-                }
-                let ready_model = graphics_system
-                    .get_model(resolved_key)
-                    .cloned()
-                    .unwrap_or_else(|| std::sync::Arc::new(model));
-                return RenderModelLoadResult::Ready(ready_model);
-            }
+        // There are no cache writers between the lookup above and this
+        // load. Share one allocation across file spellings and the caller.
+        let (model, extra_key) = match asset_manager.load_w3d_model(resolved_key) {
+            Ok(model) => (model, None),
             Err(err) => {
-                // Do not turn a pristine model miss into a damaged,
-                // construction, snow, or faction variant.
                 warn!(
-                    "Failed to load W3D model '{}' for object '{}': {}",
-                    requested_model_name, template_name, err
+                    "Failed to load W3D model '{resolved_key}' for object '{template_name}': {err}"
                 );
-            }
-        }
-
-        let resolved = if let Some(model) = graphics_system.get_model(resolved_key).cloned() {
-            Some(model)
-        } else if let Some(model) = graphics_system.get_model(model_name).cloned() {
-            if model_name != resolved_key {
-                graphics_system.cache_model(resolved_key.to_string(), model.as_ref().clone());
-            }
-            Some(model)
-        } else if let Some(model) = graphics_system.get_model(&requested_model_name).cloned() {
-            if requested_model_name != resolved_key {
-                graphics_system.cache_model(resolved_key.to_string(), model.as_ref().clone());
-            }
-            Some(model)
-        } else {
-            // Mesh residual path: filesystem W3D (extracted/sample) or honesty placeholder.
-            // use_placeholder only when debug cubes are enabled (production remains fail-closed
-            // for missing retail meshes unless opt-in).
-            let use_placeholder = Self::missing_model_debug_cubes_enabled();
-            let mesh_resolution =
-                resolve_mesh_for_model_key(&mut asset_manager, resolved_key, use_placeholder);
-            drop(asset_manager);
-            match mesh_resolution {
-                MeshResolveResult::Loaded {
-                    model_key,
-                    model,
-                    source_path,
-                } => {
-                    if trace_this_attempt {
-                        info!(
-                            "Startup model load: residual resolve template='{}' key='{}' path={:?}",
-                            template_name, model_key, source_path
-                        );
+                let debug = Self::missing_model_debug_cubes_enabled();
+                match resolve_mesh_for_model_key(&mut asset_manager, resolved_key, debug) {
+                    MeshResolveResult::Loaded {
+                        model_key, model, ..
+                    } => (model, Some(model_key)),
+                    MeshResolveResult::Placeholder { model, .. } if debug => {
+                        (model, Some(PLACEHOLDER_MODEL_KEY.to_owned()))
                     }
-                    graphics_system.cache_model(model_key.clone(), model.clone());
-                    if model_key != model_name {
-                        graphics_system.cache_model(model_name.to_string(), model.clone());
-                    }
-                    if model_key != resolved_key {
-                        graphics_system.cache_model(resolved_key.to_string(), model.clone());
-                    }
-                    Some(std::sync::Arc::new(model))
-                }
-                MeshResolveResult::Placeholder { model, .. } => {
-                    // Cache under both placeholder sentinel and requested key for draw.
-                    graphics_system.cache_model(PLACEHOLDER_MODEL_KEY.to_string(), model.clone());
-                    if use_placeholder {
-                        // Return Ready so the unit pass can draw the honest placeholder mesh.
-                        graphics_system.cache_model(resolved_key.to_string(), model.clone());
-                        Some(std::sync::Arc::new(model))
-                    } else {
-                        None
+                    MeshResolveResult::Placeholder { .. } | MeshResolveResult::Missing { .. } => {
+                        drop(asset_manager);
+                        if trace_this_attempt {
+                            warn!(
+                                "Startup model load: unresolved template='{}' model='{}' requested='{}'",
+                                template_name, model_name, resolved_key
+                            );
+                        }
+                        failed_model_resolutions.record(model_name);
+                        return RenderModelLoadResult::Failed;
                     }
                 }
-                MeshResolveResult::Missing { .. } => None,
             }
         };
-        if trace_this_attempt && resolved.is_none() {
-            warn!(
-                "Startup model load: unresolved template='{}' model='{}' requested='{}'",
-                template_name, model_name, requested_model_name
-            );
+        drop(asset_manager);
+        let model = Arc::new(model);
+        if let Some(key) = extra_key.filter(|key| key != resolved_key && key != model_name) {
+            graphics_system.cache_shared_model(key, Arc::clone(&model));
         }
-        if resolved.is_none() {
-            // Pipeline negative cache: this key must not re-attempt the asset
-            // manager load + filesystem residual chain on the next frame.
-            failed_model_resolutions.record(model_name);
-        }
-        resolved
-            .map(RenderModelLoadResult::Ready)
-            .unwrap_or(RenderModelLoadResult::Failed)
+        graphics_system.cache_shared_model(resolved_key.to_owned(), Arc::clone(&model));
+        ready(graphics_system, model)
     }
 }
 
@@ -491,7 +440,9 @@ fn bytes_contain_structure_cull_token(bytes: &[u8]) -> bool {
 /// True when the authored Object INI definition carries no drawable/model but
 /// a real ambient loop — the deliberately spawned `Amb_*` audio-only case.
 /// Same predicate as template seeding (`is_audio_only` in spawn_templates).
-pub(super) fn object_definition_is_audio_only(definition: &crate::assets::ObjectDefinition) -> bool {
+pub(super) fn object_definition_is_audio_only(
+    definition: &crate::assets::ObjectDefinition,
+) -> bool {
     use crate::game_logic::host_move_ambient_audio::definition_has_sound_ambient;
     let model_name = definition
         .model_name
@@ -520,5 +471,51 @@ pub(in crate::graphics::render_pipeline) fn stamp_skinned_hierarchy_bind_pose(
 ) {
     if mesh_declares_skin(mesh) {
         item.bone_palette_source = RenderItemBonePaletteSource::HierarchyBindPose;
+    }
+}
+
+#[test]
+#[ignore = "requires native WGPU; run explicit, isolated GPU acceptance"]
+fn canonical_model_hit_publishes_the_exact_draw_key_once() {
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 32,
+        height: 32,
+        ..Default::default()
+    })
+    .expect("a headless graphics owner is required");
+    let mut graphics = {
+        let engine = engine.lock();
+        GraphicsSystem::new(
+            engine.device(),
+            engine.queue(),
+            engine.color_format(),
+            engine.depth_format(),
+        )
+        .unwrap()
+    };
+    const DRAW_KEY: &str = r"Art\W3D\Foo.W3D";
+    let model = Arc::new(crate::assets::W3DModel::new("Foo".into()));
+    graphics.cache_shared_model("Foo".into(), Arc::clone(&model));
+    let retained = graphics.retained_view();
+    let mut failures = FailedModelResolutions::default();
+    failures.record(DRAW_KEY);
+    let mut budget = 0;
+    for _ in 0..2 {
+        let RenderModelLoadResult::Ready(ready) = RenderPipeline::ensure_render_model_loaded(
+            None,
+            &mut failures,
+            &mut graphics,
+            "Unit",
+            DRAW_KEY,
+            true,
+            &mut budget,
+        ) else {
+            panic!("a resident model must beat a previous miss");
+        };
+        assert!(Arc::ptr_eq(&ready, &model));
+        assert!(Arc::ptr_eq(graphics.get_model(DRAW_KEY).unwrap(), &model));
+        assert!(Arc::ptr_eq(graphics.get_model("Foo").unwrap(), &model));
+        assert!(retained.get_model(DRAW_KEY).is_none());
+        assert_eq!(graphics.model_revision(), retained.model_revision() + 1);
     }
 }

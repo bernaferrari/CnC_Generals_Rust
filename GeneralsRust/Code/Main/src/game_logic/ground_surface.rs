@@ -11,6 +11,7 @@
 //! transient effects. It cannot affect traction, damage or the logic clock.
 use generals_game_domain::math::PortableMath as _;
 use super::script_loader::BlendTileData;
+use crate::save_load::snapshot::GroundSnapshot;
 use crate::presentation_frame::PresentationRoadSegment;
 use game_engine::common::crc::Crc;
 use generals_sim::{material::Material, terrain::MAP_XY_FACTOR};
@@ -22,6 +23,8 @@ pub(crate) struct GroundSurface {
     width: usize,
     border: i32,
     cells: Arc<[u8]>,
+    edges: Arc<[(u32, [u8; 16])]>,
+    edge_mask: Arc<[u64]>,
     pub(crate) checksum: u32,
     /// 0 humid, 1 desert: what kind of weather this map gets.
     pub(crate) aridity: f32,
@@ -37,6 +40,7 @@ impl GroundSurface {
         if width <= 0 || height <= 0 || tiles.tile_ndxes.len() != width as usize * height as usize {
             return None;
         }
+        let mut edges = std::collections::BTreeMap::new();
         let mut cells: Vec<_> = tiles
             .base_tile_values(|name| Material::from_tile(name) as u8)
             .collect();
@@ -51,6 +55,10 @@ impl GroundSurface {
             if !len_sq.is_finite() || len_sq <= 0. || !radius.is_finite() || radius <= 0. {
                 continue;
             }
+            // Sample the travelled strip on a quarter-tile lattice. Retain
+            // at least one sample along roads narrower than that spacing.
+            let step = MAP_XY_FACTOR / 4.;
+            let radius = radius.max(step * 0.5);
             let limit = Vec2::new(width as f32, height as f32);
             let tile = |p: Vec2| (p / MAP_XY_FACTOR + border as f32).clamp(Vec2::ZERO, limit);
             let lo = tile(a.min(b) - radius).floor().as_ivec2();
@@ -60,21 +68,72 @@ impl GroundSurface {
                 for col in lo.x..hi.x {
                     let p =
                         (Vec2::new(col as f32, row as f32) + 0.5 - border as f32) * MAP_XY_FACTOR;
-                    let t = ((p - a).dot(axis) / len_sq).clamp(0., 1.);
-                    if p.distance_squared(a + axis * t) <= radius * radius {
-                        cells[row as usize * width as usize + col as usize] = surface as u8;
+                    let distance_sq = |point: Vec2| {
+                        let t = ((point - a).dot(axis) / len_sq).clamp(0., 1.);
+                        point.distance_squared(a + axis * t)
+                    };
+                    let i = row as usize * width as usize + col as usize;
+                    let distance = distance_sq(p).sqrt();
+                    let reach = step * 1.5 * std::f32::consts::SQRT_2;
+                    if distance > radius + reach {
+                        continue;
+                    }
+                    if distance + reach <= radius {
+                        edges.remove(&(i as u32));
+                        cells[i] = surface as u8;
+                        continue;
+                    }
+                    let patch = edges.entry(i as u32).or_insert([cells[i]; 16]);
+                    for (n, value) in patch.iter_mut().enumerate() {
+                        let offset = Vec2::new((n % 4) as f32, (n / 4) as f32) - 1.5;
+                        if distance_sq(p + offset * step) <= radius * radius {
+                            *value = surface as u8;
+                        }
+                    }
+                    if distance <= radius {
+                        cells[i] = surface as u8;
+                    }
+                    if patch.iter().all(|&value| value == cells[i]) {
+                        edges.remove(&(i as u32));
                     }
                 }
             }
         }
-        Some(Self::new(width, border, cells.into()))
+        let edges = edges.into_iter().collect::<Vec<_>>();
+        Some(Self::with_edges(width, border, cells.into(), edges.into()))
     }
 
+    pub(crate) fn snapshot(&self) -> GroundSnapshot {
+        GroundSnapshot {
+            cells: self.cells.to_vec(),
+            edges: self.edges.to_vec(),
+            moisture: self.moisture.values(),
+        }
+    }
+
+    pub(crate) fn restore(width: i32, border: i32, saved: &GroundSnapshot) -> Option<Self> {
+        let moisture = generals_sim::environment::SurfaceMoisture::restore(saved.moisture)?;
+        let mut map = Self::with_edges(width, border, saved.cells.as_slice().into(), saved.edges.as_slice().into());
+        map.moisture = moisture;
+        Some(map)
+    }
+
+    #[cfg(test)]
     pub(crate) fn new(width: i32, border: i32, cells: Arc<[u8]>) -> Self {
+        Self::with_edges(width, border, cells, Arc::default())
+    }
+
+    fn with_edges(width: i32, border: i32, cells: Arc<[u8]>, edges: Arc<[(u32, [u8; 16])]>) -> Self {
         let mut crc = Crc::new();
         crc.compute_single(&(width as u32));
         crc.compute_single(&(border as u32));
         crc.compute_crc(&cells);
+        let mut edge_mask = vec![0u64; cells.len().div_ceil(64)];
+        for (index, patch) in edges.iter() {
+            edge_mask[*index as usize / 64] |= 1u64 << (*index % 64);
+            crc.compute_single(index);
+            crc.compute_crc(patch);
+        }
         // One pass over the map. Preserve the rounded-up climate sample
         // for every material, including a single wet tile on a desert map.
         let mut counts = [0u64; Material::ALL.len()];
@@ -98,11 +157,14 @@ impl GroundSurface {
             width: width as usize,
             border,
             cells,
+            edges,
+            edge_mask: edge_mask.into(),
             checksum: crc.get(),
             moisture: Default::default(),
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn cells(&self) -> &[u8] {
         &self.cells
     }
@@ -111,12 +173,11 @@ impl GroundSurface {
     /// Weight by area, so crossing an edge or corner never switches the entire
     /// load at once. Outside the admitted map, extend the centre material.
     fn contact_grip(&self, x: f32, z: f32, radius: f32) -> f32 {
-        let Some(center) = self.at(x, z) else { return 1. };
+        let Some(center) = self.tile_index(x, z) else { return 1. };
         let grip = |m: Material| m.drive_grip(self.moisture.get(m));
-        let base = grip(center);
         let r = radius.min(MAP_XY_FACTOR * 0.5);
         if r <= f32::EPSILON {
-            return base;
+            return self.at(x, z).map_or(1., grip);
         }
         let overlap = |p: f32| {
             let offset = p - (p / MAP_XY_FACTOR).floor() * MAP_XY_FACTOR;
@@ -129,12 +190,48 @@ impl GroundSurface {
         };
         let (nx, wx) = overlap(x);
         let (nz, wz) = overlap(z);
-        let sample = |u, v| self.at(u, v).map_or(base, grip);
+        let sample = |i: usize| {
+            if let Some(edge) = self.edge(i) {
+                // Clip the footprint to each quarter tile. Only cells on a
+                // road edge pay for the finer integration.
+                let origin = |cell: usize| (cell as f32 - self.border as f32) * MAP_XY_FACTOR;
+                let spans = |offset: f32| {
+                    let step = MAP_XY_FACTOR / 4.;
+                    std::array::from_fn::<_, 4, _>(|j| {
+                        let start = j as f32 * step;
+                        ((offset + r).min(start + step) - (offset - r).max(start)).max(0.)
+                    })
+                };
+                let xs = spans(x - origin(i % self.width));
+                let zs = spans(z - origin(i / self.width));
+                let mut total = 0.;
+                let mut area = 0.;
+                for (row, dz) in zs.into_iter().enumerate() {
+                    if dz == 0. { continue; }
+                    for (col, dx) in xs.into_iter().enumerate() {
+                        if dx == 0. { continue; }
+                        let m = Material::ALL[edge[4 * row + col] as usize];
+                        total += grip(m) * (dx * dz);
+                        area += dx * dz;
+                    }
+                }
+                if area > 0. { return total / area; }
+            }
+            Material::ALL.get(self.cells[i] as usize).copied().map_or(1., grip)
+        };
+        let base = sample(center);
+        let neighbor = |u, v| self.tile_index(u, v).map_or(base, sample);
         let row = |first, v| {
-            if wx == 0. { first } else { first + (sample(nx, v) - first) * wx }
+            if wx == 0. { first } else { first + (neighbor(nx, v) - first) * wx }
         };
         let here = row(base, z);
-        if wz == 0. { here } else { here + (row(sample(x, nz), nz) - here) * wz }
+        if wz == 0. { here } else { here + (row(neighbor(x, nz), nz) - here) * wz }
+    }
+
+    fn edge(&self, i: usize) -> Option<&[u8; 16]> {
+        if self.edge_mask[i / 64] & (1u64 << (i % 64)) == 0 { return None; }
+        let index = self.edges.binary_search_by_key(&(i as u32), |e| e.0).ok()?;
+        Some(&self.edges[index].1)
     }
 
     /// The simulation's single ground read: material under a point and how
@@ -143,7 +240,7 @@ impl GroundSurface {
         self.at(x, z).map(|m| (m, self.moisture.get(m)))
     }
 
-    pub(crate) fn at(&self, x: f32, z: f32) -> Option<Material> {
+    fn tile_index(&self, x: f32, z: f32) -> Option<usize> {
         let tile = |v: f32| (v / MAP_XY_FACTOR).floor() + self.border as f32;
         let (col, row) = (tile(x), tile(z));
         if !(col >= 0.
@@ -153,9 +250,18 @@ impl GroundSurface {
         {
             return None;
         }
-        Material::ALL
-            .get(self.cells[row as usize * self.width + col as usize] as usize)
-            .copied()
+        Some(row as usize * self.width + col as usize)
+    }
+
+    pub(crate) fn at(&self, x: f32, z: f32) -> Option<Material> {
+        let i = self.tile_index(x, z)?;
+        let value = if let Some(edge) = self.edge(i) {
+            let sub = |p: f32| ((p / MAP_XY_FACTOR * 4.).floor() as i64).rem_euclid(4) as usize;
+            edge[sub(z) * 4 + sub(x)]
+        } else {
+            self.cells[i]
+        };
+        Material::ALL.get(value as usize).copied()
     }
 }
 
@@ -424,6 +530,10 @@ mod tests {
     use generals_sim::world_rules::MotionRules;
 
     fn fixture() -> GroundSurface {
+        road_on_snow(15., 10.)
+    }
+
+    fn road_on_snow(z: f32, width: f32) -> GroundSurface {
         let tiles = BlendTileData {
             tile_ndxes: vec![7; 36],
             texture_classes: ["Snow", "Sand"]
@@ -445,12 +555,31 @@ mod tests {
         };
         let road = PresentationRoadSegment {
             template_name: "PavedRoad".into(),
-            from: [0., 15., 90.],
-            to: [40., 15., 90.],
-            width: 10.,
+            from: [0., z, 90.],
+            to: [40., z, 90.],
+            width,
             ..Default::default()
         };
         GroundSurface::from_map((6, 6, 1), &tiles, &[road]).unwrap()
+    }
+
+    #[test]
+    fn narrow_road_between_tile_centers_preserves_both_shoulders_after_save() {
+        let map = road_on_snow(10., 3.);
+        let restored = GroundSurface::restore(6, 1, &map.snapshot()).unwrap();
+        for surface in [&map, &restored] {
+            let mixed = surface.contact_grip(15., 10., 5.);
+            let expected = (Material::Snow.drive_grip(0.) + Material::Concrete.drive_grip(0.)) * 0.5;
+            assert!((mixed - expected).abs() < 1e-6);
+            for z in [9., 10., 11.] {
+                assert_eq!(surface.at(15., z), Some(Material::Concrete));
+            }
+            for z in [6., 14.] {
+                assert_eq!(surface.at(15., z), Some(Material::Snow));
+            }
+        }
+        assert_eq!(map.checksum, restored.checksum);
+        assert_ne!(map.checksum, road_on_snow(11., 3.).checksum);
     }
 
     #[test]
@@ -505,8 +634,9 @@ mod tests {
             let TerrainHeightSnapshot::RawWithSurface(raw, cells) = snapshot.terrain.heights else {
                 panic!("missing material continuation");
             };
-            assert_eq!(cells.len(), raw.samples.len());
-            assert_eq!(cells, map.cells());
+            assert_eq!(cells.cells.len(), raw.samples.len());
+            assert_eq!(cells.cells, map.cells());
+            assert_eq!(cells.edges, map.edges.as_ref());
         });
     }
 
@@ -597,7 +727,14 @@ mod tests {
         let TerrainHeightSnapshot::RawWithSurface(_, cells) = &mut snapshot.terrain.heights else {
             panic!()
         };
-        cells[0] = 255;
+        let first = cells.edges[0];
+        cells.edges[0].0 = 36;
+        assert!(builder.restore_from_snapshot(&snapshot, &mut receiver).is_err());
+        let TerrainHeightSnapshot::RawWithSurface(_, cells) = &mut snapshot.terrain.heights else {
+            panic!()
+        };
+        cells.edges[0] = first;
+        cells.cells[0] = 255;
         assert!(
             builder
                 .restore_from_snapshot(&snapshot, &mut receiver)
@@ -605,10 +742,10 @@ mod tests {
         );
         source.ground_surface.as_mut().unwrap().moisture.advance_tick(1.);
         let mut wet = builder.create_world_snapshot(&source).unwrap();
-        let TerrainHeightSnapshot::RawWithMoisture(_, _, values) = &mut wet.terrain.heights else {
+        let TerrainHeightSnapshot::RawWithSurface(_, values) = &mut wet.terrain.heights else {
             panic!("wet ground lost its moisture")
         };
-        values[0] = f32::NAN;
+        values.moisture[0] = f32::NAN;
         assert!(builder.restore_from_snapshot(&wet, &mut receiver).is_err());
         source.motion_rules = MotionRules::Classic;
         let classic = builder.create_world_snapshot(&source).unwrap();

@@ -94,10 +94,8 @@ pub(super) fn evaluate_shell_ui(logic: &GameLogic) -> ShellUi {
         && !Screen::GameHUD.is_shell_owned_pregame();
     let paused = ui_mgr.handle_key_press(KeyCode::Escape)
         && ui_mgr.current_screen() == Some(Screen::PauseMenu);
-    ui_mgr.handle_key_release(KeyCode::Escape);
     let resumed = ui_mgr.handle_key_press(KeyCode::Escape)
         && ui_mgr.current_screen() == Some(Screen::GameHUD);
-    ui_mgr.handle_key_release(KeyCode::Escape);
     let screen_skirmish_ok = at_skirmish
         && paused
         && resumed
