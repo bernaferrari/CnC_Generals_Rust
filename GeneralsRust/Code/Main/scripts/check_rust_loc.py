@@ -15,8 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-HARD_LIMIT = 4_000
-WARN_LIMIT = 2_000
+HARD_LIMIT = 2_000
+WARN_LIMIT = 1_600
 
 
 @dataclass(frozen=True)

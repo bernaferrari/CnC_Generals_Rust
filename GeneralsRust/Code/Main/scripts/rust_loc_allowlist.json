@@ -1,7 +1,13 @@
 {
-  "hard_limit": 4000,
+  "hard_limit": 2000,
   "policy": "Entries are temporary ceilings: counts may decrease or disappear, never increase.",
-  "production": {},
+  "production": {
+    "Code/GameEngine/GameNetwork/src/commands/cpp_compat_serialization.rs": 2066,
+    "Code/GameEngine/GameNetwork/src/connection/mod.rs": 2734,
+    "Code/GameEngine/GameNetwork/src/lan_api/lobby.rs": 2118,
+    "Code/GameEngine/GameNetwork/src/lan_api/mod.rs": 2021,
+    "Code/GameEngine/GameNetwork/src/lib.rs": 3062
+  },
   "schema_version": 1,
   "test": {}
 }

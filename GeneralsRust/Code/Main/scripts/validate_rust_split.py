@@ -16,8 +16,8 @@ import subprocess
 import tomllib
 from pathlib import Path
 
-HARD_LIMIT = 4_000
-TARGET_LIMIT = 2_500
+from check_rust_loc import HARD_LIMIT, WARN_LIMIT as TARGET_LIMIT
+
 ROOT_LIMIT = 1_000
 NUMERIC_SHARD_RE = re.compile(r"(?:^|_)(?:part|chunk|section|split)_?\d+(?:_|$)", re.I)
 PUBLIC_DECL_RE = re.compile(
