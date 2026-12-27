@@ -1,0 +1,119 @@
+"""Compare headless traffic cost and route progress on one fixed map.
+
+    python3 scripts/benchmark_traffic.py
+    python3 scripts/benchmark_traffic.py --baseline /tmp/previous --units 1024 --ticks 1500
+
+Use an existing Main test executable with --binary, or build it with Cargo.
+Copy the executable printed on stderr before rebuilding another revision.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import statistics
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+SCENE = "world_scenarios_crowded_enhanced_tick_cost"
+
+
+def build():
+    command = [
+        "cargo", "test", "--locked", "-p", "generals_main", "--lib", "--no-run",
+        "--message-format=json-render-diagnostics",
+        "--config", "profile.test.package.generals-sim.opt-level=2",
+        "--config", "profile.test.package.generals_main.opt-level=2",
+    ]
+    env = dict(os.environ, CARGO_INCREMENTAL="0", CARGO_PROFILE_TEST_OPT_LEVEL="0")
+    output = subprocess.check_output(command, cwd=ROOT, env=env, text=True)
+    for line in output.splitlines():
+        item = json.loads(line)
+        if (item["reason"] == "compiler-artifact" and item["target"]["name"] == "generals_main"
+                and item.get("executable") and item["profile"]["test"]):
+            return Path(item["executable"])
+    raise ValueError("Cargo did not produce the Main test executable")
+
+
+def milliseconds(duration):
+    # Rust Duration's debug output uses the smallest useful unit.
+    number, unit = re.fullmatch(r"([0-9.]+)(ns|µs|us|ms|s)", duration).groups()
+    return float(number) * {"ns": 1e-6, "µs": 1e-3, "us": 1e-3, "ms": 1, "s": 1000}[unit]
+
+
+def parse(output, units, ticks):
+    def field(pattern):
+        match = re.search(pattern, output, re.MULTILINE)
+        if not match:
+            raise ValueError(f"Missing traffic result matching {pattern!r}\n{output[-1500:]}")
+        return match.groups()
+
+    field(r"^test result: ok\. 1 passed; 0 failed;")
+    moved, = field(rf"^world_scenarios perf \(Enhanced\): {units} units \((\d+) moved\), .* {ticks} ticks,")
+    mean, p95, p99, over = field(r"^  logic tick +([\d.]+) ms mean, (\S+) p95, (\S+) p99, (\d+) over budget")
+    frame, = field(r"^  frame build +([\d.]+) ms mean")
+    digest, = field(r"^  state digest +([0-9a-f]{16})$")
+    # Older executables may have only displacement. Missing counts are
+    # unknown, never zero. This also allows comparisons across rule changes.
+    counts = {"moved": int(moved)}
+    for key, label in [("closer", "closer"), ("progressed", "advanced by 5 or near goal"),
+                       ("near_goal", "within 5 units of goal"), ("stalled", "stalled for 3 s or more")]:
+        match = re.search(rf"(\d+) {label}", output)
+        if match:
+            counts[key] = int(match[1])
+    return dict(digest=digest, counts=counts, over_budget=int(over), mean_ms=float(mean),
+                p95_ms=milliseconds(p95), p99_ms=milliseconds(p99), frame_ms=float(frame))
+
+
+def measure(binary, units, ticks):
+    env = dict(os.environ, RUST_MIN_STACK="16777216", WORLD_SCENARIO_UNITS=str(units),
+               WORLD_SCENARIO_TICKS=str(ticks), WORLD_SCENARIO_CELL_SIZE="40",
+               WORLD_SCENARIO_RULES="enhanced")
+    env.pop("WORLD_SCENARIO_TRACE", None)
+    result = subprocess.run(
+        [str(binary.resolve()), "--ignored", "--test-threads=1", "--nocapture", SCENE],
+        cwd=ROOT / "Code/Main", env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    )
+    if result.returncode:
+        sys.stderr.write(result.stdout)
+        result.check_returncode()
+    return parse(result.stdout, units, ticks)
+
+
+def summarize(samples):
+    first = samples[0]
+    for sample in samples[1:]:
+        if (sample["digest"], sample["counts"]) != (first["digest"], first["counts"]):
+            raise ValueError(f"Traffic diverged between repeats of one build: {first} vs {sample}")
+    timing = {key: round(statistics.median(row[key] for row in samples), 4)
+              for key in ("mean_ms", "p95_ms", "p99_ms", "frame_ms")}
+    return dict(digest=first["digest"], **first["counts"], **timing,
+                over_budget=sum(row["over_budget"] for row in samples))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path)
+    parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--units", nargs="+", type=int, default=[400, 1024])
+    parser.add_argument("--ticks", type=int, default=300)
+    parser.add_argument("--repeats", type=int, default=3)
+    args = parser.parse_args()
+    if min(args.ticks, args.repeats, *args.units) < 1:
+        parser.error("ticks, repeats and unit counts must be positive")
+    binaries = [("baseline", args.baseline)] if args.baseline else []
+    binaries.append(("current", args.binary or build()))
+    for label, path in binaries:
+        print(label, path, file=sys.stderr)
+    for units in args.units:
+        trials = {name: [] for name, _ in binaries}
+        for i in range(args.repeats):
+            for name, binary in (reversed(binaries) if i % 2 else binaries):
+                trials[name].append(measure(binary, units, args.ticks))
+        report = {name: summarize(rows) for name, rows in trials.items()}
+        print(json.dumps(dict(units=units, ticks=args.ticks, repeats=args.repeats, **report)), flush=True)
+
+
+if __name__ == "__main__":
+    main()
