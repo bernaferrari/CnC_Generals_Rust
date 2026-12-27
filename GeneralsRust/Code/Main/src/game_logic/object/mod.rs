@@ -123,7 +123,7 @@ mod physics;
 mod physics_damage;
 mod physics_landing;
 pub(in crate::game_logic) use physics_landing::{
-    ContactDamage, ContactStep, MotionContact, StampContact, StunContact,
+    ContactDamage, ContactStep, MotionContact, StampContact,
 };
 mod physics_motion;
 #[cfg(test)]

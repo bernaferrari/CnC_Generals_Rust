@@ -3943,23 +3943,53 @@ fn fix_invalid_position_matches_cpp_3x3_veto_and_pending_accel() {
     );
 }
 
-/// cnc-eb6s & cnc-wvwp: Host add_velocity keeps cached vel_mag, and
-/// apply_physics_force rejects only NaN (admitting infinity).
 #[test]
-fn host_add_velocity_keeps_vel_mag_and_force_admits_infinity() {
-    use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
+fn velocity_addition_and_blocking_report_current_speed() {
+    use crate::game_logic::{Object, ObjectId, Team, ThingTemplate};
     use glam::Vec3;
-    let mut t = ThingTemplate::new("HostPhysParity");
-    t.add_kind_of(KindOf::Vehicle);
-    let mut o = Object::new(t, ObjectId(9905), Team::USA);
-    o.movement.velocity = Vec3::new(3.0, 0.0, 4.0);
-    assert!((o.velocity_magnitude() - 5.0).abs() < 1e-5);
-    o.add_velocity(Vec3::new(10.0, 0.0, 0.0));
-    assert!((o.velocity_magnitude() - 5.0).abs() < 1e-5);
+    let mut o = Object::new(ThingTemplate::new("Velocity"), ObjectId(9905), Team::USA);
+    o.movement.velocity = Vec3::new(3., 0., 4.);
+    assert_eq!(o.velocity_magnitude(), 5.);
+    o.add_velocity(Vec3::new(3., 12., 4.));
+    assert_eq!(o.velocity_magnitude(), 244.0_f32.sqrt());
+    o.is_blocked = true;
+    o.cur_max_blocked_speed = 5.;
+    o.apply_blocked_speed_cap();
+    assert_eq!(o.movement.velocity, Vec3::new(3., 12., 4.));
+    assert_eq!(o.velocity_magnitude(), 13.);
+    o.add_velocity(Vec3::splat(f32::MAX));
+    assert_eq!(o.movement.velocity, Vec3::new(3., 12., 4.));
+}
 
-    o.physics_accel = Vec3::ZERO;
-    o.apply_physics_force(Vec3::new(f32::NAN, 0.0, 0.0), 0);
-    assert_eq!(o.physics_accel, Vec3::ZERO);
-    o.apply_physics_force(Vec3::new(f32::INFINITY, 0.0, 0.0), 0);
-    assert!(o.physics_accel.x.is_infinite());
+#[test]
+fn invalid_forces_preserve_valid_motion_and_control() {
+    use crate::game_logic::{Object, ObjectId, Team, ThingTemplate};
+    use glam::Vec3;
+    let mut o = Object::new(ThingTemplate::new("Forces"), ObjectId(9906), Team::USA);
+    o.physics_mass = 0.5;
+    o.apply_physics_force(Vec3::Y, 0);
+    for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX, 1.0e19] {
+        let force = Vec3::new(1., value, 1.);
+        o.apply_physics_force(force, 0);
+        o.apply_motive_force(force, 0);
+        assert!(!o.apply_shock_wave_impulse(force));
+        assert_eq!(o.physics_accel, Vec3::Y * 2.);
+        assert!(!o.is_motive(0) && !o.is_shock_stunned());
+    }
+    o.integrate_physics_accel();
+    assert_eq!(o.movement.velocity, Vec3::Y * 2.);
+}
+
+#[test]
+fn forward_speed_ignores_diagonal_slip_and_vertical_motion() {
+    use crate::game_logic::{Object, ObjectId, Team, ThingTemplate};
+    use glam::Vec3;
+    let mut o = Object::new(ThingTemplate::new("Slip"), ObjectId(9907), Team::USA);
+    o.set_orientation(std::f32::consts::FRAC_PI_4);
+    let dir = o.unit_direction_vector_2d();
+    let slip = Vec3::new(-dir.y, 9., dir.x);
+    for speed in [-20., 0., 20.] {
+        o.movement.velocity = Vec3::new(dir.x, 0., dir.y) * speed + slip * 12.;
+        assert!((o.forward_speed_2d() - speed).abs() < 0.001);
+    }
 }

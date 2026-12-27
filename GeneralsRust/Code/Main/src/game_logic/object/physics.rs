@@ -150,14 +150,20 @@ impl Object {
         if self.is_kind_of(KindOf::Projectile) || self.object_type == ObjectType::Projectile {
             return false;
         }
-        // C++ Object.cpp:1806-1832: no Infantry/Structure skip before applyShock.
+        // Anchored structures take damage, but have no motion pass to spend
+        // the impulse or settle a toss. Falling structures can move normally.
+        if self.is_kind_of(KindOf::Structure) && !self.physics_motion.allow_to_fall {
+            return false;
+        }
         // PhysicsUpdate.cpp:342-349 scales by (1 - clamp(shockResistance, 0, 1)),
         // then applyForce divides by getMass() and accumulates acceleration for
         // the next Physics Euler step. Do not mutate velocity here: resistance,
         // mass, motive lateral filtering, friction ordering, and integration
         // timing are all observable parts of the original operation.
         let resisted = self.shock.resisted_force(force);
-        self.apply_physics_force(resisted, operation_frame);
+        if !self.try_apply_force(resisted, self.is_motive(operation_frame)) {
+            return false;
+        }
         // C++ Object.cpp:1829 applyRandomRotation — shared logic stream draws.
         self.apply_shock_random_rotation();
         self.shock.arm_no_duration_stun();
@@ -427,15 +433,8 @@ impl Object {
 
     /// Apply cur_max_blocked_speed cap (2D XZ).
     pub fn apply_blocked_speed_cap(&mut self) {
-        if !self.is_blocked || !self.cur_max_blocked_speed.is_finite() {
-            return;
-        }
-        let v = self.movement.velocity;
-        let speed_2d = (v.x * v.x + v.z * v.z).sqrt();
-        if speed_2d > self.cur_max_blocked_speed && speed_2d > 1.0e-4 {
-            let s = self.cur_max_blocked_speed / speed_2d;
-            self.movement.velocity.x *= s;
-            self.movement.velocity.z *= s;
+        if self.is_blocked {
+            self.scrub_velocity_2d(self.cur_max_blocked_speed);
         }
     }
 
@@ -454,12 +453,12 @@ impl Object {
     /// When motive, only lateral component (perp to unit facing) is accepted.
     /// Host XZ ground plane maps C++ XY; world Y is vertical.
     pub fn apply_physics_force(&mut self, force: glam::Vec3, frame: u32) {
-        // C++ PhysicsUpdate.cpp:298-303: reject only NaN, not infinity.
-        if force.x.is_nan() || force.y.is_nan() || force.z.is_nan() {
-            return;
-        }
+        self.try_apply_force(force, self.is_motive(frame));
+    }
+
+    fn try_apply_force(&mut self, force: glam::Vec3, lateral_only: bool) -> bool {
         let mut mod_force = force;
-        if self.is_motive(frame) {
+        if lateral_only {
             let dir = self.unit_direction_vector_2d(); // (x,z)
             // C++ lateralDot = force.x * (-dir.y) + force.y * dir.x
             // Host: force.x * (-dir.z_comp) + force.z * dir.x where dir=(x,z)
@@ -469,7 +468,18 @@ impl Object {
             // vertical unchanged
         }
         let inv = 1.0 / self.physics_get_mass();
-        self.physics_accel += mod_force * inv;
+        self.accumulate_acceleration(mod_force * inv)
+    }
+
+    /// Reject a bad contribution without losing valid forces from this tick.
+    /// Even finite components can overflow the squared speeds used by contact.
+    pub(in crate::game_logic) fn accumulate_acceleration(&mut self, delta: glam::Vec3) -> bool {
+        let next = self.physics_accel + delta;
+        if !next.length_squared().is_finite() {
+            return false;
+        }
+        self.physics_accel = next;
+        true
     }
 
     /// C++ PhysicsBehavior::setExtraFriction (OCL / SlowDeath).
@@ -986,12 +996,12 @@ impl Object {
 
     /// C++ PhysicsBehavior::applyMotiveForce.
     ///
-    /// Temporarily accepts full force (clears motive), applies, then arms motive
-    /// window for MOTIVE_FRAMES so subsequent collide forces are lateral-only.
+    /// Accept full drive force, then limit collisions to lateral forces during
+    /// the motive window. A rejected input leaves the current window intact.
     pub fn apply_motive_force(&mut self, force: glam::Vec3, frame: u32) {
-        self.motive_force_expires = 0;
-        self.apply_physics_force(force, frame);
-        self.motive_force_expires = frame.wrapping_add(MOTIVE_FRAMES_RESIDUAL);
+        if self.try_apply_force(force, false) {
+            self.motive_force_expires = frame.wrapping_add(MOTIVE_FRAMES_RESIDUAL);
+        }
     }
 
     /// C++ PhysicsBehavior::resetDynamicPhysics.
@@ -1037,16 +1047,16 @@ impl Object {
             self.physics_accel = glam::Vec3::ZERO;
             return;
         }
-        if self.shock.stun_frames == 0 {
-            let gravity = if self.loco_appearance == LocomotorAppearance::Thrust {
-                self.physics_gravity() * 30.
-            } else if self.rolling_chassis() && self.is_above_terrain() {
-                self.jump_gravity()
-            } else {
-                self.physics_gravity()
-            };
-            self.physics_accel.y += gravity;
-        }
+        // A blast disables control, not gravity. The same acceleration
+        // feeds the swept step for free flight and for stunned actors.
+        let gravity = if self.loco_appearance == LocomotorAppearance::Thrust {
+            self.physics_gravity() * generals_sim::time::LOGIC_FRAMES_PER_SECOND
+        } else if self.rolling_chassis() && self.is_above_terrain() {
+            self.jump_gravity()
+        } else {
+            self.physics_gravity()
+        };
+        self.physics_accel.y += gravity;
         self.apply_contact_friction(frame, grip, drag);
         self.integrate_physics_velocity();
     }
@@ -1205,7 +1215,7 @@ impl Object {
         self.integrate_physics_delta_velocity(self.physics_accel, true);
     }
     fn integrate_physics_delta_velocity(&mut self, delta: glam::Vec3, vertical: bool) {
-        self.movement.velocity += delta;
+        self.add_velocity(delta);
         if vertical {
             let tiny_y = if self.loco_appearance == LocomotorAppearance::Thrust {
                 0.001 * 30.
@@ -1216,7 +1226,6 @@ impl Object {
                 self.movement.velocity.y = 0.
             }
         }
-        self.invalidate_velocity_magnitude();
     }
     /// Existing native horizontal marching remains in its current phase.
     /// It must not consume an unrelated pending vertical/bounce force or age
@@ -1244,15 +1253,10 @@ impl Object {
         self.velocity_magnitude_cache
     }
 
-    /// C++ getForwardSpeed2D (signed along facing on XZ).
+    /// Signed speed along the hull. Sideways slip never advances the throttle.
     pub fn forward_speed_2d(&self) -> f32 {
-        let dir = self.unit_direction_vector_2d();
         let v = self.movement.velocity;
-        let vx = v.x * dir.x;
-        let vz = v.z * dir.y;
-        let dot = vx + vz;
-        let speed = (vx * vx + vz * vz).sqrt();
-        if dot >= 0.0 { speed } else { -speed }
+        glam::Vec2::new(v.x, v.z).dot(self.unit_direction_vector_2d())
     }
 
     /// C++ getAerodynamicFriction (clamped).
@@ -1341,9 +1345,7 @@ impl Object {
         } else {
             let aero = -self.get_aerodynamic_friction();
             let v = self.movement.velocity;
-            self.physics_accel.x += v.x * aero;
-            self.physics_accel.y += v.y * aero;
-            self.physics_accel.z += v.z * aero;
+            self.accumulate_acceleration(v * aero);
             let d = 1.0 + aero;
             self.shock.apply_ypr_damping(d);
         }
@@ -1351,14 +1353,15 @@ impl Object {
 
     /// C++ PhysicsBehavior::transferVelocityTo.
     pub fn transfer_velocity_to(&self, other: &mut Object) {
-        other.movement.velocity += self.movement.velocity;
-        other.invalidate_velocity_magnitude();
+        other.add_velocity(self.movement.velocity);
     }
 
-    /// C++ PhysicsBehavior::addVelocityTo (PhysicsUpdate.cpp:1051-1055):
-    /// adds velocity without invalidating the cached velocity magnitude.
     pub fn add_velocity(&mut self, vel: glam::Vec3) {
-        self.movement.velocity += vel;
+        let next = self.movement.velocity + vel;
+        if next.length_squared().is_finite() {
+            self.movement.velocity = next;
+            self.invalidate_velocity_magnitude();
+        }
     }
 }
 

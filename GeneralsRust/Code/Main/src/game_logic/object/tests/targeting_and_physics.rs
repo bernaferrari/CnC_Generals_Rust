@@ -431,12 +431,11 @@ fn shock_force_mass_resistance_and_euler_witness() {
     assert_eq!(o.movement.velocity, Vec3::new(1.0, 0.0, 0.0));
 
     o.integrate_physics_force_phase(0);
-    // High above the 3-frame ground band with zero aero drag, this Euler step
-    // is exactly existing velocity + resisted force / mass.
+    // Gravity acts on the same tick as the resisted impulse.
     assert!(o
         .movement
         .velocity
-        .abs_diff_eq(Vec3::new(16.0, 7.5, 0.0), 1.0e-5));
+        .abs_diff_eq(Vec3::new(16.0, 7.5 + o.physics_gravity(), 0.0), 1.0e-5));
 }
 
 #[test]
@@ -1179,14 +1178,14 @@ fn physics_held_wreck_friction_stun_shock() {
         stun.shock.stun_frames, 20,
         "height 4 (2.93 after tick) is significantly airborne: stun persists"
     );
-    // Just under the 0.64wu 3-frame band (not the old 5cm rule): relief clears.
+    // Keep the landing state for one tick before control returns.
     stun.set_position(Vec3::new(0.0, 0.5, 0.0));
     stun.movement.velocity = Vec3::new(2.0, -1.0, 0.0);
     stun.tick_shock_stun(0, &mut health_events);
-    assert_eq!(
-        stun.shock.stun_frames, 0,
-        "under the 3-frame height band relief clears"
-    );
+    assert!(stun.shock.grounded_once && stun.is_shock_stunned());
+    stun.movement.velocity = Vec3::ZERO;
+    stun.tick_shock_stun(1, &mut health_events);
+    assert!(!stun.is_shock_stunned(), "relief follows a settled contact");
 
     // Shock toss has no invented 80 cap.
     let mut tk = ThingTemplate::new("MoabVic");
@@ -1669,7 +1668,6 @@ fn stunned_upside_down_bounce_kills_and_freefall_disables() {
     t2.add_kind_of(KindOf::Vehicle);
     let mut a = Object::new(t2, ObjectId(22), Team::USA);
     assert!(a.apply_shock_wave_impulse(glam::Vec3::new(0.0, 50.0, 0.0)));
-    a.integrate_physics_force_phase(0);
     a.set_position(glam::Vec3::ZERO);
     // Climb a few frames.
     for _ in 0..5 {
@@ -1782,22 +1780,9 @@ fn shock_bounce_settles_freefall_and_switches_to_stunned() {
     let mut saw_bounce = false;
     let mut max_y = 0.0f32;
     let mut saw_stunned_after_ground = false;
-    // Live frame order (world_tick/step.rs:802 tick_shock_stun_all +
-    // tick_physics_collisions_all): shock tick runs while stunned, motion step
-    // runs for every physics-active body. The motion step owns gravity once
-    // relief clears mid-air (its gravity gate is frames==0) and clamps the
-    // landing + first-ground-hit latch (PhysicsUpdate.cpp:765); driving
-    // tick_shock_stun alone freezes the fall at the relief band.
+    // One motion step followed by the status-only stun update.
     for i in 0..2000 {
-        // Production order (post_command_update integrate_owned_physics_motion
-        // then tick_shock_stun_all): the motion step integrates acceleration
-        // into velocity before the stun relief check evaluates it, matching
-        // the C++ PhysicsBehavior::update layout where the relief test follows
-        // integration inside the same update.
-        let _ = o.tick_physics_motion_step(0, 0.0, &mut health_events);
-        if o.shock.stun_frames > 0 || o.landing_bounce.audio_pending > 0 {
-            o.tick_shock_stun(0, &mut health_events);
-        }
+        o.tick_shock_stun(i, &mut health_events);
         let y = o.get_position().y;
         max_y = max_y.max(y);
         if y > 0.5 {
@@ -1856,8 +1841,6 @@ fn shock_applies_random_rotation_and_optional_freefall_bit() {
         assert!(o.apply_shock_wave_impulse(glam::Vec3::new(30.0, 20.0, 10.0)));
         assert!(o.shock.yaw_rate.abs() > 1e-6);
         assert_eq!(o.get_transform_matrix(), initial, "impact only arms rates");
-        o.integrate_physics_force_phase(0);
-        assert_eq!(o.get_transform_matrix(), initial, "force admission preserves pose");
         let mut health_events = crate::game_logic::HostHealthEvents::default();
         o.tick_shock_stun(0, &mut health_events);
         assert_ne!(o.get_transform_matrix().x_axis, initial.x_axis);
@@ -1879,9 +1862,13 @@ fn shock_applies_random_rotation_and_optional_freefall_bit() {
             || s.shock.pitch_rate.abs() > 1e-6;
         assert!(struct_tumbled, "structure without stick must tumble");
         assert!(
-            s.apply_shock_wave_impulse(glam::Vec3::new(4.0, 8.0, 0.0)),
-            "structure with PhysicsBehavior still takes shock"
+            !s.apply_shock_wave_impulse(glam::Vec3::new(4.0, 8.0, 0.0)),
+            "anchored structures cannot consume a toss"
         );
+        assert_eq!(s.physics_accel, glam::Vec3::ZERO);
+        assert!(!s.is_shock_stunned());
+        s.physics_motion.allow_to_fall = true;
+        assert!(s.apply_shock_wave_impulse(glam::Vec3::new(4.0, 8.0, 0.0)));
 
         let mut it = ThingTemplate::new("RotInf");
         it.add_kind_of(KindOf::Infantry);

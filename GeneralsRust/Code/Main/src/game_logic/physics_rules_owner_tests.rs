@@ -87,8 +87,8 @@ fn receiving_rules_preserve_bounce_and_normal_saved_continuation() {
     source.tick_shock_stun_all();
     peer.tick_shock_stun_all();
     assert_ne!(
-        source.objects[&id].movement.velocity.y, peer.objects[&id].movement.velocity.y,
-        "real grounded bounce consumes the receiving authored stiffness"
+        source.objects[&id].physics_accel.y, peer.objects[&id].physics_accel.y,
+        "the impulse for the next step consumes the receiving authored stiffness"
     );
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();

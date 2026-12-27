@@ -7,7 +7,7 @@ use generals_sim::world_rules::MotionRules;
 
 const BODY: ObjectId = ObjectId(41);
 
-/// Upward speed of a stunned body one tick after it meets flat ground.
+/// Upward impulse per mass awaiting the next step after contact.
 fn rebound(rules: MotionRules, material: Material) -> f32 {
     chunk_rebound(rules, material, None)
 }
@@ -38,7 +38,8 @@ fn chunk_rebound(rules: MotionRules, material: Material, model: Option<&str>) ->
     world.tick_shock_stun_all();
     let body = &world.objects[&BODY];
     assert_eq!(body.ground_rebound_bias, 0., "no stamped response outlives its contact");
-    body.movement.velocity.y
+    assert_eq!(body.movement.velocity.y, 0., "the floor absorbs the incoming speed");
+    body.physics_accel.y
 }
 
 #[test]

@@ -92,11 +92,25 @@ fn sideways_velocity_does_not_count_as_forward_speed_for_thrust() {
     object.movement.turn_rate_damaged = 0.0;
     let goal = object.get_position() + glam::Vec3::X * 1000.0;
     object.move_towards_thrust(goal, 99999.0, 30.0, 1.0 / 30.0, 0);
-    // PhysicsBehavior::getForwardSpeed3D projects each velocity component
-    // onto the facing vector before taking the signed magnitude. A sideways
-    // one-unit/frame velocity therefore has zero forward speed, not one.
+    // The motor must cancel the slide and supply the requested forward speed.
     assert!((object.physics_accel - glam::Vec3::new(30.0, 0.0, -30.0)).length() < 0.0001);
 }
+
+#[test]
+fn diagonal_thrust_accelerates_despite_crosswind() {
+    let mut object = thrust_actor(ObjectId(737));
+    object.set_orientation(std::f32::consts::FRAC_PI_4);
+    let forward = object.get_transform_matrix().x_axis.truncate();
+    let across = glam::Vec3::new(-forward.z, 0., forward.x);
+    object.movement.velocity = across * 30. + forward * 1.;
+    object.movement.turn_rate = 0.;
+    object.movement.turn_rate_damaged = 0.;
+    object.braking = 900.;
+    let goal = object.get_position() + forward * 1000.;
+    object.move_towards_thrust(goal, 1000., 10., 1. / 30., 0);
+    assert!(object.physics_accel.dot(forward) > 0.);
+}
+
 #[cfg(feature = "game_client")]
 #[test]
 fn thrust_tree_sound_is_at_receiving_physics_euler_not_locomotor_force() {

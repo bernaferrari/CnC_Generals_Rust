@@ -1524,14 +1524,9 @@ impl GameLogic {
         combat_res?;
         self.tick_work.combat_us = combat_start.elapsed().as_micros() as u64;
         let impact_start = MonotonicInstant::now();
-        // C++ PartitionManager collide (broadphase fail-closed O(n²)).
-        // Physics motion runs first: its sole Euler step handles the ground
-        // slam and admits the C++ bounce force; the shock pass then applies
-        // stun bookkeeping on the post-contact state.
-        let any_stun_or_bounce = self.integrate_owned_physics_motion_with_stun_hint(ui)?;
-        if any_stun_or_bounce {
-            let done = self.tick_shock_stun_all_with_effects(ui);
-            self.carry_on("tick_shock_stun_all_with_effects", done)?;
+        // One swept motion step per body, including shock and landing.
+        if self.integrate_owned_physics_motion_with_stun_hint(ui)? {
+            self.finish_stuns_and_queue_landing_audio();
         }
 
         // Admit accepted shots from this session's CombatSystem before flight.

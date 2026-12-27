@@ -1,6 +1,5 @@
-//! Actual receiving owner at the saved-position continuation after Body.
-//! The fixture admits the continuation directly; it does not claim to execute
-//! an authored Body callback that relocates its source.
+//! A swept shock landing must publish through the receiving world’s
+//! position and tree reactions before completing its landing callbacks.
 use super::*;
 use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
 use game_engine::common::{
@@ -77,25 +76,14 @@ fn saved_stun_landing_position_delivers_tree_fx_before_resuming_ground_tail() {
             },
         )
         .unwrap();
-    let landing = StunLanding {
-        tail: StunTail {
-            already_ground: true,
-            was_airborne: false,
-        },
-        pos: glam::Vec3::new(2.0, 0.0, 2.0),
-        ground_y: 0.0,
-        old_y: 1.0,
-        impact_vy: 0.0,
-        was_air: false,
-        bounce: 0.0,
-    };
+    let landing = glam::Vec3::new(2.0, 0.0, 2.0);
     let mut audio = Audio(Vec::new());
     assert!(
         world
             .drive_owned_contact_with_effects(
                 id,
-                StunContact::AfterBounce(landing),
-                Object::step_stun_contact_with_effects,
+                MotionContact::Swept(0., landing),
+                Object::step_motion_contact_with_effects,
                 &mut crate::game_logic::ScriptPresentationEffects {
                     terrain: Some(&mut terrain),
                     audio: Some(&mut audio),
@@ -111,7 +99,7 @@ fn saved_stun_landing_position_delivers_tree_fx_before_resuming_ground_tail() {
     assert_eq!(
         object.get_position(),
         glam::Vec3::new(2.0, 0.0, 2.0),
-        "original copied translation survives callback phase"
+        "swept translation survives the tree FX callback"
     );
     assert!(object.shock.grounded_once);
 }

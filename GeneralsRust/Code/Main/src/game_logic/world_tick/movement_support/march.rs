@@ -769,10 +769,8 @@ impl MarchAim {
             on_path_dist,
             was_braking,
         } = approach;
-        // C++ Legs keeps its signed component-product speed
-        // from before wander/rotation for the later force
-        // (Locomotor.cpp:1612,1660). Other appearances retain
-        // their existing force sampling below.
+        // Sample the signed speed along the original heading before
+        // an infantry wander or turn changes the forward axis.
         let legs_forward_speed = (allow_2d_motive
             && matches!(obj.loco_appearance, LocomotorAppearance::LegsTwo))
         .then(|| obj.forward_speed_2d());
@@ -780,15 +778,11 @@ impl MarchAim {
         // wander runs only for admitted two-leg motive movement,
         // after the blocked, airborne and downhill gates. Preserve
         // phase on skipped frames, including its direction flag.
-        if allow_2d_motive
-            && matches!(obj.loco_appearance, LocomotorAppearance::LegsTwo)
+        if let Some(forward_speed) = legs_forward_speed
             && obj.wander_width_factor != 0.0
         {
-            // The original signed component-product speed is in
-            // distance/frame. This host helper returns distance/sec;
-            // adapt the scalar, without changing its other callers.
-            let actual = obj.forward_speed_2d()
-                * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL;
+            // Wander advances with distance travelled this tick.
+            let actual = forward_speed * dt;
             desired_angle += obj.tick_wander_angle_offset(actual);
         }
         let current_angle = obj.get_orientation();
@@ -950,7 +944,7 @@ impl MarchAim {
             // validMovementTerrain probe. Rotate-only + zero
             // motive when the projected arc is impassable.
             let frames = game_engine::common::game_common::LOGICFRAMES_PER_SECOND as f32;
-            let mut actual = obj.rolling_speed(rules);
+            let mut actual = obj.forward_speed_2d();
             if move_backwards {
                 actual = -actual;
             }
@@ -991,7 +985,7 @@ impl MarchAim {
         if allow_2d_motive {
             // C++ getForwardSpeed2D stays signed. Wheels and climber
             // negate it when MOVING_BACKWARDS (Locomotor.cpp:1326, :1771).
-            let mut actual_speed = if wheeled { obj.rolling_speed(rules) } else { obj.forward_speed_2d() };
+            let mut actual_speed = obj.forward_speed_2d();
             if move_backwards || back_into_post {
                 actual_speed = -actual_speed;
             }

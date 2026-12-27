@@ -367,6 +367,9 @@ impl Object {
     }
 
     pub fn scrub_velocity_2d(&mut self, desired_velocity: f32) {
+        if !desired_velocity.is_finite() {
+            return;
+        }
         if desired_velocity < 0.001 {
             self.movement.velocity.x = 0.0;
             self.movement.velocity.z = 0.0;
@@ -801,46 +804,16 @@ impl Object {
         self.is_mobile()
     }
 
-    /// C++ PhysicsBehavior::testStunnedUnitForDestruction.
-    ///
-    /// Called on bounce. Kills when upside-down, off-map, cliff without cliff
-    /// locomotor, or underwater without water locomotor. Cliff/water kills
-    /// require AIUpdateInterface (C++ PhysicsUpdate.cpp:1777-1779).
+    /// Exercise a complete toss tick on a detached body through the same
+    /// motion and contact path as the registered world.
     #[cfg(test)]
     pub fn tick_shock_stun(
         &mut self,
         frame: u32,
         health_events: &mut crate::game_logic::HostHealthEvents,
     ) {
-        let mut ignored = |_| {};
-        let repulsors = false;
-        let sources = super::PhysicsDamageSources::default();
-        let mut services = super::PhysicsDamageServices {
-            sources: &sources,
-            frame,
-            health_events,
-            repulsors: &repulsors,
-            player_effects: &mut ignored,
-            body_fx: &mut Object::standalone_body_fx,
-        };
-        self.tick_shock_stun_with_services(&mut services);
-    }
-
-    #[cfg(test)]
-    pub(in crate::game_logic) fn tick_shock_stun_with_services(
-        &mut self,
-        services: &mut super::PhysicsDamageServices<'_>,
-    ) {
-        self.tick_shock_stun_body(services);
-    }
-
-    #[cfg(test)]
-    fn tick_shock_stun_body(&mut self, services: &mut super::PhysicsDamageServices<'_>) {
-        self.drive_standalone_contact(
-            super::StunContact::Start,
-            services,
-            Object::step_stun_contact,
-        );
+        self.tick_physics_motion_step(frame, self.ground_height, health_events);
+        self.finish_shock_motion();
     }
 
     /// C++ STUN_RELIEF_EPSILON / !isSignificantlyAboveTerrain.

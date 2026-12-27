@@ -66,29 +66,6 @@ pub(in crate::game_logic) enum MotionContact {
     AfterFall(LandingTail),
     AfterRest(bool),
 }
-pub(in crate::game_logic) struct StunTail {
-    already_ground: bool,
-    was_airborne: bool,
-}
-pub(in crate::game_logic) struct StunLanding {
-    tail: StunTail,
-    pos: glam::Vec3,
-    ground_y: f32,
-    old_y: f32,
-    impact_vy: f32,
-    was_air: bool,
-    bounce: f32,
-}
-pub(in crate::game_logic) enum StunContact {
-    Start,
-    AfterAirPosition(StunTail),
-    AfterBounce(StunLanding),
-    AfterLandingPosition(StunLanding),
-    AfterGroundCollide(StunLanding),
-    AfterFall(StunLanding),
-    AfterRest(StunTail),
-    SettledRest,
-}
 impl Object {
     #[cfg(test)]
     pub(in crate::game_logic) fn drive_standalone_contact<S, T>(
@@ -540,17 +517,16 @@ impl Object {
                     _ => self.motion_destination(frame),
                 };
 
-                // YPR: stun tick already integrates while stunned (avoid double apply).
-                if self.shock.stun_frames == 0 {
-                    let pryf = self.pitch_roll_yaw_factor;
-                    let yaw_rate = self.shock.yaw_rate * pryf;
-                    let pitch_rate =
-                        self.shock.pitch_rate * pryf * self.center_of_mass_pitch_scale();
-                    let roll_rate = self.shock.roll_rate * pryf;
-                    self.apply_physics_ypr_with_effects(
-                        yaw_rate, pitch_rate, roll_rate, frame, effects,
-                    );
-                }
+                // Tumble once, before the contact tests whether the hull
+                // landed inverted. Held bodies returned before this step.
+                let pryf = self.pitch_roll_yaw_factor;
+                self.apply_physics_ypr_with_effects(
+                    self.shock.yaw_rate * pryf,
+                    self.shock.pitch_rate * pryf * self.center_of_mass_pitch_scale(),
+                    self.shock.roll_rate * pryf,
+                    frame,
+                    effects,
+                );
 
                 let bounce_force = self.compute_ground_bounce_force_with_operation(
                     old_y, new_pos.y, ground_y, frame, effects,
@@ -560,7 +536,10 @@ impl Object {
                 if new_pos.y <= ground_y {
                     let dy = ground_y - new_pos.y;
                     self.movement.velocity.y += dy;
-                    if self.movement.velocity.y > 0.0 {
+                    // A rebound is the outgoing normal speed. Retaining
+                    // the part of the incoming velocity spent reaching the
+                    // floor would subtract an arbitrary fraction of it.
+                    if bounce_force.is_some() || self.is_shock_stunned() || self.movement.velocity.y > 0.0 {
                         self.movement.velocity.y = 0.0;
                     } else if dy.abs() < 1e-6 && self.movement.velocity.y < 0.0 {
                         // Marching / no Y integrate: do not accumulate gravity into vy.
@@ -680,15 +659,20 @@ impl Object {
         }
     }
     fn begin_motion_landing(&mut self, tail: LandingTail) -> ContactStep<MotionContact, bool> {
-        if self.physics_motion.was_airborne_last_frame
-            && !tail.airborne
-            && !self.immune_to_falling_damage
-            && !self.physics_motion.landing_splat_done
-        {
-            self.record_bounce_land(tail.old_y);
-            return ContactStep::GroundCollide {
-                next: MotionContact::AfterGroundCollide(tail),
-            };
+        // A toss can start and land between two airborne samples. A
+        // damage-immune body still makes its authored impact sound.
+        let shocked = self.is_shock_stunned();
+        let fell = self.physics_motion.was_airborne_last_frame
+            || (shocked && (self.shock.was_airborne || tail.old_y > self.ground_height + 0.05));
+        if fell && !tail.airborne && !self.physics_motion.landing_splat_done {
+            if shocked || !self.immune_to_falling_damage {
+                self.record_bounce_land(tail.old_y);
+            }
+            if !self.immune_to_falling_damage {
+                return ContactStep::GroundCollide {
+                    next: MotionContact::AfterGroundCollide(tail),
+                };
+            }
         }
         self.finish_motion_landing(tail)
     }
@@ -698,7 +682,7 @@ impl Object {
         }
         self.physics_motion.was_airborne_last_frame = tail.airborne;
         self.stamp_airborne_target_from_locomotor();
-        if !tail.airborne {
+        if !tail.airborne && !tail.bounced {
             if let Some(request) = self.prepare_resting_kill() {
                 return ContactStep::Damage {
                     request,
@@ -708,173 +692,24 @@ impl Object {
         }
         ContactStep::Complete(tail.bounced)
     }
-    #[cfg(test)]
-    pub(in crate::game_logic) fn step_stun_contact(
-        &mut self,
-        state: StunContact,
-        killed: bool,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-    ) -> ContactStep<StunContact, ()> {
-        self.step_stun_contact_with_effects(state, killed, 0, None, None, &mut Default::default(), audio)
-    }
-    pub(in crate::game_logic) fn step_stun_contact_with_effects(
-        &mut self,
-        state: StunContact,
-        killed: bool,
-        frame: u32,
-        _locomotors: Option<&LocomotorStore>,
-        trigger_position: Option<(i32, i32)>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-    ) -> ContactStep<StunContact, ()> {
-        match state {
-            StunContact::Start => {
-                if self.shock.stun_frames == 0 {
-                    self.shock.damp_unstunned_rotation();
-                    if self.movement.velocity.y.abs() < 0.25 {
-                        self.movement.velocity.y = 0.0;
-                        self.shock.was_airborne = false;
-                        self.shock.allow_bounce = false;
-                        self.set_status_disabled_freefall(false);
-                        if let Some(request) = self.prepare_resting_kill() {
-                            return ContactStep::Damage {
-                                request,
-                                next: StunContact::SettledRest,
-                            };
-                        }
-                    }
-                    self.refresh_model_condition_bits();
-                    return ContactStep::Complete(());
-                }
-                // Capture before this frame's land so first ground contact keeps STUNNED
-                // one frame (C++ ≈1 frame grounded stun; FLAILING → STUNNED visible).
-                // Also record pre-tick height band so relief defers on the landing frame.
-                let already_on_ground =
-                    self.shock.grounded_once || self.get_position().y <= self.ground_height + 0.05;
-                let was_significantly_airborne = self.is_significantly_above_terrain();
-                // C++ has no stun timer. Keep IS_STUNNED until settle relief.
-                // Integrate YPR while stunned (tumble settle). Motion step skips YPR
-                // when stunned so this is the sole live HAS_PITCHROLLYAW pass.
-                // C++ PhysicsUpdate.cpp:715-727 COM sine applies every YPR frame,
-                // including stunned (shocked units keep pitch/roll rates).
-                let pryf = self.pitch_roll_yaw_factor;
-                self.apply_physics_ypr_with_effects(
-                    self.shock.yaw_rate * pryf,
-                    self.shock.pitch_rate * pryf * self.center_of_mass_pitch_scale(),
-                    self.shock.roll_rate * pryf,
-                    frame,
-                    effects,
-                );
-                self.shock.apply_ypr_damping(0.92);
 
-                // Vertical freefall / bounce (host Y-up == C++ Z).
-                let ground_y = self.ground_height;
-                let old_y = self.get_position().y;
-                // Gravity while airborne or still carrying vertical velocity.
-                if old_y > ground_y + 0.01 || self.movement.velocity.y.abs() > 0.01 {
-                    self.movement.velocity.y += self.physics_gravity();
-                    let mut pos = self.get_position();
-                    let new_y = pos.y + self.movement.velocity.y;
-                    if new_y <= ground_y {
-                        // Capture impact velocity before bounce/slam (C++ activeVelZ residual).
-                        let impact_vy = self.movement.velocity.y;
-                        let was_air = self.shock.was_airborne || old_y > ground_y + 0.01;
-
-                        let (bounce, request) = self.begin_contact_bounce_with_operation(
-                            old_y, new_y, ground_y, frame, effects,
-                        );
-                        let data = StunLanding {
-                            tail: StunTail {
-                                already_ground: already_on_ground,
-                                was_airborne: was_significantly_airborne,
-                            },
-                            pos,
-                            ground_y,
-                            old_y,
-                            impact_vy,
-                            was_air,
-                            bounce,
-                        };
-                        if let Some(request) = request {
-                            return ContactStep::Damage {
-                                request,
-                                next: StunContact::AfterBounce(data),
-                            };
-                        }
-                        return self.continue_stun_landing(data, frame, effects, trigger_position);
-                    } else {
-                        pos.y = new_y;
-                        if let Some(trigger_position) = trigger_position {
-                            let mut transform = self.get_transform_matrix();
-                            transform.w_axis = pos.extend(1.0);
-                            let reaction = self.prepare_owned_transform_tree_reaction(
-                                transform, frame, effects, trigger_position,
-                            );
-                            self.sync_shock_up_from_transform();
-                            return ContactStep::PositionFx {
-                                reaction,
-                                next: StunContact::AfterAirPosition(StunTail {
-                                    already_ground: already_on_ground,
-                                    was_airborne: was_significantly_airborne,
-                                }),
-                            };
-                        }
-                        let mut mtx = self.get_transform_matrix();
-                        mtx.w_axis = pos.extend(1.0);
-                        self.set_transform_matrix_with_effects(mtx, frame, effects);
-                        self.sync_shock_up_from_transform();
-                        self.shock.was_airborne = true;
-                        self.set_status_disabled_freefall(true);
-                    }
-                } else {
-                    if self.movement.velocity.y.abs() < 0.5 {
-                        self.movement.velocity.y = 0.0;
-                    }
-                    self.set_status_disabled_freefall(false);
-                    self.shock.was_airborne = false;
-                }
-                self.finish_stun_ground(StunTail {
-                    already_ground: already_on_ground,
-                    was_airborne: was_significantly_airborne,
-                })
-            }
-            StunContact::AfterAirPosition(tail) => {
-                self.shock.was_airborne = true;
-                self.set_status_disabled_freefall(true);
-                self.finish_stun_ground(tail)
-            }
-            StunContact::AfterBounce(mut data) => {
-                self.finish_stun_kill(killed, frame, audio);
-                if killed {
-                    data.bounce = 0.0;
-                }
-                self.continue_stun_landing(data, frame, effects, trigger_position)
-            }
-            StunContact::AfterLandingPosition(data) => self.finish_stun_landing_position(data),
-            StunContact::AfterGroundCollide(data) => {
-                if let Some(request) = self.prepare_fall_damage(data.impact_vy) {
-                    ContactStep::Damage {
-                        request,
-                        next: StunContact::AfterFall(data),
-                    }
-                } else {
-                    self.finish_stun_landing(data)
-                }
-            }
-            StunContact::AfterFall(data) => {
-                self.finish_fall_contact();
-                self.finish_stun_landing(data)
-            }
-            StunContact::AfterRest(tail) => {
-                self.complete_stun_tail(tail);
-                ContactStep::Complete(())
-            }
-            StunContact::SettledRest => {
-                self.refresh_model_condition_bits();
-                ContactStep::Complete(())
-            }
+    /// Complete a toss from the pose committed by the swept physics step.
+    /// A pending bounce must keep control disabled through the impact frame.
+    /// Never integrate, re-sample support, or issue a second landing here.
+    pub(in crate::game_logic) fn finish_shock_motion(&mut self) {
+        if !self.is_shock_stunned() || self.is_physics_held() {
+            return;
         }
+        let was_airborne = self.shock.was_airborne;
+        let airborne = self.get_position().y > self.ground_height + 0.05;
+        self.shock.was_airborne = airborne;
+        self.set_status_disabled_freefall(airborne);
+        if !airborne && !was_airborne && self.physics_accel.y <= 0.0 {
+            self.maybe_clear_shock_stun_relief(self.shock.grounded_once, false);
+        }
+        self.refresh_model_condition_bits();
     }
+
     #[cfg(test)]
     pub(super) fn begin_contact_bounce(
         &mut self,
@@ -882,107 +717,13 @@ impl Object {
         new_y: f32,
         ground_y: f32,
     ) -> (f32, Option<ContactDamage>) {
-        self.begin_contact_bounce_with_operation(old_y, new_y, ground_y, 0, &mut Default::default())
-    }
-
-    pub(super) fn begin_contact_bounce_with_operation(
-        &mut self,
-        old_y: f32,
-        new_y: f32,
-        ground_y: f32,
-        operation_frame: u32,
-        operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> (f32, Option<ContactDamage>) {
-        if !self.shock.allow_bounce || new_y > ground_y {
+        let Some(force) = self.compute_ground_bounce_force(old_y, new_y, ground_y) else {
             return (0.0, None);
-        }
-        let vy = self.movement.velocity.y;
-        let bounce = if old_y > ground_y && vy < 0.0 {
-            vy.abs() * self.physics_ground_rebound()
-        } else {
-            0.0
         };
-        self.shock.apply_bounce_ypr_damping();
-        if vy < 0.0 {
-            self.right_physics_pitch_keep_flip_with_operation(operation_frame, operation_effects);
-        }
-        if bounce > 0.0 {
-            self.movement.velocity.y = bounce;
-            (bounce, self.prepare_stun_kill())
-        } else {
-            self.shock.allow_bounce = self.physics_motion.original_allow_bounce;
-            (0.0, None)
-        }
-    }
-    fn continue_stun_landing(
-        &mut self,
-        mut data: StunLanding,
-        frame: u32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        trigger_position: Option<(i32, i32)>,
-    ) -> ContactStep<StunContact, ()> {
-        data.pos.y = data.ground_y;
-        // CPP PhysicsUpdate628 keeps mtx by value across handleBounce's
-        // destruction callback, then796 restores that saved translation on
-        // the current afterBounceMatrix. XZ is intentionally not reread here.
-        let mut matrix = self.get_transform_matrix();
-        matrix.w_axis = data.pos.extend(1.0);
-        let reaction = if let Some(trigger_position) = trigger_position {
-            self.prepare_owned_transform_tree_reaction(matrix, frame, effects, trigger_position)
-        } else {
-            self.prepare_transform_tree_reaction(matrix, frame, effects)
-        };
-        self.sync_shock_up_from_transform();
-        ContactStep::PositionFx {
-            reaction,
-            next: StunContact::AfterLandingPosition(data),
-        }
-    }
-    fn finish_stun_landing_position(&mut self, data: StunLanding) -> ContactStep<StunContact, ()> {
-        if !self.shock.grounded_once {
-            self.shock.grounded_once = true;
-        }
-        if data.was_air && !self.physics_motion.landing_splat_done {
-            self.record_bounce_land(data.old_y);
-            return ContactStep::GroundCollide {
-                next: StunContact::AfterGroundCollide(data),
-            };
-        }
-        self.finish_stun_landing(data)
-    }
-    fn finish_stun_landing(&mut self, data: StunLanding) -> ContactStep<StunContact, ()> {
-        if data.bounce <= 0.0 {
-            if self.movement.velocity.y < 0.0 {
-                self.movement.velocity.y = 0.0;
-            }
-            self.shock.was_airborne = false;
-            self.set_status_disabled_freefall(false);
-        } else {
-            self.shock.was_airborne = true;
-            self.set_status_disabled_freefall(true);
-        }
-        self.finish_stun_ground(data.tail)
-    }
-    fn finish_stun_ground(&mut self, tail: StunTail) -> ContactStep<StunContact, ()> {
-        if self.get_position().y <= self.ground_height + 0.01 {
-            self.movement.velocity.x *= 0.92;
-            self.movement.velocity.z *= 0.92;
-            if self.movement.velocity.y <= 0.01 {
-                self.set_status_disabled_freefall(false);
-            }
-            if let Some(request) = self.prepare_resting_kill() {
-                return ContactStep::Damage {
-                    request,
-                    next: StunContact::AfterRest(tail),
-                };
-            }
-        }
-        self.complete_stun_tail(tail);
-        ContactStep::Complete(())
-    }
-    fn complete_stun_tail(&mut self, tail: StunTail) {
-        self.maybe_clear_shock_stun_relief(tail.already_ground, tail.was_airborne);
-        self.refresh_model_condition_bits();
+        let bounce = force.y / self.physics_get_mass();
+        self.movement.velocity.y = bounce;
+        self.invalidate_velocity_magnitude();
+        (bounce, self.prepare_stun_kill())
     }
 }
 

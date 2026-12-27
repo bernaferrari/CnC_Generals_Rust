@@ -110,20 +110,10 @@ impl Object {
         self.set_ultra_accurate(enable);
     }
 
-    /// A wheel rolls along its axle's forward axis. The legacy component
-    /// magnitude undercounts diagonal travel and counts sideways slip.
-    pub(in crate::game_logic) fn rolling_speed(&self, rules: MotionRules) -> f32 {
-        if !rules.enhanced() {
-            return self.forward_speed_2d();
-        }
-        let v = self.movement.velocity;
-        glam::Vec2::new(v.x, v.z).dot(self.unit_direction_vector_2d())
-    }
-
     fn wheeled_turn_factor_for(&self, rules: MotionRules) -> f32 {
         let turn_speed = self.wheeled_turn_speed_floor_for(rules);
         if turn_speed > 0.0 {
-            (self.rolling_speed(rules).abs() / turn_speed).min(1.0)
+            (self.forward_speed_2d().abs() / turn_speed).min(1.0)
         } else {
             0.0
         }
@@ -844,15 +834,7 @@ impl Object {
         let mut desired_speed_frame = desired_speed_frame;
         let velocity_frame = self.movement.velocity / FPS;
         let forward = self.get_transform_matrix().x_axis.truncate();
-        // PhysicsBehavior::getForwardSpeed3D uses the signed magnitude of
-        // componentwise velocity * facing, not total velocity or a dot product.
-        let forward_components = velocity_frame * forward;
-        let forward_magnitude = forward_components.length();
-        let actual_frame = if velocity_frame.dot(forward) < 0.0 {
-            -forward_magnitude
-        } else {
-            forward_magnitude
-        };
+        let actual_frame = velocity_frame.dot(forward);
         let braking_frame = self.braking / (FPS * FPS);
         if braking_frame > 0.0 && !self.no_slow_down_as_approaching_dest {
             let slow = calc_slow_down_dist(actual_frame, min_speed_frame, braking_frame);
