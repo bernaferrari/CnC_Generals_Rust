@@ -13,9 +13,12 @@ impl GameLogic {
             let terrain = terrain_owner
                 .read()
                 .map_err(|_| "receiving terrain owner is poisoned")?;
-            (boundary != terrain.get_active_boundary())
-                .then(|| terrain.extent_for_saved_boundary(boundary))
-                .flatten()
+            if boundary == terrain.get_active_boundary() {
+                None
+            } else {
+                Some(terrain.extent_for_saved_boundary(boundary)
+                    .ok_or("requested map boundary is missing or invalid")?)
+            }
         };
         // Allocate before undoing observer reveal, selecting the boundary or
         // detaching any objects. A failed allocation must leave this owner intact.

@@ -48,6 +48,8 @@ Steering skips a cell only when the entire cell is behind the search plane or ou
 
 [Travel](../Code/Main/src/game_logic/world_tick/motion_sweep.rs) tests the proposed step and any slide with one footprint. It caches blockers for slow movers within a pass. It also records each committed segment so that later movers can test for contact at the same fraction of the tick. A step longer than a body width must still see friendly traffic. A crowded cell can skip whole groups whose bounds miss the path, but it cannot sample away a possible collision.
 
+The [heightmap reader](../Code/GameEngine/Map/src/heightmap.rs) checks the sample count and each boundary before pathfinding allocates cells. A map can contain up to 16,777,216 height samples. The first playable rectangle must fit on that terrain. If a later rectangle is invalid, its index stays reserved so a script cannot switch to a different rectangle by accident. A failed switch leaves the current boundary, shroud and objects in place.
+
 [Ground orders](../Code/Main/src/game_logic/world_tick/street_traffic.rs) can preserve a click inside the accepted cell. The approach must clear the grid and the footprint must fit. The search can still choose another cell beside a blocked destination. During arrival the final swept position becomes the parking position.
 
 [Appending a waypoint](../Code/Main/src/game_logic/world_save/world_paths/attack_and_waypoints.rs) pins the old destination, even if the click landed exactly on a grid cell center. Steering may skip an ordinary bend when the path beyond it is clear. It keeps the approach to a requested stop until the unit is within one cell. Otherwise advancing to a short return leg can put the vehicle past the stop before it gets there.

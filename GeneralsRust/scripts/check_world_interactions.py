@@ -53,6 +53,10 @@ def main():
     subprocess.run(
         [sys.executable, ROOT / "Code/Main/scripts/check_motion_writes.py"], check=True
     )
+    run("generals_map", "", [
+        "reject_invalid_active_bounds_and_counts_before_reserving_memory",
+        "secondary_boundaries_preserve_indices_without_inflating_the_map",
+    ])
     run("generals_save", "", [
         "tests::", "rejects_unsupported_format_version_before_decompressing",
         "nested_options_keep_all_three_states",

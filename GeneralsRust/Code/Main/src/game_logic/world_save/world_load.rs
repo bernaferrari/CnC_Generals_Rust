@@ -800,34 +800,18 @@ impl GameLogic {
                     log::error!("Cannot initialize receiving partition grid: {error}");
                     return Ok(false);
                 }
-                // GameLogic.cpp:1696–1698 initializes Pathfinder before
-                // ordinary map placement can call Object::setPosition.
-                // AIPathfind.cpp:4524-4533 Pathfinder::newMap spans
-                // getMaximumPathfindExtent (W3DTerrainLogic.cpp:200-224): the
-                // elementwise maximum over all authored boundaries, so a
-                // scripted setActiveBoundary never strands cells outside the
-                // resident grid (TerrainLogic.cpp:2611 keeps it on switch).
-                let (path_width, path_height) = generals_map::read_heightmap_boundaries(&chunky)
-                    .ok()
-                    .flatten()
-                    .map(|(_, _, _, boundaries)| {
-                        boundaries.iter().fold(
-                            (self.world_width, self.world_height),
-                            |(width, height), (bx, by)| {
-                                (
-                                    width.max(
-                                        (*bx).max(0) as f32
-                                            * generals_sim::terrain::MAP_XY_FACTOR,
-                                    ),
-                                    height.max(
-                                        (*by).max(0) as f32
-                                            * generals_sim::terrain::MAP_XY_FACTOR,
-                                    ),
-                                )
-                            },
-                        )
-                    })
-                    .unwrap_or((self.world_width, self.world_height));
+                // Boundaries are already checked and installed by terrain admission.
+                // Keep one resident grid spanning every usable script boundary.
+                let (path_width, path_height) = if authored_terrain.has_height_map {
+                    let terrain = crate::read_or_recover(&terrain_owner);
+                    let extent = terrain.geometry().maximum_pathfind_extent();
+                    (
+                        self.world_width.max(extent.hi.x - extent.lo.x),
+                        self.world_height.max(extent.hi.y - extent.lo.y),
+                    )
+                } else {
+                    (self.world_width, self.world_height)
+                };
                 let mut pathfinding = PathfindingSystem::new_with_origin(
                     self.world_min,
                     path_width,

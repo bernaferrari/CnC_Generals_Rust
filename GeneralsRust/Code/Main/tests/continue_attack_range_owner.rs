@@ -5,6 +5,9 @@ use generals_main::game_logic::{GameLogic, KindOf, ObjectId, Player, Team};
 use glam::Vec3;
 use std::time::UNIX_EPOCH;
 
+#[path = "common/player_slots.rs"]
+mod player_slots;
+
 fn world(range: f32, weapon_name: &str) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     world_with_weapon_bonus(range, weapon_name, 0.0, None, None, false)
 }
@@ -796,6 +799,22 @@ fn continuation_uses_each_worlds_off_map_status_after_boundary_change_and_restor
     );
 }
 
+// Map admission owns the neutral side and ReplayObserver. Keep those
+// controllers and their shroud slots intact in both snapshot worlds.
+fn add_boundary_players(game: &mut GameLogic) -> [u32; 2] {
+    let [owner_id, enemy_id] = player_slots::free_player_ids(game);
+    let mut owner = Player::new(owner_id, Team::USA, "Owner", true)
+        .with_script_identity("BoundaryOwner");
+    owner.alliance_team = 1;
+    let mut enemy = Player::new(enemy_id, Team::GLA, "Enemy", false)
+        .with_script_identity("BoundaryEnemy");
+    enemy.alliance_team = 2;
+    game.add_player(owner);
+    game.add_player(enemy);
+    assert!(game.select_local_player(Some(owner_id)));
+    [owner_id, enemy_id]
+}
+
 fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, ObjectId) {
     use game_engine::common::system::DataChunkOutput;
 
@@ -828,17 +847,9 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
     session
         .admit_receiving_weapon_snapshot(vec![("MapBoundaryWeapon".into(), weapon.clone())])
         .unwrap();
-    let mut owner = Player::new(1, Team::USA, "Owner", true);
-    owner.alliance_team = 1;
-    let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-    enemy.alliance_team = 2;
-    session.add_player(owner);
-    session.add_player(enemy);
-    // Map admission can create a default local player before these fixture
-    // players. Make the command issuer the receiving session's local player.
-    assert!(session.select_local_player(Some(1)));
+    let [owner_id, enemy_id] = add_boundary_players(&mut session);
     let attacker = session
-        .create_object_for_player("ChainAttacker", 1, Vec3::new(20.0, 0.0, 20.0))
+        .create_object_for_player("ChainAttacker", owner_id, Vec3::new(20.0, 0.0, 20.0))
         .unwrap();
     session
         .host_object_mut(attacker)
@@ -850,17 +861,17 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
         .unwrap()
         .shroud_clearing_range = 20.0;
     let victim = session
-        .create_object_for_player("ChainVictim", 2, Vec3::new(30.0, 0.0, 20.0))
+        .create_object_for_player("ChainVictim", enemy_id, Vec3::new(30.0, 0.0, 20.0))
         .unwrap();
     let candidate = session
-        .create_object_for_player("ChainVictim", 2, Vec3::new(150.0, 0.0, 20.0))
+        .create_object_for_player("ChainVictim", enemy_id, Vec3::new(150.0, 0.0, 20.0))
         .unwrap();
     session
         .host_object_mut(candidate)
         .unwrap()
         .shroud_clearing_range = 20.0;
     session
-        .create_object_for_player("BoundaryPathBlock", 1, Vec3::new(75.0, 0.0, 75.0))
+        .create_object_for_player("BoundaryPathBlock", owner_id, Vec3::new(75.0, 0.0, 75.0))
         .unwrap();
     let path_before_switch = session.snapshot_pathfinding_passability();
     let (path_origin, _) = session.world_bounds();
@@ -892,13 +903,7 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
     restored
         .admit_receiving_weapon_snapshot(vec![("MapBoundaryWeapon".into(), weapon)])
         .unwrap();
-    let mut restored_owner = Player::new(1, Team::USA, "Owner", true);
-    restored_owner.alliance_team = 1;
-    let mut restored_enemy = Player::new(2, Team::GLA, "Enemy", false);
-    restored_enemy.alliance_team = 2;
-    restored.add_player(restored_owner);
-    restored.add_player(restored_enemy);
-    assert!(restored.select_local_player(Some(1)));
+    assert_eq!(add_boundary_players(&mut restored), [owner_id, enemy_id]);
     let before_rejection = builder.create_world_snapshot(&restored).unwrap();
     assert!(
         builder
@@ -964,7 +969,7 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
     // Positive control on the same admitted map and original boundary: the
     // candidate outside the boundary remains excluded, but this one is on-map.
     let on_map_candidate = restored
-        .create_object_for_player("ChainVictim", 2, Vec3::new(50.0, 0.0, 20.0))
+        .create_object_for_player("ChainVictim", enemy_id, Vec3::new(50.0, 0.0, 20.0))
         .unwrap();
     assert!(restored.unit_command_attack(attacker, victim).unwrap());
     for _ in 0..100 {
@@ -1032,11 +1037,11 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
     let large_cells =
         u32::try_from(game_engine::base_type::real_to_int_ceil(990.0 / grid.cell_size)).unwrap();
     assert_eq!((grid.width, grid.height), (large_cells, large_cells));
-    for (position, player) in [(20.0_f32, 1_usize), (150.0_f32, 2_usize)] {
+    for (position, player) in [(20.0_f32, owner_id), (150.0_f32, enemy_id)] {
         let x = (position / grid.cell_size).floor() as usize;
         let y = (20.0 / grid.cell_size).floor() as usize;
         assert!(
-            grid.cells[y * grid.width as usize + x].current_shroud[player] < 0,
+            grid.cells[y * grid.width as usize + x].current_shroud[player as usize] < 0,
             "the object's look must be restored by the boundary callback"
         );
     }
@@ -1126,9 +1131,12 @@ fn oversized_boundary_rejection_leaves_the_receiving_session_unchanged() {
 
     let (mut session, _, _, _) = world(200.0, "BoundaryAllocationWeapon");
     assert!(session.load_map(path.to_str().unwrap()));
-    session.add_player(Player::new(1, Team::USA, "Owner", true));
+    let [owner_id] = player_slots::free_player_ids(&session);
+    session.add_player(
+        Player::new(owner_id, Team::USA, "Owner", true).with_script_identity("BoundaryOwner"),
+    );
     let retained = session
-        .create_object_for_player("ChainVictim", 1, Vec3::new(30.0, 0.0, 20.0))
+        .create_object_for_player("ChainVictim", owner_id, Vec3::new(30.0, 0.0, 20.0))
         .unwrap();
     let retained_position = session.host_object(retained).unwrap().get_position();
     session.ensure_replay_observer_player();
@@ -1222,7 +1230,10 @@ fn boundary_observer_uses_authored_player_name_not_display_label() {
     let observer_id = actual.ensure_replay_observer_player();
     assert!(actual.set_player_name(observer_id, "Observer display"));
     let mut display_collision = make_session();
-    let mut decoy = Player::new(observer_id, Team::USA, "ReplayObserver", false)
+    assert_eq!(display_collision.ensure_replay_observer_player(), observer_id);
+    assert!(display_collision.set_player_name(observer_id, "Observer display"));
+    let [decoy_id] = player_slots::free_player_ids(&display_collision);
+    let mut decoy = Player::new(decoy_id, Team::USA, "ReplayObserver", false)
         .with_script_identity("replayobserver");
     decoy.is_observer = true;
     display_collision.add_player(decoy);
@@ -1246,15 +1257,13 @@ fn boundary_observer_uses_authored_player_name_not_display_label() {
     );
     switch(&mut display_collision);
     let collision = builder.create_world_snapshot(&display_collision).unwrap();
+    let cells = &collision.shroud.grid.as_ref().unwrap().cells;
     assert!(
-        collision
-            .shroud
-            .grid
-            .as_ref()
-            .unwrap()
-            .cells
-            .iter()
-            .any(|cell| cell.current_shroud[observer_id as usize] >= 0),
+        cells.iter().all(|cell| cell.current_shroud[observer_id as usize] < 0),
+        "the real observer keeps full visibility alongside the decoy"
+    );
+    assert!(
+        cells.iter().any(|cell| cell.current_shroud[decoy_id as usize] >= 0),
         "a display label alone must not select the observer"
     );
     let mut reloaded = make_session();
