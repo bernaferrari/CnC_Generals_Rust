@@ -4,18 +4,18 @@ use super::*;
 fn authored_tunnel_capacity_is_session_owned_and_retained_by_restore() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut one, _, rider) = world_with_tunnel_capacity(&map, false, Some(1));
-    let (mut two, _, other_rider) = world_with_tunnel_capacity(&map, false, Some(2));
+    let (mut one, _, rider, players) = world_with_tunnel_capacity(&map, false, Some(1));
+    let (mut two, _, other_rider, _) = world_with_tunnel_capacity(&map, false, Some(2));
     let setup = |world: &mut GameLogic| {
         let tunnel = world
-            .create_object_for_player("OwnedTunnel", 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player("OwnedTunnel", players.rider, Vec3::new(50., 0., 50.))
             .unwrap();
         world
             .host_object_mut(tunnel)
             .unwrap()
             .install_tunnel_network(10);
         let cave = world
-            .create_object_for_player("OwnedCave", 2, Vec3::new(70., 0., 50.))
+            .create_object_for_player("OwnedCave", players.rider, Vec3::new(70., 0., 50.))
             .unwrap();
         world
             .host_object_mut(cave)
@@ -34,10 +34,10 @@ fn authored_tunnel_capacity_is_session_owned_and_retained_by_restore() {
     );
     let key = one.host_object(tunnel).unwrap().tunnel_system_key();
     let cave_rider = one
-        .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(70., 0., 50.))
+        .create_object_for_player("OwnedGarrisonRider", players.rider, Vec3::new(70., 0., 50.))
         .unwrap();
     let other_cave_rider = two
-        .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(70., 0., 50.))
+        .create_object_for_player("OwnedGarrisonRider", players.rider, Vec3::new(70., 0., 50.))
         .unwrap();
     assert_eq!(cave_rider, other_cave_rider);
     assert!(
@@ -106,12 +106,12 @@ fn authored_tunnel_capacity_is_session_owned_and_retained_by_restore() {
         two.normal_enter_available_capacity_for(other_rider, other_tunnel),
         Some(1)
     );
-    let (mut larger, _, large_rider) = world_with_tunnel_capacity(&map, false, Some(12));
+    let (mut larger, _, large_rider, _) = world_with_tunnel_capacity(&map, false, Some(12));
     let (large_tunnel, large_cave) = setup(&mut larger);
     for _ in 0..11 {
         for entrance in [large_tunnel, large_cave] {
             let id = larger
-                .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(50., 0., 50.))
+                .create_object_for_player("OwnedGarrisonRider", players.rider, Vec3::new(50., 0., 50.))
                 .unwrap();
             assert!(
                 larger
@@ -135,7 +135,7 @@ fn authored_tunnel_capacity_is_session_owned_and_retained_by_restore() {
         larger.normal_enter_available_capacity_for(large_rider, large_cave),
         Some(1)
     );
-    let (mut zero, _, zero_rider) = world_with_tunnel_capacity(&map, false, Some(0));
+    let (mut zero, _, zero_rider, _) = world_with_tunnel_capacity(&map, false, Some(0));
     let (zero_tunnel, zero_cave) = setup(&mut zero);
     assert_eq!(
         zero.normal_enter_available_capacity_for(zero_rider, zero_tunnel),
@@ -161,9 +161,9 @@ fn tunnel_capacity_obeys_ordered_map_overrides_and_restores_baseline() {
         "GameData\n MaxTunnelCapacity = 1\nEnd\n",
     )
     .unwrap();
-    let (mut game, _, rider) = world_with_tunnel_capacity(&map, false, Some(9));
+    let (mut game, _, rider, players) = world_with_tunnel_capacity(&map, false, Some(9));
     let tunnel = game
-        .create_object_for_player("OwnedTunnel", 2, Vec3::new(50., 0., 50.))
+        .create_object_for_player("OwnedTunnel", players.rider, Vec3::new(50., 0., 50.))
         .unwrap();
     game.host_object_mut(tunnel)
         .unwrap()
@@ -181,17 +181,15 @@ fn tunnel_capacity_obeys_ordered_map_overrides_and_restores_baseline() {
     std::fs::remove_file(root.path().join("Solo.ini")).unwrap();
     game.reset();
     assert!(game.load_map(map.to_str().unwrap()));
-    game.add_player(
-        Player::new(2, Team::USA, "GarrisonRider", true).with_script_identity("GarrisonRider"),
-    );
+    let reloaded_owner = admit_rider_after_reload(&mut game);
     let tunnel = game
-        .create_object_for_player("OwnedTunnel", 2, Vec3::new(50., 0., 50.))
+        .create_object_for_player("OwnedTunnel", reloaded_owner, Vec3::new(50., 0., 50.))
         .unwrap();
     game.host_object_mut(tunnel)
         .unwrap()
         .install_tunnel_network(10);
     let rider = game
-        .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(50., 0., 50.))
+        .create_object_for_player("OwnedGarrisonRider", reloaded_owner, Vec3::new(50., 0., 50.))
         .unwrap();
     let key = game.host_object(tunnel).unwrap().tunnel_system_key();
     for i in 0..8 {
@@ -218,9 +216,9 @@ fn tunnel_capacity_obeys_ordered_map_overrides_and_restores_baseline() {
 fn tunnel_capacity_uses_receiving_rules_after_world_snapshot_restore() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut source, _, rider) = world_with_tunnel_capacity(&map, false, Some(1));
+    let (mut source, _, rider, players) = world_with_tunnel_capacity(&map, false, Some(1));
     let tunnel = source
-        .create_object_for_player("OwnedTunnel", 2, Vec3::new(50., 0., 50.))
+        .create_object_for_player("OwnedTunnel", players.rider, Vec3::new(50., 0., 50.))
         .unwrap();
     source
         .host_object_mut(tunnel)
@@ -243,7 +241,7 @@ fn tunnel_capacity_uses_receiving_rules_after_world_snapshot_restore() {
     );
     let builder = SnapshotBuilder::new();
     let snapshot = clone_bincode_snapshot(&builder.create_world_snapshot(&source).unwrap());
-    let (mut destination, _, _) = world_with_tunnel_capacity(&map, false, Some(2));
+    let (mut destination, _, _, _) = world_with_tunnel_capacity(&map, false, Some(2));
     builder
         .restore_from_snapshot(&snapshot, &mut destination)
         .unwrap();
@@ -261,9 +259,9 @@ fn tunnel_capacity_uses_receiving_rules_after_world_snapshot_restore() {
 fn full_shared_tunnel_rejects_docking_before_touching_local_roster() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, _, rider) = world_with_tunnel_capacity(&map, false, Some(1));
+    let (mut game, _, rider, players) = world_with_tunnel_capacity(&map, false, Some(1));
     let tunnel = game
-        .create_object_for_player("OwnedTunnel", 2, Vec3::new(50., 0., 50.))
+        .create_object_for_player("OwnedTunnel", players.rider, Vec3::new(50., 0., 50.))
         .unwrap();
     game.host_object_mut(tunnel)
         .unwrap()
@@ -306,9 +304,9 @@ fn full_shared_tunnel_rejects_docking_before_touching_local_roster() {
 fn full_shared_cave_rejects_docking_before_touching_local_roster() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, _, rider) = world_with_tunnel_capacity(&map, false, Some(1));
+    let (mut game, _, rider, players) = world_with_tunnel_capacity(&map, false, Some(1));
     let cave = game
-        .create_object_for_player("OwnedCave", 2, Vec3::new(50., 0., 50.))
+        .create_object_for_player("OwnedCave", players.rider, Vec3::new(50., 0., 50.))
         .unwrap();
     game.host_object_mut(cave)
         .unwrap()
@@ -351,15 +349,15 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
     use generals_main::presentation_frame::PresentationFrame;
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut first, ordinary_garrison, cave_rider) =
+    let (mut first, ordinary_garrison, cave_rider, players) =
         world_with_tunnel_capacity(&map, false, Some(2));
-    let (mut peer, _, peer_cave_rider) = world_with_tunnel_capacity(&map, false, Some(4));
+    let (mut peer, _, peer_cave_rider, _) = world_with_tunnel_capacity(&map, false, Some(4));
     let setup = |game: &mut GameLogic| {
         let ca = game
-            .create_object_for_player("OwnedCave", 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player("OwnedCave", players.rider, Vec3::new(50., 0., 50.))
             .unwrap();
         let cb = game
-            .create_object_for_player("OwnedCave", 2, Vec3::new(70., 0., 50.))
+            .create_object_for_player("OwnedCave", players.rider, Vec3::new(70., 0., 50.))
             .unwrap();
         for cave in [ca, cb] {
             game.host_object_mut(cave)
@@ -369,10 +367,10 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
                 .register_cave(cave, 7);
         }
         let ta = game
-            .create_object_for_player("OwnedTunnel", 2, Vec3::new(50., 0., 70.))
+            .create_object_for_player("OwnedTunnel", players.rider, Vec3::new(50., 0., 70.))
             .unwrap();
         let tb = game
-            .create_object_for_player("OwnedTunnel", 2, Vec3::new(70., 0., 70.))
+            .create_object_for_player("OwnedTunnel", players.rider, Vec3::new(70., 0., 70.))
             .unwrap();
         for tunnel in [ta, tb] {
             game.host_object_mut(tunnel)
@@ -380,7 +378,7 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
                 .install_tunnel_network(10);
         }
         let tunnel_rider = game
-            .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(50., 0., 70.))
+            .create_object_for_player("OwnedGarrisonRider", players.rider, Vec3::new(50., 0., 70.))
             .unwrap();
         (ca, cb, ta, tb, tunnel_rider)
     };
@@ -423,11 +421,11 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
             }
         }
     };
-    let direct = PresentationFrame::try_build_from_logic(&mut first, 2).unwrap();
+    let direct = PresentationFrame::try_build_from_logic(&mut first, players.rider).unwrap();
     check(&direct, vec![cave_rider], vec![tunnel_rider], 2);
-    let victory_frame = PresentationFrame::try_publish(&mut first, 2, None, true).unwrap();
+    let victory_frame = PresentationFrame::try_publish(&mut first, players.rider, None, true).unwrap();
     check(&victory_frame, vec![cave_rider], vec![tunnel_rider], 2);
-    let peer_frame = PresentationFrame::try_build_from_logic(&mut peer, 2).unwrap();
+    let peer_frame = PresentationFrame::try_build_from_logic(&mut peer, players.rider).unwrap();
     for id in [ca, cb, ta, tb] {
         let object = peer_frame
             .objects
@@ -446,9 +444,9 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
     }
 
     // Publish from the perspective of a player outside the garrison.
-    first.add_player(Player::new(3, Team::GLA, "Observer", true));
+    first.add_player(Player::new(players.other, Team::GLA, "Observer", true).with_script_identity("Observer"));
     let ordinary_rider = first
-        .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(50., 0., 50.))
+        .create_object_for_player("OwnedGarrisonRider", players.rider, Vec3::new(50., 0., 50.))
         .unwrap();
     assert!(
         first
@@ -468,8 +466,8 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
     for id in [cave_rider, tunnel_rider, ordinary_rider] {
         first.host_object_mut(id).unwrap().status.detected = false;
     }
-    let direct_hidden = PresentationFrame::try_build_from_logic(&mut first, 3).unwrap();
-    let victory_hidden = PresentationFrame::try_publish(&mut first, 3, None, true).unwrap();
+    let direct_hidden = PresentationFrame::try_build_from_logic(&mut first, players.other).unwrap();
+    let victory_hidden = PresentationFrame::try_publish(&mut first, players.other, None, true).unwrap();
     for (name, frame) in [("direct", &direct_hidden), ("victory", &victory_hidden)] {
         for id in [cb, tb, ordinary_garrison] {
             let object = frame.objects.iter().find(|object| object.id == id).unwrap();
@@ -491,8 +489,8 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
     for id in [cave_rider, tunnel_rider, ordinary_rider] {
         first.host_object_mut(id).unwrap().status.detected = true;
     }
-    let direct_revealed = PresentationFrame::try_build_from_logic(&mut first, 3).unwrap();
-    let victory_revealed = PresentationFrame::try_publish(&mut first, 3, None, true).unwrap();
+    let direct_revealed = PresentationFrame::try_build_from_logic(&mut first, players.other).unwrap();
+    let victory_revealed = PresentationFrame::try_publish(&mut first, players.other, None, true).unwrap();
     for frame in [&direct_revealed, &victory_revealed] {
         for (id, expected) in [
             (cb, cave_rider),
@@ -506,13 +504,13 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
     }
     // Once the shared pool is full, both entrances must reject a new Enter.
     let second_rider = first
-        .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(50., 0., 70.))
+        .create_object_for_player("OwnedGarrisonRider", players.rider, Vec3::new(50., 0., 70.))
         .unwrap();
     assert_eq!(
-        CommandExecutor::new(&mut first, 2)
+        CommandExecutor::new(&mut first, players.rider)
             .execute_command(GameCommand {
                 command_type: CommandType::Enter { target_id: ta },
-                player_id: 2,
+                player_id: players.rider,
                 command_id: 96,
                 timestamp: std::time::UNIX_EPOCH,
                 selected_units: vec![second_rider],
@@ -526,8 +524,8 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
         first.host_object(second_rider).unwrap().contained_by,
         Some(ta)
     );
-    let full_direct = PresentationFrame::try_build_from_logic(&mut first, 2).unwrap();
-    let full_victory = PresentationFrame::try_publish(&mut first, 2, None, true).unwrap();
+    let full_direct = PresentationFrame::try_build_from_logic(&mut first, players.rider).unwrap();
+    let full_victory = PresentationFrame::try_publish(&mut first, players.rider, None, true).unwrap();
     for frame in [&full_direct, &full_victory] {
         for id in [ta, tb] {
             let object = frame.objects.iter().find(|object| object.id == id).unwrap();
@@ -546,9 +544,9 @@ fn presentation_keeps_shared_inventory_above_thirty_two_items() {
     use generals_main::presentation_frame::PresentationFrame;
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, _, _) = world_with_tunnel_capacity(&map, false, Some(40));
+    let (mut game, _, _, players) = world_with_tunnel_capacity(&map, false, Some(40));
     let tunnel = game
-        .create_object_for_player("OwnedTunnel", 2, Vec3::new(50., 0., 50.))
+        .create_object_for_player("OwnedTunnel", players.rider, Vec3::new(50., 0., 50.))
         .unwrap();
     game.host_object_mut(tunnel)
         .unwrap()
@@ -557,7 +555,7 @@ fn presentation_keeps_shared_inventory_above_thirty_two_items() {
     let mut riders = Vec::new();
     for _ in 0..33 {
         let id = game
-            .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player("OwnedGarrisonRider", players.rider, Vec3::new(50., 0., 50.))
             .unwrap();
         assert!(
             game.tunnel_network_mut()
@@ -565,8 +563,8 @@ fn presentation_keeps_shared_inventory_above_thirty_two_items() {
         );
         riders.push(id);
     }
-    let direct = PresentationFrame::try_build_from_logic(&mut game, 2).unwrap();
-    let victory_frame = PresentationFrame::try_publish(&mut game, 2, None, true).unwrap();
+    let direct = PresentationFrame::try_build_from_logic(&mut game, players.rider).unwrap();
+    let victory_frame = PresentationFrame::try_publish(&mut game, players.rider, None, true).unwrap();
     for frame in [&direct, &victory_frame] {
         let object = frame
             .objects
@@ -584,13 +582,13 @@ fn full_shared_pools_do_not_readmit_a_contained_passenger_at_another_entrance() 
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
     for (cave, capacity) in [(false, 1), (true, 1), (false, 2), (true, 2)] {
-        let (mut game, _, rider) = world_with_tunnel_capacity(&map, false, Some(capacity));
+        let (mut game, _, rider, players) = world_with_tunnel_capacity(&map, false, Some(capacity));
         let template = if cave { "OwnedCave" } else { "OwnedTunnel" };
         let a = game
-            .create_object_for_player(template, 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player(template, players.rider, Vec3::new(50., 0., 50.))
             .unwrap();
         let b = game
-            .create_object_for_player(template, 2, Vec3::new(70., 0., 50.))
+            .create_object_for_player(template, players.rider, Vec3::new(70., 0., 50.))
             .unwrap();
         for entrance in [a, b] {
             if cave {
@@ -633,10 +631,10 @@ fn full_shared_pools_do_not_readmit_a_contained_passenger_at_another_entrance() 
         );
         assert_eq!(game.host_authoritative_contained_units(b), vec![rider]);
         assert_eq!(
-            CommandExecutor::new(&mut game, 2)
+            CommandExecutor::new(&mut game, players.rider)
                 .execute_command(GameCommand {
                     command_type: CommandType::Exit,
-                    player_id: 2,
+                    player_id: players.rider,
                     command_id: 91,
                     timestamp: std::time::UNIX_EPOCH,
                     selected_units: vec![b],
@@ -656,21 +654,21 @@ fn cave_and_tunnel_entry_eligibility_matches_shared_tracker() {
     use generals_main::presentation_frame::PresentationFrame;
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, _, owner_rider) = world_with_tunnel_capacity(&map, false, Some(2));
+    let (mut game, _, owner_rider, players) = world_with_tunnel_capacity(&map, false, Some(2));
     let ally = game
-        .create_object_for_player("OwnedGarrisonRider", 1, Vec3::new(50., 0., 50.))
+        .create_object_for_player("OwnedGarrisonRider", players.host, Vec3::new(50., 0., 50.))
         .unwrap();
     let cave = game
-        .create_object_for_player("RestrictedCave", 2, Vec3::new(50., 0., 50.))
+        .create_object_for_player("RestrictedCave", players.rider, Vec3::new(50., 0., 50.))
         .unwrap();
     let tunnel = game
-        .create_object_for_player("RestrictedTunnel", 2, Vec3::new(60., 0., 50.))
+        .create_object_for_player("RestrictedTunnel", players.rider, Vec3::new(60., 0., 50.))
         .unwrap();
     let faction_cave = game
-        .create_object_for_player("FactionCave", 2, Vec3::new(70., 0., 50.))
+        .create_object_for_player("FactionCave", players.rider, Vec3::new(70., 0., 50.))
         .unwrap();
     let faction_tunnel = game
-        .create_object_for_player("FactionTunnel", 2, Vec3::new(80., 0., 50.))
+        .create_object_for_player("FactionTunnel", players.rider, Vec3::new(80., 0., 50.))
         .unwrap();
     for (id, index) in [(cave, 8), (faction_cave, 9)] {
         game.host_object_mut(id)
@@ -684,12 +682,12 @@ fn cave_and_tunnel_entry_eligibility_matches_shared_tracker() {
             .unwrap()
             .install_tunnel_network(10);
     }
-    game.add_player(Player::new(3, Team::GLA, "Enemy", false).with_script_identity("Enemy"));
+    game.add_player(Player::new(players.other, Team::GLA, "Enemy", false).with_script_identity("Enemy"));
     let enemy = game
-        .create_object_for_player("OwnedGarrisonRider", 3, Vec3::new(50., 0., 50.))
+        .create_object_for_player("OwnedGarrisonRider", players.other, Vec3::new(50., 0., 50.))
         .unwrap();
-    let direct = PresentationFrame::try_build_from_logic(&mut game, 1).unwrap();
-    let victory_frame = PresentationFrame::try_publish(&mut game, 1, None, true).unwrap();
+    let direct = PresentationFrame::try_build_from_logic(&mut game, players.host).unwrap();
+    let victory_frame = PresentationFrame::try_publish(&mut game, players.host, None, true).unwrap();
     for frame in [&direct, &victory_frame] {
         for id in [cave, tunnel] {
             let target = frame.objects.iter().find(|o| o.id == id).unwrap();
@@ -709,8 +707,8 @@ fn cave_and_tunnel_entry_eligibility_matches_shared_tracker() {
             );
         }
     }
-    let owner_direct = PresentationFrame::try_build_from_logic(&mut game, 2).unwrap();
-    let owner_victory = PresentationFrame::try_publish(&mut game, 2, None, true).unwrap();
+    let owner_direct = PresentationFrame::try_build_from_logic(&mut game, players.rider).unwrap();
+    let owner_victory = PresentationFrame::try_publish(&mut game, players.rider, None, true).unwrap();
     for frame in [&owner_direct, &owner_victory] {
         for id in [cave, tunnel, faction_cave, faction_tunnel] {
             let target = frame.objects.iter().find(|o| o.id == id).unwrap();
@@ -721,8 +719,8 @@ fn cave_and_tunnel_entry_eligibility_matches_shared_tracker() {
             );
         }
     }
-    let enemy_direct = PresentationFrame::try_build_from_logic(&mut game, 3).unwrap();
-    let enemy_victory = PresentationFrame::try_publish(&mut game, 3, None, true).unwrap();
+    let enemy_direct = PresentationFrame::try_build_from_logic(&mut game, players.other).unwrap();
+    let enemy_victory = PresentationFrame::try_publish(&mut game, players.other, None, true).unwrap();
     for frame in [&enemy_direct, &enemy_victory] {
         for id in [cave, tunnel] {
             let target = frame.objects.iter().find(|o| o.id == id).unwrap();
@@ -767,16 +765,16 @@ fn cave_and_tunnel_entry_eligibility_matches_shared_tracker() {
         );
     }
     let aircraft = game
-        .create_object_for_player("TunnelAircraft", 1, Vec3::new(50., 0., 50.))
+        .create_object_for_player("TunnelAircraft", players.host, Vec3::new(50., 0., 50.))
         .unwrap();
     for id in [cave, tunnel] {
         assert!(!game.can_unit_enter_normal_target(aircraft, id));
     }
     assert!(
-        CommandExecutor::new(&mut game, 1)
+        CommandExecutor::new(&mut game, players.host)
             .execute_command(GameCommand {
                 command_type: CommandType::Enter { target_id: tunnel },
-                player_id: 1,
+                player_id: players.host,
                 command_id: 97,
                 timestamp: std::time::UNIX_EPOCH,
                 selected_units: vec![ally],
@@ -786,17 +784,17 @@ fn cave_and_tunnel_entry_eligibility_matches_shared_tracker() {
     game.try_physics_collide(ally, tunnel, 1.0).unwrap();
     assert_eq!(game.host_object(ally).unwrap().contained_by, Some(tunnel));
     let extra = game
-        .create_object_for_player("OwnedGarrisonRider", 1, Vec3::new(50., 0., 50.))
+        .create_object_for_player("OwnedGarrisonRider", players.host, Vec3::new(50., 0., 50.))
         .unwrap();
     assert!(!game.can_unit_enter_normal_target(extra, tunnel));
-    let frame = PresentationFrame::try_build_from_logic(&mut game, 1).unwrap();
+    let frame = PresentationFrame::try_build_from_logic(&mut game, players.host).unwrap();
     let target = frame.objects.iter().find(|o| o.id == tunnel).unwrap();
     assert_eq!(
         frame.normal_enter_available_capacity_for_local(target),
         None
     );
     assert!(game.can_unit_enter_normal_target(owner_rider, tunnel));
-    let owner_frame = PresentationFrame::try_build_from_logic(&mut game, 2).unwrap();
+    let owner_frame = PresentationFrame::try_build_from_logic(&mut game, players.rider).unwrap();
     let owner_target = owner_frame.objects.iter().find(|o| o.id == tunnel).unwrap();
     assert_eq!(
         owner_frame.normal_enter_available_capacity_for_local(owner_target),
@@ -809,13 +807,13 @@ fn hidden_garrison_entry_uses_true_stealth_and_nonstealth_counts() {
     use generals_main::presentation_frame::PresentationFrame;
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, host, _) = world(&map, false);
-    game.add_player(Player::new(3, Team::GLA, "Enemy", false).with_script_identity("Enemy"));
+    let (mut game, host, _, players) = world(&map, false);
+    game.add_player(Player::new(players.other, Team::GLA, "Enemy", false).with_script_identity("Enemy"));
     let enemy = game
-        .create_object_for_player("OwnedGarrisonRider", 3, Vec3::new(50., 0., 50.))
+        .create_object_for_player("OwnedGarrisonRider", players.other, Vec3::new(50., 0., 50.))
         .unwrap();
     let stealth = game
-        .create_object_for_player("StealthGarrisonRider", 1, Vec3::new(50., 0., 50.))
+        .create_object_for_player("StealthGarrisonRider", players.host, Vec3::new(50., 0., 50.))
         .unwrap();
     game.host_object_mut(stealth).unwrap().status.detected = false;
     game.host_object_mut(host)
@@ -827,8 +825,8 @@ fn hidden_garrison_entry_uses_true_stealth_and_nonstealth_counts() {
     assert!(game.host_object_mut(host).unwrap().add_occupant(stealth));
     assert!(game.can_unit_enter_normal_target(enemy, host));
     let check = |game: &mut GameLogic, expected: Option<usize>| {
-        let direct = PresentationFrame::try_build_from_logic(game, 3).unwrap();
-        let victory_frame = PresentationFrame::try_publish(game, 3, None, true).unwrap();
+        let direct = PresentationFrame::try_build_from_logic(game, players.other).unwrap();
+        let victory_frame = PresentationFrame::try_publish(game, players.other, None, true).unwrap();
         for frame in [&direct, &victory_frame] {
             let target = frame.objects.iter().find(|o| o.id == host).unwrap();
             assert!(target.garrisoned_units.is_empty());
@@ -850,7 +848,7 @@ fn hidden_garrison_entry_uses_true_stealth_and_nonstealth_counts() {
     };
     check(&mut game, Some(usize::MAX));
     let ordinary = game
-        .create_object_for_player("OwnedGarrisonRider", 1, Vec3::new(50., 0., 50.))
+        .create_object_for_player("OwnedGarrisonRider", players.host, Vec3::new(50., 0., 50.))
         .unwrap();
     assert!(game.host_object_mut(host).unwrap().add_occupant(ordinary));
     assert!(!game.can_unit_enter_normal_target(enemy, host));

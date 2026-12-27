@@ -20,6 +20,29 @@ use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Player, Team};
 use glam::Vec3;
 use std::time::{Duration, UNIX_EPOCH};
 
+#[path = "common/player_slots.rs"]
+mod player_slots;
+
+fn add_controller(
+    world: &mut GameLogic,
+    team: Team,
+    name: &str,
+    human: bool,
+    alliance: Option<i32>,
+) -> u32 {
+    let [id] = player_slots::free_player_ids(world);
+    let mut player = Player::new(id, team, name, human);
+    if let Some(alliance) = alliance {
+        player.alliance_team = alliance;
+    }
+    world.add_player(player);
+    id
+}
+
+fn add_enemy(world: &mut GameLogic) -> u32 {
+    add_controller(world, Team::GLA, "Enemy", false, Some(2))
+}
+
 fn map_file(root: &std::path::Path) -> std::path::PathBuf {
     map_file_with_area(root, 0)
 }

@@ -1,5 +1,14 @@
 use super::*;
 
+fn admit_hunt_players(world: &mut GameLogic) -> u32 {
+    let player = world.get_player_mut(1).unwrap();
+    player.is_human = false;
+    player.alliance_team = 1;
+    player.units_should_hunt = true;
+    world.add_ai_opponent(1, Team::USA, generals_main::ai::AIDifficulty::Hard);
+    add_enemy(world)
+}
+
 #[test]
 fn hunt_scan_refreshes_goal_without_replacing_a_running_child() {
     use generals_main::game_logic::AIState;
@@ -8,19 +17,9 @@ fn hunt_scan_refreshes_goal_without_replacing_a_running_child() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
     let (mut source, actor, _, _) = world_with_options(&map, true, true, false);
-    fn admit_players(world: &mut GameLogic) {
-        let player = world.get_player_mut(1).unwrap();
-        player.is_human = false;
-        player.alliance_team = 1;
-        player.units_should_hunt = true;
-        world.add_ai_opponent(1, Team::USA, generals_main::ai::AIDifficulty::Hard);
-        let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-        enemy.alliance_team = 2;
-        world.add_player(enemy);
-    }
-    admit_players(&mut source);
+    let enemy_id = admit_hunt_players(&mut source);
     let victim = source
-        .create_object_for_player("GroupUnit", 2, Vec3::new(45.0, 0.0, 40.0))
+        .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
     hunt(&mut source);
 
@@ -39,7 +38,7 @@ fn hunt_scan_refreshes_goal_without_replacing_a_running_child() {
     *module = serde_json::from_value(value).unwrap();
     builder.restore_from_snapshot(&saved, &mut source).unwrap();
     let (mut peer, peer_actor, _, _) = world_with_options(&map, true, true, false);
-    admit_players(&mut peer);
+    assert_eq!(admit_hunt_players(&mut peer), enemy_id);
     assert_eq!(actor, peer_actor);
     builder.restore_from_snapshot(&saved, &mut peer).unwrap();
     for _ in 0..35 {
@@ -100,16 +99,9 @@ fn hunt_scan_retargets_a_running_attack_without_reentering_it() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
     let (mut world, actor, _, _) = world_with_options(&map, true, true, false);
-    let player = world.get_player_mut(1).unwrap();
-    player.is_human = false;
-    player.alliance_team = 1;
-    player.units_should_hunt = true;
-    world.add_ai_opponent(1, Team::USA, generals_main::ai::AIDifficulty::Hard);
-    let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-    enemy.alliance_team = 2;
-    world.add_player(enemy);
+    let enemy_id = admit_hunt_players(&mut world);
     let first = world
-        .create_object_for_player("GroupUnit", 2, Vec3::new(45.0, 0.0, 40.0))
+        .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
     world.host_object_mut(first).unwrap().health.current = 10_000.0;
     hunt(&mut world);
@@ -130,7 +122,7 @@ fn hunt_scan_retargets_a_running_attack_without_reentering_it() {
     assert!(!original_position.is_null());
     let near = world.host_object(actor).unwrap().get_position() + Vec3::new(5.0, 0.0, 0.0);
     let second = world
-        .create_object_for_player("GroupUnit", 2, near)
+        .create_object_for_player("GroupUnit", enemy_id, near)
         .unwrap();
     world.host_object_mut(second).unwrap().health.current = 10_000.0;
     for _ in 0..120 {
@@ -167,23 +159,13 @@ fn locked_hunt_parent_allows_child_attack_to_finish() {
             .unwrap();
         serde_json::to_value(module).unwrap()["continuation"].clone()
     }
-    fn admit_players(session: &mut GameLogic) {
-        let player = session.get_player_mut(1).unwrap();
-        player.is_human = false;
-        player.alliance_team = 1;
-        player.units_should_hunt = true;
-        session.add_ai_opponent(1, Team::USA, generals_main::ai::AIDifficulty::Hard);
-        let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-        enemy.alliance_team = 2;
-        session.add_player(enemy);
-    }
 
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
     let (mut source, actor, _, _) = world_with_options(&map, true, true, false);
-    admit_players(&mut source);
+    let enemy_id = admit_hunt_players(&mut source);
     let victim = source
-        .create_object_for_player("GroupUnit", 2, Vec3::new(45.0, 0.0, 40.0))
+        .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
     let target = source.host_object_mut(victim).unwrap();
     target.health.current = 10_000.0;
@@ -225,8 +207,8 @@ fn locked_hunt_parent_allows_child_attack_to_finish() {
     *module = serde_json::from_value(value).unwrap();
     let (mut receiver, receiver_id, _, _) = world_with_options(&map, true, true, false);
     let (mut peer, peer_id, _, _) = world_with_options(&map, true, true, false);
-    admit_players(&mut receiver);
-    admit_players(&mut peer);
+    assert_eq!(admit_hunt_players(&mut receiver), enemy_id);
+    assert_eq!(admit_hunt_players(&mut peer), enemy_id);
     assert_eq!((actor, actor), (receiver_id, peer_id));
     builder
         .restore_from_snapshot(&saved, &mut receiver)
@@ -257,7 +239,7 @@ fn locked_hunt_parent_allows_child_attack_to_finish() {
         .set_ai_state(AIState::Idle, frame, &mut ObjectAudio::queue(&mut audio));
     assert!(receiver.host_object(actor).unwrap().is_hunting());
     let (mut reloaded, reloaded_id, _, _) = world_with_options(&map, true, true, false);
-    admit_players(&mut reloaded);
+    assert_eq!(admit_hunt_players(&mut reloaded), enemy_id);
     assert_eq!(reloaded_id, actor);
     builder
         .restore_from_snapshot(&after, &mut reloaded)

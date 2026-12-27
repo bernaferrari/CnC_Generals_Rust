@@ -1,28 +1,35 @@
 use super::*;
 
+fn admit_retaliation_players(world: &mut GameLogic) -> u32 {
+    let player = world.get_player_mut(1).unwrap();
+    player.is_human = true;
+    player.alliance_team = 1;
+    player.logical_retaliation_mode_enabled = true;
+    add_enemy(world)
+}
+
+fn admit_guard_players(world: &mut GameLogic) -> u32 {
+    let player = world.get_player_mut(1).unwrap();
+    player.is_human = false;
+    player.alliance_team = 1;
+    world.add_ai_opponent(1, Team::USA, generals_main::ai::AIDifficulty::Hard);
+    add_enemy(world)
+}
+
 #[test]
 fn guard_retaliate_restores_its_victim_and_anchor_in_the_receiving_session() {
     use generals_main::game_logic::AIState;
     use generals_main::save_load::SnapshotBuilder;
 
-    fn admit_players(world: &mut GameLogic) {
-        let player = world.get_player_mut(1).unwrap();
-        player.is_human = true;
-        player.alliance_team = 1;
-        player.logical_retaliation_mode_enabled = true;
-        let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-        enemy.alliance_team = 2;
-        world.add_player(enemy);
-    }
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
     let (mut owner, victim, actor, _) = world_with_options(&map, true, true, false);
     let (mut peer, peer_victim, peer_actor, _) = world_with_options(&map, true, true, false);
     assert_eq!((victim, actor), (peer_victim, peer_actor));
-    admit_players(&mut owner);
-    admit_players(&mut peer);
+    let enemy_id = admit_retaliation_players(&mut owner);
+    assert_eq!(admit_retaliation_players(&mut peer), enemy_id);
     let attacker = owner
-        .create_object_for_player("GroupUnit", 2, Vec3::new(45.0, 0.0, 40.0))
+        .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
     assert!(owner.try_friends_retaliate(victim, attacker) > 0);
     let unit = owner.host_object(actor).unwrap();
@@ -87,7 +94,7 @@ fn guard_retaliate_restores_its_victim_and_anchor_in_the_receiving_session() {
     value["continuation"]["retaliate"]["victim"] = absent.0.into();
     *module = serde_json::from_value(value).unwrap();
     let (mut missing_peer, _, _, _) = world_with_options(&map, true, true, false);
-    admit_players(&mut missing_peer);
+    assert_eq!(admit_retaliation_players(&mut missing_peer), enemy_id);
     builder
         .restore_from_snapshot(&missing_nemesis, &mut missing_peer)
         .unwrap();
@@ -125,15 +132,9 @@ fn guard_retaliation_deadline_wrap_expires_at_zero() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
     let (mut world, victim, actor, _) = world_with_options(&map, true, true, false);
-    let player = world.get_player_mut(1).unwrap();
-    player.is_human = true;
-    player.alliance_team = 1;
-    player.logical_retaliation_mode_enabled = true;
-    let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-    enemy.alliance_team = 2;
-    world.add_player(enemy);
+    let enemy_id = admit_retaliation_players(&mut world);
     let attacker = world
-        .create_object_for_player("GroupUnit", 2, Vec3::new(45.0, 0.0, 40.0))
+        .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
     let frames = world.host_guard_chase_unit_frames();
     let builder = SnapshotBuilder::new();
@@ -166,18 +167,12 @@ fn guard_keeps_parent_after_real_aggressor_hit() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
     let (mut world, actor, _, _) = world_with_options(&map, true, true, false);
-    let player = world.get_player_mut(1).unwrap();
-    player.is_human = false;
-    player.alliance_team = 1;
-    world.add_ai_opponent(1, Team::USA, generals_main::ai::AIDifficulty::Hard);
-    let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-    enemy.alliance_team = 2;
-    world.add_player(enemy);
-    world.add_ai_opponent(2, Team::GLA, generals_main::ai::AIDifficulty::Hard);
-    world.set_ai_active(2, true);
+    let enemy_id = admit_guard_players(&mut world);
+    world.add_ai_opponent(enemy_id, Team::GLA, generals_main::ai::AIDifficulty::Hard);
+    world.set_ai_active(enemy_id, true);
     guard_position(&mut world, "HuntTeam", "OwnedWaypoint");
     let attacker = world
-        .create_object_for_player("GroupUnit", 2, Vec3::new(45.0, 0.0, 40.0))
+        .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
     assert!(!world.skirmish_ai_auto_engage_paused(attacker));
     let health = &mut world.host_object_mut(attacker).unwrap().health;
@@ -219,9 +214,7 @@ fn guard_keeps_parent_after_real_aggressor_hit() {
     );
     let (mut peer, peer_actor, _, _) = world_with_options(&map, true, true, false);
     assert_eq!(peer_actor, actor);
-    let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-    enemy.alliance_team = 2;
-    peer.add_player(enemy);
+    assert_eq!(add_enemy(&mut peer), enemy_id);
     generals_main::save_load::SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut peer)
         .unwrap();
@@ -310,22 +303,14 @@ fn retaliation_keeps_new_attacker_pending_while_chasing() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
     let (mut world, victim, actor, _) = world_with_options(&map, true, true, false);
-    let player = world.get_player_mut(1).unwrap();
-    player.is_human = true;
-    player.alliance_team = 1;
-    player.logical_retaliation_mode_enabled = true;
-    let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-    enemy.alliance_team = 2;
-    world.add_player(enemy);
-    // Player 3 uses the same faction as the guard but is an enemy.
-    let mut same_faction_enemy = Player::new(3, Team::USA, "Rival", false);
-    same_faction_enemy.alliance_team = 3;
-    world.add_player(same_faction_enemy);
+    let enemy_id = admit_retaliation_players(&mut world);
+    // The rival uses the same faction as the guard but is an enemy.
+    let rival_id = add_controller(&mut world, Team::USA, "Rival", false, Some(3));
     let original = world
-        .create_object_for_player("GroupUnit", 2, Vec3::new(45.0, 0.0, 40.0))
+        .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
     let new_attacker = world
-        .create_object_for_player("GroupUnit", 3, Vec3::new(50.0, 0.0, 40.0))
+        .create_object_for_player("GroupUnit", rival_id, Vec3::new(50.0, 0.0, 40.0))
         .unwrap();
     assert!(world.should_retaliate_against_aggressor(victim, new_attacker));
     assert!(world.try_friends_retaliate(victim, original) > 0);
@@ -353,12 +338,11 @@ fn retaliation_keeps_new_attacker_pending_while_chasing() {
     let mut snapshot = builder.create_world_snapshot(&world).unwrap();
     let (mut peer, _, peer_actor, _) = world_with_options(&map, true, true, false);
     assert_eq!(actor, peer_actor);
-    let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-    enemy.alliance_team = 2;
-    peer.add_player(enemy);
-    let mut same_faction_enemy = Player::new(3, Team::USA, "Rival", false);
-    same_faction_enemy.alliance_team = 3;
-    peer.add_player(same_faction_enemy);
+    assert_eq!(add_enemy(&mut peer), enemy_id);
+    assert_eq!(
+        add_controller(&mut peer, Team::USA, "Rival", false, Some(3)),
+        rival_id
+    );
     builder.restore_from_snapshot(&snapshot, &mut peer).unwrap();
     peer.tick_guard_retaliate_states().unwrap();
     assert_eq!(
@@ -468,11 +452,9 @@ fn retaliation_keeps_new_attacker_pending_while_chasing() {
     // Different factions can be allies: the clearable hit is consumed but
     // must not start an attack on the allied source.
     builder.restore_from_snapshot(&snapshot, &mut peer).unwrap();
-    let mut ally = Player::new(4, Team::China, "Ally", false);
-    ally.alliance_team = 1;
-    peer.add_player(ally);
+    let ally_id = add_controller(&mut peer, Team::China, "Ally", false, Some(1));
     let allied_attacker = peer
-        .create_object_for_player("GroupUnit", 4, Vec3::new(55.0, 0.0, 40.0))
+        .create_object_for_player("GroupUnit", ally_id, Vec3::new(55.0, 0.0, 40.0))
         .unwrap();
     peer.host_object_mut(actor).unwrap().take_damage_from(
         1.0,
@@ -514,15 +496,9 @@ fn guard_retaliation_load_restarts_the_original_chase_deadline() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
     let (mut world, victim, actor, _) = world_with_options(&map, true, true, false);
-    let player = world.get_player_mut(1).unwrap();
-    player.is_human = true;
-    player.alliance_team = 1;
-    player.logical_retaliation_mode_enabled = true;
-    let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-    enemy.alliance_team = 2;
-    world.add_player(enemy);
+    let enemy_id = admit_retaliation_players(&mut world);
     let attacker = world
-        .create_object_for_player("GroupUnit", 2, Vec3::new(45.0, 0.0, 40.0))
+        .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
     assert!(world.try_friends_retaliate(victim, attacker) > 0);
     let frames = world.host_guard_chase_unit_frames();
@@ -581,16 +557,10 @@ fn guard_aggressor_load_restarts_the_original_chase_deadline() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
     let (mut world, actor, _, _) = world_with_options(&map, true, true, false);
-    let player = world.get_player_mut(1).unwrap();
-    player.is_human = false;
-    player.alliance_team = 1;
-    world.add_ai_opponent(1, Team::USA, generals_main::ai::AIDifficulty::Hard);
-    let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-    enemy.alliance_team = 2;
-    world.add_player(enemy);
+    let enemy_id = admit_guard_players(&mut world);
     guard_position(&mut world, "HuntTeam", "OwnedWaypoint");
     let attacker = world
-        .create_object_for_player("GroupUnit", 2, Vec3::new(45.0, 0.0, 40.0))
+        .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
     world.host_object_mut(attacker).unwrap().health.current = 10_000.0;
     world.host_object_mut(actor).unwrap().last_damage_source = Some(attacker);
@@ -658,26 +628,18 @@ fn guard_aggressor_attack_keeps_the_receiving_guard_parent() {
     use generals_main::game_logic::AIState;
     use generals_main::save_load::SnapshotBuilder;
 
-    fn admit_players(world: &mut GameLogic) {
-        let player = world.get_player_mut(1).unwrap();
-        player.is_human = false;
-        player.alliance_team = 1;
-        world.add_ai_opponent(1, Team::USA, generals_main::ai::AIDifficulty::Hard);
-        let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-        enemy.alliance_team = 2;
-        world.add_player(enemy);
-    }
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
     let (mut owner, actor, _, _) = world_with_options(&map, true, true, false);
     let (mut peer, peer_actor, _, _) = world_with_options(&map, true, true, false);
     assert_eq!(actor, peer_actor);
+    let enemy_id = admit_guard_players(&mut owner);
+    assert_eq!(admit_guard_players(&mut peer), enemy_id);
     for world in [&mut owner, &mut peer] {
-        admit_players(world);
         guard_position(world, "HuntTeam", "OwnedWaypoint");
     }
     let victim = owner
-        .create_object_for_player("GroupUnit", 2, Vec3::new(45.0, 0.0, 40.0))
+        .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
     owner.host_object_mut(victim).unwrap().health.current = 10_000.0;
     owner.host_object_mut(actor).unwrap().last_damage_source = Some(victim);
@@ -717,7 +679,7 @@ fn guard_aggressor_attack_keeps_the_receiving_guard_parent() {
         .restore_from_snapshot(&snapshot, &mut owner)
         .unwrap();
     let (mut fresh, fresh_actor, _, _) = world_with_options(&map, true, true, false);
-    admit_players(&mut fresh);
+    assert_eq!(admit_guard_players(&mut fresh), enemy_id);
     assert_eq!(fresh_actor, actor);
     let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = generals_save::codec::decode_exact(&bytes).unwrap();

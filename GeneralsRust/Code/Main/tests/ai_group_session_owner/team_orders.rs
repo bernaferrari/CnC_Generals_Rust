@@ -6,11 +6,9 @@ fn armed_group_fixture_survives_match_initialization_and_accepts_attack() {
     let map = map_file(root.path());
     let (mut world, actor, _, _) = world_with_options(&map, true, true, false);
     world.get_player_mut(1).unwrap().alliance_team = 1;
-    let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-    enemy.alliance_team = 2;
-    world.add_player(enemy);
+    let enemy_id = add_enemy(&mut world);
     let victim = world
-        .create_object_for_player("GroupUnit", 2, Vec3::new(45.0, 0.0, 40.0))
+        .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
     assert!(world.host_object(actor).unwrap().weapon.is_some());
     assert!(world.host_object(victim).unwrap().is_alive());
@@ -83,9 +81,7 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
 
     fn setup(path: &std::path::Path) -> (GameLogic, ObjectId, ObjectId, ObjectId, Vec<ObjectId>) {
         let (mut game, _, _, _) = world(path);
-        let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-        enemy.alliance_team = 2;
-        game.add_player(enemy);
+        let enemy_id = add_enemy(&mut game);
         let mut children = Vec::new();
         let mut parents = Vec::new();
         for name in ["LockedSpawn", "FreeSpawn"] {
@@ -108,7 +104,7 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
             children.push(child);
         }
         let target = game
-            .create_object_for_player("GroupUnit", 2, Vec3::new(100.0, 0.0, 40.0))
+            .create_object_for_player("GroupUnit", enemy_id, Vec3::new(100.0, 0.0, 40.0))
             .unwrap();
         game.host_object_mut(target).unwrap().name = "SpawnOrderTarget".into();
         (game, target, children[0], children[1], parents)
@@ -412,17 +408,14 @@ fn current_hunt_and_named_guard_continue_after_save_load() {
     }
     hunt(&mut original);
     hunt(&mut restored);
-    // C++ Team::loadPostProcess deliberately leaves the object-xfer prepended
-    // roster order in place (its reverse call is commented out). Loading
-    // therefore reverses the pre-save team order before TeamHunt scans it.
-    assert_eq!(
-        original.ai_group_members_of(first).as_deref(),
-        Some(&[second, first][..])
-    );
-    assert_eq!(
-        restored.ai_group_members_of(first).as_deref(),
-        Some(&[first, second][..])
-    );
+    // The team snapshot preserves roster order. A fresh TeamHunt must pick
+    // the same first member even after loading and replacing the guard order.
+    for game in [&original, &restored] {
+        assert_eq!(
+            game.ai_group_members_of(first).as_deref(),
+            Some(&[second, first][..])
+        );
+    }
     for id in [first, second] {
         let a = original.host_object(id).unwrap();
         let b = restored.host_object(id).unwrap();

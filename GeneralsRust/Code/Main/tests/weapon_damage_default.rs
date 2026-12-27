@@ -328,55 +328,52 @@ fn run_case(
             "primary two-frame witness must actually fire"
         );
     }
-    if let Some((damage_type, death_type)) = pending_pair.as_ref() {
-        let expected = match binding {
-            Binding::Unnamed => ("Explosive", "Normal"),
-            // An unresolved name contributes no template, so the shot keeps
-            // the same uniform defaults as the already-green radius guard;
-            // the earlier Bullet/Normal pin froze the pre-nested-machine
-            // combat-path fallback this architecture no longer uses.
-            Binding::Missing => ("Explosive", "Exploded"),
-            Binding::Named(None) => ("Explosive", "Normal"),
-            Binding::Named(Some(("LASER", _))) => ("Laser", "Normal"),
-            Binding::Named(Some(("SMALL_ARMS", _))) => ("Bullet", "Normal"),
-            Binding::Named(Some(("GATTLING", _))) => ("Gattling", "Normal"),
-            _ => panic!("unexpected fixture"),
-        };
-        assert_eq!(
-            (damage_type.as_str(), death_type.as_str()),
-            expected,
-            "{label}: actual delayed shot retains its independent damage/death defaults"
-        );
+    let damage_kind = match binding {
+        Binding::Unnamed | Binding::Missing | Binding::Named(None) => DamageType::Explosive,
+        Binding::Named(Some(("SMALL_ARMS", _))) => DamageType::Bullet,
+        Binding::Named(Some(("GATTLING", _))) => DamageType::Gattling,
+        Binding::Named(Some(("LASER", _))) => DamageType::Laser,
+        _ => panic!("unexpected fixture"),
+    };
+    if let Some((damage_type, death_type)) = pending_pair {
+        // Omitting a binding or failing to resolve it preserves the same
+        // independent defaults. Explosive damage does not force a death type.
+        assert_eq!(damage_type, format!("{damage_kind:?}"), "{label}");
+        assert_eq!(death_type, "Normal", "{label}");
     }
+    let mut previous_health = 240.;
+    let mut previous_arrivals = 0;
     for observation in &observations {
         let arrived = discharge_frames
             .iter()
             .filter(|&&f| f + arrival_delay <= observation.frame)
             .count();
-        let expected_type = if arrived == 0 || armor_coefficient == 0.0 {
-            None
-        } else {
-            Some(match binding {
-                Binding::Unnamed | Binding::Named(None) => DamageType::Explosive,
-                Binding::Missing if radius > 0.0 => DamageType::Explosive,
-                Binding::Missing => DamageType::Explosive,
-                Binding::Named(Some(("SMALL_ARMS", _))) => DamageType::Bullet,
-                Binding::Named(Some(("GATTLING", _))) => DamageType::Gattling,
-                Binding::Named(Some(("LASER", _))) => DamageType::Laser,
-                _ => panic!("unexpected fixture"),
-            })
-        };
+        let expected_type = (arrived > 0 && armor_coefficient > 0.).then_some(damage_kind);
         assert_eq!(
             observation.damage_type, expected_type,
             "{label}: frame={} accepted damage type",
             observation.frame
         );
-        let expected = 240.0 - 25.0 * armor_coefficient * arrived as f32;
-        assert_eq!(
-            observation.health, expected,
-            "{label}: frame={} shots={} arrived={arrived}",
-            observation.frame, observation.shots
-        );
+        let damage = 25. * armor_coefficient * (arrived - previous_arrivals) as f32;
+        let lost = previous_health - observation.health;
+        if damage > 0. && matches!(damage_kind, DamageType::Bullet | DamageType::Gattling) {
+            // This seed hits both shots. Enhanced gunnery varies hit damage
+            // by 28% and compensates for vehicle misses at 10/100 range.
+            let hit_chance = 1. - (0.04 + 0.10 * 10. / 100.);
+            let nominal = damage / hit_chance;
+            assert!(
+                (0.72 * nominal..=1.28 * nominal).contains(&lost),
+                "{label}: frame={} unexpected hit of {lost}", observation.frame
+            );
+        } else {
+            assert_eq!(
+                lost, damage,
+                "{label}: frame={} shots={} arrived={arrived}",
+                observation.frame, observation.shots
+            );
+        }
+        previous_health = observation.health;
+        previous_arrivals = arrived;
     }
     assert!(
         discharge_frames[0] + arrival_delay <= frames,

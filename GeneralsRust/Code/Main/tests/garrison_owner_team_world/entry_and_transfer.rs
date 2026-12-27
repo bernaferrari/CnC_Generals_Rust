@@ -18,7 +18,7 @@ fn named_garrison(world: &mut GameLogic, unit_name: &str) {
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = world.with_own_services(ScriptEngine::new_in_published_world).unwrap();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
@@ -31,8 +31,8 @@ fn named_garrison(world: &mut GameLogic, unit_name: &str) {
 fn collision_entry_records_receiving_player_without_touching_peer() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, host, rider) = world(&map, false);
-    let (peer, peer_host, peer_rider) = world(&map, false);
+    let (mut game, host, rider, players) = world(&map, false);
+    let (peer, peer_host, peer_rider, _) = world(&map, false);
     assert_eq!((host, rider), (peer_host, peer_rider));
     let rider_team = game.host_object(rider).unwrap().team_instance_identity();
     let peer_team = peer
@@ -43,10 +43,10 @@ fn collision_entry_records_receiving_player_without_touching_peer() {
         game.host_object(host).unwrap().team_instance_identity(),
         rider_team
     );
-    let result = CommandExecutor::new(&mut game, 2)
+    let result = CommandExecutor::new(&mut game, players.rider)
         .execute_command(GameCommand {
             command_type: CommandType::Enter { target_id: host },
-            player_id: 2,
+            player_id: players.rider,
             command_id: 1,
             timestamp: std::time::UNIX_EPOCH,
             selected_units: vec![rider],
@@ -56,7 +56,7 @@ fn collision_entry_records_receiving_player_without_touching_peer() {
     assert!(result == CommandResult::Success);
     game.try_physics_collide(rider, host, 1.0).unwrap();
     assert_eq!(game.host_object(rider).unwrap().contained_by, Some(host));
-    assert_eq!(game.host_object(host).unwrap().player_who_entered, Some(2));
+    assert_eq!(game.host_object(host).unwrap().player_who_entered, Some(players.rider));
     assert_eq!(
         game.host_object(host).unwrap().team_instance_identity(),
         rider_team,
@@ -84,14 +84,14 @@ fn collision_entry_records_receiving_player_without_touching_peer() {
 fn collision_transport_rechecks_slot_capacity_and_controller() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, _, small) = world(&map, false);
-    let (mut peer, _, peer_small) = world(&map, false);
+    let (mut game, _, small, players) = world(&map, false);
+    let (mut peer, _, peer_small, _) = world(&map, false);
     let setup = |world: &mut GameLogic| {
         let transport = world
-            .create_object_for_player("SnapshotDoorTransport", 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player("SnapshotDoorTransport", players.rider, Vec3::new(50., 0., 50.))
             .unwrap();
         let heavy = world
-            .create_object_for_player("HeavyTransportRider", 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player("HeavyTransportRider", players.rider, Vec3::new(50., 0., 50.))
             .unwrap();
         (transport, heavy)
     };
@@ -103,12 +103,12 @@ fn collision_transport_rechecks_slot_capacity_and_controller() {
     );
     for rider in [heavy, small] {
         assert!(
-            CommandExecutor::new(&mut game, 2)
+            CommandExecutor::new(&mut game, players.rider)
                 .execute_command(GameCommand {
                     command_type: CommandType::Enter {
                         target_id: transport
                     },
-                    player_id: 2,
+                    player_id: players.rider,
                     command_id: rider.0,
                     timestamp: std::time::UNIX_EPOCH,
                     selected_units: vec![rider],
@@ -139,19 +139,19 @@ fn collision_transport_rechecks_slot_capacity_and_controller() {
 
     // A valid order can become invalid before arrival if ownership changes.
     assert!(
-        CommandExecutor::new(&mut peer, 2)
+        CommandExecutor::new(&mut peer, players.rider)
             .execute_command(GameCommand {
                 command_type: CommandType::Enter {
                     target_id: peer_transport
                 },
-                player_id: 2,
+                player_id: players.rider,
                 command_id: 100,
                 timestamp: std::time::UNIX_EPOCH,
                 selected_units: vec![peer_heavy],
                 modifier_keys: ModifierKeys::default(),
             })
             .unwrap() == CommandResult::Success);
-    peer.host_object_mut(peer_heavy).unwrap().owner_player_id = Some(1);
+    peer.host_object_mut(peer_heavy).unwrap().owner_player_id = Some(players.host);
     peer.try_physics_collide(peer_heavy, peer_transport, 1.0)
         .unwrap();
     assert_eq!(peer.host_object(peer_heavy).unwrap().contained_by,
@@ -164,14 +164,14 @@ fn collision_transport_rechecks_slot_capacity_and_controller() {
 fn tunnel_collision_uses_session_shared_pool_and_releases_held_state() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, _, rider) = world(&map, false);
-    let (mut peer, _, peer_rider) = world(&map, false);
+    let (mut game, _, rider, players) = world(&map, false);
+    let (mut peer, _, peer_rider, _) = world(&map, false);
     let setup = |world: &mut GameLogic| {
         let first = world
-            .create_object_for_player("OwnedTunnel", 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player("OwnedTunnel", players.rider, Vec3::new(50., 0., 50.))
             .unwrap();
         let second = world
-            .create_object_for_player("OwnedTunnel", 2, Vec3::new(70., 0., 50.))
+            .create_object_for_player("OwnedTunnel", players.rider, Vec3::new(70., 0., 50.))
             .unwrap();
         world
             .host_object_mut(first)
@@ -199,7 +199,7 @@ fn tunnel_collision_uses_session_shared_pool_and_releases_held_state() {
         world.try_physics_collide(unit, tunnel, 1.0).unwrap();
     };
     let aircraft = game
-        .create_object_for_player("TunnelAircraft", 2, Vec3::new(50., 0., 50.))
+        .create_object_for_player("TunnelAircraft", players.rider, Vec3::new(50., 0., 50.))
         .unwrap();
     enter(&mut game, aircraft, first);
     assert_eq!(game.host_object(aircraft).unwrap().contained_by, None);
@@ -215,13 +215,13 @@ fn tunnel_collision_uses_session_shared_pool_and_releases_held_state() {
 
     for _ in 1..10 {
         let unit = game
-            .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player("OwnedGarrisonRider", players.rider, Vec3::new(50., 0., 50.))
             .unwrap();
         enter(&mut game, unit, first);
         assert_eq!(game.host_object(unit).unwrap().contained_by, Some(first));
     }
     let overflow = game
-        .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(70., 0., 50.))
+        .create_object_for_player("OwnedGarrisonRider", players.rider, Vec3::new(70., 0., 50.))
         .unwrap();
     enter(&mut game, overflow, second);
     assert_eq!(game.host_object(overflow).unwrap().contained_by, None);
@@ -264,14 +264,14 @@ fn tunnel_collision_uses_session_shared_pool_and_releases_held_state() {
 fn collision_transport_checks_the_passenger_inside_a_parachute() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, _, _) = world(&map, false);
-    let (mut peer, _, _) = world(&map, false);
+    let (mut game, _, _, players) = world(&map, false);
+    let (mut peer, _, _, _) = world(&map, false);
     let setup = |world: &mut GameLogic, passenger_owner: u32| {
         let transport = world
-            .create_object_for_player("SnapshotDoorTransport", 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player("SnapshotDoorTransport", players.rider, Vec3::new(50., 0., 50.))
             .unwrap();
         let chute = world
-            .create_object_for_player("EnteringParachute", 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player("EnteringParachute", players.rider, Vec3::new(50., 0., 50.))
             .unwrap();
         let passenger = world
             .create_object_for_player(
@@ -294,8 +294,8 @@ fn collision_transport_checks_the_passenger_inside_a_parachute() {
         world.host_object_mut(chute).unwrap().target = Some(transport);
         (transport, chute, passenger)
     };
-    let (transport, chute, passenger) = setup(&mut game, 1);
-    let (peer_transport, peer_chute, peer_passenger) = setup(&mut peer, 2);
+    let (transport, chute, passenger) = setup(&mut game, players.host);
+    let (peer_transport, peer_chute, peer_passenger) = setup(&mut peer, players.rider);
     assert_eq!(
         (transport, chute, passenger),
         (peer_transport, peer_chute, peer_passenger)
@@ -317,7 +317,7 @@ fn collision_transport_checks_the_passenger_inside_a_parachute() {
     );
 
     let empty = game
-        .create_object_for_player("EnteringParachute", 2, Vec3::new(50., 0., 50.))
+        .create_object_for_player("EnteringParachute", players.rider, Vec3::new(50., 0., 50.))
         .unwrap();
     assert!(
         game.unit_command_set_ai_state(empty, AIState::Entering)
@@ -347,17 +347,17 @@ fn collision_transport_checks_the_passenger_inside_a_parachute() {
 fn parachute_transport_slots_follow_receiving_world_passengers() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, _, rider) = world(&map, false);
-    let (mut peer, _, peer_rider) = world(&map, false);
+    let (mut game, _, rider, players) = world(&map, false);
+    let (mut peer, _, peer_rider, _) = world(&map, false);
     let setup = |world: &mut GameLogic, passenger: ObjectId, heavy: bool| {
         let large = world
-            .create_object_for_player("HeavyTransportRider", 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player("HeavyTransportRider", players.rider, Vec3::new(50., 0., 50.))
             .unwrap();
         let chute = world
-            .create_object_for_player("AuthoredParachute", 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player("AuthoredParachute", players.rider, Vec3::new(50., 0., 50.))
             .unwrap();
         let transport = world
-            .create_object_for_player("SnapshotDoorTransport", 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player("SnapshotDoorTransport", players.rider, Vec3::new(50., 0., 50.))
             .unwrap();
         world
             .host_object_mut(chute)
@@ -378,7 +378,7 @@ fn parachute_transport_slots_follow_receiving_world_passengers() {
         (peer_large, peer_chute, peer_transport)
     );
     let inner_chute = peer
-        .create_object_for_player("AuthoredParachute", 2, Vec3::new(50., 0., 50.))
+        .create_object_for_player("AuthoredParachute", players.rider, Vec3::new(50., 0., 50.))
         .unwrap();
     peer.host_object_mut(inner_chute)
         .unwrap()
@@ -408,9 +408,9 @@ fn parachute_transport_slots_follow_receiving_world_passengers() {
 fn collision_garrison_rejects_invalid_rider_and_reports_missing_owner() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, host, rider) = world(&map, false);
+    let (mut game, host, rider, players) = world(&map, false);
     let forbidden = game
-        .create_object_for_player("BlockedGarrisonRider", 2, Vec3::new(50.0, 0.0, 50.0))
+        .create_object_for_player("BlockedGarrisonRider", players.rider, Vec3::new(50.0, 0.0, 50.0))
         .unwrap();
     assert!(
         game.unit_command_set_ai_state(forbidden, AIState::Entering)
@@ -421,10 +421,10 @@ fn collision_garrison_rejects_invalid_rider_and_reports_missing_owner() {
     assert_eq!(game.host_object(forbidden).unwrap().contained_by, None);
     assert!(game.host_object(host).unwrap().contained_units().is_empty());
 
-    let result = CommandExecutor::new(&mut game, 2)
+    let result = CommandExecutor::new(&mut game, players.rider)
         .execute_command(GameCommand {
             command_type: CommandType::Enter { target_id: host },
-            player_id: 2,
+            player_id: players.rider,
             command_id: 1,
             timestamp: std::time::UNIX_EPOCH,
             selected_units: vec![rider],
@@ -449,9 +449,9 @@ fn transport_exit_door_continues_across_bincode_and_typed_world() {
     use generals_main::game_logic::host_enum_table_residual::door_1_closing_model_bit;
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut original, _, rider) = world(&map, false);
+    let (mut original, _, rider, players) = world(&map, false);
     let transport = original
-        .create_object_for_player("SnapshotDoorTransport", 2, Vec3::new(50.0, 0.0, 50.0))
+        .create_object_for_player("SnapshotDoorTransport", players.rider, Vec3::new(50.0, 0.0, 50.0))
         .expect("create authored transport");
     enter(&mut original, transport, rider);
     // The active compatibility factory may carry an older definition for the
@@ -479,10 +479,10 @@ End
         );
         *get_thing_factory().unwrap() = Some(factory);
     });
-    let result = CommandExecutor::new(&mut original, 2)
+    let result = CommandExecutor::new(&mut original, players.rider)
         .execute_command(GameCommand {
             command_type: CommandType::Exit,
-            player_id: 2,
+            player_id: players.rider,
             command_id: 2,
             timestamp: std::time::UNIX_EPOCH,
             selected_units: vec![rider],
@@ -496,7 +496,7 @@ End
         .containment_door.remaining();
     assert_eq!(remaining, 3, "100 ms arms three logic frames");
     let plain = original
-        .create_object_for_player("PlainNonContainer", 1, Vec3::new(80.0, 0.0, 80.0))
+        .create_object_for_player("PlainNonContainer", players.host, Vec3::new(80.0, 0.0, 80.0))
         .unwrap();
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&original).unwrap();
@@ -507,7 +507,7 @@ End
         .unwrap()
         .modules
         .open_contain_door = Some(2);
-    let (mut rejecting, rejecting_host, _) = world(&map, false);
+    let (mut rejecting, rejecting_host, _, _) = world(&map, false);
     assert!(rejecting.templates.remove("PlainNonContainer").is_some());
     rejecting
         .host_object_mut(rejecting_host)
@@ -530,8 +530,8 @@ End
     let source = clone_bincode_snapshot(&snapshot);
     let bytes = source.to_bytes().unwrap();
     let mut direct = WorldSnapshot::from_bytes(&bytes).unwrap();
-    let (mut first, _, _) = world(&map, false);
-    let (mut second, _, _) = world(&map, false);
+    let (mut first, _, _, _) = world(&map, false);
+    let (mut second, _, _, _) = world(&map, false);
     builder.restore_from_snapshot(&binary, &mut first).unwrap();
     builder.restore_from_snapshot(&direct, &mut second).unwrap();
     assert_eq!(
@@ -591,11 +591,11 @@ fn parachute_updates_its_door_once_and_respects_first_wake_and_disabled() {
     };
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, _, rider) = world(&map, false);
-    let (mut peer, _, peer_rider) = world(&map, false);
+    let (mut game, _, rider, players) = world(&map, false);
+    let (mut peer, _, peer_rider, _) = world(&map, false);
     let create = |world: &mut GameLogic, passenger: ObjectId| {
         let chute = world
-            .create_object_for_player("AuthoredParachute", 1, Vec3::new(50.0, 400.0, 50.0))
+            .create_object_for_player("AuthoredParachute", players.host, Vec3::new(50.0, 400.0, 50.0))
             .expect("admit authored parachute");
         world
             .host_object_mut(chute)
@@ -605,7 +605,7 @@ fn parachute_updates_its_door_once_and_respects_first_wake_and_disabled() {
         world.host_object_mut(passenger).unwrap().contained_by = Some(chute);
         let object = world.host_object_mut(chute).unwrap();
         object.containment_door = generals_sim::containment_door::OpenContainDoor::from_countdown(3);
-        object.player_who_entered = Some(2);
+        object.player_who_entered = Some(players.rider);
         object.model_condition_bits |= 1u128 << door_1_opening_model_bit();
         chute
     };
@@ -614,7 +614,7 @@ fn parachute_updates_its_door_once_and_respects_first_wake_and_disabled() {
     assert_eq!(chute, peer_chute);
     game.update();
     assert_eq!(game.get_current_frame(), 1, "the frame must complete");
-    assert_eq!(game.host_object(chute).unwrap().player_who_entered, Some(2));
+    assert_eq!(game.host_object(chute).unwrap().player_who_entered, Some(players.rider));
     assert_eq!(
         game.host_object(chute).unwrap().containment_door.remaining(),
         3,
@@ -655,7 +655,7 @@ fn parachute_updates_its_door_once_and_respects_first_wake_and_disabled() {
     );
     assert_eq!(
         peer.host_object(peer_chute).unwrap().player_who_entered,
-        Some(2)
+        Some(players.rider)
     );
 }
 
@@ -663,29 +663,29 @@ fn parachute_updates_its_door_once_and_respects_first_wake_and_disabled() {
 fn entrant_pulse_survives_frame_zero_until_first_container_update() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, host, _) = world(&map, false);
-    let (mut peer, peer_host, _) = world(&map, false);
+    let (mut game, host, _, players) = world(&map, false);
+    let (mut peer, peer_host, _, _) = world(&map, false);
     assert_eq!(game.get_current_frame(), 0);
     assert_eq!(peer.get_current_frame(), 0);
-    game.host_object_mut(host).unwrap().player_who_entered = Some(2);
-    peer.host_object_mut(peer_host).unwrap().player_who_entered = Some(1);
+    game.host_object_mut(host).unwrap().player_who_entered = Some(players.rider);
+    peer.host_object_mut(peer_host).unwrap().player_who_entered = Some(players.host);
 
     game.update();
     assert_eq!(game.get_current_frame(), 1);
     assert_eq!(
         game.host_object(host).unwrap().player_who_entered,
-        Some(2),
+        Some(players.rider),
         "C++ schedules the first OpenContain update at frame 1"
     );
     assert_eq!(
         peer.host_object(peer_host).unwrap().player_who_entered,
-        Some(1)
+        Some(players.host)
     );
     game.update();
     assert_eq!(game.host_object(host).unwrap().player_who_entered, None);
     assert_eq!(
         peer.host_object(peer_host).unwrap().player_who_entered,
-        Some(1)
+        Some(players.host)
     );
 }
 
@@ -696,8 +696,8 @@ fn container_door_waits_for_first_wake_and_disabled_updates() {
     };
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, host, _) = world(&map, false);
-    let (mut peer, peer_host, _) = world(&map, false);
+    let (mut game, host, _, _) = world(&map, false);
+    let (mut peer, peer_host, _, _) = world(&map, false);
     let opening = 1u128 << door_1_opening_model_bit();
     let closing = 1u128 << door_1_closing_model_bit();
     for (world, id) in [(&mut game, host), (&mut peer, peer_host)] {
@@ -738,7 +738,7 @@ fn container_door_waits_for_first_wake_and_disabled_updates() {
 fn ai_entry_clears_pulse_in_normal_phase_and_disabled_container_retains_it() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, host, rider) = world(&map, false);
+    let (mut game, host, rider, players) = world(&map, false);
     // Compare phase order after the C++ modules' first eligible wake.
     game.update();
     enter(&mut game, host, rider);
@@ -749,12 +749,12 @@ fn ai_entry_clears_pulse_in_normal_phase_and_disabled_container_retains_it() {
     );
 
     let container = game.host_object_mut(host).unwrap();
-    container.player_who_entered = Some(2);
+    container.player_who_entered = Some(players.rider);
     container.set_status_disabled_script_disabled(true);
     game.update();
     assert_eq!(
         game.host_object(host).unwrap().player_who_entered,
-        Some(2),
+        Some(players.rider),
         "disabled OpenContain updates are deferred by the C++ scheduler"
     );
     game.host_object_mut(host)
@@ -768,29 +768,29 @@ fn ai_entry_clears_pulse_in_normal_phase_and_disabled_container_retains_it() {
 fn building_entered_observes_receiving_player_identity() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut renamed, host, rider) = world(&map, false);
-    let (mut peer, peer_host, peer_rider) = world(&map, false);
+    let (mut renamed, host, rider, players) = world(&map, false);
+    let (mut peer, peer_host, peer_rider, _) = world(&map, false);
     assert_eq!((host, rider), (peer_host, peer_rider));
     renamed.host_object_mut(host).unwrap().name = "EnteredHost".into();
     peer.host_object_mut(peer_host).unwrap().name = "EnteredHost".into();
-    renamed.get_player_mut(1).unwrap().name = "Shared display name".into();
-    renamed.get_player_mut(2).unwrap().name = "Shared display name".into();
+    renamed.get_player_mut(players.host).unwrap().name = "Shared display name".into();
+    renamed.get_player_mut(players.rider).unwrap().name = "Shared display name".into();
     assert_eq!(
-        renamed.get_player(1).unwrap().map_side.map_player_name,
+        renamed.get_player(players.host).unwrap().map_side.map_player_name,
         "GarrisonHost"
     );
     assert_eq!(
-        renamed.get_player(2).unwrap().map_side.map_player_name,
+        renamed.get_player(players.rider).unwrap().map_side.map_player_name,
         "GarrisonRider"
     );
     enter(&mut renamed, host, rider);
     // Model a pulse produced after this frame's OpenContain update.
-    renamed.host_object_mut(host).unwrap().player_who_entered = Some(2);
+    renamed.host_object_mut(host).unwrap().player_who_entered = Some(players.rider);
     assert!(observe_building_entered(&mut renamed, "GarrisonRider"));
     assert!(!observe_building_entered(&mut peer, "GarrisonRider"));
     assert!(!observe_building_entered(&mut renamed, "GarrisonHost"));
     enter(&mut peer, peer_host, peer_rider);
-    peer.host_object_mut(peer_host).unwrap().player_who_entered = Some(2);
+    peer.host_object_mut(peer_host).unwrap().player_who_entered = Some(players.rider);
     assert!(observe_building_entered(&mut peer, "GarrisonRider"));
     assert!(observe_building_entered(&mut renamed, "GarrisonRider"));
     renamed.update();
@@ -802,33 +802,33 @@ fn building_entered_observes_receiving_player_identity() {
 fn named_garrison_uses_entering_player_identity_not_display_name() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut aliased, host, rider) = world(&map, false);
-    let (mut distinct, peer_host, peer_rider) = world(&map, false);
+    let (mut aliased, host, rider, players) = world(&map, false);
+    let (mut distinct, peer_host, peer_rider, _) = world(&map, false);
     assert_eq!((host, rider), (peer_host, peer_rider));
     enter(&mut aliased, host, rider);
     enter(&mut distinct, peer_host, peer_rider);
-    aliased.host_object_mut(host).unwrap().player_who_entered = Some(2);
+    aliased.host_object_mut(host).unwrap().player_who_entered = Some(players.rider);
     distinct
         .host_object_mut(peer_host)
         .unwrap()
-        .player_who_entered = Some(2);
+        .player_who_entered = Some(players.rider);
     assert_eq!(
         aliased.host_object(host).unwrap().player_who_entered,
-        Some(2)
+        Some(players.rider)
     );
     assert_eq!(
         distinct.host_object(peer_host).unwrap().player_who_entered,
-        Some(2)
+        Some(players.rider)
     );
-    aliased.get_player_mut(1).unwrap().name = "GarrisonRider".into();
+    aliased.get_player_mut(players.host).unwrap().name = "GarrisonRider".into();
     let mut subjects = Vec::new();
     for game in [&mut aliased, &mut distinct] {
         let unit = game
-            .create_object_for_player("OwnedGarrisonRider", 1, Vec3::new(20.0, 0.0, 50.0))
+            .create_object_for_player("OwnedGarrisonRider", players.host, Vec3::new(20.0, 0.0, 50.0))
             .unwrap();
         game.host_object_mut(unit).unwrap().name = "NamedCaster".into();
         let fallback = game
-            .create_object_for_player("OwnedGarrison", 1, Vec3::new(150.0, 0.0, 50.0))
+            .create_object_for_player("OwnedGarrison", players.host, Vec3::new(150.0, 0.0, 50.0))
             .unwrap();
         subjects.push((unit, fallback));
     }
@@ -847,6 +847,6 @@ fn named_garrison_uses_entering_player_identity_not_display_name() {
     assert_eq!(aliased.host_object(host).unwrap().player_who_entered, None);
     assert_eq!(
         distinct.host_object(peer_host).unwrap().player_who_entered,
-        Some(2)
+        Some(players.rider)
     );
 }

@@ -98,12 +98,12 @@ fn live_hijacker_ride_leaves_only_its_receiving_ai_group() {
     let map = map_file(root.path());
     let (mut owner, first, second, _) = world(&map);
     let (mut peer, peer_first, peer_second, _) = world(&map);
-    for world in [&mut owner, &mut peer] {
+    fn add_vehicle_owner(world: &mut GameLogic) -> u32 {
         world.get_player_mut(1).unwrap().alliance_team = 1;
-        let mut enemy = Player::new(2, Team::GLA, "VehicleOwner", true);
-        enemy.alliance_team = 2;
-        world.add_player(enemy);
+        add_controller(world, Team::GLA, "VehicleOwner", true, Some(2))
     }
+    let enemy_id = add_vehicle_owner(&mut owner);
+    assert_eq!(add_vehicle_owner(&mut peer), enemy_id);
 
     let hijacker = owner
         .create_object_for_player("GLAInfantryHijacker", 1, Vec3::new(100.0, 0.0, 100.0))
@@ -112,10 +112,10 @@ fn live_hijacker_ride_leaves_only_its_receiving_ai_group() {
         .create_object_for_player("GLAInfantryHijacker", 1, Vec3::new(100.0, 0.0, 100.0))
         .unwrap();
     let vehicle = owner
-        .create_object_for_player("GroupHijackVehicle", 2, Vec3::new(102.0, 0.0, 100.0))
+        .create_object_for_player("GroupHijackVehicle", enemy_id, Vec3::new(102.0, 0.0, 100.0))
         .unwrap();
     let peer_vehicle = peer
-        .create_object_for_player("GroupHijackVehicle", 2, Vec3::new(102.0, 0.0, 100.0))
+        .create_object_for_player("GroupHijackVehicle", enemy_id, Vec3::new(102.0, 0.0, 100.0))
         .unwrap();
     assert_eq!((hijacker, vehicle), (peer_hijacker, peer_vehicle));
     for (world, actor) in [(&mut owner, hijacker), (&mut peer, peer_hijacker)] {
@@ -229,11 +229,9 @@ fn locked_attack_move_parent_allows_child_attack_to_finish() {
     let map = map_file(root.path());
     let (mut source, actor, _, _) = world_with_options(&map, true, true, false);
     source.get_player_mut(1).unwrap().alliance_team = 1;
-    let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-    enemy.alliance_team = 2;
-    source.add_player(enemy);
+    let enemy_id = add_enemy(&mut source);
     let victim = source
-        .create_object_for_player("GroupUnit", 2, Vec3::new(45.0, 0.0, 40.0))
+        .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
     let goal = Vec3::new(140.0, 0.0, 140.0);
     assert!(source.unit_command_attack_move_to(actor, goal).unwrap());
@@ -279,9 +277,7 @@ fn locked_attack_move_parent_allows_child_attack_to_finish() {
     let (mut peer, peer_id, _, _) = world_with_options(&map, true, true, false);
     for session in [&mut receiver, &mut peer] {
         session.get_player_mut(1).unwrap().alliance_team = 1;
-        let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-        enemy.alliance_team = 2;
-        session.add_player(enemy);
+        assert_eq!(add_enemy(session), enemy_id);
     }
     assert_eq!((actor, actor), (receiver_id, peer_id));
     builder
@@ -320,9 +316,7 @@ fn locked_attack_move_parent_allows_child_attack_to_finish() {
     );
     let (mut reloaded, reloaded_id, _, _) = world_with_options(&map, true, true, false);
     reloaded.get_player_mut(1).unwrap().alliance_team = 1;
-    let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-    enemy.alliance_team = 2;
-    reloaded.add_player(enemy);
+    assert_eq!(add_enemy(&mut reloaded), enemy_id);
     assert_eq!(reloaded_id, actor);
     builder
         .restore_from_snapshot(&after, &mut reloaded)

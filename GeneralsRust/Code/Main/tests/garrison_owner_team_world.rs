@@ -13,6 +13,16 @@ use generals_main::game_logic::{AIState, GameLogic, GameMode, ObjectId, Player, 
 use generals_main::save_load::{SnapshotBuilder, WorldSnapshot};
 use glam::Vec3;
 
+#[path = "common/player_slots.rs"]
+mod player_slots;
+
+#[derive(Clone, Copy)]
+struct GarrisonPlayers {
+    host: u32,
+    rider: u32,
+    other: u32,
+}
+
 fn map_file(root: &std::path::Path) -> std::path::PathBuf {
     let mut out = DataChunkOutput::new();
     out.open_data_chunk("HeightMapData", 3);
@@ -44,7 +54,20 @@ fn map_file(root: &std::path::Path) -> std::path::PathBuf {
     path
 }
 
-fn world(map: &std::path::Path, reverse_players: bool) -> (GameLogic, ObjectId, ObjectId) {
+fn rider_controller(id: u32) -> Player {
+    Player::new(id, Team::USA, "GarrisonRider", true).with_script_identity("GarrisonRider")
+}
+
+fn admit_rider_after_reload(world: &mut GameLogic) -> u32 {
+    let [id] = player_slots::free_player_ids(world);
+    world.add_player(rider_controller(id));
+    id
+}
+
+fn world(
+    map: &std::path::Path,
+    reverse_players: bool,
+) -> (GameLogic, ObjectId, ObjectId, GarrisonPlayers) {
     world_with_tunnel_capacity(map, reverse_players, None)
 }
 
@@ -52,7 +75,7 @@ fn world_with_tunnel_capacity(
     map: &std::path::Path,
     reverse_players: bool,
     capacity: Option<i32>,
-) -> (GameLogic, ObjectId, ObjectId) {
+) -> (GameLogic, ObjectId, ObjectId, GarrisonPlayers) {
     let mut world = GameLogic::new();
     if let Some(capacity) = capacity {
         world
@@ -265,26 +288,29 @@ End\n"
         .expect("admit authored Garrison definitions");
     world.start_new_game(GameMode::SinglePlayer).unwrap();
     assert!(world.load_map(map.to_str().unwrap()));
-    let mut p1 =
-        Player::new(1, Team::USA, "GarrisonHost", true).with_script_identity("GarrisonHost");
-    let mut p2 =
-        Player::new(2, Team::USA, "GarrisonRider", true).with_script_identity("GarrisonRider");
-    p1.alliance_team = 0;
-    p2.alliance_team = 0;
+    // Choose IDs before either admission. Reversing admission should change Team
+    // allocation without changing which player controls the host or the rider.
+    let [host, rider, other] = player_slots::free_player_ids(&world);
+    let players = GarrisonPlayers { host, rider, other };
+    let mut host_player = Player::new(players.host, Team::USA, "GarrisonHost", true)
+        .with_script_identity("GarrisonHost");
+    let mut rider_player = rider_controller(players.rider);
+    host_player.alliance_team = 0;
+    rider_player.alliance_team = 0;
     if reverse_players {
-        world.add_player(p2);
-        world.add_player(p1);
+        world.add_player(rider_player);
+        world.add_player(host_player);
     } else {
-        world.add_player(p1);
-        world.add_player(p2);
+        world.add_player(host_player);
+        world.add_player(rider_player);
     }
     let host = world
-        .create_object_for_player("OwnedGarrison", 1, Vec3::new(50.0, 0.0, 50.0))
+        .create_object_for_player("OwnedGarrison", players.host, Vec3::new(50.0, 0.0, 50.0))
         .expect("create receiving Garrison");
     let rider = world
-        .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(50.0, 0.0, 50.0))
+        .create_object_for_player("OwnedGarrisonRider", players.rider, Vec3::new(50.0, 0.0, 50.0))
         .expect("create receiving rider");
-    (world, host, rider)
+    (world, host, rider, players)
 }
 
 fn enter(world: &mut GameLogic, host: ObjectId, rider: ObjectId) {
@@ -294,10 +320,11 @@ fn enter(world: &mut GameLogic, host: ObjectId, rider: ObjectId) {
         "authored Geometry must provide a nonzero Enter radius: {:?}",
         world.host_object(host).unwrap().selection_radius
     );
-    let result = CommandExecutor::new(world, 2)
+    let rider_player = world.host_object(rider).unwrap().owner_player_id.unwrap();
+    let result = CommandExecutor::new(world, rider_player)
         .execute_command(GameCommand {
             command_type: CommandType::Enter { target_id: host },
-            player_id: 2,
+            player_id: rider_player,
             command_id: 1,
             timestamp: std::time::UNIX_EPOCH,
             selected_units: vec![rider],
@@ -368,7 +395,7 @@ fn observe_building_entered(world: &mut GameLogic, player: &str) -> bool {
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = world.with_own_services(ScriptEngine::new_in_published_world).unwrap();
     engine.set_counter("ObservedEntry", 0).unwrap();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))

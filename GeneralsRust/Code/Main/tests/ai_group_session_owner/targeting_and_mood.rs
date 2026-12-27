@@ -11,29 +11,29 @@ fn firing_publishes_a_team_target_without_overwriting_an_existing_one() {
     let (mut owner, first, _, _) = world_with_options(&path, false, true, false);
     let (mut peer, peer_first, _, _) = world_with_options(&path, false, true, false);
     assert_eq!(first, peer_first);
-    for session in [&mut owner, &mut peer] {
+    fn admit_players(session: &mut GameLogic) -> u32 {
         let controller = session.get_player_mut(1).unwrap();
         controller.is_human = false;
         controller.alliance_team = 1;
         session.add_ai_opponent(1, Team::USA, generals_main::ai::AIDifficulty::Hard);
-        let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-        enemy.alliance_team = 2;
-        session.add_player(enemy);
+        add_enemy(session)
     }
+    let enemy_id = admit_players(&mut owner);
+    assert_eq!(admit_players(&mut peer), enemy_id);
     let victim = owner
-        .create_object_for_player("GroupUnit", 2, Vec3::new(45.0, 0.0, 40.0))
+        .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
     let other = owner
-        .create_object_for_player("GroupUnit", 2, Vec3::new(55.0, 0.0, 40.0))
+        .create_object_for_player("GroupUnit", enemy_id, Vec3::new(55.0, 0.0, 40.0))
         .unwrap();
     assert_eq!(
         victim,
-        peer.create_object_for_player("GroupUnit", 2, Vec3::new(45.0, 0.0, 40.0))
+        peer.create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
             .unwrap()
     );
     assert_eq!(
         other,
-        peer.create_object_for_player("GroupUnit", 2, Vec3::new(55.0, 0.0, 40.0))
+        peer.create_object_for_player("GroupUnit", enemy_id, Vec3::new(55.0, 0.0, 40.0))
             .unwrap()
     );
     // Team.cpp checks EFFECTIVELY_DEAD, not the host's broader is_alive().
@@ -114,11 +114,9 @@ fn team_common_target_respects_controller_difficulty_and_peer_reset() {
         player.is_human = human;
         player.alliance_team = 1;
         world.add_ai_opponent(1, Team::USA, difficulty);
-        let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-        enemy.alliance_team = 2;
-        world.add_player(enemy);
+        let enemy_id = add_enemy(&mut world);
         let victim = world
-            .create_object_for_player("GroupUnit", 2, Vec3::new(45.0, 0.0, 40.0))
+            .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
             .unwrap();
         assert!(world.unit_command_attack(actor, victim).unwrap());
         (world, actor, victim)
@@ -186,11 +184,9 @@ fn changed_sleep_mood_is_rechecked_on_firing_except_for_humans_and_mobs() {
         player.is_human = human;
         player.alliance_team = 1;
         world.add_ai_opponent(1, Team::USA, AIDifficulty::Hard);
-        let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
-        enemy.alliance_team = 2;
-        world.add_player(enemy);
+        let enemy_id = add_enemy(&mut world);
         let victim = world
-            .create_object_for_player("GroupUnit", 2, Vec3::new(45.0, 0.0, 40.0))
+            .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
             .unwrap();
         assert!(world.unit_command_attack(actor, victim).unwrap());
         world
@@ -252,24 +248,27 @@ fn move_mood_uses_the_controlling_player_not_the_local_player() {
     let path = map_file(root.path());
     let (mut owner, _, _, _) = world(&path);
     let (mut peer, _, _, _) = world(&path);
-    for session in [&mut owner, &mut peer] {
-        session.add_player(Player::new(2, Team::USA, "RemoteHuman", true));
-        session.add_player(Player::new(3, Team::USA, "Computer", false));
+    fn add_controllers(session: &mut GameLogic) -> (u32, u32) {
+        let human = add_controller(session, Team::USA, "RemoteHuman", true, None);
+        let computer = add_controller(session, Team::USA, "Computer", false, None);
+        (human, computer)
     }
+    let (remote_id, computer_id) = add_controllers(&mut owner);
+    assert_eq!(add_controllers(&mut peer), (remote_id, computer_id));
     let human = owner
-        .create_object_for_player("GroupUnit", 2, Vec3::ZERO)
+        .create_object_for_player("GroupUnit", remote_id, Vec3::ZERO)
         .unwrap();
     let computer = owner
-        .create_object_for_player("GroupUnit", 3, Vec3::ZERO)
+        .create_object_for_player("GroupUnit", computer_id, Vec3::ZERO)
         .unwrap();
     assert_eq!(
         human,
-        peer.create_object_for_player("GroupUnit", 2, Vec3::ZERO)
+        peer.create_object_for_player("GroupUnit", remote_id, Vec3::ZERO)
             .unwrap()
     );
     assert_eq!(
         computer,
-        peer.create_object_for_player("GroupUnit", 3, Vec3::ZERO)
+        peer.create_object_for_player("GroupUnit", computer_id, Vec3::ZERO)
             .unwrap()
     );
     for session in [&mut owner, &mut peer] {
@@ -288,7 +287,7 @@ fn move_mood_uses_the_controlling_player_not_the_local_player() {
         owner.mood_adjusted_move_state(computer, AIState::Moving),
         AIState::AttackMoving
     );
-    peer.get_player_mut(2).unwrap().is_human = false;
+    peer.get_player_mut(remote_id).unwrap().is_human = false;
     assert_eq!(
         peer.mood_adjusted_move_state(human, AIState::Moving),
         AIState::AttackMoving

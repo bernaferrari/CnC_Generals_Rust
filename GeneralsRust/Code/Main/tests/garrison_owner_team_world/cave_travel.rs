@@ -4,14 +4,14 @@ use super::*;
 fn cave_enter_queries_use_shared_capacity_and_occupants() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, _, rider) = world(&map, false);
-    let (mut peer, _, peer_rider) = world(&map, false);
+    let (mut game, _, rider, players) = world(&map, false);
+    let (mut peer, _, peer_rider, _) = world(&map, false);
     let setup = |world: &mut GameLogic| {
         let a = world
-            .create_object_for_player("OwnedCave", 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player("OwnedCave", players.rider, Vec3::new(50., 0., 50.))
             .unwrap();
         let b = world
-            .create_object_for_player("OwnedCave", 2, Vec3::new(70., 0., 50.))
+            .create_object_for_player("OwnedCave", players.rider, Vec3::new(70., 0., 50.))
             .unwrap();
         for cave in [a, b] {
             world
@@ -23,7 +23,7 @@ fn cave_enter_queries_use_shared_capacity_and_occupants() {
                 .register_cave(cave, 7);
         }
         let outsider = world
-            .create_object_for_player("OwnedGarrisonRider", 1, Vec3::new(70., 0., 50.))
+            .create_object_for_player("OwnedGarrisonRider", players.host, Vec3::new(70., 0., 50.))
             .unwrap();
         (a, b, outsider)
     };
@@ -45,10 +45,10 @@ fn cave_enter_queries_use_shared_capacity_and_occupants() {
 
     for _ in 1..10 {
         let unit = game
-            .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player("OwnedGarrisonRider", players.rider, Vec3::new(50., 0., 50.))
             .unwrap();
         let peer_unit = peer
-            .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player("OwnedGarrisonRider", players.rider, Vec3::new(50., 0., 50.))
             .unwrap();
         assert_eq!(unit, peer_unit);
         assert!(
@@ -59,10 +59,10 @@ fn cave_enter_queries_use_shared_capacity_and_occupants() {
         game.try_physics_collide(unit, a, 1.0).unwrap();
     }
     let overflow = game
-        .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(70., 0., 50.))
+        .create_object_for_player("OwnedGarrisonRider", players.rider, Vec3::new(70., 0., 50.))
         .unwrap();
     let peer_overflow = peer
-        .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(70., 0., 50.))
+        .create_object_for_player("OwnedGarrisonRider", players.rider, Vec3::new(70., 0., 50.))
         .unwrap();
     assert_eq!(overflow, peer_overflow);
     assert_eq!(
@@ -76,17 +76,17 @@ fn cave_enter_queries_use_shared_capacity_and_occupants() {
     assert!(!game.can_unit_enter_normal_target(overflow, b));
     assert!(peer.can_unit_enter_normal_target(peer_overflow, peer_b));
     let restricted = peer
-        .create_object_for_player("RestrictedCave", 2, Vec3::new(80., 0., 50.))
+        .create_object_for_player("RestrictedCave", players.rider, Vec3::new(80., 0., 50.))
         .unwrap();
     peer.host_object_mut(restricted)
         .unwrap()
         .install_cave_contain(8, 10);
     assert!(peer.can_unit_enter_normal_target(peer_overflow, restricted));
     assert!(
-        CommandExecutor::new(&mut game, 2)
+        CommandExecutor::new(&mut game, players.rider)
             .execute_command(GameCommand {
                 command_type: CommandType::Enter { target_id: b },
-                player_id: 2,
+                player_id: players.rider,
                 command_id: 87,
                 timestamp: std::time::UNIX_EPOCH,
                 selected_units: vec![overflow],
@@ -103,10 +103,10 @@ fn cave_enter_queries_use_shared_capacity_and_occupants() {
         .unwrap()
         .garrisoned_units
         .push(peer_outsider);
-    assert!(CommandExecutor::new(&mut peer, 2)
+    assert!(CommandExecutor::new(&mut peer, players.rider)
             .execute_command(GameCommand {
                 command_type: CommandType::Exit,
-                player_id: 2,
+                player_id: players.rider,
                 command_id: 88,
                 timestamp: std::time::UNIX_EPOCH,
                 selected_units: vec![peer_b],
@@ -127,11 +127,11 @@ fn cave_enter_queries_use_shared_capacity_and_occupants() {
 fn cave_snapshot_postload_restores_receiving_passengers_and_original_team() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut source, _, rider) = world(&map, false);
-    let (mut peer, _, peer_rider) = world(&map, false);
+    let (mut source, _, rider, players) = world(&map, false);
+    let (mut peer, _, peer_rider, _) = world(&map, false);
     let make_caves = |world: &mut GameLogic| {
-        let first = world.create_object_for_player("OwnedCave", 1, Vec3::new(50., 0., 50.)).unwrap();
-        let second = world.create_object_for_player("OwnedCave", 1, Vec3::new(70., 0., 50.)).unwrap();
+        let first = world.create_object_for_player("OwnedCave", players.host, Vec3::new(50., 0., 50.)).unwrap();
+        let second = world.create_object_for_player("OwnedCave", players.host, Vec3::new(70., 0., 50.)).unwrap();
         (first, second)
     };
     let (first, second) = make_caves(&mut source);
@@ -142,23 +142,23 @@ fn cave_snapshot_postload_restores_receiving_passengers_and_original_team() {
     source.host_object_mut(rider).unwrap().target = Some(first);
     source.try_physics_collide(rider, first, 1.0).unwrap();
     assert_eq!(source.cave_networks().contained_for_index(7), vec![rider]);
-    assert_eq!(source.host_object(first).unwrap().owner_player_id, Some(2));
+    assert_eq!(source.host_object(first).unwrap().owner_player_id, Some(players.rider));
 
     let builder = SnapshotBuilder::new();
     let snapshot = clone_bincode_snapshot(&builder.create_world_snapshot(&source).unwrap());
     let mut invalid = clone_bincode_snapshot(&snapshot);
     assert!(invalid.cave_system.record_enter(7, ObjectId(900_000), first, Team::USA).0);
-    let (mut rejecting, rejecting_host, _) = world(&map, false);
+    let (mut rejecting, rejecting_host, _, _) = world(&map, false);
     rejecting.host_object_mut(rejecting_host).unwrap().health.current = 321.0;
     assert!(builder.restore_from_snapshot(&invalid, &mut rejecting).is_err());
     assert_eq!(rejecting.host_object(rejecting_host).unwrap().health.current, 321.0);
-    let (mut receiving, _, _) = world(&map, false);
+    let (mut receiving, _, _, _) = world(&map, false);
     builder.restore_from_snapshot(&snapshot, &mut receiving).unwrap();
     assert_eq!(receiving.cave_networks().cave_ids_for_index(7), vec![first, second]);
     assert_eq!(receiving.cave_networks().contained_for_index(7), vec![rider]);
     assert_eq!(receiving.host_object(rider).unwrap().contained_by, Some(first));
     assert!(receiving.host_object(rider).unwrap().drawable_hidden);
-    assert_eq!(receiving.host_object(first).unwrap().owner_player_id, Some(2));
+    assert_eq!(receiving.host_object(first).unwrap().owner_player_id, Some(players.rider));
     assert!(receiving.exit_cave_unit(rider, second));
     assert_eq!(receiving.host_object(first).unwrap().team_instance_identity(), original_team);
     assert_eq!(receiving.host_object(second).unwrap().team_instance_identity(), original_team);
@@ -174,11 +174,11 @@ fn cave_snapshot_postload_restores_receiving_passengers_and_original_team() {
 fn reset_retires_only_the_receiving_worlds_cave_trackers() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, _, rider) = world(&map, false);
-    let (mut peer, _, peer_rider) = world(&map, false);
-    let make_cave = |world: &mut GameLogic| {
+    let (mut game, _, rider, players) = world(&map, false);
+    let (mut peer, _, peer_rider, _) = world(&map, false);
+    let make_cave = |world: &mut GameLogic, owner| {
         let cave = world
-            .create_object_for_player("OwnedCave", 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player("OwnedCave", owner, Vec3::new(50., 0., 50.))
             .unwrap();
         world
             .host_object_mut(cave)
@@ -189,8 +189,8 @@ fn reset_retires_only_the_receiving_worlds_cave_trackers() {
             .register_cave(cave, 7);
         cave
     };
-    let cave = make_cave(&mut game);
-    let peer_cave = make_cave(&mut peer);
+    let cave = make_cave(&mut game, players.rider);
+    let peer_cave = make_cave(&mut peer, players.rider);
     assert_eq!((cave, rider), (peer_cave, peer_rider));
     for (world, unit, entrance) in [(&mut game, rider, cave), (&mut peer, peer_rider, peer_cave)] {
         assert!(
@@ -215,10 +215,8 @@ fn reset_retires_only_the_receiving_worlds_cave_trackers() {
     );
     assert_eq!(peer.cave_networks().index_of(peer_cave), Some(7));
     assert!(game.load_map(map.to_str().unwrap()));
-    game.add_player(
-        Player::new(2, Team::USA, "GarrisonRider", true).with_script_identity("GarrisonRider"),
-    );
-    let replacement = make_cave(&mut game);
+    let reloaded_owner = admit_rider_after_reload(&mut game);
+    let replacement = make_cave(&mut game, reloaded_owner);
     assert!(
         game.cave_networks()
             .contained_for_index(7)
@@ -234,13 +232,13 @@ fn reset_retires_only_the_receiving_worlds_cave_trackers() {
 fn unregistered_cave_preserves_its_index_across_snapshot() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, host, _) = world(&map, false);
-    let (mut peer, _, _) = world(&map, false);
+    let (mut game, host, _, players) = world(&map, false);
+    let (mut peer, _, _, _) = world(&map, false);
     let create = |world: &mut GameLogic| {
         world
             .create_object_under_construction_for_player(
                 "OwnedCave",
-                2,
+                players.rider,
                 Vec3::new(50., 0., 50.),
                 0.0,
             )
@@ -259,7 +257,7 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
     let mut direct_source = clone_bincode_snapshot(&snapshot);
     let bytes = direct_source.to_bytes().unwrap();
     let mut direct = WorldSnapshot::from_bytes(&bytes).unwrap();
-    let (mut restored, _, _) = world(&map, false);
+    let (mut restored, _, _, _) = world(&map, false);
     builder
         .restore_from_snapshot(&direct, &mut restored)
         .unwrap();
@@ -288,7 +286,7 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
             cave_index: 7,
         },
     );
-    let (mut rejecting, rejecting_host, _) = world(&map, false);
+    let (mut rejecting, rejecting_host, _, _) = world(&map, false);
     rejecting
         .host_object_mut(rejecting_host)
         .unwrap()
@@ -321,7 +319,7 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
     assert!(restored.try_set_cave_index(cave, 9));
     assert_eq!(restored.cave_networks().index_of(cave), Some(9));
     let switched = clone_bincode_snapshot(&builder.create_world_snapshot(&restored).unwrap());
-    let (mut reloaded, _, _) = world(&map, false);
+    let (mut reloaded, _, _, _) = world(&map, false);
     builder
         .restore_from_snapshot(&switched, &mut reloaded)
         .unwrap();
@@ -362,14 +360,14 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
 fn connected_caves_transfer_and_restore_exact_player_team_across_save() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, _, rider) = world(&map, false);
-    let (mut peer, _, peer_rider) = world(&map, false);
+    let (mut game, _, rider, players) = world(&map, false);
+    let (mut peer, _, peer_rider, _) = world(&map, false);
     let setup = |world: &mut GameLogic| {
         let a = world
-            .create_object_for_player("OwnedCave", 1, Vec3::new(50., 0., 50.))
+            .create_object_for_player("OwnedCave", players.host, Vec3::new(50., 0., 50.))
             .unwrap();
         let b = world
-            .create_object_for_player("OwnedCave", 1, Vec3::new(70., 0., 50.))
+            .create_object_for_player("OwnedCave", players.host, Vec3::new(70., 0., 50.))
             .unwrap();
         for cave in [a, b] {
             world
@@ -409,7 +407,7 @@ fn connected_caves_transfer_and_restore_exact_player_team_across_save() {
             original,
             "captured cave must retain its original Team"
         );
-        assert_eq!(game.host_object(cave).unwrap().owner_player_id, Some(2));
+        assert_eq!(game.host_object(cave).unwrap().owner_player_id, Some(players.rider));
         assert_eq!(
             peer.host_object(cave).unwrap().team_instance_identity(),
             original
@@ -417,15 +415,15 @@ fn connected_caves_transfer_and_restore_exact_player_team_across_save() {
     }
     let builder = SnapshotBuilder::new();
     let snapshot = clone_bincode_snapshot(&builder.create_world_snapshot(&game).unwrap());
-    let (mut restored, _, _) = world(&map, false);
+    let (mut restored, _, _, _) = world(&map, false);
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
     assert!(
-        CommandExecutor::new(&mut game, 2)
+        CommandExecutor::new(&mut game, players.rider)
             .execute_command(GameCommand {
                 command_type: CommandType::Exit,
-                player_id: 2,
+                player_id: players.rider,
                 command_id: 42,
                 timestamp: std::time::UNIX_EPOCH,
                 selected_units: vec![b],
@@ -443,8 +441,8 @@ fn connected_caves_transfer_and_restore_exact_player_team_across_save() {
             restored.host_object(cave).unwrap().team_instance_identity(),
             original
         );
-        assert_eq!(game.host_object(cave).unwrap().owner_player_id, Some(1));
-        assert_eq!(restored.host_object(cave).unwrap().owner_player_id, Some(1));
+        assert_eq!(game.host_object(cave).unwrap().owner_player_id, Some(players.host));
+        assert_eq!(restored.host_object(cave).unwrap().owner_player_id, Some(players.host));
     }
 }
 
@@ -452,12 +450,12 @@ fn connected_caves_transfer_and_restore_exact_player_team_across_save() {
 fn connected_caves_restore_the_exiting_entrances_original_team() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, _, _) = world(&map, false);
+    let (mut game, _, _, players) = world(&map, false);
     let a = game
-        .create_object_for_player("OwnedCave", 1, Vec3::new(50., 0., 50.))
+        .create_object_for_player("OwnedCave", players.host, Vec3::new(50., 0., 50.))
         .unwrap();
     let b = game
-        .create_object_for_player("OwnedCave", 2, Vec3::new(70., 0., 50.))
+        .create_object_for_player("OwnedCave", players.rider, Vec3::new(70., 0., 50.))
         .unwrap();
     for cave in [a, b] {
         game.host_object_mut(cave)
@@ -467,7 +465,7 @@ fn connected_caves_restore_the_exiting_entrances_original_team() {
             .register_cave(cave, 7);
     }
     let rider = game
-        .create_object_for_player("OwnedGarrisonRider", 1, Vec3::new(50., 0., 50.))
+        .create_object_for_player("OwnedGarrisonRider", players.host, Vec3::new(50., 0., 50.))
         .unwrap();
     let rider_team = game.host_object(rider).unwrap().team_instance_identity();
     let exit_original = game.host_object(b).unwrap().team_instance_identity();
@@ -490,7 +488,7 @@ fn connected_caves_restore_the_exiting_entrances_original_team() {
     for cave in [a, b] {
         let object = game.host_object(cave).unwrap();
         assert_eq!(object.team_instance_identity(), exit_original);
-        assert_eq!(object.owner_player_id, Some(2));
+        assert_eq!(object.owner_player_id, Some(players.rider));
         assert_eq!(
             object
                 .building_data
@@ -506,14 +504,14 @@ fn connected_caves_restore_the_exiting_entrances_original_team() {
 fn connected_caves_read_the_receiving_worlds_shared_inventory() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
-    let (mut game, _, rider) = world(&map, false);
-    let (mut peer, _, peer_rider) = world(&map, false);
+    let (mut game, _, rider, players) = world(&map, false);
+    let (mut peer, _, peer_rider, _) = world(&map, false);
     let setup = |world: &mut GameLogic| {
         let a = world
-            .create_object_for_player("OwnedCave", 2, Vec3::new(50., 0., 50.))
+            .create_object_for_player("OwnedCave", players.rider, Vec3::new(50., 0., 50.))
             .unwrap();
         let b = world
-            .create_object_for_player("OwnedCave", 2, Vec3::new(70., 0., 50.))
+            .create_object_for_player("OwnedCave", players.rider, Vec3::new(70., 0., 50.))
             .unwrap();
         for cave in [a, b] {
             world
@@ -545,7 +543,7 @@ fn connected_caves_read_the_receiving_worlds_shared_inventory() {
     assert!(peer.host_authoritative_contained_units(peer_b).is_empty());
     assert_eq!(peer.host_authoritative_occupant_count(peer_a), Some(0));
     let aircraft = game
-        .create_object_for_player("TunnelAircraft", 2, Vec3::new(50., 0., 50.))
+        .create_object_for_player("TunnelAircraft", players.rider, Vec3::new(50., 0., 50.))
         .unwrap();
     assert!(
         game.unit_command_set_ai_state(aircraft, AIState::Entering)
@@ -556,7 +554,7 @@ fn connected_caves_read_the_receiving_worlds_shared_inventory() {
     assert_eq!(game.host_object(aircraft).unwrap().contained_by, None);
     let builder = SnapshotBuilder::new();
     let snapshot = clone_bincode_snapshot(&builder.create_world_snapshot(&game).unwrap());
-    let (mut restored, _, _) = world(&map, false);
+    let (mut restored, _, _, _) = world(&map, false);
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
