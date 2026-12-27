@@ -251,7 +251,7 @@ fn earlier_actual_flight_lethal_damage_prevents_later_flight_movement_in_same_up
     let actor = owner.host_object(jet).unwrap();
     let mut flight = actor.a10_strike_transport.as_ref().unwrap().clone();
     let strafe_point = flight
-        .advance_dive(owner.frame + 1, actor.get_position(), actor.movement.velocity)
+        .advance_dive(owner.frame + 1, actor.get_position(), actor.velocity_per_tick())
         .strafe
         .expect("flight can strafe on the next update");
     {

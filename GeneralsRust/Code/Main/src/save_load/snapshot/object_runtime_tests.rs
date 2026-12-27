@@ -735,10 +735,80 @@ fn locomotor_step_marker_survives_the_loco_flag_word() {
         let flags = pack_loco_flags(&object, frame);
         // The original LocoFlag bits stay where C++ Locomotor::xfer put them.
         assert_eq!(flags & 0xfff, 1 | 1 << 11);
+        assert_ne!(flags & WORLD_VELOCITY, 0);
         let mut restored = Object::new(ThingTemplate::new("StepProbe"), ObjectId(41), Team::USA);
         apply_loco_flags(&mut restored, flags, frame);
         let expected = stepped.map(|s| s.max(frame.saturating_sub(STEPPED_AGE_MAX)));
         assert_eq!(restored.horizontal_stepped_frame, expected);
         assert!(restored.is_braking && restored.wander_offset_increasing);
+    }
+}
+
+#[test]
+fn legacy_motion_decodes_old_motor_and_scripted_payload_units() {
+    use crate::game_logic::{LocomotorAppearance, Object, Team, ThingTemplate};
+    use glam::Vec3;
+    let entry = ObjectRuntimeSnapshot::default();
+    let old = Vec3::new(2., -3., 1.);
+    for (stepped, thrust, bomb, world) in [
+        (None, false, false, Vec3::new(60., -90., 30.)),
+        (Some(5), false, false, Vec3::new(2., -90., 1.)),
+        (Some(5), true, false, old),
+        (Some(5), true, true, Vec3::new(60., -90., 30.)),
+    ] {
+        let mut body = Object::new(ThingTemplate::new("MotionProbe"), ObjectId(71), Team::USA);
+        body.horizontal_stepped_frame = stepped;
+        if thrust {
+            body.loco_appearance = LocomotorAppearance::Thrust;
+        }
+        body.payload.carpet_bomb_payload = bomb;
+        body.movement.velocity = old;
+        body.physics_accel = old;
+        body.physics_previous_accel = -old;
+        let _ = body.velocity_magnitude();
+        upgrade_legacy_motion(&mut body, &entry);
+        assert_eq!(body.physical_velocity(), world);
+        assert_eq!(body.velocity_magnitude(), world.length());
+        assert_eq!(body.physics_accel, world);
+        assert_eq!(body.previous_velocity_change(), -world);
+        assert_ne!(pack_loco_flags(&body, 7) & WORLD_VELOCITY, 0);
+    }
+}
+
+#[test]
+fn legacy_motion_upgrades_once_before_continuing_a_saved_world() {
+    let world = || {
+        let mut world = GameLogic::new();
+        admit_clock_owner(&mut world);
+        world.add_player(Player::new(0, Team::USA, "USA", true));
+        world
+    };
+    let mut source = world();
+    let id = source.create_object(
+        "AmericaInfantryRanger", Team::USA, Vec3::new(10., 30., 8.),
+    ).unwrap();
+    let actor = source.host_object_mut(id).unwrap();
+    actor.horizontal_stepped_frame = Some(0);
+    actor.movement.velocity = Vec3::new(30., -2., 15.);
+    actor.physics_accel = Vec3::new(3., 1., 0.);
+    actor.physics_previous_accel = Vec3::new(0., 2., 5.);
+    let _ = actor.velocity_magnitude();
+
+    let builder = SnapshotBuilder::new();
+    let mut record = builder.create_world_snapshot(&source).unwrap();
+    record.objects.get_mut(&id).unwrap().lifecycle.runtime.loco_flags &= !WORLD_VELOCITY;
+    for _ in 0..2 {
+        let bytes = generals_save::codec::encode(&record).unwrap();
+        let decoded = generals_save::codec::decode_exact(&bytes).unwrap();
+        let mut restored = world();
+        builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
+        let actor = restored.host_object_mut(id).unwrap();
+        let expected = Vec3::new(30., -60., 15.);
+        assert_eq!(actor.movement.velocity, expected);
+        assert_eq!(actor.velocity_magnitude(), expected.length());
+        assert_eq!(actor.physics_accel, Vec3::new(3., 30., 0.));
+        assert_eq!(actor.previous_velocity_change(), Vec3::new(0., 60., 5.));
+        record = builder.create_world_snapshot(&restored).unwrap();
+        assert_ne!(record.objects[&id].lifecycle.runtime.loco_flags & WORLD_VELOCITY, 0);
     }
 }

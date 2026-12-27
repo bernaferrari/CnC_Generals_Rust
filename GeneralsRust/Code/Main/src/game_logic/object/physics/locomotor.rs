@@ -384,21 +384,8 @@ impl Object {
         let preferred = p.y + delta;
         let lift = self.calc_lift_to_use_at_pt(p.y, preferred);
         if lift != 0.0 {
-            // C++ Locomotor.cpp:2281/2314 applies `liftToUse * mass` in
-            // units/frame^2. In Main, LocomotorAppearance::Thrust stores
-            // `movement.velocity` in units/second (30x per-frame; see
-            // `calc_lift_to_use_at_pt` v.y/30, `integrate_physics_force_phase`
-            // gravity*30, `finish_thrust_force` accel*30, and `contact.rs`
-            // v/30), so scaling Thrust lift force by 30 yields the exact same
-            // per-frame altitude delta as every other appearance and C++.
-            let force_y = lift
-                * self.physics_get_mass()
-                * if self.loco_appearance == LocomotorAppearance::Thrust {
-                    30.0
-                } else {
-                    1.0
-                };
-            self.apply_motive_force(glam::Vec3::new(0.0, force_y, 0.0), frame);
+            let force = glam::Vec3::Y * (lift * self.physics_get_mass());
+            self.apply_tick_motive_force(force, frame);
         }
         true
     }
@@ -835,13 +822,13 @@ impl Object {
         // arithmetic operates in 30Hz frames. Common MinSpeed is already raw
         // seconds (unlike Common Speed/Acceleration), so divide every actual
         // admitted host rate here, not in the shared profile binding.
-        const FPS: f32 = 30.0;
+        use generals_sim::time::LOGIC_FRAMES_PER_SECOND as FPS;
         let mut max_speed_frame = self.effective_max_speed() / FPS;
         let min_speed_frame = self.min_speed / FPS;
         let desired_speed_frame =
             (desired_speed / FPS).clamp(min_speed_frame, max_speed_frame.max(min_speed_frame));
         let mut desired_speed_frame = desired_speed_frame;
-        let velocity_frame = self.movement.velocity / FPS;
+        let velocity_frame = self.velocity_per_tick();
         let forward = self.get_transform_matrix().x_axis.truncate();
         let actual_frame = velocity_frame.dot(forward);
         let braking_frame = self.braking / (FPS * FPS);
@@ -938,16 +925,17 @@ impl Object {
         if let Some((thrust_dir, max_accel_frame, max_speed_frame)) = force {
             let damping = (max_accel_frame / max_speed_frame).clamp(0., 1.);
             // Locomotor.cpp1989 rereads current velocity AFTER orientation.
-            let accel_frame = thrust_dir * max_accel_frame - self.movement.velocity / 30. * damping;
+            let accel_frame = thrust_dir * max_accel_frame - self.velocity_per_tick() * damping;
             let mass = self.physics_get_mass();
-            self.apply_motive_force(accel_frame * (30. * mass), frame);
+            // Multiply scalars first to preserve the missile steering trajectory.
+            self.apply_motive_force(accel_frame * (generals_sim::time::LOGIC_FRAMES_PER_SECOND * mass), frame);
         }
     }
 
     /// C++ `Locomotor::maintainCurrentPositionHover` (Locomotor.cpp:2527-2576).
     /// Apply motive force along heading to close speedDelta; do not teleport vel.
     fn apply_hover_maintain_brake(&mut self, frame: u32) {
-        const FPS: f32 = 30.0;
+        use generals_sim::time::LOGIC_FRAMES_PER_SECOND as FPS;
         let min_speed = self.min_speed.max(1.0e-10);
         let actual = self.forward_speed_2d();
         let speed_delta = min_speed - actual;

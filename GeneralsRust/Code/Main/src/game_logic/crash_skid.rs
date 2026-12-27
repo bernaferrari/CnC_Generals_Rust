@@ -13,20 +13,20 @@ use super::{GameLogic, ObjectId, ScriptPresentationEffects};
 use generals_sim::time::LOGIC_FRAMES_PER_SECOND as HZ;
 use glam::{Vec2, Vec3};
 
-/// Slowest horizontal touchdown (units per logic frame) that starts a skid.
-pub(crate) const SKID_MIN_SPEED: f32 = 0.5;
-/// Fastest skid a wreck keeps (units per logic frame).
-const SKID_MAX_SPEED: f32 = 8.;
+/// Slowest horizontal touchdown (units per second) that starts a skid.
+pub(crate) const SKID_MIN_SPEED: f32 = 15.;
+/// Fastest skid a wreck keeps (units per second).
+const SKID_MAX_SPEED: f32 = 240.;
 /// Speed a ploughing wreck loses per logic frame.
-const SKID_FRICTION: f32 = 0.11;
+const SKID_FRICTION: f32 = 0.11 * HZ;
 
 #[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct CrashSkid {
-    /// Remaining ground velocity, host (x, z), units per logic frame.
+    /// Remaining ground velocity, host (x, z), units per second.
     pub velocity: [f32; 2],
     /// Logic frame of ground contact.
     pub impact_frame: u32,
-    /// Horizontal speed at contact, units per logic frame.
+    /// Horizontal speed at contact, units per second.
     pub impact_speed: f32,
     /// +1 or -1: which way the wreck slews (from slip against the nose).
     pub spin: f32,
@@ -52,7 +52,7 @@ impl CrashSkid {
     #[must_use]
     pub fn tumble(&self, frames: f32) -> (f32, f32, f32) {
         let t = frames.max(0.) / HZ;
-        let speed = self.impact_speed * HZ;
+        let speed = self.impact_speed;
         let spin0 = (speed / 60.).min(5.) * self.spin;
         let k = 1.6;
         let yaw = spin0 / k * (1. - (-k * t).p_exp());
@@ -90,7 +90,7 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else { return };
         // A touchdown may precede the first dead-body physics step.
         // Complete the locomotor handoff here exactly once in that case.
-        let v = object.velocity_per_tick();
+        let v = object.physical_velocity();
         let ground = Vec2::new(v.x, v.z).clamp_length_max(SKID_MAX_SPEED);
         let speed = ground.length();
         if !(speed >= SKID_MIN_SPEED) {
@@ -103,8 +103,7 @@ impl GameLogic {
         object.is_braking = false;
         object.horizontal_stepped_frame = None;
         object.physics_accel = Vec3::ZERO;
-        object.movement.velocity = Vec3::new(ground.x, 0., ground.y);
-        object.invalidate_velocity_magnitude();
+        object.set_physical_velocity(Vec3::new(ground.x, 0., ground.y));
         object.crash_skid = Some(Box::new(CrashSkid {
             velocity: ground.into(),
             impact_frame: self.frame,
@@ -176,14 +175,14 @@ impl GameLogic {
         };
         // A wall sweep may have removed part or all of the previous
         // step. Never put the blocked component back on the next tick.
-        let v = object.movement.velocity;
+        let v = object.physical_velocity();
         let velocity = Vec2::new(v.x, v.z).clamp_length_max(SKID_MAX_SPEED);
         let speed = velocity.length();
         let at = object.get_position();
         let struck = &skid.struck;
         // Older saves stored IDs in encounter order.
         let ordered = struck.is_sorted();
-        let hits = self.crash_strikes(id, at, speed * HZ, |other| {
+        let hits = self.crash_strikes(id, at, speed, |other| {
             if ordered { struck.binary_search(&other.0).is_err() } else { !struck.contains(&other.0) }
         });
         let deck = object.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
@@ -208,7 +207,7 @@ impl GameLogic {
     }
 }
 
-/// Velocity one breakup piece leaves with, units per logic frame:
+/// Velocity one breakup piece leaves with, units per second:
 /// `(forward, sideways, up)`. Piece `n` of a fixed golden-ratio fan, so the
 /// spread is even and repeatable; light pieces ride closer to the wreck's
 /// own speed, heavy ones lag and hop less.
@@ -217,7 +216,7 @@ pub(crate) fn breakup_launch(n: u32, mass: f32, speed: f32) -> Vec3 {
     let light = (1.1 - 0.05 * mass.max(0.)).clamp(0.55, 1.05);
     let forward = speed * light * (0.8 + 0.35 * phase);
     let sideways = speed * 0.55 * (phase * 2. - 1.);
-    let up = (0.6 + 0.25 * speed) * light * (0.7 + 0.6 * (1. - phase));
+    let up = (18. + 0.25 * speed) * light * (0.7 + 0.6 * (1. - phase));
     Vec3::new(forward, sideways, up)
 }
 
@@ -227,7 +226,7 @@ pub(crate) fn furrow_segment(object: &super::Object) -> Option<(Vec2, Vec2)> {
     let skid = object.crash_skid.as_ref().filter(|s| s.is_sliding())?;
     let p: Vec3 = object.get_position();
     let to = Vec2::new(p.x, p.z);
-    Some((to - Vec2::from(skid.velocity), to))
+    Some((to - Vec2::from(skid.velocity) / HZ, to))
 }
 
 #[cfg(test)]
@@ -243,7 +242,7 @@ mod tests {
         let far = spawn(&mut world, "Rifleman", Vec3::new(0., 0., 60.));
         {
             let o = world.objects.get_mut(&wreck).unwrap();
-            o.movement.velocity = Vec3::new(4., -1., 0.);
+            o.set_velocity_per_tick(Vec3::new(4., -1., 0.));
         }
         world.begin_crash_skid(wreck, &[]);
         for _ in 0..40 {
@@ -273,7 +272,7 @@ mod tests {
         let mut w = world(MotionRules::Enhanced);
         let wreck = spawn(&mut w, "Copter", Vec3::ZERO);
         let tanks: Vec<_> = (0..40).map(|_| spawn(&mut w, "Tank", Vec3::X * 4.)).collect();
-        w.objects.get_mut(&wreck).unwrap().movement.velocity = Vec3::X;
+        w.objects.get_mut(&wreck).unwrap().set_velocity_per_tick(Vec3::X);
         assert!(w.land_crashing_aircraft(wreck, &mut Default::default()).unwrap());
         let after: Vec<_> = tanks.iter().map(|&id| health(&w, id)).collect();
         assert!(after.iter().all(|&health| health > 0. && health < 400.));
@@ -298,7 +297,7 @@ mod tests {
         o.movement.velocity = Vec3::X * 60.;
         w.begin_crash_skid(id, &[]);
         let o = &w.objects[&id];
-        assert_eq!(o.movement.velocity.x, 2.);
+        assert_eq!(o.movement.velocity.x, 60.);
         assert_eq!(o.physical_velocity().x, 60.);
         assert_eq!(o.motion_destination(1).x, CENTER.x + 2.);
     }
@@ -318,7 +317,7 @@ mod tests {
             let id = spawn(&mut world, "Copter", Vec3::ZERO);
             let actor = world.objects.get_mut(&id).unwrap();
             actor.pathfind_layer = layer as u8;
-            actor.movement.velocity = Vec3::X * 3.;
+            actor.set_velocity_per_tick(Vec3::X * 3.);
             world.begin_crash_skid(id, &[]);
             world.tick_crash_skid(id, &mut Default::default()).unwrap();
             world.objects[&id].movement.velocity.x
@@ -336,7 +335,7 @@ mod tests {
             o.template_name = "GenericDebris".into();
             o.physics_mass = 6.;
         }
-        world.objects.get_mut(&wreck).unwrap().movement.velocity = Vec3::new(0., -1., 5.);
+        world.objects.get_mut(&wreck).unwrap().set_velocity_per_tick(Vec3::new(0., -1., 5.));
         world.begin_crash_skid(wreck, &[]);
         let mut thrown = pieces.clone();
         thrown.push(wreck);
@@ -349,16 +348,16 @@ mod tests {
         let (world, pieces) = breakup(MotionRules::Enhanced);
         let accel: Vec<Vec3> = pieces.iter().map(|p| world.objects[p].physics_accel).collect();
         for a in &accel {
-            assert!(a.z > 2.5 && a.y > 0., "forward along the slide and a hop: {a}");
+            assert!(a.z > 2.5 * HZ && a.y > 0., "forward along the slide and a hop: {a}");
         }
         let (lo, hi) = accel.iter().fold((f32::MAX, f32::MIN), |(lo, hi), a| (lo.min(a.x), hi.max(a.x)));
-        assert!(lo < -0.5 && hi > 0.5, "the pieces fan out to both sides: {lo}..{hi}");
+        assert!(lo < -0.5 * HZ && hi > 0.5 * HZ, "the pieces fan out to both sides: {lo}..{hi}");
         // Deterministic: the same crash throws the same pieces the same way.
         let (again, more) = breakup(MotionRules::Enhanced);
         let repeat: Vec<Vec3> = more.iter().map(|p| again.objects[p].physics_accel).collect();
         assert_eq!(accel, repeat);
         // A piece the authored disposition already carried forward is only topped up.
-        assert!(breakup_launch(0, 1., 4.).x > breakup_launch(0, 12., 4.).x, "light pieces fly further");
+        assert!(breakup_launch(0, 1., 120.).x > breakup_launch(0, 12., 120.).x, "light pieces fly further");
     }
 
     #[test]
@@ -382,7 +381,7 @@ mod tests {
         let mut world = world(MotionRules::Enhanced);
         let wreck = spawn(&mut world, "Copter", Vec3::ZERO);
         let skid = CrashSkid {
-            velocity: [2., 1.], impact_frame: 7, impact_speed: 2.2, spin: -1., struck: vec![3],
+            velocity: [60., 30.], impact_frame: 7, impact_speed: 66., spin: -1., struck: vec![3],
             impact_at: [1., 2., 3.], impact_heading: [1., 0.],
         };
         let mut object = world.objects[&wreck].clone();
@@ -400,7 +399,7 @@ mod tests {
 
     #[test]
     fn tumble_decays_to_a_resting_slew() {
-        let skid = CrashSkid { impact_speed: 4., spin: 1., ..Default::default() };
+        let skid = CrashSkid { impact_speed: 120., spin: 1., ..Default::default() };
         assert_eq!(skid.tumble(0.), (0., 0., 0.));
         let (yaw, pitch, roll) = skid.tumble(300.);
         assert!(yaw > 1. && pitch.abs() < 1e-3 && roll.abs() < 1e-3);

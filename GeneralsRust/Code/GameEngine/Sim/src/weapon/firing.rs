@@ -63,10 +63,24 @@ pub struct WeaponDeliveryFacts {
     pub damage_dealt_at_self_position: bool,
     /// Euclidean source-to-intended-victim distance.
     pub source_victim_distance: f32,
+    /// Distance per logic frame, or an instant-hit sentinel.
     pub weapon_speed: f32,
     pub victim_exists: bool,
     pub inflict_damage: bool,
     pub current_frame: u32,
+}
+
+impl WeaponDeliveryFacts {
+    /// Shared by delivery and the structure-crush preflight. Real projectile
+    /// actors can have zero weapon speed and get thrust from their locomotor.
+    /// Resolve that route before computing projectileless travel.
+    pub fn projectileless_travel_frames(distance: f32, speed_per_frame: f32) -> f32 {
+        if crate::combat::is_instant_weapon_speed(speed_per_frame) {
+            0.0
+        } else {
+            distance / speed_per_frame
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,10 +118,10 @@ pub fn evaluate_weapon_delivery(facts: WeaponDeliveryFacts) -> WeaponDeliveryDec
         };
     }
 
-    // Weapon.cpp:1002-1006 unconditionally divides by the authored speed.
-    // There is no 999999 instant sentinel in this arithmetic, and a negative
-    // signed speed takes the immediate branch because its quotient is negative.
-    let delay_in_frames = facts.source_victim_distance / facts.weapon_speed;
+    let delay_in_frames = WeaponDeliveryFacts::projectileless_travel_frames(
+        facts.source_victim_distance,
+        facts.weapon_speed,
+    );
     if delay_in_frames < 1.0 {
         WeaponDeliveryDecision::ImmediateDamage {
             damage_at_source: facts.damage_dealt_at_self_position,
@@ -287,20 +301,18 @@ mod tests {
                 damage_at_source: false,
                 damage_id_is_victim: true,
             },
-            "negative authored speed makes the C++ quotient negative and immediate"
+            "a negative authored speed also signals an instant hit"
         );
     }
 
     #[test]
-    fn projectileless_constructor_speed_is_large_divisor_not_instant_sentinel() {
+    fn projectileless_instant_speed_has_no_travel_time_even_at_long_range() {
         let mut facts = delivery();
         facts.weapon_speed = 999_999.0;
         facts.source_victim_distance = 1_999_998.0;
         assert_eq!(
             evaluate_weapon_delivery(facts),
-            WeaponDeliveryDecision::DelayedDamage {
-                whole_frames: 3,
-                damage_frame: 103,
+            WeaponDeliveryDecision::ImmediateDamage {
                 damage_at_source: false,
                 damage_id_is_victim: true,
             }
@@ -308,18 +320,43 @@ mod tests {
     }
 
     #[test]
-    fn projectileless_zero_speed_uses_x87_integer_indefinite_delay() {
+    fn projectileless_zero_speed_hits_now_and_keeps_the_damage_recipient() {
         let mut facts = delivery();
-        facts.source_victim_distance = 10.0;
         facts.weapon_speed = 0.0;
         assert_eq!(
             evaluate_weapon_delivery(facts),
-            WeaponDeliveryDecision::DelayedDamage {
-                whole_frames: 0x8000_0000,
-                damage_frame: facts.current_frame.wrapping_add(0x8000_0000),
+            WeaponDeliveryDecision::ImmediateDamage {
                 damage_at_source: false,
                 damage_id_is_victim: true,
             },
+        );
+        facts.source_victim_distance = 0.0;
+        facts.damage_dealt_at_self_position = true;
+        assert_eq!(
+            evaluate_weapon_delivery(facts),
+            WeaponDeliveryDecision::ImmediateDamage {
+                damage_at_source: true,
+                damage_id_is_victim: false,
+            },
+        );
+    }
+
+    #[test]
+    fn zero_weapon_speed_keeps_missile_launch_and_laser_routing() {
+        let mut facts = delivery();
+        facts.weapon_speed = 0.0;
+        facts.has_projectile_template = true;
+        assert_eq!(
+            evaluate_weapon_delivery(facts),
+            WeaponDeliveryDecision::CreateProjectile
+        );
+        facts.has_projectile_template = false;
+        facts.is_laser = true;
+        assert_eq!(
+            evaluate_weapon_delivery(facts),
+            WeaponDeliveryDecision::Laser {
+                direct_object_hit: true,
+            }
         );
     }
 

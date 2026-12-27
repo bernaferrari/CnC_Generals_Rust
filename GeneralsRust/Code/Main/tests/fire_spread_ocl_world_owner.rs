@@ -1,5 +1,6 @@
 use generals_main::game_logic::host_fire_spread::HostFlammableState;
 use generals_main::game_logic::{GameLogic, GameMode, Team, VeterancyLevel};
+use generals_sim::time::LOGIC_FRAME_TIMESTEP;
 use glam::Vec3;
 
 const SPREADER_INI: &str = "Object FlameSpreader\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = FlammableUpdate BurnTag\n FlameDamageLimit = 7\n FlameDamageExpiration = 2000\n BurnedDelay = 4500\n AflameDuration = 3500\n AflameDamageDelay = 500\n AflameDamageAmount = 5\n BurningSoundName = GenericFireMediumLoop\n End\n Behavior = FireSpreadUpdate SpreadTag\n MinSpreadDelay = 500\n MaxSpreadDelay = 500\n SpreadTryRange = 50\n OCLEmbers = CustomEmberList\n End\nEnd\n";
@@ -166,7 +167,7 @@ fn authored_random_force_embers_launch_with_authored_physics() {
     // The birth tick already integrates the launch impulse once, so the
     // authored Z:20 offset (host Y-up) is position minus that first step.
     assert!(
-        (ember_position.y - ember.movement.velocity.y - 20.0).abs() < 0.15,
+        (ember_position.y - ember.movement.velocity.y * LOGIC_FRAME_TIMESTEP - 20.0).abs() < 0.15,
         "authored Z:20 offset maps to host Y +20, got y={} velocity.y={}",
         ember_position.y,
         ember.movement.velocity.y
@@ -183,10 +184,9 @@ fn authored_random_force_embers_launch_with_authored_physics() {
         "ExtraBounciness = -1.0 preserved, got {}",
         ember.physics_motion.extra_bounciness
     );
-    // apply_physics_force stores force/mass in physics_accel; if the same
-    // tick already integrated it, the impulse lives in velocity.y instead
-    // (minus at most one frame of SHOCK_GRAVITY ≈ -0.071).
-    let launch = ember.physics_accel.y + ember.movement.velocity.y;
+    // Convert the pending or integrated launch speed to the authored
+    // distance per frame, including at most one tick of gravity.
+    let launch = (ember.physics_accel.y + ember.movement.velocity.y) * LOGIC_FRAME_TIMESTEP;
     let min_launch = 2.0 * 60.0f32.to_radians().sin() / 2.0;
     let max_launch = 4.0 * 70.0f32.to_radians().sin() / 2.0;
     assert!(

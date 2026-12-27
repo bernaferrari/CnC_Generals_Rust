@@ -95,18 +95,6 @@ impl Object {
         self.take_damage_from(damage, None, frame, health_events)
     }
 
-    /// Apply damage with optional C++ BodyModule last-damage-source.
-    ///
-    /// Passive AI mood (WaitForAttack) uses `last_damage_source` for idle
-    /// mood-target retaliate residual.
-
-    /// C++ PhysicsBehavior::applyShock (ground units only).
-    ///
-    /// Resists the incoming force, then admits it through applyForce's pending
-    /// acceleration accumulator. Airborne targets and projectiles are immune
-    /// (C++ Object.cpp:1808 isAirborneTarget / KINDOF_PROJECTILE). Parked
-    /// aircraft are *not* immune.
-
     /// PhysicsUpdate.cpp:355–372 only accumulates rates. The physics tick
     /// applies them to the existing transform once, after friction and with
     /// PitchRollYawFactor (PhysicsUpdate.cpp:711–735). A yaw-only rebuild at
@@ -130,6 +118,8 @@ impl Object {
         );
     }
 
+    /// Admit a resisted shock into this tick's pending velocity change.
+    /// Airborne targets and projectiles are immune. Parked aircraft can be hit.
     pub fn apply_shock_wave_impulse(&mut self, force: glam::Vec3) -> bool {
         self.apply_shock_wave_impulse_with_operation(force, 0, &mut Default::default())
     }
@@ -162,7 +152,7 @@ impl Object {
         // timing are all observable parts of the original operation.
         // Shock is authored per tick. Accumulate it on the same clock as
         // the velocity it will change, even on a previously moving actor.
-        let resisted = self.shock.resisted_force(force) * self.physics_velocity_scale();
+        let resisted = self.shock.resisted_force(force) * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
         if !self.try_apply_force(resisted, self.is_motive(operation_frame)) {
             return false;
         }
@@ -187,7 +177,7 @@ impl Object {
     }
 
     /// Retail GameData.ini Gravity -64 dist/sec² → parseAccelerationReal / 900.
-    pub const SHOCK_GRAVITY: f32 = -64.0 / 900.0;
+    pub const SHOCK_GRAVITY: f32 = generals_sim::body::DEFAULT_GRAVITY_PER_TICK_SQUARED;
     /// C++ handleBounce YPR damping.
     pub const BOUNCE_YPR_DAMPING: f32 = generals_sim::shock::BOUNCE_YPR_DAMPING;
     /// C++ PhysicsBehavior mass default.
@@ -196,7 +186,7 @@ impl Object {
     pub const FALL_MIN_ANGLE_TAN: f32 = 3.0;
     pub const FALL_TINY_DELTA: f32 = 0.01;
 
-    /// C++ heightToSpeed(height) = sqrt(|2*g*h|) with parsed GlobalData gravity.
+    /// Authored fall speed in units per tick for a drop under default gravity.
     pub fn height_to_fall_speed(height: f32) -> f32 {
         (2.0 * Self::SHOCK_GRAVITY.abs() * height.abs()).sqrt()
     }
@@ -215,26 +205,11 @@ impl Object {
         }
     }
 
-    /// C++ falling-damage residual when leaving airborne for ground.
-    ///
-    /// `impact_vy` is world-Y velocity at impact (negative when falling).
-    /// Returns damage applied (0 if none).
-
-    /// C++ isVerySmall3D residual on velocity.
+    /// Compare each axis against the authored resting threshold per tick.
     pub fn velocity_is_very_small(&self) -> bool {
         let v = self.velocity_per_tick();
         v.x.abs() < VERY_SMALL_VEL && v.y.abs() < VERY_SMALL_VEL && v.z.abs() < VERY_SMALL_VEL
     }
-
-    /// C++ PhysicsBehavior::doBounceSound (event count + fall dy + volume).
-
-    /// C++ PhysicsBehavior onCollide vehicle-into-immobile crash.
-
-    /// C++ PhysicsBehavior::scrubVelocity2D (host XZ ground plane).
-    ///
-    /// If desired < 0.001, zero lateral velocity. Else scale down if faster than desired.
-
-    /// C++ PhysicsBehavior::setIgnoreCollisionsWith.
 
     /// C++ Object::getUnitDirectionVector2D (XZ ground, glam x/z).
     pub fn unit_direction_vector_2d(&self) -> glam::Vec2 {
@@ -450,10 +425,20 @@ impl Object {
         self.motive_force_expires > frame
     }
 
-    /// C++ PhysicsBehavior::applyForce.
+    /// Authored impulses use distance per frame. Convert once, before mass
+    /// and directional filtering, to match the world velocity accumulator.
+    pub(crate) fn apply_tick_force(&mut self, force: glam::Vec3, frame: u32) {
+        self.apply_physics_force(force * generals_sim::time::LOGIC_FRAMES_PER_SECOND, frame);
+    }
+
+    pub(crate) fn apply_tick_motive_force(&mut self, force: glam::Vec3, frame: u32) {
+        self.apply_motive_force(force * generals_sim::time::LOGIC_FRAMES_PER_SECOND, frame);
+    }
+
+    /// Apply an impulse in mass times world units per second.
     ///
-    /// When motive, only lateral component (perp to unit facing) is accepted.
-    /// Host XZ ground plane maps C++ XY; world Y is vertical.
+    /// A running motor rejects longitudinal pushes. Lateral and vertical
+    /// impulses are still admitted.
     pub fn apply_physics_force(&mut self, force: glam::Vec3, frame: u32) {
         self.try_apply_force(force, self.is_motive(frame));
     }
@@ -504,8 +489,7 @@ impl Object {
         self.get_position().y > self.ground_height
     }
 
-    /// C++ Locomotor::getMaxLift (host world-Y).
-    /// C++ Locomotor::getMaxLift (damage-conditioned).
+    /// Available lift on the vertical axis after damage and the runtime cap.
     pub fn get_max_lift(&self) -> f32 {
         self.effective_max_lift()
     }
@@ -526,10 +510,8 @@ impl Object {
         lift.min(self.max_lift)
     }
 
-    /// C++ Locomotor::calcLiftToUseAtPt (simplified).
-    ///
-    /// Gravity is leftover `TheGlobalData->m_gravity` (host world-Y).
-    /// Returns lift accel to apply (not force).
+    /// Requested lift in world units per tick squared, before gravity.
+    /// The locomotor's lift and vertical speed limits are authored per frame.
     pub fn calc_lift_to_use_at_pt(&self, cur_y: f32, preferred_height: f32) -> f32 {
         let gravity = self.physics_gravity();
         let max_gross = self.get_max_lift();
@@ -538,6 +520,11 @@ impl Object {
             max_net = 0.0;
         }
         let cur_vy = self.velocity_per_tick().y;
+        if !cur_vy.is_finite() {
+            // Leave invalid motion for the contact step to reject. In
+            // particular, never pass NaN speed bounds to f32::clamp.
+            return 0.;
+        }
         let max_accel = if self.ultra_accurate {
             if cur_vy < 0.0 {
                 2.0 * max_net
@@ -551,14 +538,22 @@ impl Object {
         };
         let desired_accel = if max_accel.abs() > 0.001 {
             let delta_y = preferred_height - cur_y;
-            let brake_dist = (cur_vy * cur_vy) / max_accel.abs().max(1e-6);
-            if brake_dist.abs() > delta_y.abs() {
-                max_accel
-            } else if cur_vy.abs() > self.speed_limit_z {
-                self.speed_limit_z - cur_vy
+            let brake_dist = (cur_vy * cur_vy) / max_accel.abs();
+            let limit = self.speed_limit_z.max(0.);
+            if brake_dist > delta_y.abs() {
+                if max_accel.abs() < cur_vy.abs() {
+                    max_accel
+                } else {
+                    // Full braking could reverse direction in one tick. If
+                    // the goal is ahead, land on it. Otherwise stop first.
+                    let approach = delta_y.clamp(cur_vy.min(0.), cur_vy.max(0.));
+                    approach.clamp(-limit, limit) - cur_vy
+                }
             } else {
-                // a = 2(dz - v) assuming t=1 frame
-                2.0 * (delta_y - cur_vy)
+                // Bound the next signed speed. Targeting a positive speed
+                // unconditionally reverses an over-speed descent into a climb.
+                let desired = 2.0 * (delta_y - cur_vy);
+                desired.clamp(-limit - cur_vy, limit - cur_vy)
             }
         } else {
             0.0
@@ -1006,22 +1001,22 @@ impl Object {
     pub fn reset_dynamic_physics(&mut self) {
         self.physics_accel = glam::Vec3::ZERO;
         self.physics_previous_accel = glam::Vec3::ZERO;
-        self.movement.velocity = glam::Vec3::ZERO;
-        self.invalidate_velocity_magnitude();
+        if let Some(body) = &mut self.loose {
+            body.rest();
+        }
+        self.set_physical_velocity(glam::Vec3::ZERO);
         self.shock.clear_rotation_rates();
         self.physics_turning = PhysicsTurningType::TurnNone;
     }
 
-    /// C++ `PhysicsBehavior::getAcceleration()` = previous-frame accel.
+    /// Last tick’s pending change in world velocity, before gravity and friction.
     #[must_use]
     pub fn previous_acceleration(&self) -> glam::Vec3 {
         self.physics_previous_accel
     }
 
-    /// Integrate physics_accel into velocity (a → v per logic frame).
-    ///
-    /// C++ `getAcceleration()` returns `m_prevAccel` (previous frame). Store
-    /// the current accel before zeroing so the visual calc can read it.
+    /// Apply pending impulses, gravity and friction once. Record the
+    /// pre-gravity velocity change for presentation before integration.
     pub(in crate::game_logic) fn integrate_physics_force_phase(&mut self, frame: u32) {
         self.integrate_force_with_grip(frame, 1.);
     }
@@ -1047,14 +1042,12 @@ impl Object {
         }
         // A blast disables control, not gravity. The same acceleration
         // feeds the swept step for free flight and for stunned actors.
-        let gravity = if self.stores_thrust_velocity() {
-            self.physics_gravity() * generals_sim::time::LOGIC_FRAMES_PER_SECOND
-        } else if self.rolling_chassis() && self.is_above_terrain() {
+        let gravity = if self.rolling_chassis() && self.is_above_terrain() {
             self.jump_gravity()
         } else {
             self.physics_gravity()
         };
-        self.physics_accel.y += gravity;
+        self.physics_accel.y += gravity * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
         self.apply_contact_friction(frame, grip, drag);
         self.integrate_physics_velocity();
     }
@@ -1215,7 +1208,7 @@ impl Object {
     fn integrate_physics_delta_velocity(&mut self, delta: glam::Vec3, vertical: bool) {
         self.add_velocity(delta);
         if vertical {
-            let tiny_y = 0.001 * self.physics_velocity_scale().y;
+            let tiny_y = 0.001 * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
             if self.movement.velocity.y.abs() < tiny_y {
                 self.movement.velocity.y = 0.
             }
@@ -1240,6 +1233,10 @@ impl Object {
 
     /// C++ PhysicsBehavior::getVelocityMagnitude.
     pub fn velocity_magnitude(&mut self) -> f32 {
+        // The rigid solver can apply several impulses before publishing a pose.
+        if let Some(body) = &self.loose {
+            return body.velocity.length();
+        }
         if self.velocity_magnitude_cache < 0.0 {
             let v = self.movement.velocity;
             self.velocity_magnitude_cache = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
@@ -1347,12 +1344,18 @@ impl Object {
 
     /// C++ PhysicsBehavior::transferVelocityTo.
     pub fn transfer_velocity_to(&self, other: &mut Object) {
-        other.add_velocity(self.velocity_per_tick() * other.physics_velocity_scale());
+        other.add_velocity(self.physical_velocity());
     }
 
     pub fn add_velocity(&mut self, vel: glam::Vec3) {
-        let next = self.movement.velocity + vel;
-        if next.length_squared().is_finite() {
+        let next = self.physical_velocity() + vel;
+        if !next.length_squared().is_finite() {
+            return;
+        }
+        if let Some(body) = &mut self.loose {
+            body.push(vel, glam::Vec3::ZERO);
+            self.publish_loose_velocity();
+        } else {
             self.movement.velocity = next;
             self.invalidate_velocity_magnitude();
         }
@@ -1390,6 +1393,62 @@ mod source_lift_cap_tests {
         crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(&mut object, &binding);
         object
     }
+    #[test]
+    fn lift_controller_leaves_invalid_speed_for_contact_rejection() {
+        let mut body = admitted(4., 4.);
+        body.set_position(glam::Vec3::Y * 300.);
+        body.movement.velocity.y = f32::NAN;
+        assert_eq!(body.calc_lift_to_use_at_pt(300., 30.), 0.);
+        body.tick_physics_motion_step(1, 0., &mut Default::default());
+        assert!(body.status.destroyed);
+        assert!(body.get_position().is_finite());
+    }
+
+    fn hover_fixture(height: f32, goal: f32, incoming: f32) -> Object {
+        let mut body = admitted(4., 4.);
+        body.loco_appearance = LocomotorAppearance::Hover;
+        body.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+        body.loco_preferred_height = goal;
+        body.loco_preferred_height_damping = 1.;
+        body.speed_limit_z = 1.;
+        body.max_lift = 4.;
+        body.aerodynamic_friction = 0.;
+        body.physics_mass = 2.;
+        body.set_position(glam::Vec3::Y * height);
+        body.set_physical_velocity(glam::Vec3::Y * incoming);
+        body
+    }
+
+    #[test]
+    fn controlled_descent_settles_at_target_without_a_rebound() {
+        let mut body = hover_fixture(30.5, 30., -60.);
+        for frame in 1..=4 {
+            assert!(body.handle_behavior_z(0., None, frame));
+            body.tick_physics_motion_step(frame, 0., &mut Default::default());
+            assert!((body.get_position().y - 30.).abs() < 1e-4);
+            let expected = if frame == 1 { -15. } else { 0. };
+            assert!((body.movement.velocity.y - expected).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn controlled_descent_brakes_to_a_signed_limit_without_reversing() {
+        for (height, goal, incoming, expected) in [
+            (300., 30., -60., -30.),
+            (300., 30., -30., -30.),
+            (30., 300., 0., 30.),
+        ] {
+            let mut body = hover_fixture(height, goal, incoming);
+            for frame in 1..=3 {
+                assert!(body.handle_behavior_z(0., None, frame));
+                body.tick_physics_motion_step(frame, 0., &mut Default::default());
+                let y = height + frame as f32 * expected / 30.;
+                assert!((body.get_position().y - y).abs() < 1e-4, "{incoming} at frame {frame}");
+                assert!((body.movement.velocity.y - expected).abs() < 1e-4);
+            }
+        }
+    }
+
     #[test]
     fn actual_admitted_lift_definition_zero_damage_and_runtime_cap_are_distinct() {
         let mut object = admitted(0.2, 0.);

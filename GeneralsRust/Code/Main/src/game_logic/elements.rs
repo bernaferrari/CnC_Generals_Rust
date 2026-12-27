@@ -126,7 +126,10 @@ impl GameLogic {
             }
         }
         for (id, push, arm) in pulled {
-            if let Some(body) = self.objects.get_mut(&id).and_then(|o| o.loose.as_mut()) { body.push(push, Vec3::Y * arm); }
+            if let Some(o) = self.objects.get_mut(&id) && let Some(body) = &mut o.loose {
+                body.push(push, Vec3::Y * arm);
+                o.publish_loose_velocity();
+            }
         }
     }
 

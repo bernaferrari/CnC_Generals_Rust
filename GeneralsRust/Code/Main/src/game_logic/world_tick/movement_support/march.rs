@@ -440,7 +440,7 @@ impl GameLogic {
                             obj.jump_gravity(),
                         );
                         if lift > 0.0 {
-                            obj.movement.velocity.y = lift;
+                            obj.movement.velocity.y = lift * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
                             obj.invalidate_velocity_magnitude();
                         }
                     }

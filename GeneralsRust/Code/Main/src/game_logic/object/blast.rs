@@ -107,11 +107,12 @@ impl BlastLoad {
         // Opposing blasts cancel sideways and leave only the way up.
         let away = self.lateral / self.pressure.max(1e-3);
         if body.is_kind_of(KindOf::Infantry) {
-            body.throw_death_shell(away, speed / 30.);
+            body.throw_death_shell(away, speed);
         } else if body.is_kind_of(KindOf::Vehicle) && body.slow_death.is_some() {
             let half = body.hull_box();
             let id = body.id.0;
             body.set_loose(half).blast_resultant(id, away, speed);
+            body.publish_loose_velocity();
             body.shorten_death(damage);
         }
     }
@@ -181,8 +182,7 @@ impl Object {
         }
     }
 
-    /// Redirect the authored death fling once. SlowDeath has already converted
-    /// marching speeds to distances per tick and consumed its random draws.
+    /// Redirect the authored death fling after SlowDeath draws its impulse.
     /// The ordinary gravity, sweep and landing code takes over here.
     fn throw_death_shell(&mut self, lateral: glam::Vec3, pressure: f32) {
         if self.slow_death.is_none() || self.drawable_hidden || pressure <= 0. {
@@ -193,9 +193,9 @@ impl Object {
             // Units per second: a shell lifts him to his knees or his head, and
             // even a bomb no higher than two men.
             let least = |v: f32, most: f32| v / (1. + (v / most) * (v / most)).sqrt();
-            let (up, side) = (speed.y * 30. * 0.85, speed.with_y(0.).length() * 30. * 0.55);
+            let (up, side) = (speed.y * 0.85, speed.with_y(0.).length() * 0.55);
             let keep = if side > 0. { least(side, 46.) / side } else { 0. };
-            self.movement.velocity = (speed * 0.55 * keep).with_y(least(up, 42.) / 30.);
+            self.movement.velocity = (speed * 0.55 * keep).with_y(least(up, 42.));
             self.invalidate_velocity_magnitude();
             self.physics_motion.allow_to_fall = true;
             // A soft landing absorbs the impact. Do not inherit the generic

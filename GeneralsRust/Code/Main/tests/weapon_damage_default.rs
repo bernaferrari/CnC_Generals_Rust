@@ -18,8 +18,6 @@ const DEFAULT_SPEED: f32 = 999_999.0;
 // Ten units at two units/frame is exactly five frames before REAL_TO_INT_CEIL.
 // BaseType.h adds the largest f32 below one before truncation.
 const FINITE_ARRIVAL_DELAY: u32 = 6;
-// x87 FISTP's integer-indefinite result for a positive distance divided by zero.
-const ZERO_SPEED_DELAY: u32 = 0x8000_0000;
 
 #[derive(Clone, Copy)]
 enum Binding {
@@ -380,13 +378,16 @@ fn run_case(
             observation.frame, observation.shots
         );
     }
-    if arrival_delay == ZERO_SPEED_DELAY {
-        assert!(pending_pair.is_some(), "a zero-speed shot must remain queued");
-        assert!(discharge_frames[0] + arrival_delay > frames);
-    } else {
+    assert!(
+        discharge_frames[0] + arrival_delay <= frames,
+        "must observe real arrival"
+    );
+    if speed == 0.0 {
+        let snapshot = SnapshotBuilder::new().create_world_snapshot(&world).unwrap();
+        let pending = serde_json::to_value(&snapshot.pending_combat).unwrap();
         assert!(
-            discharge_frames[0] + arrival_delay <= frames,
-            "must observe real arrival"
+            pending["delayed"].as_array().unwrap().is_empty(),
+            "instant shots must not leave a second impact queued in the save"
         );
     }
 }
@@ -461,7 +462,7 @@ fn unnamed_constructor_speed_neutral_armor_control() {
     );
 }
 #[test]
-fn authored_zero_speed_stays_queued_without_immediate_damage() {
+fn authored_zero_speed_hits_on_discharge_without_saved_delayed_damage() {
     run_case(
         "named_zero_speed",
         Binding::Named(None),
@@ -469,7 +470,7 @@ fn authored_zero_speed_stays_queued_without_immediate_damage() {
         0.0,
         true,
         3,
-        ZERO_SPEED_DELAY,
+        0,
         1.0,
     );
 }

@@ -649,10 +649,9 @@ fn body_with_support(
     mut definition: impl FnMut(&Object) -> ObjectVisualIni,
 ) -> (PhysicsVisualBody, f32) {
     let pos = obj.get_position();
-    // Drawable.cpp consumes both vectors in units per tick. The motion
-    // owner knows which components the motor and lift controller wrote.
+    // Drawable springs consume one tick of motion in their local axes.
     let seconds_per_logic_frame = generals_sim::time::LOGIC_FRAME_TIMESTEP;
-    let vel = obj.physical_velocity() * seconds_per_logic_frame;
+    let vel = obj.velocity_per_tick();
     let accel = obj.previous_velocity_change() * seconds_per_logic_frame;
     let dir = obj.unit_direction_vector_2d();
     let self_ini = definition(obj);

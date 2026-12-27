@@ -88,7 +88,7 @@ fn landing_self_source_and_null_rest_kill_never_notify_another_world() {
         );
         object.physics_motion.was_airborne_last_frame = true;
         object.immune_to_falling_damage = false;
-        object.movement.velocity = Vec3::new(0.0, -4.0, 0.0);
+        object.set_velocity_per_tick(Vec3::new(0.0, -4.0, 0.0));
         object.physics_mass = 1.0;
         object.fall_height_damage_factor = 1.0;
     }
@@ -145,7 +145,7 @@ fn full_shipping_motion_landing_supplies_receiving_player_and_frame() {
             &mut Default::default(),
             fixture_partition_object,
         );
-        object.movement.velocity = Vec3::new(0.0, -4.0, 0.0);
+        object.set_velocity_per_tick(Vec3::new(0.0, -4.0, 0.0));
         object.physics_motion.was_airborne_last_frame = true;
         object.immune_to_falling_damage = false;
         object.physics_mass = 1.0;
@@ -178,7 +178,7 @@ fn held_airborne_to_ground_dispatches_collision_without_false_fall_damage() {
         object.status.disabled_held = true;
         object.physics_motion.was_airborne_last_frame = true;
         object.immune_to_falling_damage = false;
-        object.movement.velocity = Vec3::new(0.0, -10.0, 0.0);
+        object.set_velocity_per_tick(Vec3::new(0.0, -10.0, 0.0));
         object.physics_mass = 1.0;
         object.min_fall_speed_for_damage = 0.0;
         object.fall_height_damage_factor = 1.0;
@@ -193,7 +193,7 @@ fn held_airborne_to_ground_dispatches_collision_without_false_fall_damage() {
     let actual = receiving.host_object(victim).unwrap();
     assert_eq!(actual.health.current, 100.0);
     assert!(!actual.status.destroyed);
-    assert_eq!(actual.movement.velocity.y, -10.0, "HELD skips Euler integration");
+    assert_eq!(actual.velocity_per_tick().y, -10.0, "HELD skips Euler integration");
     assert_eq!(actual.landing_bounce.events, 1, "the landing edge still runs");
     // C++ PhysicsUpdate.cpp:1156-1165 — the other == NULL ground path forwards
     // to the container and returns early, before the only m_lastCollidee write
@@ -221,7 +221,7 @@ fn held_airborne_to_ground_dispatches_collision_without_false_fall_damage() {
         let object = falling.host_object_mut(other_victim).unwrap();
         object.physics_motion.was_airborne_last_frame = true;
         object.immune_to_falling_damage = false;
-        object.movement.velocity = Vec3::new(0.0, -10.0, 0.0);
+        object.set_velocity_per_tick(Vec3::new(0.0, -10.0, 0.0));
         object.physics_mass = 1.0;
         object.min_fall_speed_for_damage = 0.0;
         object.fall_height_damage_factor = 1.0;
@@ -246,7 +246,7 @@ fn full_shipping_stun_fall_and_inverted_death_keep_self_then_null_source_order()
             &mut Default::default(),
             fixture_partition_object,
         );
-        object.movement.velocity = Vec3::new(0.0, -4.0, 0.0);
+        object.set_velocity_per_tick(Vec3::new(0.0, -4.0, 0.0));
         object.shock.stun_frames = 20;
         object.shock.was_airborne = true;
         object.shock.allow_bounce = false;
@@ -266,7 +266,7 @@ fn full_shipping_stun_fall_and_inverted_death_keep_self_then_null_source_order()
             glam::Quat::from_rotation_z(std::f32::consts::PI),
             Vec3::new(0.0, 1.0, 0.0),
         ));
-        object.movement.velocity = Vec3::new(0.0, -4.0, 0.0);
+        object.set_velocity_per_tick(Vec3::new(0.0, -4.0, 0.0));
         object.shock.stun_frames = 20;
         object.shock.allow_bounce = true;
         object.shock.grounded_once = false;
@@ -305,7 +305,7 @@ fn nonlethal_physics_self_hit_prefers_actual_infantry_over_prior_vehicle() {
         object.set_position(Vec3::new(0.0, -1.0, 0.0));
         object.physics_motion.was_airborne_last_frame = true;
         object.immune_to_falling_damage = false;
-        object.movement.velocity = Vec3::new(0.0, -4.0, 0.0);
+        object.set_velocity_per_tick(Vec3::new(0.0, -4.0, 0.0));
         object.physics_mass = 1.0;
         object.fall_height_damage_factor = 1.0;
     }

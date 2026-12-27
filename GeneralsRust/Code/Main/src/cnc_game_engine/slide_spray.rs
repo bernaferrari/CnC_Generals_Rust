@@ -89,7 +89,6 @@ mod tests {
         let scrub = |vehicle: &Object| vehicle.contact_scrub(MotionRules::Enhanced, Some(&mud)).unwrap();
         let driven = scrub(&vehicle);
         vehicle.shock.stun_frames = 4;
-        vehicle.movement.velocity = Vec3::Z * 0.5;
         let (slip, load) = scrub(&vehicle);
         assert_eq!((slip, load), driven);
         let mut spray = Vec::new();

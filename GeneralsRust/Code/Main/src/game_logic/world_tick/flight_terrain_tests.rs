@@ -270,7 +270,7 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
             assert_eq!(object.movement.velocity, Vec3::ZERO);
             let pending = object.physics_accel.y;
             assert!(
-                pending > 5.,
+                pending > 150.,
                 "source current bridge plane52.5 + preferred10 requires upward lift"
             );
             world
@@ -281,7 +281,7 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
                 (object.get_position().y - 65.).abs() < 0.0001,
                 "source delta2.5 => acceleration5 => one frame Euler"
             );
-            assert!((object.movement.velocity.y - 5.).abs() < 0.0001);
+            assert!((object.movement.velocity.y - 150.).abs() < 0.0001);
             assert_eq!(
                 object.physics_previous_accel.y, pending,
                 "source prevAccel precedes gravity/friction"

@@ -209,7 +209,7 @@ impl GameLogic {
             return Ok(false);
         };
         if object.authors_behavior_module("PhysicsBehavior") {
-            object.apply_motive_force(force, self.frame);
+            object.apply_tick_motive_force(force, self.frame);
         }
         flight.forward_angle += definition.spiral_turn_rate;
         flight.forward_speed *= definition.forward_damping;

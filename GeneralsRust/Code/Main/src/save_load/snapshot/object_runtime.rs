@@ -597,19 +597,74 @@ fn apply_clocks(game_logic: &mut GameLogic, id: ObjectId, entry: &ObjectRuntimeS
         object.wander_offset_increment = entry.wander_offset_increment;
         object.locomotor_surfaces = entry.valid_locomotor_surfaces;
         object.downhill_only = entry.downhill_only;
+        if entry.loco_flags & WORLD_VELOCITY == 0 {
+            upgrade_legacy_motion(object, entry);
+        }
     }
 }
 
-// Bits 0-11 mirror C++ LocoFlag. The Rust locomotor also records the last
-// frame it integrated horizontal travel in units/second. Peers predict
-// flight from that marker, so it travels in the spare high bits as an age:
-// bit 31 = present, bits 16-30 = frames since the step (saturating).
+/// Decode mixed-unit saves once, after both the locomotor and the physics
+/// continuation have been restored. New saves never infer units from state.
+fn upgrade_legacy_motion(object: &mut Object, entry: &ObjectRuntimeSnapshot) {
+    use generals_sim::time::LOGIC_FRAMES_PER_SECOND as HZ;
+    use glam::Vec3;
+
+    let payload = &object.payload;
+    let scripted = object.cargo_delivery.is_some()
+        || object.a10_strike_transport.is_some()
+        || object.spectre_gunship_update.is_some()
+        || object.scud_storm_missile_flight.is_some()
+        || entry.neutron_missile_flight.is_some()
+        || entry.cleanup_stream_flight.is_some()
+        || payload.carpet_bomb_payload
+        || payload.artillery_barrage_shell
+        || payload.a10_strike_missile
+        || payload.leaflet_transport_target.is_some()
+        || payload.leaflet_container
+        || payload.paradrop_transport_target.is_some()
+        || payload.paradrop_parachute
+        || payload.daisy_cutter_bomb
+        || payload.anthrax_bomb_payload
+        || payload.cluster_mines_bomb
+        || payload.emp_pulse_bomb
+        || payload.spectre_howitzer_shell
+        || payload.helix_napalm_bomb_projectile
+        || payload.aurora_bomb_projectile;
+    let scale = if scripted || object.loose.is_some() {
+        Vec3::splat(HZ)
+    } else if payload.countermeasure_flare || object.is_rappelling()
+        || object.artillery_barrage_transport.as_ref().is_some_and(|flight| !flight.uses_wing_physics())
+        || (object.loco_appearance == crate::game_logic::LocomotorAppearance::Thrust
+            && object.crash_skid.is_none() && object.slow_death.is_none() && object.debris_draw.is_none())
+    {
+        Vec3::ONE
+    } else if object.horizontal_stepped_frame.is_some() {
+        Vec3::new(1., HZ, 1.)
+    } else {
+        Vec3::splat(HZ)
+    };
+    if let Some(skid) = &mut object.crash_skid {
+        skid.velocity = skid.velocity.map(|axis| axis * HZ);
+        skid.impact_speed *= HZ;
+    }
+    // Rigid momentum was always in world units, even when its mirror was stale.
+    object.movement.velocity = object.loose.as_ref()
+        .map_or(object.movement.velocity * scale, |rigid| rigid.velocity);
+    object.physics_accel *= scale;
+    object.physics_previous_accel *= scale;
+    object.invalidate_velocity_magnitude();
+}
+
+// Bits 0-11 mirror C++ LocoFlag. Bit 12 tags all three velocity axes and
+// both impulse accumulators. Bit 31 records a horizontal step whose age is
+// stored in bits 16-30, saturating.
+const WORLD_VELOCITY: u32 = 1 << 12;
 const STEPPED_PRESENT: u32 = 1 << 31;
 const STEPPED_AGE_SHIFT: u32 = 16;
 const STEPPED_AGE_MAX: u32 = 0x7fff;
 
 fn pack_loco_flags(object: &crate::game_logic::Object, frame: u32) -> u32 {
-    let mut flags = 0u32;
+    let mut flags = WORLD_VELOCITY;
     let mut set = |bit: u32, on: bool| {
         if on {
             flags |= 1 << bit;

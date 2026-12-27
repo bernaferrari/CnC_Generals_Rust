@@ -214,7 +214,7 @@ mod tests {
         for damage in [130., 300., 2000.] {
             let (mut world, _, men) = world(&[Vec3::new(120., 0., 120.)]);
             world.lab_blast(Vec3::new(112., 0., 120.), damage);
-            let v = world.objects[&men[0]].movement.velocity * 30.;
+            let v = world.objects[&men[0]].physical_velocity();
             let up = v.y * v.y / (2. * generals_sim::body::GRAVITY);
             let far = v.with_y(0.).length() * 2. * v.y / generals_sim::body::GRAVITY;
             assert!(up < 14. && far < 60., "{damage}: {up} up and {far} far");

@@ -105,7 +105,7 @@ impl GameLogic {
                             let slot = data.next_payload_bone();
                             let drop = crate::game_logic::host_a10_strike_drop_log::a10_weapon_a_world_pos(
                                 object.get_position(), object.get_orientation(), slot);
-                            (drop, data.target, object.movement.velocity, object.get_orientation())
+                            (drop, data.target, object.velocity_per_tick(), object.get_orientation())
                         }));
                     if let Some((drop, target, inherited_velocity, yaw)) = facts {
                         let velocity =
@@ -126,7 +126,7 @@ impl GameLogic {
                                         yaw,
                                         &mut self.partition_manager,
                                     );
-                                    payload.movement.velocity = velocity;
+                                    payload.set_velocity_per_tick(velocity);
                                     let _ = payload.set_smart_bomb_target(target);
                                 }
                             }
@@ -169,7 +169,7 @@ impl GameLogic {
                 .filter(|o| same_actor(o))
                 .and_then(|object| {
                     let position = object.get_position();
-                    let velocity = object.movement.velocity;
+                    let velocity = object.velocity_per_tick();
                     let cue = object
                         .thing()
                         .template
@@ -224,7 +224,7 @@ impl GameLogic {
                 .filter(|o| same_actor(o) && o.is_alive())
                 .and_then(|object| {
                     let position = object.get_position();
-                    let current_velocity = object.movement.velocity;
+                    let current_velocity = object.velocity_per_tick();
                     let data = object.a10_strike_transport.as_mut()?;
                     Some(data.advance_after_dive(dive, position, current_velocity))
                 });
@@ -253,7 +253,7 @@ impl GameLogic {
             else {
                 continue;
             };
-            object.movement.velocity = velocity;
+            object.set_velocity_per_tick(velocity);
             if velocity.length_squared() > 1e-6 {
                 object.set_orientation_with_partition_owner(
                     velocity.z.p_atan2(velocity.x),
@@ -288,7 +288,7 @@ impl GameLogic {
             }
             let Some(position) = self.objects.get(&id)
                 .filter(|object| same_actor(object) && object.payload.a10_strike_missile && object.is_alive())
-                .map(|object| object.get_position() + object.movement.velocity)
+                .map(|object| object.get_position() + object.velocity_per_tick())
             else {
                 continue;
             };
@@ -298,7 +298,7 @@ impl GameLogic {
             self.trace_rocket(id.0 as u32, position, A10_MISSILE_PRIMARY_DAMAGE);
             if let Some(mut epicenter) = self.struck_ground(position) {
                 // Where it met the ground, not where the tick ended.
-                let step = self.objects.get(&id).map_or(Vec3::ZERO, |o| o.movement.velocity);
+                let step = self.objects.get(&id).map_or(Vec3::ZERO, |o| o.velocity_per_tick());
                 if step.y < 0. {
                     let past = ((position.y - epicenter.y) / step.y).clamp(0., 1.);
                     epicenter = (position - step * past).with_y(epicenter.y);

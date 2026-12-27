@@ -81,7 +81,7 @@ fn frozen_test_frame(
 fn wings_draw_preserves_per_frame_climb_for_pitch() {
     let mut jet = test_object(1, "CirclingAircraft");
     jet.loco_appearance = crate::game_logic::LocomotorAppearance::Wings;
-    jet.movement.velocity = Vec3::new(90.0, 1.0, 15.0);
+    jet.movement.velocity = Vec3::new(90.0, 30.0, 15.0);
     let objects = registered_physics_objects([(jet.id, jet.clone())]);
     let body = body_for_object(&jet, objects.read(), 1, |_| None, |_| ObjectVisualIni::default());
     let velocity = Vec3::new(body.vel_x, body.vel_y, body.vel_z);
@@ -97,12 +97,11 @@ fn hover_draw_uses_the_integrated_lift_and_horizontal_step() {
 
     let mut helicopter = test_object(1, "AmericaVehicleChinook");
     helicopter.loco_appearance = crate::game_logic::LocomotorAppearance::Hover;
-    // A hovering motor advances XZ in world units per second. Lift
-    // advances one unit per tick, already in the drawable's time base.
-    helicopter.movement.velocity = Vec3::new(90.0, 1.0, 15.0);
+    // The drawable reads one tick of motion on all three axes.
+    helicopter.movement.velocity = Vec3::new(90.0, 30.0, 15.0);
     assert_eq!(helicopter.physical_velocity(), Vec3::new(90., 30., 15.));
     helicopter.movement.max_speed = 120.0;
-    helicopter.physics_previous_accel = Vec3::new(9.0, 0.1, 6.0);
+    helicopter.physics_previous_accel = Vec3::new(9.0, 3.0, 6.0);
     let objects = registered_physics_objects([(helicopter.id, helicopter.clone())]);
     let mut body = body_for_object(&helicopter, objects.read(), 1, |_| None, |_| {
         ObjectVisualIni::default()
@@ -1174,7 +1173,7 @@ fn wheeled_jump_pitch_follows_velocity_and_levels_before_touchdown() {
     ] {
         let mut bike = test_object(1, "RidgeVehicle");
         bike.loco_appearance = motion;
-        bike.movement.velocity = Vec3::new(120., -2., 0.);
+        bike.movement.velocity = Vec3::new(120., -60., 0.);
         bike.set_position(Vec3::Y * 30.);
         let objects = registered_physics_objects([(bike.id, bike.clone())]);
         let mut body = body_for_object(&bike, objects.read(), 1, |_| None, |_| ObjectVisualIni::default());

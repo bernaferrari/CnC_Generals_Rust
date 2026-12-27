@@ -22,23 +22,25 @@ impl Object {
 
     /// Give this body to the shared physics, moving as it moves now.
     pub(in crate::game_logic) fn set_loose(&mut self, half: Vec3) -> &mut Loose {
-        let velocity = self.velocity_per_tick();
-        self.loose.get_or_insert_with(|| {
+        if self.loose.is_none() {
             let mut body = Loose::new(half);
             // A wreck inherits the old motor only once. Later blasts add
             // to its live momentum, including earlier hits in this tick.
+            let velocity = self.movement.velocity;
             if velocity.length_squared().is_finite() {
-                body.velocity = velocity.clamp_length_max(2.) * HZ;
+                body.velocity = velocity.clamp_length_max(60.);
             }
-            Box::new(body)
-        })
+            self.loose = Some(Box::new(body));
+            self.publish_loose_velocity();
+        }
+        self.loose.as_deref_mut().expect("newly installed or existing rigid body")
     }
 
     /// Collect every force the older systems queued, so anything that can
     /// push an object can also wake a wreck.
     fn absorb_forces(&mut self) -> bool {
         let Some(loose) = self.loose.as_mut() else { return false };
-        let push = self.physics_accel * HZ;
+        let push = self.physics_accel;
         let rates = Vec3::new(self.shock.roll_rate, self.shock.yaw_rate, self.shock.pitch_rate) * HZ;
         self.physics_accel = Vec3::ZERO;
         self.shock.clear_rotation_rates();
@@ -46,16 +48,19 @@ impl Object {
         // corrupt a valid impulse on the other channel.
         let finite = |v: Vec3| if v.length_squared().is_finite() { v } else { Vec3::ZERO };
         let (push, rates) = (finite(push), finite(rates));
-        if push != Vec3::ZERO || rates != Vec3::ZERO {
-            loose.push(push, Vec3::ZERO);
-            loose.spin = (loose.spin + rates).clamp_length_max(11.);
+        self.physics_previous_accel = push;
+        if push == Vec3::ZERO && rates == Vec3::ZERO {
+            return !loose.asleep();
         }
-        !loose.asleep()
+        loose.push(push, Vec3::ZERO);
+        loose.spin = (loose.spin + rates).clamp_length_max(11.);
+        self.publish_loose_velocity();
+        true
     }
 
     pub(super) fn uses_loose_motion(&self) -> bool {
         self.loose.is_some()
-            || (self.debris_draw.is_some() && self.physics_accel.length_squared() >= 1e-6)
+            || (self.debris_draw.is_some() && self.physics_accel.length_squared() >= 1e-6 * HZ * HZ)
     }
 
     pub(super) fn needs_loose_step(&self) -> bool {
@@ -73,8 +78,8 @@ impl Object {
             // OCL launch forces are authored per tick. Preserve their direction,
             // but keep a torn-off panel low and a heavy part near its source.
             let limit = 48. / size.max(0.8);
-            self.physics_accel = self.physics_accel.clamp_length_max(limit / HZ);
-            self.physics_accel.y = self.physics_accel.y.min(0.55 * limit / HZ);
+            self.physics_accel = self.physics_accel.clamp_length_max(limit);
+            self.physics_accel.y = self.physics_accel.y.min(0.55 * limit);
             self.set_loose(Vec3::new(2.3, 0.7, 1.5) * size);
         }
         self.absorb_forces()
@@ -120,7 +125,7 @@ impl GameLogic {
         let start = object.get_transform_matrix();
         let (scale, mut turn, mut foot) = start.to_scale_rotation_translation();
         let from = foot;
-        let gravity = object.physics_gravity().abs() * HZ * HZ;
+        let gravity = object.gravity_per_second_squared().abs();
         let material = object.body_material();
         let mass = object.physics_get_mass();
 
@@ -204,8 +209,7 @@ impl GameLogic {
         let Some(rigid) = object.loose.as_deref_mut() else { return Ok(()) };
         *rigid = body;
         object.set_ground_height_residual(support_y, true);
-        object.movement.velocity = body.velocity / HZ;
-        object.invalidate_velocity_magnitude();
+        object.publish_loose_velocity();
         object.physics_motion.allow_to_fall = false;
         // Scrap has no health of its own, so it is never "alive". What matters
         // is that it may go and has not begun to. Heavy pieces stay as cover.
@@ -285,6 +289,7 @@ impl Object {
     pub(in crate::game_logic) fn throw_loose(&mut self, away: Vec3, speed: f32) {
         if let Some(body) = self.loose.as_mut() {
             body.blast(self.id.0, away, speed);
+            self.publish_loose_velocity();
         }
     }
 }
@@ -382,13 +387,34 @@ mod tests {
         assert_eq!(o.loose.as_ref().unwrap().spin, Vec3::Y * 3.);
         assert_eq!(o.shock.yaw_rate, 0.);
         o.loose.as_mut().unwrap().rest();
-        o.physics_accel = Vec3::X * (0.5 / HZ);
+        o.physics_accel = Vec3::X * 0.5;
         o.shock.pitch_rate = f32::INFINITY;
         assert!(o.admit_loose_body());
         assert!(o.admit_loose_body());
         assert_eq!(o.physical_velocity(), Vec3::X * 0.5);
         assert!(o.loose.as_ref().unwrap().valid());
         assert_eq!(o.physics_accel, Vec3::ZERO);
+    }
+
+    #[test]
+    fn direct_velocity_wakes_sleeping_debris_and_resets_both_views() {
+        let mut object = wreck(Vec3::ZERO, Vec3::ZERO);
+        object.reset_dynamic_physics();
+        assert!(!object.needs_loose_step());
+        let v = Vec3::new(15., 20., 0.);
+        object.add_velocity(v);
+        assert!(object.needs_loose_step());
+        assert_eq!(object.physical_velocity(), v);
+        assert_eq!(object.movement.velocity, v);
+        assert_eq!(object.velocity_magnitude(), 25.);
+        object.reset_dynamic_physics();
+        assert_eq!(object.velocity_magnitude(), 0.);
+        assert_eq!(object.movement.velocity, Vec3::ZERO);
+        assert!(!object.needs_loose_step());
+        object.set_velocity_per_tick(Vec3::X);
+        assert!(object.needs_loose_step());
+        assert_eq!(object.physical_velocity(), Vec3::X * HZ);
+        assert_eq!(object.movement.velocity, Vec3::X * HZ);
     }
 
     #[test]
@@ -414,7 +440,7 @@ mod tests {
         let v = o.physical_velocity();
         assert!((100. ..102.).contains(&o.get_position().x), "{:?}", o.get_position());
         assert!(v.x < -20. && v.z > 59., "{v:?}");
-        assert_eq!(o.movement.velocity, v / HZ);
+        assert_eq!(o.movement.velocity, v);
 
         // Residual overlap in the partition must not apply a second
         // spring to a body that has already bounced away from this wall.
@@ -422,7 +448,7 @@ mod tests {
         assert!(w.apply_immobile_collide_bounce(WRECK, ObjectId(82), 1.).unwrap());
         let o = &w.objects[&WRECK];
         assert_eq!(o.physics_accel, Vec3::ZERO);
-        assert_eq!(o.movement.velocity, v / HZ);
+        assert_eq!(o.movement.velocity, v);
         assert_eq!(o.physical_velocity(), v);
     }
 

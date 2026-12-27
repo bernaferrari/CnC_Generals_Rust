@@ -289,13 +289,14 @@ impl GameLogic {
         aim.y = self.terrain_ground_height_at(aim).unwrap_or(aim.y);
         let Some(o) = self.objects.get_mut(&id) else { return };
         let at = o.get_position();
-        let speed = o.movement.velocity.length().clamp(26., 46.);
-        let now = o.movement.velocity.normalize_or(Vec3::NEG_Y);
+        let step = o.velocity_per_tick();
+        let speed = step.length().clamp(26., 46.);
+        let now = step.normalize_or(Vec3::NEG_Y);
         let left = aim - at;
         // The turn tightens as it closes in.
         let grip = (0.22 + 14. / left.length().max(1.)).min(1.);
         let way = now.lerp(left.normalize_or(Vec3::NEG_Y), grip).normalize_or(Vec3::NEG_Y);
-        o.movement.velocity = way * speed.min(left.length().max(6.));
+        o.set_velocity_per_tick(way * speed.min(left.length().max(6.)));
         let side = way.cross(Vec3::Y).normalize_or(Vec3::Z);
         let up = side.cross(way);
         let pose = glam::Mat4::from_cols(way.extend(0.), up.extend(0.), side.extend(0.), at.extend(1.));

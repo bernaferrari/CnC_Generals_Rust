@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize)]
 pub struct Movement {
     pub target_position: Option<Vec3>,
+    /// World units per second on all three axes.
     pub velocity: Vec3,
     pub max_speed: f32,
     /// C++ LocomotorTemplate::m_maxSpeedDamaged residual.

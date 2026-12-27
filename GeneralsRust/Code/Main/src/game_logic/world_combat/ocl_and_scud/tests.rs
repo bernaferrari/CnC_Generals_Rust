@@ -122,7 +122,8 @@ End"
         }
         let (force, _) = nugget.draw_flight(|min, max| random.next_real(min, max));
         let object = &owner.objects[id];
-        let actual = object.physics_accel * object.physics_get_mass();
+        let actual = object.physics_accel * object.physics_get_mass()
+            / generals_sim::time::LOGIC_FRAMES_PER_SECOND;
         assert!(actual.abs_diff_eq(Vec3::new(force.x, force.z, force.y), 1.0e-5));
     }
     assert_eq!(owner.logic_random.snapshot(), random.snapshot());
@@ -1129,7 +1130,7 @@ Object SneakStructure\n KindOf = STRUCTURE IMMOBILE\n Geometry = BOX\n GeometryM
 }
 
 #[test]
-fn inherit_velocity_applies_physics_force_instead_of_overwriting_velocity() {
+fn inherited_velocity_is_mass_independent_and_combines_with_launch_impulses() {
     let mut world = GameLogic::new();
     world
         .admit_object_ini_sources([(
@@ -1141,7 +1142,7 @@ Object InheritingChild\n KindOf = PROJECTILE\n Body = ActiveBody Body\n  MaxHeal
         .unwrap();
     world
         .admit_object_creation_list_sources([
-            "ObjectCreationList OCL_InheritVel\n CreateObject\n  ObjectNames = InheritingChild\n  Count = 1\n  Disposition = INHERIT_VELOCITY\n End\nEnd\n"
+            "ObjectCreationList OCL_InheritVel\n CreateObject\n  ObjectNames = InheritingChild\n  Count = 1\n  Disposition = INHERIT_VELOCITY\n End\n CreateObject\n  ObjectNames = MovingSource\n  Count = 1\n  Disposition = INHERIT_VELOCITY\n End\nEnd\n"
                 .into(),
         ])
         .unwrap();
@@ -1149,7 +1150,9 @@ Object InheritingChild\n KindOf = PROJECTILE\n Body = ActiveBody Body\n  MaxHeal
         .create_object("MovingSource", Team::USA, Vec3::new(20.0, 0.0, 20.0))
         .unwrap();
     let vel = Vec3::new(8.0, 2.0, -4.0);
-    world.objects.get_mut(&source).unwrap().movement.velocity = vel;
+    let actor = world.objects.get_mut(&source).unwrap();
+    actor.movement.velocity = vel;
+    actor.horizontal_stepped_frame = Some(0);
 
     let outcome = world.execute_receiving_object_ocl_with_births(
         "OCL_InheritVel",
@@ -1158,18 +1161,21 @@ Object InheritingChild\n KindOf = PROJECTILE\n Body = ActiveBody Body\n  MaxHeal
         &mut Default::default(),
     );
     assert!(outcome.error.is_none());
-    let [(child, _)] = outcome.created.as_slice() else {
-        panic!("expected one child");
+    let [(light, _), (heavy, _)] = outcome.created.as_slice() else {
+        panic!("expected both children");
     };
-    let obj = &world.objects[child];
-    assert_eq!(obj.movement.velocity, Vec3::ZERO);
-    let expected_accel = vel / obj.physics_get_mass();
-    assert!(
-        (obj.physics_accel - expected_accel).length() < 1e-5,
-        "expected accel {:?}, got {:?}",
-        expected_accel,
-        obj.physics_accel
-    );
+    for (&child, mass) in [(light, 4.), (heavy, 10.)] {
+        let obj = world.objects.get_mut(&child).unwrap();
+        assert_eq!(obj.physics_get_mass(), mass);
+        assert_eq!(obj.movement.velocity, Vec3::ZERO);
+        assert_eq!(obj.physics_accel, vel);
+        // Both children inherit the same speed, but the lighter one gets
+        // a larger boost from the same separately authored impulse.
+        obj.apply_physics_force(Vec3::Y * 20., 0);
+        obj.integrate_physics_accel();
+        assert_eq!(obj.movement.velocity, vel + Vec3::Y * (20. / mass));
+        assert_eq!(obj.physics_accel, Vec3::ZERO);
+    }
 }
 
 #[test]

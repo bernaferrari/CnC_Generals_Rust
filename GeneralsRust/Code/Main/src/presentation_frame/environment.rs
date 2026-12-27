@@ -883,7 +883,7 @@ End
         let mut o = Object::new(template, ObjectId(9), Team::USA);
         o.set_position(glam::Vec3::new(20., 0., 64.));
         o.loco_appearance = LocomotorAppearance::Hover;
-        o.crash_skid = Some(Box::new(CrashSkid { velocity: [3., 0.], impact_speed: 3., spin: 1., ..Default::default() }));
+        o.crash_skid = Some(Box::new(CrashSkid { velocity: [90., 0.], impact_speed: 90., spin: 1., ..Default::default() }));
         world.add_object(o);
         let mut env = WorldEnvironment::default();
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();

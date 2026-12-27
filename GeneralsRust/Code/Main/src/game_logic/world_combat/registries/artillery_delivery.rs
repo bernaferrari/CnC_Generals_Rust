@@ -251,9 +251,9 @@ impl GameLogic {
                 data.enable_wing_physics();
                 if definition.is_some_and(|n| n.start_at_max_speed) {
                     // ObjectCreationList.cpp:396–404 queues a motive impulse
-                    // before locomotion. Physics uses distance per logic frame.
+                    // before locomotion at the authored speed in world units per second.
                     let direction = object.unit_direction_vector_2d();
-                    let speed = object.effective_max_speed() * SECONDS_PER_LOGICFRAME_REAL;
+                    let speed = object.effective_max_speed();
                     let force = speed * object.physics_get_mass();
                     object.apply_motive_force(
                         Vec3::new(direction.x, 0.0, direction.y) * force,
@@ -515,7 +515,7 @@ impl GameLogic {
                 continue;
             }
             if let Some(object) = self.objects.get_mut(&id) {
-                object.movement.velocity = velocity / SECONDS_PER_LOGICFRAME_REAL;
+                object.set_velocity_per_tick(velocity);
                 if velocity.length_squared() > 1e-6 {
                     object.set_orientation_with_partition_owner(
                         velocity.z.p_atan2(velocity.x),
@@ -648,8 +648,8 @@ impl GameLogic {
             let distance = move_goal.map_or(0.0, |(_, remaining)| remaining.max(offset.length()));
             let heading = object.unit_direction_vector_2d();
             let actual = object.forward_speed_2d();
-            let mut desired = speed.min(maximum_speed) * dt;
-            let slide = desired * object.ultra_accurate_slide_factor();
+            let mut desired = speed.min(maximum_speed);
+            let slide = desired * dt * object.ultra_accurate_slide_factor();
             let sliding =
                 object.ultra_accurate && offset.x.abs() <= slide && offset.z.abs() <= slide;
             let direction = if sliding {
@@ -657,8 +657,8 @@ impl GameLogic {
             } else {
                 Vec3::new(heading.x, 0.0, heading.y)
             };
-            let braking = object.braking * dt * dt;
-            let minimum_speed = object.min_speed * dt;
+            let braking = object.braking;
+            let minimum_speed = object.min_speed;
             if !object.no_slow_down_as_approaching_dest
                 && distance
                     < crate::game_logic::object::calc_slow_down_dist(actual, minimum_speed, braking)
@@ -667,9 +667,9 @@ impl GameLogic {
             }
             let speed_delta = desired - actual;
             let acceleration = if speed_delta > 0.0 {
-                object.effective_acceleration() * dt * dt
+                object.effective_acceleration() * dt
             } else {
-                -braking
+                -braking * dt
             };
             if !sliding
                 && self
@@ -809,10 +809,6 @@ impl GameLogic {
         if !object.has_drawable {
             return Ok(None);
         }
-        let wing_physics = object
-            .artillery_barrage_transport
-            .as_ref()
-            .is_some_and(|state| HostArtilleryBarrageFlightData::uses_wing_physics(state));
         if !payload.subobject.is_empty() {
             let subobject = format!("{}01", payload.subobject);
             object
@@ -847,11 +843,7 @@ impl GameLogic {
         let inherited_velocity_per_frame = payload.inherit_velocity.then(|| {
             // DeliverPayloadAIUpdate backs up by one frame of carrier movement
             // before passing its velocity to the shell as a motive impulse.
-            let delta = if wing_physics {
-                context.source_velocity
-            } else {
-                context.source_velocity * SECONDS_PER_LOGICFRAME_REAL
-            };
+            let delta = context.source_velocity * SECONDS_PER_LOGICFRAME_REAL;
             launch.w_axis -= delta.extend(0.0);
             delta
         });
@@ -885,8 +877,7 @@ impl GameLogic {
         )?;
         let object = self.objects.get_mut(&id)?;
         object.note_producer(carrier);
-        object.payload.artillery_barrage_shell = true;
-        object.movement.velocity = Vec3::new(0.0, -18.0, 0.0);
+        object.release_artillery_shell();
         Some(id)
     }
 
@@ -914,7 +905,7 @@ impl GameLogic {
                     continue;
                 }
                 let mut p = o.get_position();
-                p.y += o.movement.velocity.y;
+                p.y += o.velocity_per_tick().y;
                 let _ = o;
                 if !self.set_owned_object_position_with_effects(
                     id,

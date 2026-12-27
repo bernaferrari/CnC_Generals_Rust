@@ -217,8 +217,7 @@ impl GameLogic {
     fn vehicle_is_significantly_above_terrain(&self, vehicle: &crate::game_logic::Object) -> bool {
         let pos = vehicle.get_position();
         let terrain_y = self.terrain_height_at(pos).unwrap_or(vehicle.ground_height);
-        let height_above_terrain = pos.y - terrain_y;
-        height_above_terrain > -(3.0 * 3.0) * crate::game_logic::Object::SHOCK_GRAVITY
+        vehicle.height_treats_as_airborne(pos.y - terrain_y)
     }
 
     #[cfg(test)]

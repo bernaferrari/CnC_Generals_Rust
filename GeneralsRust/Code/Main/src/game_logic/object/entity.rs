@@ -264,10 +264,10 @@ pub struct Object {
     /// C++ OpenContain::getContainedItemsMass cache (sum of rider getMass).
     #[serde(default)]
     pub contained_items_mass: f32,
-    /// C++ PhysicsBehavior m_accel (integrated each frame).
+    /// Pending change in world velocity (units/second) for this logic tick.
     #[serde(default)]
     pub physics_accel: glam::Vec3,
-    /// C++ PhysicsBehavior::m_prevAccel, retained for drawable locomotor visuals.
+    /// Previous tick’s change in world velocity, retained for locomotor visuals.
     #[serde(default)]
     pub(crate) physics_previous_accel: glam::Vec3,
     /// C++ PhysicsBehavior::m_motiveForceExpires, an absolute logic frame.
@@ -466,9 +466,8 @@ pub struct Object {
     /// C++ m_requestedVictimID.
     #[serde(default)]
     pub requested_victim_id: Option<ObjectId>,
-    /// Logic frame in which `update_movement` already integrated horizontal
-    /// `v.xz * dt`, preventing `step_motion_contact` from re-applying `v.xz`
-    /// as a 30x per-frame teleport on waypoint-leg arrival frames.
+    /// Frame in which locomotion already integrated horizontal movement.
+    /// Prevents the physics phase from advancing a second time on arrival.
     #[serde(skip)]
     pub(crate) horizontal_stepped_frame: Option<u32>,
     /// Enhanced ground response under this body for the contact about to

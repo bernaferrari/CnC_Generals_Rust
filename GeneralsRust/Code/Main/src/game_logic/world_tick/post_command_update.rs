@@ -7,6 +7,9 @@ use generals_sim::GameLogicResult;
 use generals_sim::frame::{CommandPhase, FrameObjectRoster, FrameWorld, LogicFrame};
 use generals_sim::recurring::{RecurringUpdate, RecurringUpdates};
 
+#[path = "post_command_update/activity.rs"]
+mod activity;
+
 pub(super) struct LiveFrame<'world, 'effects> {
     pub(super) logic: &'world mut GameLogic,
     pub(super) travel: FrameTravel,
@@ -491,332 +494,6 @@ impl GameLogic {
         Ok(())
     }
 
-    pub(in crate::game_logic) const GUN_CONTACT: u64 = 1 << 49;
-    pub(in crate::game_logic) const FIRE_CLOCK: u64 = 1 << 50;
-    pub(in crate::game_logic) const STUN_OR_LANDING: u64 = 1 << 51;
-    pub(in crate::game_logic) const DEBRIS: u64 = 1 << 52;
-    pub(in crate::game_logic) const AIR_OBSTACLE: u64 = 1 << 47;
-    pub(in crate::game_logic) const AIRCRAFT_WAKE: u64 = 1 << 48;
-    pub(in crate::game_logic) const STATE_PARTICLES: u64 = 1 << 46;
-    pub(in crate::game_logic) const RADIATION_FIELD: u64 = 1;
-    pub(in crate::game_logic) const TOXIN_FIELD: u64 = 1 << 1;
-    pub(in crate::game_logic) const FIRE_FIELD: u64 = 1 << 2;
-
-    pub(in crate::game_logic) fn object_activity(obj: &crate::game_logic::Object) -> u64 {
-        use crate::game_logic::host_deliver_payload::CargoPayload;
-        let mut mask = 0u64;
-        let tmpl = obj.get_template();
-        if obj.is_kind_of(crate::game_logic::KindOf::Structure) {
-            mask |= Self::AIR_OBSTACLE;
-        }
-        if obj.is_kind_of(crate::game_logic::KindOf::Aircraft) {
-            mask |= Self::AIRCRAFT_WAKE;
-        }
-        if obj.shock.stun_frames > 0 || obj.landing_bounce.audio_pending > 0 {
-            mask |= Self::STUN_OR_LANDING;
-        }
-        if obj.debris_draw.is_some() {
-            mask |= Self::DEBRIS;
-        }
-        if super::super::contact_geometry::TrafficShape::has_gun(obj) {
-            mask |= Self::GUN_CONTACT;
-        }
-        if tmpl.receiving_object_definition.is_none()
-            || (tmpl.has_particle_sys_bones
-                && (tmpl.has_default_particle_sys_bones
-                    || obj.model_condition_bits & tmpl.particle_sys_bone_condition_mask != 0))
-        {
-            mask |= Self::STATE_PARTICLES;
-        }
-        // Fast branchless precheck for rare dynamic bool flags (all false
-        // on 99%+ of objects in ordinary skirmishes).
-        let rare_bool = u8::from(obj.area_effect.nuke_radiation_field)
-            | u8::from(obj.area_effect.anthrax_toxin_field)
-            | u8::from(obj.area_effect.inferno_fire_field)
-            | u8::from(obj.overcharge_enabled)
-            | u8::from(obj.payload.carpet_bomb_payload)
-            | u8::from(obj.payload.anthrax_bomb_payload)
-            | u8::from(obj.angry_mob_member)
-            | u8::from(obj.payload.helix_napalm_bomb_projectile)
-            | u8::from(obj.payload.aurora_bomb_projectile)
-            | u8::from(obj.area_effect.firewall_segment)
-            | u8::from(obj.payload.spectre_howitzer_shell)
-            | u8::from(obj.area_effect.particle_orbital_laser)
-            | u8::from(obj.area_effect.particle_connector_laser)
-            | u8::from(obj.area_effect.particle_trail_remnant)
-            | u8::from(obj.payload.booby_trap_special)
-            | u8::from(obj.area_effect.radar_van_ping)
-            | u8::from(obj.area_effect.spy_satellite_ping)
-            | u8::from(obj.payload.leaflet_container)
-            | u8::from(obj.payload.daisy_cutter_bomb)
-            | u8::from(obj.payload.cluster_mines_bomb)
-            | u8::from(obj.payload.paradrop_parachute);
-        if rare_bool != 0 {
-            if obj.area_effect.nuke_radiation_field {
-                mask |= Self::RADIATION_FIELD;
-            }
-            if obj.area_effect.anthrax_toxin_field {
-                mask |= Self::TOXIN_FIELD;
-            }
-            if obj.area_effect.inferno_fire_field {
-                mask |= Self::FIRE_FIELD;
-            }
-            if obj.overcharge_enabled {
-                mask |= 1 << 6;
-            }
-            if obj.payload.carpet_bomb_payload {
-                mask |= 1 << 18;
-            }
-            if obj.payload.anthrax_bomb_payload {
-                mask |= 1 << 19;
-            }
-            if obj.angry_mob_member {
-                mask |= 1 << 27;
-            }
-            if obj.payload.helix_napalm_bomb_projectile {
-                mask |= 1 << 28;
-            }
-            if obj.payload.aurora_bomb_projectile {
-                mask |= 1 << 29;
-            }
-            if obj.area_effect.firewall_segment {
-                mask |= 1 << 30;
-            }
-            if obj.payload.spectre_howitzer_shell
-                || obj.area_effect.particle_orbital_laser
-                || obj.area_effect.particle_connector_laser
-                || obj.area_effect.particle_trail_remnant
-            {
-                mask |= 1 << 33;
-            }
-            if obj.payload.booby_trap_special {
-                mask |= 1 << 34;
-            }
-            if obj.area_effect.radar_van_ping {
-                mask |= 1 << 36;
-            }
-            if obj.area_effect.spy_satellite_ping {
-                mask |= 1 << 37;
-            }
-            if obj.payload.leaflet_container {
-                mask |= 1 << 41;
-            }
-            if obj.payload.daisy_cutter_bomb {
-                mask |= 1 << 42;
-            }
-            if obj.payload.cluster_mines_bomb {
-                mask |= 1 << 43;
-            }
-            if obj.payload.paradrop_parachute {
-                mask |= 1 << 44;
-            }
-        }
-        // Fast branchless precheck for rare dynamic Option modules.
-        let rare_opt = u8::from(obj.fire_spread.is_some())
-            | u8::from(obj.base_regenerate.is_some())
-            | u8::from(obj.animation_steering.is_some())
-            | u8::from(obj.float_update.is_some())
-            | u8::from(obj.prone_update.is_some())
-            | u8::from(obj.radius_decal_update.is_some())
-            | u8::from(obj.smart_bomb_target_homing.is_some())
-            | u8::from(obj.spectre_gunship_update.is_some())
-            | u8::from(obj.fuel_air_gas_slow_death.is_some())
-            | u8::from(obj.default_auto_heal.is_some())
-            | u8::from(obj.mine_data.is_some())
-            | u8::from(obj.scud_storm_missile_flight.is_some())
-            | u8::from(obj.artillery_barrage_transport.is_some())
-            | u8::from(obj.a10_strike_transport.is_some())
-            | u8::from(obj.payload.leaflet_transport_target.is_some())
-            | u8::from(obj.payload.paradrop_transport_target.is_some());
-        if rare_opt != 0 {
-            if let Some(fire) = obj.fire_spread.as_ref().filter(|_| !obj.status.destroyed) {
-                // Keep the broad gate: an initially cold tree can be ignited
-                // after the mask snapshot but before this tick's fire pass.
-                mask |= 1 << 9;
-                if fire.is_aflame() || (fire.spread_enabled && fire.next_spread_frame != u32::MAX) {
-                    mask |= Self::FIRE_CLOCK;
-                }
-            }
-            if obj.base_regenerate.is_some() {
-                mask |= 1 << 10;
-            }
-            if obj.animation_steering.is_some() {
-                mask |= 1 << 11;
-            }
-            if obj.float_update.is_some() {
-                mask |= 1 << 12;
-            }
-            if obj.prone_update.is_some() {
-                mask |= 1 << 13;
-            }
-            if obj.radius_decal_update.is_some() {
-                mask |= 1 << 14;
-            }
-            if obj.smart_bomb_target_homing.is_some() {
-                mask |= 1 << 15;
-            }
-            if obj.spectre_gunship_update.is_some() {
-                mask |= 1 << 16;
-            }
-            if obj.fuel_air_gas_slow_death.is_some() {
-                mask |= 1 << 17;
-            }
-            if !obj.status.effectively_dead && obj.default_auto_heal.is_some() {
-                mask |= 1 << 26;
-            }
-            if obj.mine_data.is_some() {
-                mask |= 1 << 34;
-            }
-            if obj.scud_storm_missile_flight.is_some() {
-                mask |= 1 << 38;
-            }
-            if obj.artillery_barrage_transport.is_some() {
-                mask |= 1 << 39;
-            }
-            if obj.a10_strike_transport.is_some() {
-                mask |= 1 << 40;
-            }
-            if obj.payload.leaflet_transport_target.is_some() {
-                mask |= 1 << 41;
-            }
-            if obj.payload.paradrop_transport_target.is_some() {
-                mask |= 1 << 44;
-            }
-        }
-        if !obj.initial_transport_payload_created
-            && (obj.is_listening_outpost_transport
-                || obj.is_troop_crawler_transport
-                || tmpl.contain_module.kind == crate::game_logic::ContainModuleKind::RiderChange)
-        {
-            mask |= 1 << 4;
-        }
-        if !obj.occupants.is_empty() {
-            mask |= 1 << 5;
-        }
-        if obj.has_tensile_formation() {
-            mask |= 1 << 8;
-        }
-        if obj.cargo_delivery.is_some() {
-            match obj.cargo_payload() {
-                Some(CargoPayload::CarpetBombs) => mask |= 1 << 18,
-                Some(CargoPayload::Anthrax(_)) => mask |= 1 << 19,
-                Some(CargoPayload::DaisyCutter(_)) => mask |= 1 << 42,
-                Some(CargoPayload::ClusterMines) => mask |= 1 << 43,
-                _ => {}
-            }
-        }
-        if !obj.spawn_behavior.child_births().is_empty() {
-            mask |= 1 << 27;
-        }
-        if obj.remote_charge_planter().is_some() {
-            mask |= 1 << 34;
-        }
-
-        // Static template bits: precomputed at admission for retail INI
-        // definitions, collapsing 10 template checks into bitwise ORs.
-        if let Some(uncond) = tmpl.static_frame_mask {
-            if tmpl.matches_name(&obj.template_name) {
-                mask |= uncond;
-                let live = tmpl.static_live_frame_mask;
-                if live != 0 {
-                    if !obj.status.effectively_dead {
-                        mask |= live & ((1 << 3) | (1 << 24));
-                    }
-                    if obj.is_alive() {
-                        mask |= live & (1 << 23);
-                    }
-                    if !obj.status.destroyed {
-                        mask |= live & (1 << 25);
-                    }
-                }
-                return mask;
-            }
-        }
-        if !obj.status.effectively_dead
-            && tmpl
-                .receiving_client_template
-                .as_ref()
-                .is_some_and(|t| t.has_whole_player_auto_heal())
-        {
-            mask |= 1 << 3;
-        }
-        if tmpl.horde_update.is_some() {
-            mask |= 1 << 7;
-        }
-        if !tmpl.railed_path_prefix_name.is_empty()
-            && tmpl.dock_kind == crate::game_logic::DockKind::RailedTransport
-        {
-            mask |= 1 << 20;
-        }
-        if tmpl
-            .receiving_client_template
-            .as_ref()
-            .is_some_and(|t| t.railed_dock.is_some())
-        {
-            mask |= 1 << 21;
-        }
-        if tmpl.production_exit_metadata.is_some_and(|m| m.is_queue()) {
-            mask |= 1 << 22;
-        }
-        let need_ambulance = obj.is_alive();
-
-        let wave_guide_kind = obj.is_kind_of(crate::game_logic::KindOf::WaveGuide);
-        if wave_guide_kind {
-            mask |= 1 << 32;
-        }
-        let need_wave_guide_traits = !wave_guide_kind;
-        if need_ambulance || need_wave_guide_traits {
-            if need_ambulance
-                && obj.plays(crate::game_logic::Role::Ambulance)
-            {
-                mask |= 1 << 23;
-            }
-            if need_wave_guide_traits
-                && obj.plays(crate::game_logic::Role::WaveGuide)
-            {
-                mask |= 1 << 32;
-            }
-        }
-        if !obj.status.effectively_dead
-            && tmpl.receiving_object_definition.is_some()
-            && tmpl.has_point_defense_laser != Some(false)
-        {
-            mask |= 1 << 24;
-        }
-        if !obj.status.destroyed
-            && tmpl
-                .receiving_client_template
-                .as_ref()
-                .is_some_and(|t| t.spawn_behavior().is_some())
-        {
-            mask |= 1 << 25;
-        }
-        let is_propaganda = match tmpl.has_propaganda_tower_behavior {
-            Some(has) => has,
-            None => {
-                obj.authors_behavior_module("PropagandaTowerBehavior")
-                    || (tmpl.receiving_object_definition.is_none()
-                        && obj.plays(crate::game_logic::Role::PropagandaTower))
-            }
-        };
-        if is_propaganda {
-            mask |= 1 << 31;
-        }
-        if obj.plays(crate::game_logic::Role::MicrowaveTank) {
-            mask |= 1 << 35;
-        }
-        if (tmpl
-            .receiving_client_template
-            .as_ref()
-            .is_some_and(|t| t.railroad.is_some())
-            || (tmpl.receiving_client_template.is_none()
-                && crate::game_logic::host_railroad::is_railroad_template(&obj.template_name)))
-        {
-            mask |= 1 << 45;
-        }
-        mask
-    }
-
     fn run_frame_object_updates(
         &mut self,
         object_ids: &[ObjectId],
@@ -824,49 +501,6 @@ impl GameLogic {
         ui: &mut ScriptPresentationEffects<'_>,
         travel: &mut FrameTravel,
     ) -> GameLogicResult<()> {
-        const BIT_WHOLE_PLAYER_HEAL: u64 = 1 << 3;
-        const BIT_INITIAL_TRANSPORT_PAYLOAD: u64 = 1 << 4;
-        const BIT_OCCUPANTS: u64 = 1 << 5;
-        const BIT_OVERCHARGE: u64 = 1 << 6;
-        const BIT_HORDE: u64 = 1 << 7;
-        const BIT_TENSILE: u64 = 1 << 8;
-        const BIT_FIRE_SPREAD: u64 = 1 << 9;
-        const BIT_BASE_REGEN: u64 = 1 << 10;
-        const BIT_ANIM_STEER: u64 = 1 << 11;
-        const BIT_FLOAT: u64 = 1 << 12;
-        const BIT_PRONE: u64 = 1 << 13;
-        const BIT_RADIUS_DECAL: u64 = 1 << 14;
-        const BIT_SMART_BOMB: u64 = 1 << 15;
-        const BIT_SPECTRE: u64 = 1 << 16;
-        const BIT_FUEL_AIR: u64 = 1 << 17;
-        const BIT_CARPET_BOMB: u64 = 1 << 18;
-        const BIT_ANTHRAX_BOMB: u64 = 1 << 19;
-        const BIT_RAILED_TRANSPORT: u64 = 1 << 20;
-        const BIT_RAILED_DOCK: u64 = 1 << 21;
-        const BIT_QUEUE_EXIT: u64 = 1 << 22;
-        const BIT_AMBULANCE: u64 = 1 << 23;
-        const BIT_POINT_DEFENSE: u64 = 1 << 24;
-        const BIT_SPAWN_BEHAVIOR: u64 = 1 << 25;
-        const BIT_DEFAULT_AUTO_HEAL: u64 = 1 << 26;
-        const BIT_ANGRY_MOB: u64 = 1 << 27;
-        const BIT_HELIX_NAPALM_PROJ: u64 = 1 << 28;
-        const BIT_AURORA_BOMB_PROJ: u64 = 1 << 29;
-        const BIT_FIREWALL_SEG: u64 = 1 << 30;
-        const BIT_PROPAGANDA_TOWER: u64 = 1 << 31;
-        const BIT_WAVE_GUIDE: u64 = 1 << 32;
-        const BIT_SUPERWEAPON_FX_OBJ: u64 = 1 << 33;
-        const BIT_MINES_AND_TRAPS: u64 = 1 << 34;
-        const BIT_MICROWAVE: u64 = 1 << 35;
-        const BIT_RADAR_VAN_PING: u64 = 1 << 36;
-        const BIT_SPY_SAT_PING: u64 = 1 << 37;
-        const BIT_SCUD_FLIGHT: u64 = 1 << 38;
-        const BIT_ARTILLERY_FLIGHT: u64 = 1 << 39;
-        const BIT_A10_FLIGHT: u64 = 1 << 40;
-        const BIT_LEAFLET_FLIGHT: u64 = 1 << 41;
-        const BIT_DAISY_CUTTER_FLIGHT: u64 = 1 << 42;
-        const BIT_CLUSTER_MINES_FLIGHT: u64 = 1 << 43;
-        const BIT_PARADROP_FLIGHT: u64 = 1 << 44;
-        const BIT_RAILROAD: u64 = 1 << 45;
 
         let mut active_mask = self.objects.active_mask();
         let mut mask_next_id = self.object_ids.next();
@@ -890,8 +524,8 @@ impl GameLogic {
         {
             self.update_special_power_strikes_with_mask(
                 ui,
-                active_mask & BIT_WAVE_GUIDE != 0,
-                active_mask & BIT_SUPERWEAPON_FX_OBJ != 0,
+                active_mask & Self::BIT_WAVE_GUIDE != 0,
+                active_mask & Self::BIT_SUPERWEAPON_FX_OBJ != 0,
             )?;
         }
         // Resolve new field objects only when a strike spawned radiation.
@@ -921,7 +555,7 @@ impl GameLogic {
 
         // Host America Paradrop: spawn infantry after approach delay.
         // Fail-closed vs full OCL cargo plane / parachute payload path.
-        if has_active!(BIT_PARADROP_FLIGHT) || self.host_paradrops.mission_count() > 0 {
+        if has_active!(Self::BIT_PARADROP_FLIGHT) || self.host_paradrops.mission_count() > 0 {
             self.update_paradrop_cargo_planes_with_effects(ui);
         }
         // Gate: zero paradrop missions -> clear_frame_events/plan_due_drops
@@ -957,7 +591,7 @@ impl GameLogic {
         // Host USA Leaflet Drop: the B52 payload falls, HeightDie
         // kills the LeafletContainer, and LeafletDropBehavior::onDie applies
         // one enemy infantry/vehicle disable pulse at that death position.
-        if has_active!(BIT_LEAFLET_FLIGHT) {
+        if has_active!(Self::BIT_LEAFLET_FLIGHT) {
             self.update_leaflet_b52_flights_with_effects(ui);
         }
         // Zero leaflet missions means there is no registry frame-event state to
@@ -978,46 +612,46 @@ impl GameLogic {
 
         // Host mine / demo-trap: proximity trigger + timed detonation.
         // Fail-closed vs full MinefieldBehavior / DemoTrapUpdate modules.
-        if has_active!(BIT_MINES_AND_TRAPS) || self.booby_trap.plants().next().is_some() {
+        if has_active!(Self::BIT_MINES_AND_TRAPS) || self.booby_trap.plants().next().is_some() {
             let done = self.update_mines_and_demo_traps_with_effects(ui);
             self.carry_on("update_mines_and_demo_traps_with_effects", done)?;
         }
 
         // Host USA Ambulance AutoHeal: heal ally infantry in radius.
         // Fail-closed vs full AutoHealBehavior particle / world-anim pulse FX.
-        if has_active!(BIT_AMBULANCE) {
+        if has_active!(Self::BIT_AMBULANCE) {
             let done = self.update_ambulance_auto_heal_with_effects(dt, ui);
             self.carry_on("update_ambulance_auto_heal_with_effects", done)?;
         }
-        if has_active!(BIT_DEFAULT_AUTO_HEAL) {
+        if has_active!(Self::BIT_DEFAULT_AUTO_HEAL) {
             let done = self.update_default_auto_heal_with_effects(ui);
             self.carry_on("update_default_auto_heal_with_effects", done)?;
         }
         // C++ AutoHealBehavior AffectsWholePlayer=Yes (TechHospital/TechRepairBay):
         // scan same-controlling-player objects and pulse matching damaged kinds.
-        if has_active!(BIT_WHOLE_PLAYER_HEAL) {
+        if has_active!(Self::BIT_WHOLE_PLAYER_HEAL) {
             let done = self.update_whole_player_auto_heal_with_effects(dt, ui);
             self.carry_on("update_whole_player_auto_heal_with_effects", done)?;
         }
         // First TransportContain update creates InitialPayload before rider
         // regeneration. This Result must reach the native tick's caller.
-        if has_active!(BIT_INITIAL_TRANSPORT_PAYLOAD) {
+        if has_active!(Self::BIT_INITIAL_TRANSPORT_PAYLOAD) {
             let done = self.update_initial_transport_payloads_with_effects(ui);
             self.carry_on("update_initial_transport_payloads_with_effects", done)?;
         }
         // C++ TransportContain::update HealthRegen%PerSec on embarked riders.
-        if has_active!(BIT_OCCUPANTS) {
+        if has_active!(Self::BIT_OCCUPANTS) {
             let done = self.update_transport_health_regen_with_effects(dt, ui);
             self.carry_on("update_transport_health_regen_with_effects", done)?;
         }
 
         // Host China Propaganda / Speaker Tower: heal + ENTHUSIASTIC buff.
         // Fail-closed vs full PropagandaTowerBehavior sole-benefactor / PulseFX matrix.
-        if has_active!(BIT_PROPAGANDA_TOWER) {
+        if has_active!(Self::BIT_PROPAGANDA_TOWER) {
             let done = self.update_propaganda_tower_pulse_with_effects(dt, ui);
             self.carry_on("update_propaganda_tower_pulse_with_effects", done)?;
         }
-        if has_active!(BIT_OVERCHARGE) {
+        if has_active!(Self::BIT_OVERCHARGE) {
             let done = self.update_overcharge_drain_with_effects(dt, ui);
             self.carry_on("update_overcharge_drain_with_effects", done)?;
         }
@@ -1028,13 +662,13 @@ impl GameLogic {
         // C++ HordeUpdate::update for every authored HordeUpdate module.
         // Vehicles run every frame for the decal (UPDATE_SLEEP_NONE) with
         // membership gated on UpdateRate; infantry UPDATE_SLEEP(UpdateRate).
-        if has_active!(BIT_HORDE) {
+        if has_active!(Self::BIT_HORDE) {
             self.update_horde_modules();
         }
 
         // Host America Microwave Tank: DISABLE_SUBDUED on cooked structures.
         // Fail-closed vs full subdual accumulate/heal / laser stream / emitter field.
-        if has_active!(BIT_MICROWAVE) {
+        if has_active!(Self::BIT_MICROWAVE) {
             let done = self.update_microwave_disable_with_effects(ui);
             self.carry_on("update_microwave_disable_with_effects", done)?;
             let done = self.update_microwave_emitter_field_with_effects(ui);
@@ -1043,7 +677,7 @@ impl GameLogic {
 
         // Host PointDefenseLaser: Paladin / Avenger / King Raptor intercept missiles.
         // Fail-closed vs full PointDefenseLaserUpdate velocity prediction / laser FX.
-        if has_active!(BIT_POINT_DEFENSE) {
+        if has_active!(Self::BIT_POINT_DEFENSE) {
             let done = self.update_point_defense_intercept_with_effects(ui);
             self.carry_on("update_point_defense_intercept_with_effects", done)?;
         }
@@ -1074,7 +708,7 @@ impl GameLogic {
 
         // Host RadarScan: expire temporary FOW reveals (undo lookers).
         // RadarVanPing DeletionUpdate residual + FOW undo.
-        if has_active!(BIT_RADAR_VAN_PING) {
+        if has_active!(Self::BIT_RADAR_VAN_PING) {
             let done = self.update_radar_van_pings_with_effects(ui);
             self.carry_on("update_radar_van_pings_with_effects", done)?;
         }
@@ -1082,7 +716,7 @@ impl GameLogic {
 
         // Host SpySatellite: expire temporary FOW reveals (undo lookers).
         // Fail-closed vs full OCL SpySatellitePing / DynamicShroudClearingRangeUpdate.
-        if has_active!(BIT_SPY_SAT_PING) {
+        if has_active!(Self::BIT_SPY_SAT_PING) {
             let done = self.update_spy_satellite_pings_with_effects(ui);
             self.carry_on("update_spy_satellite_pings_with_effects", done)?;
         }
@@ -1096,7 +730,7 @@ impl GameLogic {
 
         // Host China FireWall: tick fire damage along wall segments.
         // FireWallSegment object DeletionUpdate residual + zone damage ticks.
-        if has_active!(BIT_FIREWALL_SEG) || !self.fire_walls.active_walls().is_empty() {
+        if has_active!(Self::BIT_FIREWALL_SEG) || !self.fire_walls.active_walls().is_empty() {
             let done = self.update_firewall_segment_objects_with_effects(ui);
             self.carry_on("update_firewall_segment_objects_with_effects", done)?;
         }
@@ -1124,7 +758,7 @@ impl GameLogic {
             let done = self.update_helix_napalm_firestorms_with_effects(ui);
             self.carry_on("update_helix_napalm_firestorms_with_effects", done)?;
         }
-        if has_active!(BIT_HELIX_NAPALM_PROJ) {
+        if has_active!(Self::BIT_HELIX_NAPALM_PROJ) {
             self.update_helix_napalm_bomb_projectiles_with_effects(ui);
         }
 
@@ -1140,7 +774,7 @@ impl GameLogic {
             let done = self.update_scud_poison_zones_with_effects(ui);
             self.carry_on("update_scud_poison_zones_with_effects", done)?;
         }
-        if has_active!(BIT_TENSILE) {
+        if has_active!(Self::BIT_TENSILE) {
             self.update_tensile_formations_with_effects(ui);
         }
         let done = self.release_stored_energy(ui);
@@ -1148,11 +782,11 @@ impl GameLogic {
         self.turn_whirls();
         let done = self.exchange_with_bodies(ui);
         self.carry_on("exchange_with_bodies", done)?;
-        if has_active!(BIT_FIRE_SPREAD) {
+        if has_active!(Self::BIT_FIRE_SPREAD) {
             let done = self.update_fire_spread_with_effects(ui);
             self.carry_on("update_fire_spread_with_effects", done)?;
         }
-        if has_active!(BIT_BASE_REGEN) {
+        if has_active!(Self::BIT_BASE_REGEN) {
             let done = self.update_base_regenerate_with_effects(ui);
             self.carry_on("update_base_regenerate_with_effects", done)?;
         }
@@ -1162,56 +796,56 @@ impl GameLogic {
         if self.objects.has_proximity_updates() {
             self.update_enemy_near();
         }
-        if has_active!(BIT_ANIM_STEER) {
+        if has_active!(Self::BIT_ANIM_STEER) {
             self.update_animation_steering();
         }
-        if has_active!(BIT_FLOAT) {
+        if has_active!(Self::BIT_FLOAT) {
             let done = self.update_float_update_with_effects(ui);
             self.carry_on("update_float_update_with_effects", done)?;
         }
-        if has_active!(BIT_PRONE) {
+        if has_active!(Self::BIT_PRONE) {
             self.update_prone_update();
         }
-        if has_active!(BIT_RADIUS_DECAL) {
+        if has_active!(Self::BIT_RADIUS_DECAL) {
             self.update_radius_decal_update();
         }
         if self.objects.has_proximity_updates() {
             self.update_checkpoint_update();
         }
-        if has_active!(BIT_SMART_BOMB) {
+        if has_active!(Self::BIT_SMART_BOMB) {
             self.update_smart_bomb_target_homing_with_effects(ui);
         }
-        if has_active!(BIT_SPECTRE) {
+        if has_active!(Self::BIT_SPECTRE) {
             self.update_spectre_gunship_flights_with_effects(ui);
         }
-        if has_active!(BIT_FUEL_AIR) {
+        if has_active!(Self::BIT_FUEL_AIR) {
             let done = self.update_fuel_air_gas_slow_death_with_effects(ui);
             self.carry_on("update_fuel_air_gas_slow_death_with_effects", done)?;
         }
         let done = self.update_neutron_missile_flights_with_effects(ui);
         self.carry_on("update_neutron_missile_flights_with_effects", done)?;
-        if has_active!(BIT_SCUD_FLIGHT) || !self.scud_storm_missile_flight_reg.pending.is_empty() {
+        if has_active!(Self::BIT_SCUD_FLIGHT) || !self.scud_storm_missile_flight_reg.pending.is_empty() {
             let done = self.update_scud_storm_missile_flights_with_effects(ui);
             self.carry_on("update_scud_storm_missile_flights_with_effects", done)?;
         }
-        if has_active!(BIT_CARPET_BOMB) || !self.carpet_bomb_flight_reg.deliveries.is_empty() {
+        if has_active!(Self::BIT_CARPET_BOMB) || !self.carpet_bomb_flight_reg.deliveries.is_empty() {
             let done = self.update_carpet_bomb_flights_with_effects(ui);
             self.carry_on("update_carpet_bomb_flights_with_effects", done)?;
         }
         // The artillery carrier releases its payload into the shared projectile system.
-        if has_active!(BIT_ARTILLERY_FLIGHT) {
+        if has_active!(Self::BIT_ARTILLERY_FLIGHT) {
             let done = self.update_artillery_barrage_flights_with_effects(ui);
             self.carry_on("update_artillery_barrage_flights_with_effects", done)?;
         }
-        if has_active!(BIT_A10_FLIGHT) {
+        if has_active!(Self::BIT_A10_FLIGHT) {
             let done = self.update_a10_strike_flights_with_effects(ui);
             self.carry_on("update_a10_strike_flights_with_effects", done)?;
         }
-        if has_active!(BIT_DAISY_CUTTER_FLIGHT) {
+        if has_active!(Self::BIT_DAISY_CUTTER_FLIGHT) {
             let done = self.update_daisy_cutter_flights_with_effects(ui);
             self.carry_on("update_daisy_cutter_flights_with_effects", done)?;
         }
-        if has_active!(BIT_ANTHRAX_BOMB) {
+        if has_active!(Self::BIT_ANTHRAX_BOMB) {
             let done = self.update_anthrax_bomb_flights_with_effects(ui);
             self.carry_on("update_anthrax_bomb_flights_with_effects", done)?;
         }
@@ -1220,13 +854,15 @@ impl GameLogic {
         if !self.special_power_strikes.toxin_spawned_this_frame().is_empty() {
             self.spawn_anthrax_toxin_field_objects_for_new_fields_with_effects(ui);
         }
-        if has_active!(BIT_CLUSTER_MINES_FLIGHT) {
+        if has_active!(Self::BIT_CLUSTER_MINES_FLIGHT) {
             let done = self.update_cluster_mines_flights_with_effects(ui);
             self.carry_on("update_cluster_mines_flights_with_effects", done)?;
         }
         {
             let done = self.update_emp_pulse_spheroids_with_effects(ui);
             self.carry_on("update_emp_pulse_spheroids_with_effects", done)?;
+        }
+        if has_active!(Self::BIT_EMP_FLIGHT) {
             let done = self.update_emp_pulse_flights_with_effects(ui);
             self.carry_on("update_emp_pulse_flights_with_effects", done)?;
         }
@@ -1263,13 +899,13 @@ impl GameLogic {
             let done = self.update_aurora_bombs_with_effects(ui);
             self.carry_on("update_aurora_bombs_with_effects", done)?;
         }
-        if has_active!(BIT_AURORA_BOMB_PROJ) {
+        if has_active!(Self::BIT_AURORA_BOMB_PROJ) {
             self.update_aurora_bomb_projectiles_with_effects(ui);
         }
 
         // Host GLA Angry Mob: aggregate fire on nearby enemies + expand.
         // Fail-closed vs full SpawnBehavior member objects / MobMemberSlavedUpdate.
-        if has_active!(BIT_ANGRY_MOB) || self.angry_mobs.active_count() > 0 {
+        if has_active!(Self::BIT_ANGRY_MOB) || self.angry_mobs.active_count() > 0 {
             let done = self.update_angry_mobs_with_effects(ui);
             self.carry_on("update_angry_mobs_with_effects", done)?;
         }
@@ -1279,16 +915,16 @@ impl GameLogic {
         }
 
         // C++ RailroadBehavior::update (RailroadGuideAIUpdate.cpp:652–832).
-        if has_active!(BIT_RAILROAD) || self.railroad.has_cars() {
+        if has_active!(Self::BIT_RAILROAD) || self.railroad.has_cars() {
             let done = self.update_railroads_with_effects(ui);
             self.carry_on("update_railroads_with_effects", done)?;
         }
         // C++ RailedTransportAIUpdate::update parks at the nearest End and
         // opens the dock on arrival.
-        if has_active!(BIT_RAILED_TRANSPORT) {
+        if has_active!(Self::BIT_RAILED_TRANSPORT) {
             self.update_railed_transports();
         }
-        if has_active!(BIT_RAILED_DOCK) {
+        if has_active!(Self::BIT_RAILED_DOCK) {
             for &id in object_ids {
                 if let Some(config) = self.railed_dock_config(id) {
                     self.railed_dock_update(id, config, ui)
@@ -1307,12 +943,12 @@ impl GameLogic {
         // object modules. Capture births once so a replacement object with the
         // same ID, or a child created during spawning, is not ticked twice.
         let queue_epoch = self.visual_world_epoch;
-        let check_queue_exit = has_active!(BIT_QUEUE_EXIT);
-        let check_spawn_behavior = has_active!(BIT_SPAWN_BEHAVIOR);
+        let check_queue_exit = has_active!(Self::BIT_QUEUE_EXIT);
+        let check_spawn_behavior = has_active!(Self::BIT_SPAWN_BEHAVIOR);
         let mut queue_exit_updates: Vec<_> = Vec::new();
         let mut spawn_actors: Vec<(ObjectId, u64)> = Vec::new();
         if check_queue_exit || check_spawn_behavior {
-            for (&id, object) in self.objects.candidates(BIT_QUEUE_EXIT | BIT_SPAWN_BEHAVIOR) {
+            for (&id, object) in self.objects.candidates(Self::BIT_QUEUE_EXIT | Self::BIT_SPAWN_BEHAVIOR) {
                 let tmpl = object.get_template();
                 if check_queue_exit {
                     if let Some(metadata) = tmpl.production_exit_metadata {

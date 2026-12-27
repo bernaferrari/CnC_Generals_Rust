@@ -434,7 +434,7 @@ fn native_residual_and_physics_armor_tails_use_their_receiving_services() {
             victim.set_position(Vec3::new(7., -1., 11.));
             victim.physics_motion.was_airborne_last_frame = true;
             victim.immune_to_falling_damage = false;
-            victim.movement.velocity = Vec3::new(0., -4., 0.);
+            victim.set_velocity_per_tick(Vec3::new(0., -4., 0.));
             victim.physics_mass = 1.;
             victim.fall_height_damage_factor = 1.;
             victim.physics_motion.stick_to_ground = false;

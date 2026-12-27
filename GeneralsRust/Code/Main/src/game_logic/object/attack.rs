@@ -983,7 +983,7 @@ impl Object {
                 source_owner_player_id: self.owner_player_id,
                 source_veterancy: veterancy,
                 source_orientation: self.get_orientation(),
-                source_velocity: self.movement.velocity,
+                source_velocity: self.physical_velocity(),
                 launch_transform,
                 launcher_bonus_mask: self.projectile_launch_bonus_mask(),
             }),

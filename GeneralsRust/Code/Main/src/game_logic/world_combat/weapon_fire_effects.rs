@@ -137,7 +137,7 @@ impl GameLogic {
                 {
                     launch.w_axis = source.tube_mouth(to).extend(1.);
                 }
-                context.source_velocity = source.movement.velocity;
+                context.source_velocity = source.physical_velocity();
                 context.launcher_bonus_mask = source.projectile_launch_bonus_mask();
             }
         }

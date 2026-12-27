@@ -22,10 +22,11 @@ impl GameLogic {
             ANTHRAX_BOMB_IMPACT_DAMAGE, ANTHRAX_BOMB_IMPACT_RADIUS,
         };
 
-        let is_payload = |object: &crate::game_logic::Object| object.payload.anthrax_bomb_payload;
-        let (tids, existing_payloads) =
-            self.collect_delivery_flight_objects(|object| matches!(object.cargo_payload(), Some(CargoPayload::Anthrax(_))), is_payload);
-        let has_transports = !tids.is_empty();
+        let (tids, payloads) = self.collect_delivery_flight_objects(
+            Self::BIT_ANTHRAX_BOMB,
+            |object| matches!(object.cargo_payload(), Some(CargoPayload::Anthrax(_))),
+            |object| object.payload.anthrax_bomb_payload,
+        );
         let mut drops: Vec<(
             Team,
             Option<u32>,
@@ -63,7 +64,7 @@ impl GameLogic {
                 continue;
             }
             let Some(o) = self.objects.get_mut(&id) else { continue };
-            o.movement.velocity = vel;
+            o.set_velocity_per_tick(vel);
             o.movement.target_position = None;
             if vel.length_squared() > 1e-6 {
                 o.set_orientation_with_partition_owner(
@@ -103,23 +104,13 @@ impl GameLogic {
             ) {
                 if let Some(o) = self.objects.get_mut(&bid) {
                     o.producer_id = Some(producer);
-                    o.payload.anthrax_bomb_payload = true;
-                    o.movement.velocity = Vec3::new(plane_vel.x, -14.0, plane_vel.z);
-                    let _ = o.set_smart_bomb_target(target);
+                    o.release_payload(SpawnedPayloadKind::AnthraxBomb, target, plane_vel);
                 }
                 self.anthrax_bomb_flight_reg.record_drop();
             }
         }
 
-        let bombs = if has_transports {
-            self.objects
-                .registered()
-                .filter(|(_, object)| is_payload(object) && object.is_alive())
-                .map(|(id, _)| *id)
-                .collect()
-        } else {
-            existing_payloads
-        };
+        let bombs = payloads.after_release(self);
         let mut destroy = Vec::new();
         for id in bombs {
             let (pos, producer, team) = {
@@ -127,7 +118,7 @@ impl GameLogic {
                     continue;
                 };
                 let mut p = o.get_position();
-                p.y += o.movement.velocity.y;
+                p.y += o.velocity_per_tick().y;
                 let _ = o;
                 if !self.set_owned_object_position_with_effects(id, p, self.frame, presentation_effects) {
                     continue;
@@ -377,10 +368,11 @@ impl GameLogic {
         use crate::game_logic::host_mines::CLUSTER_MINES_BOMB_TEMPLATE;
         use generals_sim::delivery_flight::cluster_mines_payload_drop_pos;
 
-        let is_payload = |object: &crate::game_logic::Object| object.payload.cluster_mines_bomb;
-        let (tids, existing_payloads) =
-            self.collect_delivery_flight_objects(|object| object.cargo_payload() == Some(CargoPayload::ClusterMines), is_payload);
-        let has_transports = !tids.is_empty();
+        let (tids, payloads) = self.collect_delivery_flight_objects(
+            Self::BIT_CLUSTER_MINES_FLIGHT,
+            |object| object.cargo_payload() == Some(CargoPayload::ClusterMines),
+            |object| object.payload.cluster_mines_bomb,
+        );
         let mut drops: Vec<(Team, Option<u32>, Vec3, ObjectId, Vec3, Vec3)> = Vec::new();
         let mut leave = Vec::new();
         for id in tids {
@@ -406,7 +398,7 @@ impl GameLogic {
                 continue;
             }
             let Some(o) = self.objects.get_mut(&id) else { continue };
-            o.movement.velocity = step.velocity;
+            o.set_velocity_per_tick(step.velocity);
             if step.velocity.length_squared() > 1e-6 {
                 o.set_orientation_with_partition_owner(
                     step.velocity.z.p_atan2(step.velocity.x),
@@ -446,23 +438,13 @@ impl GameLogic {
             ) {
                 if let Some(o) = self.objects.get_mut(&bid) {
                     o.producer_id = Some(producer);
-                    o.payload.cluster_mines_bomb = true;
-                    o.movement.velocity = Vec3::new(plane_vel.x, -14.0, plane_vel.z);
-                    let _ = o.set_smart_bomb_target(target);
+                    o.release_payload(SpawnedPayloadKind::ClusterMinesBomb, target, plane_vel);
                 }
                 self.cluster_mines_flight_reg.record_drop();
             }
         }
 
-        let bombs = if has_transports {
-            self.objects
-                .registered()
-                .filter(|(_, object)| is_payload(object) && object.is_alive())
-                .map(|(id, _)| *id)
-                .collect()
-        } else {
-            existing_payloads
-        };
+        let bombs = payloads.after_release(self);
         let mut destroy = Vec::new();
         for id in bombs {
             let (pos, team) = {
@@ -470,7 +452,7 @@ impl GameLogic {
                     continue;
                 };
                 let mut p = o.get_position();
-                p.y += o.movement.velocity.y;
+                p.y += o.velocity_per_tick().y;
                 let _ = o;
                 if !self.set_owned_object_position_with_effects(id, p, self.frame, presentation_effects) {
                     continue;
@@ -834,10 +816,11 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_emp_pulse::EMP_PULSE_BOMB_TEMPLATE;
 
-        let is_payload = |object: &crate::game_logic::Object| object.payload.emp_pulse_bomb;
-        let (tids, existing_payloads) =
-            self.collect_delivery_flight_objects(|object| matches!(object.cargo_payload(), Some(CargoPayload::EmpPulse { .. })), is_payload);
-        let has_transports = !tids.is_empty();
+        let (tids, payloads) = self.collect_delivery_flight_objects(
+            Self::BIT_EMP_FLIGHT,
+            |object| matches!(object.cargo_payload(), Some(CargoPayload::EmpPulse { .. })),
+            |object| object.payload.emp_pulse_bomb,
+        );
         let mut drops: Vec<(Team, Option<u32>, Vec3, ObjectId, u32, u32)> = Vec::new();
         let mut leave = Vec::new();
         let world_min = self.world_min;
@@ -869,7 +852,7 @@ impl GameLogic {
                 continue;
             }
             let Some(o) = self.objects.get_mut(&id) else { continue };
-            o.movement.velocity = vel;
+            o.set_velocity_per_tick(vel);
             if vel.length_squared() > 1e-6 {
                 o.set_orientation_with_partition_owner(
                     vel.z.p_atan2(vel.x),
@@ -907,24 +890,14 @@ impl GameLogic {
             ) {
                 if let Some(o) = self.objects.get_mut(&bid) {
                     o.producer_id = Some(producer);
-                    o.payload.emp_pulse_bomb = true;
-                    o.movement.velocity = Vec3::new(0.0, -14.0, 0.0);
-                    let _ = o.set_smart_bomb_target(target);
+                    o.release_payload(SpawnedPayloadKind::EmpPulseBomb, target, Vec3::ZERO);
                     let _ = (player_id, caster);
                 }
                 self.emp_pulse_flight_reg.record_drop();
             }
         }
 
-        let bombs = if has_transports {
-            self.objects
-                .registered()
-                .filter(|(_, object)| is_payload(object) && object.is_alive())
-                .map(|(id, _)| *id)
-                .collect()
-        } else {
-            existing_payloads
-        };
+        let bombs = payloads.after_release(self);
         let mut destroy = Vec::new();
         for id in bombs {
             let (pos, producer, team) = {
@@ -932,7 +905,7 @@ impl GameLogic {
                     continue;
                 };
                 let mut p = o.get_position();
-                p.y += o.movement.velocity.y;
+                p.y += o.velocity_per_tick().y;
                 let _ = o;
                 if !self.set_owned_object_position_with_effects(id, p, self.frame, presentation_effects) {
                     continue;

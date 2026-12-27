@@ -173,7 +173,7 @@ impl GameLogic {
                 source_owner_player_id: object.owner_player_id,
                 source_veterancy: rank,
                 source_orientation: object.get_orientation(),
-                source_velocity: object.movement.velocity,
+                source_velocity: object.physical_velocity(),
                 launch_transform: None,
                 launcher_bonus_mask: object.projectile_launch_bonus_mask(),
             }),

@@ -87,7 +87,7 @@ impl Object {
     /// A body leaves the bumper with the speed of the vehicle, in units per second.
     fn bowl_over(&mut self, speed: Vec3) {
         if self.slow_death.is_none() || self.drawable_hidden { return; }
-        self.movement.velocity = speed / 30.;
+        self.movement.velocity = speed;
         self.invalidate_velocity_magnitude();
         self.physics_motion.allow_to_fall = true;
         self.set_extra_friction(0.);
@@ -304,7 +304,7 @@ impl GameLogic {
             o.movement.velocity = Vec3::new(v.x * keeps, v.y, v.z * keeps);
         }
         // Something passes under the running gear.
-        if under && !o.is_above_terrain() { o.movement.velocity.y = o.movement.velocity.y.max(0.16 / size.sqrt()); }
+        if under && !o.is_above_terrain() { o.movement.velocity.y = o.movement.velocity.y.max(0.16 * generals_sim::time::LOGIC_FRAMES_PER_SECOND / size.sqrt()); }
         o.invalidate_velocity_magnitude();
         self.queue_audio_event(crate::game_logic::AudioEventRequest::new("InfantryCrush").with_object(man).with_position(place));
         // Friends of his see it too.

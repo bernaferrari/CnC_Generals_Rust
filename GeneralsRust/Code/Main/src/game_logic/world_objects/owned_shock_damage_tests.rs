@@ -61,7 +61,7 @@ fn assert_shock_acceleration(world: &GameLogic, expected: Vec3) {
     // PhysicsUpdate.cpp:342-349 admits shock as a force. The observable at
     // damage admission is pending acceleration; velocity changes only in the
     // next Physics Euler phase.
-    let actual = world.objects[&VICTIM].physics_accel;
+    let actual = world.objects[&VICTIM].physics_accel / generals_sim::time::LOGIC_FRAMES_PER_SECOND;
     assert!(
         (actual - expected).length() < 0.001,
         "expected {expected:?}, got {actual:?}"
@@ -316,7 +316,7 @@ fn enhanced_near_miss_shakes_infantry_without_damage_and_classic_ignores_it() {
         blast(&mut world);
         let soldier = &world.objects[&ObjectId(903)];
         assert_eq!(soldier.health.current, 100.0, "a near miss never damages");
-        soldier.physics_accel
+        soldier.physics_accel / generals_sim::time::LOGIC_FRAMES_PER_SECOND
     };
     let push = shaken(MotionRules::Enhanced, KindOf::Infantry);
     assert!(

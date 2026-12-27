@@ -97,7 +97,7 @@ fn authored_object_death_consumes_force_draws_on_the_receiving_world() {
 
     peer.with_own_services(|| kill(&mut first, id));
     let object = &first.objects[&id];
-    assert!((object.physics_accel.y - 50.0 / object.physics_get_mass()).abs() < 1e-5);
+    assert!((object.physics_accel.y / generals_sim::time::LOGIC_FRAMES_PER_SECOND - 50.0 / object.physics_get_mass()).abs() < 1e-5);
     assert_eq!(object.get_transform_matrix(), original_pose);
     assert_eq!(object.movement.velocity, original_velocity);
     assert!((object.shock.yaw_rate - rates[0]).abs() < 1e-7);
@@ -109,7 +109,7 @@ fn authored_object_death_consumes_force_draws_on_the_receiving_world() {
 
     kill(&mut peer, id);
     let peer_object = &peer.objects[&id];
-    assert!((peer_object.physics_accel.y - 100.0 / peer_object.physics_get_mass()).abs() < 1e-5);
+    assert!((peer_object.physics_accel.y / generals_sim::time::LOGIC_FRAMES_PER_SECOND - 100.0 / peer_object.physics_get_mass()).abs() < 1e-5);
     let seed = no_physics.logic_random.seed_words();
     kill(&mut no_physics, id);
     assert_eq!(no_physics.objects[&id].physics_accel, Vec3::ZERO);
@@ -299,8 +299,7 @@ End";
     peer.with_own_services(|| kill(&mut owner, id));
     let wreck = &owner.objects[&id];
     assert!(
-        wreck
-            .physics_accel
+        (wreck.physics_accel / generals_sim::time::LOGIC_FRAMES_PER_SECOND)
             .abs_diff_eq(force / wreck.physics_get_mass(), 1e-5)
     );
     assert_eq!(wreck.movement.velocity, initial_velocity);
@@ -820,7 +819,7 @@ End";
         .deck_height_offset = true;
     kill(&mut world, id);
     let wreck = &world.objects[&id];
-    assert!((wreck.physics_accel.y - 50.0 / wreck.physics_get_mass()).abs() < 1e-5);
+    assert!((wreck.physics_accel.y / generals_sim::time::LOGIC_FRAMES_PER_SECOND - 50.0 / wreck.physics_get_mass()).abs() < 1e-5);
     assert!(!wreck.status.deck_height_offset);
     assert!(wreck.slow_death.is_none());
     assert!(
@@ -881,7 +880,7 @@ End";
     }
     kill(&mut world, id);
     let wreck = &world.objects[&id];
-    assert!((wreck.physics_accel.y - 100.0 / wreck.physics_get_mass()).abs() < 1e-5);
+    assert!((wreck.physics_accel.y / generals_sim::time::LOGIC_FRAMES_PER_SECOND - 100.0 / wreck.physics_get_mass()).abs() < 1e-5);
     let jet = wreck.jet_slow_death.as_ref().unwrap();
     assert_eq!(jet.death_frame, 41);
     assert_eq!(jet.roll_rate, 0.125);
@@ -1094,7 +1093,7 @@ fn same_frame_slow_death_runs_midpoint_then_final_before_retirement() {
     }
     world.update_ai(&[id], 1.0 / 30.0).unwrap();
     let wreck = &world.objects[&id];
-    assert!((wreck.physics_accel.y - expected_force / wreck.physics_get_mass()).abs() < 1e-5);
+    assert!((wreck.physics_accel.y / generals_sim::time::LOGIC_FRAMES_PER_SECOND - expected_force / wreck.physics_get_mass()).abs() < 1e-5);
     assert_eq!(
         [
             wreck.shock.yaw_rate,

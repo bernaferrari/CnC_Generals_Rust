@@ -67,7 +67,7 @@ fn actual_world_z_force_preserves_pose_until_one_source_physics_euler() {
         .integrate_owned_physics_motion_with_effects(&mut Default::default())
         .unwrap();
     assert!((world.objects[&id].get_position().y - 0.1).abs() < 1e-6);
-    assert!((world.objects[&id].movement.velocity.y + 0.1).abs() < 1e-6);
+    assert!((world.objects[&id].movement.velocity.y + 3.).abs() < 1e-6);
     assert_eq!(
         world.objects[&id].physics_previous_accel,
         Vec3::ZERO,
@@ -161,7 +161,7 @@ fn source_z_only_snap_has_no_tree_event_and_horizontal_physics_motion_does() {
         if mode == LocomotorBehaviorZ::SurfaceRelativeHeight {
             // Object.cpp2563-2588: terrain notification requires a changed
             // integer HORIZONTAL position. A pure Z-height step cannot topple.
-            object.movement.velocity.x = 4.;
+            object.set_velocity_per_tick(Vec3::X * 4.);
         }
         world.objects.insert(id, object);
         let mut terrain = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
@@ -254,16 +254,17 @@ fn source_post_transform_reset_keeps_bounce_for_the_next_actual_physics_phase() 
     let mut object = receiving_actor(id, LocomotorBehaviorZ::SurfaceRelativeHeight);
     object.set_position(Vec3::ZERO);
     object.movement.velocity = Vec3::ZERO;
-    object.physics_accel = Vec3::Y * 0.7;
+    object.physics_accel = Vec3::Y * 21.;
     object.shock.allow_bounce = true;
-    let force = Vec3::Y * (object.physics_get_mass() * 2.);
+    // A 60 unit/s rebound covers two units on the next tick before gravity.
+    let force = Vec3::Y * (object.physics_get_mass() * 60.);
     let mut events = crate::game_logic::SessionAudio::default();
     let _ = object.step_motion_contact_with_effects(
         crate::game_logic::object::MotionContact::AfterPosition {
             ground_y: 0.,
             new_pos: Vec3::ZERO,
             old_y: 0.2,
-            impact_vy: -0.1,
+            impact_vy: -3.,
             bounce_force: Some(force),
         },
         false,
@@ -279,7 +280,7 @@ fn source_post_transform_reset_keeps_bounce_for_the_next_actual_physics_phase() 
         "bounce is not another same-frame velocity integration"
     );
     assert!(
-        (object.physics_accel.y - 2.).abs() < 1e-6,
+        (object.physics_accel.y - 60.).abs() < 1e-6,
         "source post-transform reset discards old/callback force before bounce admission"
     );
     let mut world = GameLogic::new();
@@ -287,9 +288,9 @@ fn source_post_transform_reset_keeps_bounce_for_the_next_actual_physics_phase() 
     world
         .integrate_owned_physics_motion_with_effects(&mut Default::default())
         .unwrap();
-    assert!((world.objects[&id].movement.velocity.y - 1.9).abs() < 1e-5);
+    assert!((world.objects[&id].movement.velocity.y - 57.).abs() < 1e-5);
     assert!((world.objects[&id].get_position().y - 1.9).abs() < 1e-5);
-    assert!((world.objects[&id].physics_previous_accel.y - 2.).abs() < 1e-5);
+    assert!((world.objects[&id].physics_previous_accel.y - 60.).abs() < 1e-5);
 }
 
 #[test]
@@ -298,7 +299,7 @@ fn actual_native_marching_does_not_add_a_fractional_second_vertical_euler() {
     let mut world = GameLogic::new();
     let mut actor = receiving_actor(id, LocomotorBehaviorZ::SurfaceRelativeHeight);
     actor.set_position(Vec3::new(20., 10., 20.));
-    actor.movement.velocity = Vec3::new(0., -0.2, 0.);
+    actor.set_physical_velocity(Vec3::NEG_Y * 6.);
     actor.movement.target_position = Some(Vec3::new(120., 10., 20.));
     actor.locomotor_goal_type = LocoGoalType::PositionExplicit;
     world.objects.insert(id, actor);
@@ -309,10 +310,10 @@ fn actual_native_marching_does_not_add_a_fractional_second_vertical_euler() {
         (world.objects[&id].get_position().y - 10.).abs() < 1e-6,
         "AI must neither full-step Y nor apply velocity.y*dt from horizontal march"
     );
-    assert!((world.objects[&id].movement.velocity.y + 0.2).abs() < 1e-6);
+    assert!((world.objects[&id].movement.velocity.y + 6.).abs() < 1e-6);
     world
         .integrate_owned_physics_motion_with_effects(&mut Default::default())
         .unwrap();
     assert!((world.objects[&id].get_position().y - 9.7).abs() < 1e-5);
-    assert!((world.objects[&id].movement.velocity.y + 0.3).abs() < 1e-5);
+    assert!((world.objects[&id].movement.velocity.y + 9.).abs() < 1e-5);
 }

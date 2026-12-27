@@ -31,7 +31,7 @@ fn rules_world(gravity: f32, ground: f32, structure: f32) -> (GameLogic, ObjectI
     let object = world.objects.get_mut(&id).unwrap();
     object.shock.stun_frames = 20;
     object.shock.allow_bounce = true;
-    object.movement.velocity = Vec3::new(0.0, -1.0, 0.0);
+    object.set_velocity_per_tick(Vec3::new(0.0, -1.0, 0.0));
     object.physics_motion.was_airborne_last_frame = true;
     (world, id)
 }
@@ -55,8 +55,8 @@ fn same_id_physics_rules_keep_authored_values_and_independent_motion() {
     assert_eq!(first.objects[&id].get_position(), first_before);
     first.frame = 500;
     first.tick_shock_stun_all();
-    assert!((first.objects[&id].movement.velocity.y + 2.0).abs() < 0.0001);
-    assert!((second.objects[&id].movement.velocity.y + 1.25).abs() < 0.0001);
+    assert!((first.objects[&id].velocity_per_tick().y + 2.0).abs() < 0.0001);
+    assert!((second.objects[&id].velocity_per_tick().y + 1.25).abs() < 0.0001);
     assert_ne!(
         first.objects[&id].get_position(),
         second.objects[&id].get_position()
@@ -65,6 +65,52 @@ fn same_id_physics_rules_keep_authored_values_and_independent_motion() {
         first.objects[&id].height_treats_as_airborne(3.0),
         second.objects[&id].height_treats_as_airborne(3.0)
     );
+}
+
+#[test]
+fn hijacker_uses_the_vehicle_world_airborne_threshold() {
+    use crate::game_logic::{Object, ObjectAudio};
+
+    for (gravity, airborne) in [(-1.0, false), (-0.25, true)] {
+        let (mut world, vehicle_id) = rules_world(gravity, 0.5, 0.5);
+        let (vehicle, partition) = world.host_object_and_partition_mut(vehicle_id).unwrap();
+        vehicle.set_position_with_partition_owner(
+            Vec3::new(0.0, 3.0, 0.0),
+            0,
+            &mut Default::default(),
+            partition,
+        );
+        vehicle.ground_height = 0.0;
+        assert_eq!(vehicle.is_significantly_above_terrain(), airborne);
+
+        let rider_id = ObjectId(5523);
+        let mut rider = Object::new(ThingTemplate::new("GLAInfantryHijacker"), rider_id, Team::GLA);
+        rider.begin_hijacker_in_vehicle(vehicle_id, 0, &mut ObjectAudio::record(&mut Vec::new()));
+        world.objects.insert(rider_id, rider);
+        world.tick_hijacker_updates();
+        let rider = &world.objects[&rider_id];
+        assert_eq!(rider.get_position(), world.objects[&vehicle_id].get_position());
+        assert_eq!(rider.hijacker.was_airborne, airborne);
+    }
+}
+
+#[test]
+fn falling_columns_use_world_gravity_in_distance_per_second_squared() {
+    use crate::game_logic::host_topple::{HostToppleData, TOPPLE_OPTIONS_NONE};
+
+    let mut speeds = Vec::new();
+    for (gravity, acceleration) in [(-0.25, -225.0), (-1.0, -900.0)] {
+        let (mut world, id) = rules_world(gravity, 0.5, 0.5);
+        let object = world.objects.get_mut(&id).unwrap();
+        assert_eq!(object.gravity_per_second_squared(), acceleration);
+        let mut column = HostToppleData::default();
+        assert!(!column.apply_toppling_force(1.0, 0.0, 0.5, TOPPLE_OPTIONS_NONE));
+        column.fall_as_column(20.0, 0.5);
+        object.topple_data = Some(Box::new(column));
+        assert!(!object.tick_topple());
+        speeds.push(object.topple_data.as_ref().unwrap().angular_velocity);
+    }
+    assert!(speeds[1] > speeds[0], "stronger gravity should accelerate the same fall");
 }
 
 #[test]
@@ -79,7 +125,7 @@ fn receiving_rules_preserve_bounce_and_normal_saved_continuation() {
             &mut Default::default(),
             fixture_partition_object,
         );
-        object.movement.velocity = Vec3::new(0.0, -4.0, 0.0);
+        object.set_velocity_per_tick(Vec3::new(0.0, -4.0, 0.0));
         object.shock.stun_frames = 20;
     }
     source.frame = 31;

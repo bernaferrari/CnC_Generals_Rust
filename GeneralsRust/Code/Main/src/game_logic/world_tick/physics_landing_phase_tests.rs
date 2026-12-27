@@ -241,7 +241,7 @@ fn actual_shock_stun_fall_completes_installed_die_before_self_source_armor() {
             object.shock.allow_bounce = false;
             object.shock.was_airborne = true;
             object.physics_motion.was_airborne_last_frame = true;
-            object.movement.velocity = Vec3::new(0., -10., 0.);
+            object.set_velocity_per_tick(Vec3::new(0., -10., 0.));
             object.physics_mass = 1.;
             object.min_fall_speed_for_damage = 0.;
             object.fall_height_damage_factor = 100.;
@@ -302,7 +302,7 @@ fn stamp_clears_freefall_before_resting_request_and_rereads_effective_death_for_
     object.status.effectively_dead = true;
     object.status.destroyed = false;
     object.physics_motion.was_airborne_last_frame = true;
-    object.movement.velocity = Vec3::new(0., -10., 0.);
+    object.set_velocity_per_tick(Vec3::new(0., -10., 0.));
     object.min_fall_speed_for_damage = 0.;
     object.fall_height_damage_factor = 100.;
     object.set_status_disabled_freefall(true);

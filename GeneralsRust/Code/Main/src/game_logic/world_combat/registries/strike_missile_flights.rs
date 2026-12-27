@@ -165,7 +165,7 @@ impl GameLogic {
                     continue;
                 }
                 let Some(o) = self.objects.get_mut(&id) else { continue };
-                o.movement.velocity = vel;
+                o.set_velocity_per_tick(vel);
                 (
                     grounded,
                     phase,
@@ -216,7 +216,7 @@ impl GameLogic {
                     {
                         data.phase = NeutronMissileFlightPhase::Dead;
                         detonate = true;
-                        o.movement.velocity = Vec3::ZERO;
+                        o.set_velocity_per_tick(Vec3::ZERO);
                     }
                 }
                 if detonate {
@@ -457,7 +457,7 @@ impl GameLogic {
                     continue;
                 }
                 let Some(o) = self.objects.get_mut(&id) else { continue };
-                o.movement.velocity = vel;
+                o.set_velocity_per_tick(vel);
                 if vel.length_squared() > 1e-6 {
                     o.set_orientation_with_partition_owner(
                         vel.z.p_atan2(vel.x),
@@ -819,7 +819,7 @@ impl GameLogic {
                 continue;
             }
             let Some(o) = self.objects.get_mut(&id) else { continue };
-            o.movement.velocity = vel;
+            o.set_velocity_per_tick(vel);
             if vel.length_squared() > 1e-6 {
                 o.set_orientation_with_partition_owner(
                     vel.z.p_atan2(vel.x),
@@ -897,9 +897,7 @@ impl GameLogic {
             pos.y += CARPET_BOMB_DROP_OFFSET_Z;
             if let Some(o) = self.objects.get_mut(&bid) {
                 o.contained_by = None;
-                o.payload.carpet_bomb_payload = true;
-                o.movement.velocity = Vec3::new(0.0, -15.0, 0.0);
-                let _ = o.set_smart_bomb_target(target);
+                o.release_payload(SpawnedPayloadKind::CarpetBomb, target, Vec3::ZERO);
             }
             if self.set_owned_object_position_with_effects(
                 bid,
@@ -951,7 +949,7 @@ impl GameLogic {
                 continue;
             }
             let mut p = o.get_position();
-            p.y += o.movement.velocity.y;
+            p.y += o.velocity_per_tick().y;
             let _ = o;
             let _ = self.set_owned_object_position_with_effects(
                 id,
@@ -1169,9 +1167,7 @@ impl GameLogic {
                     && object.authors_behavior_module("PhysicsBehavior")
                     && let Some(locomotor) = object.selected_locomotor_definition
                 {
-                    // Host speeds are per second, while PhysicsBehavior uses logic-frame force.
-                    let speed = locomotor.movement.max_speed
-                        * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL;
+                    let speed = locomotor.movement.max_speed;
                     object.apply_motive_force(heading * speed * object.physics_get_mass(), self.frame);
                 }
             }

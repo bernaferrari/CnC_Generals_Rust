@@ -1136,7 +1136,7 @@ impl GameLogic {
             || !template.fire_sound.is_empty()
         {
             Some("weapon fire-time FX/OCL/audio")
-        } else if !template.weapon_speed.is_finite() || template.weapon_speed <= 0.0 {
+        } else if !template.weapon_speed.is_finite() {
             Some("invalid weapon speed")
         } else {
             None
@@ -1187,7 +1187,10 @@ impl GameLogic {
                 .terrain_ground_height_at(glam::Vec3::new(s.x, 0.0, s.z))
                 .unwrap_or(0.0);
             let impact = glam::Vec3::new(s.x, height, s.z);
-            let delay = source.get_position().distance(impact) / weapon.weapon_speed;
+            let delay = generals_sim::weapon::WeaponDeliveryFacts::projectileless_travel_frames(
+                source.get_position().distance(impact),
+                weapon.weapon_speed,
+            );
             if !impact.is_finite() || !delay.is_finite() || delay >= 1.0 {
                 return Err(format!(
                     "StructureTopple {building_id:?} weapon {} requires unsupported delayed/invalid positional damage",
@@ -1393,7 +1396,7 @@ impl GameLogic {
                 let inherit = self
                     .objects
                     .get(&dying_id)
-                    .map(|o| o.movement.velocity)
+                    .map(|o| o.velocity_per_tick())
                     .unwrap_or(Vec3::ZERO);
                 let ids = self.spawn_ocl_create_debris_with_effects(
                     &plan,

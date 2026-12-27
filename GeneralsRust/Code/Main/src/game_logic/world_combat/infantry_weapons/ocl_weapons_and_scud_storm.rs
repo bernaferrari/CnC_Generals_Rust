@@ -73,7 +73,7 @@ impl GameLogic {
                 plan.max_pitch_deg,
             );
             if let Some(o) = self.objects.get_mut(&id) {
-                o.movement.velocity = vel;
+                o.set_velocity_per_tick(vel);
                 // spin residual into orientation rate if field exists — use orientation nudge
                 let spin = spin_rate_rad_per_frame(plan.spin_rate_deg);
                 o.set_orientation_with_partition_owner(
@@ -165,7 +165,7 @@ impl GameLogic {
         let source_velocity = self
             .objects
             .get(&source_id)
-            .map(|source| source.movement.velocity)
+            .map(|source| source.velocity_per_tick())
             .unwrap_or(Vec3::ZERO);
         let flight = self.objects.get(&id).and_then(|object| {
             generals_sim::combat::neutron_missile::NeutronMissileFlight::for_template(
@@ -217,7 +217,7 @@ impl GameLogic {
                 let dx = secondary.x - primary.x;
                 let dz = secondary.z - primary.z;
                 let dist = (dx * dx + dz * dz).sqrt().max(1.0);
-                o.movement.velocity = glam::Vec3::new(dx / dist * 25.0, 5.0, dz / dist * 25.0);
+                o.set_velocity_per_tick(glam::Vec3::new(dx / dist * 25.0, 5.0, dz / dist * 25.0));
             }
         }
         self.ocl_fire_weapon_attack_reg.record_projectile();

@@ -134,7 +134,7 @@ impl Object {
         }
         // The threshold comes from gravity in units/tick². Compare the
         // incoming velocity on the same clock, before ground clamping.
-        let impact = self.movement.velocity.with_y(impact_vy) / self.physics_velocity_scale();
+        let impact = self.movement.velocity.with_y(impact_vy) / generals_sim::time::LOGIC_FRAMES_PER_SECOND;
         if !impact.is_finite() {
             return None;
         }
@@ -397,7 +397,7 @@ impl Object {
         if self.is_braking {
             return vertical_only;
         }
-        if self.stores_thrust_velocity() {
+        if self.thrust_controls_motion() {
             return old_pos + v;
         }
         let marching = match self
@@ -482,12 +482,7 @@ impl Object {
                 let old_y = old_pos.y;
 
                 // Retire the march once its last step has been consumed.
-                // Thrust keeps all three axes in seconds until engine cutoff.
                 if !self.is_alive() && self.horizontal_stepped_frame.is_some_and(|f| f != frame) {
-                    if !self.stores_thrust_velocity() {
-                        self.movement.velocity = self.velocity_per_tick();
-                        self.invalidate_velocity_magnitude();
-                    }
                     self.horizontal_stepped_frame = None;
                     self.movement.clear_path();
                     self.movement.target_position = None;

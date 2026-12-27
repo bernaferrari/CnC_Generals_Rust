@@ -108,7 +108,7 @@ impl GameLogic {
                 .max(1.0);
             let vx = (aim.x - start.x) / fall_frames;
             let vz = (aim.z - start.z) / fall_frames;
-            o.movement.velocity = glam::Vec3::new(vx, -NAPALM_BOMB_FALL_SPEED_PER_FRAME, vz);
+            o.set_velocity_per_tick(glam::Vec3::new(vx, -NAPALM_BOMB_FALL_SPEED_PER_FRAME, vz));
             if o.native_lifecycle.is_none() {
                 o.height_die = Some(HostHeightDieData::with_target(
                     NAPALM_BOMB_HEIGHT_DIE_TARGET,
@@ -145,7 +145,7 @@ impl GameLogic {
         for id in flying {
             if let Some(o) = self.objects.get_mut(&id) {
                 let p = o.get_position();
-                let v = o.movement.velocity;
+                let v = o.velocity_per_tick();
                 let _ = o;
                 self.set_owned_object_position_with_effects(id, p + v, tree_move_frame, effects);
             }
