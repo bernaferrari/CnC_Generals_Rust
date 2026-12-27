@@ -300,6 +300,8 @@ impl CnCGameEngine {
         } else {
             (0, self.render_limit.alpha())
         };
+        let phase = self.golden_capture.as_ref().filter(|g| !g.logic_frozen())
+            .and_then(|g| g.movie.as_ref()).map(|m| m.alpha()).or(phase);
         self.render_pipeline.set_render_interpolation_enabled(
             phase.is_some() || self.render_interpolation,
         );
@@ -935,7 +937,8 @@ impl CnCGameEngine {
             #[cfg(gpui_menu_native)]
             let menu_projected = capture_shell_backdrop.is_some()
                 || self.gpui_menu.as_ref().is_some_and(|menu| menu.renders_in_process_overlay());
-            let mut ui_draw = ui_renderer.map(|renderer| {
+            let filming = self.golden_capture.as_ref().and_then(|g| g.movie.as_ref()).is_some_and(|m| m.rolling());
+            let mut ui_draw = ui_renderer.filter(|_| !filming).map(|renderer| {
                 renderer.set_construction_text_scale(text_scale);
                 let draw = crate::graphics::ui_render_pass::NativeUiDraw::new(
                     renderer,

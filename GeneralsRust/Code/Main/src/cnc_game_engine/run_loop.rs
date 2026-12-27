@@ -250,7 +250,8 @@ pub async fn run_cnc_game_with_archive_images(
 
             let mut before_logic = |_: &mut CnCGameEngine, _: &FrameTiming| -> std::result::Result<(), String> { Ok(()) };
             let started = Instant::now();
-            let update = engine.begin_window_frame(started, render_frame);
+            let film = engine.golden_movie_step();
+            let update = film.unwrap_or_else(|| engine.begin_window_frame(started, render_frame));
             let HostFrameUpdate { frame_started, ww3d_elapsed, update_elapsed } = if update {
                 engine.drive_frame_update(&mut last_drive_frame_start, &mut before_logic)?
             } else {
@@ -270,12 +271,13 @@ pub async fn run_cnc_game_with_archive_images(
 
             let render_started = Instant::now();
             let render_frame = render_frame
-                && (runtime_headless_mode || engine.render_limit.due(started))
+                && (runtime_headless_mode || film.is_some() || engine.render_limit.due(started))
                 && engine.should_present_w3d_frame();
             if render_frame {
                 if dfn < 15 || (dfn < 50 && matches!(engine.get_state(), GameState::Menu)) {
                     info!("drive_frame #{} calling render()", dfn);
                 }
+                engine.golden_movie_before_draw();
                 match engine.render() {
                     Ok(_) => {
                         engine.golden_after_present();
@@ -852,7 +854,7 @@ pub async fn run_cnc_game_with_archive_images(
                                 // delivering AboutToWait unless redraw is requested.
                                 let now = Instant::now();
                                 if now >= next_redraw_at {
-                                    let present_due = now >= next_headless_present_at;
+                                    let present_due = now >= next_headless_present_at || engine.golden_movie_rolls();
                                     drive_frame(
                                         engine,
                                         current_window,
@@ -863,7 +865,7 @@ pub async fn run_cnc_game_with_archive_images(
                                         next_headless_present_at =
                                             Instant::now() + HEADLESS_PRESENT_INTERVAL;
                                     }
-                                    next_redraw_at = Instant::now() + HEADLESS_LOGIC_INTERVAL;
+                                    next_redraw_at = Instant::now() + if engine.golden_movie_rolls() { Duration::ZERO } else { HEADLESS_LOGIC_INTERVAL };
                                 }
                                 current_window.request_redraw();
                             } else if runtime_window_suspended {
@@ -914,7 +916,7 @@ pub async fn run_cnc_game_with_archive_images(
                         // Split logic vs present: always advance sim at ~30 Hz; only pay for
                         // GPU/screenshot on HEADLESS_PRESENT_INTERVAL so construction/combat
                         // are not gated by mesh draw cost.
-                        let present_due = now >= next_headless_present_at;
+                        let present_due = now >= next_headless_present_at || engine.golden_movie_rolls();
                         drive_frame(
                             engine,
                             current_window,
@@ -924,7 +926,7 @@ pub async fn run_cnc_game_with_archive_images(
                         if present_due {
                             next_headless_present_at = Instant::now() + HEADLESS_PRESENT_INTERVAL;
                         }
-                        next_redraw_at = Instant::now() + HEADLESS_LOGIC_INTERVAL;
+                        next_redraw_at = Instant::now() + if engine.golden_movie_rolls() { Duration::ZERO } else { HEADLESS_LOGIC_INTERVAL };
                         current_window.request_redraw();
                     } else if cmd_args.wants_smoke_test() {
                         drive_frame(engine, current_window, &mut runtime_host_bridge, false)?;

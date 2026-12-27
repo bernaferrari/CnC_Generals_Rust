@@ -91,6 +91,7 @@ mod render_limit;
 mod scene_options;
 pub use render_limit::RATES as PRESENTATION_RATES;
 mod golden_capture;
+mod golden_movie;
 mod host_authority;
 mod autosave;
 mod app_icon;

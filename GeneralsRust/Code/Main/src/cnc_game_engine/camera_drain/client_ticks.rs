@@ -485,6 +485,7 @@ impl CnCGameEngine {
         };
         // A golden capture stops logic exactly on its freeze frame.
         let step_budget = match self.golden_remaining_logic_steps() {
+            Some(_) if self.golden_movie_rolls() => Some(1),
             Some(remaining) => Some(step_budget.unwrap_or(1).min(remaining)),
             None => step_budget,
         };

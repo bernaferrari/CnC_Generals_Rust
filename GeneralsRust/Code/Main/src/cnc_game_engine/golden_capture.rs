@@ -50,6 +50,7 @@ pub(crate) struct GoldenCapture {
     /// Weapons still to be fired, by logic frame.
     strikes: Vec<Strike>,
     phase: Phase,
+    pub(super) movie: Option<super::golden_movie::GoldenMovie>,
 }
 
 /// One staged weapon impact.
@@ -110,6 +111,7 @@ impl GoldenCapture {
             view: std::env::var("GENERALS_GOLDEN_VIEW").ok().and_then(|text| parse_view(&text)),
             strikes,
             phase: Phase::Running,
+            movie: super::golden_movie::GoldenMovie::from_env(),
         })
     }
 
@@ -185,7 +187,7 @@ impl GoldenCapture {
 }
 
 impl super::CnCGameEngine {
-    fn golden_source_frame(&self) -> Option<u32> {
+    pub(super) fn golden_source_frame(&self) -> Option<u32> {
         let golden = self.golden_capture.as_ref()?;
         match (golden.in_shell, self.current_state) {
             (true, super::GameState::Menu)
@@ -456,6 +458,7 @@ mod tests {
             view_needed: freeze,
             strikes: Vec::new(),
             phase: Phase::Running,
+            movie: None,
         }
     }
 
