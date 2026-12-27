@@ -154,8 +154,7 @@ impl Object {
         ash.ash = generals_sim::environment::landscape::ash_after(1.);
         (ash.dir_x, ash.dir_y) = glam::Vec2::new(away.x, away.z).normalize_or(glam::Vec2::X).into();
         self.topple_data = Some(Box::new(ash));
-        self.movement.velocity = Vec3::ZERO;
-        self.invalidate_velocity_magnitude();
+        self.set_physical_velocity(Vec3::ZERO);
         self.physics_motion.allow_to_fall = false;
         self.shock.allow_bounce = false;
         self.set_status_no_collisions(true);
@@ -195,8 +194,7 @@ impl Object {
             let least = |v: f32, most: f32| v / (1. + (v / most) * (v / most)).sqrt();
             let (up, side) = (speed.y * 0.85, speed.with_y(0.).length() * 0.55);
             let keep = if side > 0. { least(side, 46.) / side } else { 0. };
-            self.movement.velocity = (speed * 0.55 * keep).with_y(least(up, 42.));
-            self.invalidate_velocity_magnitude();
+            self.set_physical_velocity((speed * 0.55 * keep).with_y(least(up, 42.)));
             self.physics_motion.allow_to_fall = true;
             // A soft landing absorbs the impact. Do not inherit the generic
             // debris fling's negative friction or elastic rebound.

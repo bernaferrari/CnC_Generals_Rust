@@ -534,7 +534,7 @@ impl GameLogic {
             if obj.status.disabled_freefall {
                 self.stamp_march_contact(id, ground_y, effects)?;
             } else {
-                obj.movement.velocity = Vec3::ZERO;
+                obj.set_physical_velocity(Vec3::ZERO);
             }
             return Ok(None);
         }
@@ -558,9 +558,7 @@ impl GameLogic {
         };
 
         if planted {
-            obj.movement.velocity.x = 0.;
-            obj.movement.velocity.z = 0.;
-            obj.invalidate_velocity_magnitude();
+            obj.scrub_velocity_2d(0.);
             obj.set_status_moving(false);
             return Ok(None);
         }
@@ -618,8 +616,7 @@ impl GameLogic {
         // A redirect can wait behind an entire preceding army.
         // The old route must not finish or steer in the meantime.
         if enhanced && obj.waiting_for_path && self.fieldcraft.room.marching(obj) {
-            obj.movement.velocity = Vec3::Y * obj.movement.velocity.y;
-            obj.invalidate_velocity_magnitude();
+            obj.set_physical_velocity(Vec3::Y * obj.physical_velocity().y);
             self.apply_owned_locomotor_z_with_effects(id, None, pose_frame, effects)?;
             return Ok(None);
         }

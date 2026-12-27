@@ -550,8 +550,7 @@ impl GameLogic {
         let Some(o) = self.objects.get_mut(&id) else {
             return;
         };
-        o.movement.velocity = Vec3::ZERO;
-        o.invalidate_velocity_magnitude();
+        o.set_physical_velocity(Vec3::ZERO);
         self.apply_contact_correction(id, Correction { actor, start, push, impulse_step: Vec3::ZERO, yielded: 0., limit: 2., rolling: true }, effects, &mut WalkerCells::default());
     }
 
@@ -634,8 +633,7 @@ impl GameLogic {
         if change.impulse_step != Vec3::ZERO && matches!(body, Body::Walker(_) | Body::Chassis) {
             let step = (change.impulse_step / change.yielded.max(1.)).clamp_length_max(change.limit);
             let mover = self.objects.get_mut(&id).expect("validated mover");
-            mover.movement.velocity += step / generals_sim::time::LOGIC_FRAME_TIMESTEP;
-            mover.invalidate_velocity_magnitude();
+            mover.add_velocity(step / generals_sim::time::LOGIC_FRAME_TIMESTEP);
         }
         if correction.length_squared() < 0.0001 {
             return;
@@ -741,8 +739,7 @@ impl GameLogic {
                     return;
                 }
                 let previous = if change.rolling { Vec3::ZERO } else { o.movement.velocity.with_y(0.) };
-                o.movement.velocity = (previous + step / dt).clamp_length_max(change.limit / dt);
-                o.invalidate_velocity_magnitude();
+                o.set_physical_velocity((previous + step / dt).clamp_length_max(change.limit / dt));
                 if o.loose_remnant() {
                     return;
                 }

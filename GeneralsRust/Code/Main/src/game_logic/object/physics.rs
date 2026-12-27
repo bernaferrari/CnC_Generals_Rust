@@ -1207,8 +1207,9 @@ impl Object {
         self.add_velocity(delta);
         if vertical {
             let tiny_y = 0.001 * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
-            if self.movement.velocity.y.abs() < tiny_y {
-                self.movement.velocity.y = 0.
+            let velocity = self.physical_velocity();
+            if velocity.y.abs() < tiny_y {
+                self.set_physical_velocity(velocity.with_y(0.));
             }
         }
     }
@@ -1224,22 +1225,9 @@ impl Object {
         self.pending_velocity_change.z = 0.;
     }
 
-    /// Invalidate cached velocity magnitude.
-    pub fn invalidate_velocity_magnitude(&mut self) {
-        self.velocity_magnitude_cache = -1.0;
-    }
-
-    /// C++ PhysicsBehavior::getVelocityMagnitude.
-    pub fn velocity_magnitude(&mut self) -> f32 {
-        // The rigid solver can apply several impulses before publishing a pose.
-        if let Some(body) = &self.loose {
-            return body.velocity.length();
-        }
-        if self.velocity_magnitude_cache < 0.0 {
-            let v = self.movement.velocity;
-            self.velocity_magnitude_cache = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
-        }
-        self.velocity_magnitude_cache
+    /// Read the solver's current speed, even between impulses and pose publication.
+    pub fn velocity_magnitude(&self) -> f32 {
+        self.physical_velocity().length()
     }
 
     /// Signed speed along the hull. Sideways slip never advances the throttle.
@@ -1346,16 +1334,15 @@ impl Object {
     }
 
     pub fn add_velocity(&mut self, vel: glam::Vec3) {
-        let next = self.physical_velocity() + vel;
-        if !next.length_squared().is_finite() {
-            return;
-        }
         if let Some(body) = &mut self.loose {
+            // A push uses the solver's speed cap and sleep rules.
+            if !(body.velocity + vel).length_squared().is_finite() {
+                return;
+            }
             body.push(vel, glam::Vec3::ZERO);
             self.publish_loose_velocity();
         } else {
-            self.movement.velocity = next;
-            self.invalidate_velocity_magnitude();
+            self.set_physical_velocity(self.movement.velocity + vel);
         }
     }
 }

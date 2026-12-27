@@ -62,12 +62,11 @@ pub(crate) struct ActiveBodyCrush {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub(crate) struct PhysicsBehaviorResidual {
     pub owner: ObjectId,
-    pub accel: glam::Vec3,
-    pub previous_accel: glam::Vec3,
+    pub pending_velocity_change: glam::Vec3,
+    pub last_velocity_change: glam::Vec3,
     pub turning: super::PhysicsTurningType,
     pub mass: f32,
     pub extra_bounciness: f32,
-    pub velocity_magnitude_cache: f32,
     pub apply_friction_2d_when_airborne: bool,
     pub stick_to_ground: bool,
     pub allow_to_fall: bool,
@@ -248,13 +247,12 @@ impl ActiveBodyCrush {
 impl PhysicsBehaviorResidual {
     pub(crate) fn valid_for_owner(&self, owner: ObjectId) -> bool {
         self.owner == owner
-            && self.accel.is_finite()
-            && self.previous_accel.is_finite()
+            && self.pending_velocity_change.length_squared().is_finite()
+            && self.last_velocity_change.length_squared().is_finite()
             && self.mass.is_finite()
             && self.mass > 0.0
             && self.extra_bounciness.is_finite()
             && self.extra_friction.is_finite()
-            && self.velocity_magnitude_cache.is_finite()
             && self.shock.yaw_rate.is_finite()
             && self.shock.pitch_rate.is_finite()
             && self.shock.roll_rate.is_finite()
@@ -264,12 +262,11 @@ impl PhysicsBehaviorResidual {
     pub(crate) fn from_object(object: &Object) -> Self {
         Self {
             owner: object.id,
-            accel: object.pending_velocity_change,
-            previous_accel: object.last_velocity_change,
+            pending_velocity_change: object.pending_velocity_change,
+            last_velocity_change: object.last_velocity_change,
             turning: object.physics_turning,
             mass: object.physics_mass,
             extra_bounciness: object.physics_motion.extra_bounciness,
-            velocity_magnitude_cache: object.velocity_magnitude_cache,
             apply_friction_2d_when_airborne: object.physics_motion.apply_friction_2d_when_airborne,
             stick_to_ground: object.physics_motion.stick_to_ground,
             allow_to_fall: object.physics_motion.allow_to_fall,
@@ -286,12 +283,11 @@ impl PhysicsBehaviorResidual {
     }
 
     pub(crate) fn apply(self, object: &mut Object) {
-        object.pending_velocity_change = self.accel;
-        object.last_velocity_change = self.previous_accel;
+        object.pending_velocity_change = self.pending_velocity_change;
+        object.last_velocity_change = self.last_velocity_change;
         object.physics_turning = self.turning;
         object.physics_mass = self.mass;
         object.physics_motion.extra_bounciness = self.extra_bounciness;
-        object.velocity_magnitude_cache = self.velocity_magnitude_cache;
         object.physics_motion.apply_friction_2d_when_airborne = self.apply_friction_2d_when_airborne;
         object.physics_motion.stick_to_ground = self.stick_to_ground;
         object.physics_motion.allow_to_fall = self.allow_to_fall;
@@ -393,7 +389,7 @@ mod tests {
             if owner {
                 physics.owner = ObjectId(22);
             } else {
-                physics.accel.x = f32::NAN;
+                physics.pending_velocity_change.x = f32::NAN;
             }
             let mut receiver = test_object();
             assert!(receiver.apply_object_lifecycle(&invalid).is_err());

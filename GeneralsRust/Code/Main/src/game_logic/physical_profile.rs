@@ -217,7 +217,12 @@ impl Object {
         self.loose.as_ref().map_or(self.movement.velocity, |body| body.velocity)
     }
 
+    /// Set all three axes in world units per second. Keep the last valid
+    /// velocity if a controller would overflow a squared-speed calculation.
     pub(crate) fn set_physical_velocity(&mut self, velocity: glam::Vec3) {
+        if !velocity.length_squared().is_finite() {
+            return;
+        }
         if let Some(body) = &mut self.loose {
             if body.asleep() && velocity != glam::Vec3::ZERO {
                 // Sleeping rigid bodies have zero momentum. A direct launch
@@ -230,7 +235,6 @@ impl Object {
         } else {
             self.movement.velocity = velocity;
         }
-        self.invalidate_velocity_magnitude();
     }
 
     /// Publish impulses before the next integration so combat, saves and
@@ -238,7 +242,6 @@ impl Object {
     pub(in crate::game_logic) fn publish_loose_velocity(&mut self) {
         if let Some(body) = &self.loose {
             self.movement.velocity = body.velocity;
-            self.invalidate_velocity_magnitude();
         }
     }
 

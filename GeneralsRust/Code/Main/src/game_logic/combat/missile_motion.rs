@@ -139,7 +139,7 @@ pub(crate) fn launch(
     })?;
 
     if let Some(velocity) = plan.starting_velocity {
-        actor.movement.velocity = velocity;
+        actor.set_physical_velocity(velocity);
     }
     if let Some(force) = plan.inherited_motive_force {
         actor.apply_motive_force(force, frame);
@@ -330,7 +330,7 @@ mod tests {
         template.add_kind_of(KindOf::Projectile);
         let mut actor = Object::new(template, ObjectId(1), Team::Neutral);
         actor.set_position(Vec3::new(0.0, 50.0, 0.0));
-        actor.movement.velocity = Vec3::Z * 30.0;
+        actor.set_physical_velocity(Vec3::Z * 30.0);
         actor.movement.max_speed = 30.0;
         actor.movement.turn_rate = 3.0;
         actor.movement.turn_rate_damaged = 3.0;
@@ -397,7 +397,7 @@ mod tests {
         template.add_kind_of(KindOf::Projectile);
         let mut actor = Object::new(template, ObjectId(2), Team::Neutral);
         actor.set_position(Vec3::new(0.0, 1.0, 0.0));
-        actor.movement.velocity = Vec3::new(0.0, -60.0, 0.0);
+        actor.set_physical_velocity(Vec3::new(0.0, -60.0, 0.0));
         actor.movement.max_speed = 60.0;
         actor.braking = 0.0;
         let mut motion = body_fixture(Vec3::new(0.0, 1.0, 0.0), true, None);
@@ -423,7 +423,7 @@ mod tests {
         template.add_kind_of(KindOf::Projectile);
         let mut actor = Object::new(template, ObjectId(3), Team::Neutral);
         actor.set_position(start);
-        actor.movement.velocity = Vec3::new(0.0, -60.0, 0.0);
+        actor.set_physical_velocity(Vec3::new(0.0, -60.0, 0.0));
         actor.movement.max_speed = 60.0;
         actor.movement.acceleration = 0.0;
         actor.movement.acceleration_damaged = 0.0;
@@ -678,7 +678,7 @@ mod tests {
         let (mut projectile, mut actor) =
             falling_projectile(Vec3::new(0.0, 0.02, 0.0), Vec3::X * 100.0);
         let motion = projectile.missile_motion.as_mut().unwrap();
-        actor.movement.velocity = Vec3::ZERO;
+        actor.set_physical_velocity(Vec3::ZERO);
         assert!(!motion.advance(
             &mut actor,
             Vec3::X * 100.0,

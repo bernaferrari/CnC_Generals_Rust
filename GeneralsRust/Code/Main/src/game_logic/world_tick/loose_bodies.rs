@@ -418,6 +418,30 @@ mod tests {
     }
 
     #[test]
+    fn velocity_limits_and_stop_use_the_rigid_solver_between_pose_updates() {
+        // The solver has advanced, but the new pose has not yet been published.
+        let mut object = wreck(Vec3::ZERO, Vec3::new(6., 8., 0.));
+        assert_eq!(object.velocity_magnitude(), 10.);
+        object.scrub_velocity_2d(3.);
+        assert_eq!(object.physical_velocity(), Vec3::new(3., 8., 0.));
+        object.scrub_velocity_vertical(4.);
+        assert_eq!(object.velocity_magnitude(), 5.);
+        assert_eq!(object.movement.velocity, Vec3::new(3., 4., 0.));
+
+        object.add_velocity(Vec3::X * f32::MAX);
+        assert_eq!(object.physical_velocity(), object.movement.velocity);
+        assert_eq!(object.velocity_magnitude(), 5.);
+        object.stop_moving(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
+        assert_eq!(object.physical_velocity(), Vec3::ZERO);
+        assert_eq!(object.movement.velocity, Vec3::ZERO);
+
+        object.reset_dynamic_physics();
+        object.set_physical_velocity(Vec3::Y * f32::MAX);
+        assert!(!object.needs_loose_step());
+        assert_eq!(object.physical_velocity(), Vec3::ZERO);
+    }
+
+    #[test]
     fn glancing_wreck_rebounds_only_across_the_wall() {
         let mut w = world(wreck(Vec3::new(100., 4., 100.), Vec3::new(90., 0., 60.)));
         let mut t = ThingTemplate::new("Wall");

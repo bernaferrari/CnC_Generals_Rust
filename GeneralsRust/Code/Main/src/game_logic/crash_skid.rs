@@ -200,9 +200,7 @@ impl GameLogic {
                 skid.struck.sort_unstable();
             }
         }
-        object.movement.velocity.x = next.x;
-        object.movement.velocity.z = next.y;
-        object.invalidate_velocity_magnitude();
+        object.set_physical_velocity(Vec3::new(next.x, object.physical_velocity().y, next.y));
         self.apply_crash_hits(id, hits, effects)
     }
 }
@@ -281,7 +279,7 @@ mod tests {
             assert_eq!(health(&w, id), before);
         }
         let wreck = w.objects.get_mut(&wreck).unwrap();
-        wreck.movement.velocity = Vec3::ZERO;
+        wreck.set_physical_velocity(Vec3::ZERO);
         let id = wreck.id;
         w.tick_crash_skid(id, &mut Default::default()).unwrap();
         assert!(!w.objects[&id].crash_skid.as_ref().unwrap().is_sliding());
@@ -294,7 +292,7 @@ mod tests {
         let o = w.objects.get_mut(&id).unwrap();
         o.health.current = 0.;
         o.horizontal_stepped_frame = Some(0);
-        o.movement.velocity = Vec3::X * 60.;
+        o.set_physical_velocity(Vec3::X * 60.);
         w.begin_crash_skid(id, &[]);
         let o = &w.objects[&id];
         assert_eq!(o.movement.velocity.x, 60.);

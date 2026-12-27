@@ -1411,7 +1411,7 @@ impl Object {
         self.status.rappel_target = target;
         self.status.rappel_saved_speed = self.movement.max_speed;
         self.status.airborne_target = true;
-        self.movement.velocity = glam::Vec3::ZERO;
+        self.set_physical_velocity(glam::Vec3::ZERO);
         let bit = crate::game_logic::host_enum_table_residual::rappelling_model_bit();
         self.model_condition_bits |= 1u128 << bit;
     }

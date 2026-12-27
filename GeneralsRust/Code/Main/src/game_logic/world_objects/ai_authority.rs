@@ -795,7 +795,7 @@ impl GameLogic {
         }
         if sleep_until > frame {
             if let Some(o) = self.objects.get_mut(&object_id) {
-                o.movement.velocity = Vec3::ZERO;
+                o.set_physical_velocity(Vec3::ZERO);
                 o.set_status_moving(false);
             }
             return None;
@@ -854,7 +854,7 @@ impl GameLogic {
                 SLEEP_FRAMES
             };
             o.attack_move_sleep_until = frame.saturating_add(delay);
-            o.movement.velocity = Vec3::ZERO;
+            o.set_physical_velocity(Vec3::ZERO);
             o.movement.target_position = None;
             o.set_status_moving(false);
         }
@@ -962,7 +962,7 @@ impl GameLogic {
             if matches!(parent, AIState::AttackMoving) {
                 // C++ friend_endingMove. Dest/path stay. The nested attack
                 // must not keep the move state's locomotor goal.
-                u.movement.velocity = Vec3::ZERO;
+                u.set_physical_velocity(Vec3::ZERO);
                 u.set_status_moving(false);
                 u.set_locomotor_goal_none();
                 if u.attack_move_command_src.is_none() {

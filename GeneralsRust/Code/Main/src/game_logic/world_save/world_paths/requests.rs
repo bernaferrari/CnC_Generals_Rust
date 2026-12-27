@@ -529,7 +529,7 @@ impl GameLogic {
                 }
                 if !rolling {
                     unit.movement.target_position = None;
-                    unit.movement.velocity = glam::Vec3::ZERO;
+                    unit.set_physical_velocity(glam::Vec3::ZERO);
                 }
                 unit.start_move_at_frame(frame);
                 entered_move = !matches!(

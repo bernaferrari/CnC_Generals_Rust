@@ -1006,7 +1006,6 @@ impl Object {
         // C++ Locomotor.cpp:1660-1673 & :2380-2393 + PhysicsUpdate.cpp:634-636:
         // integrate m_accel into m_vel once per frame without a second velocity blend.
         self.apply_horizontal_velocity_change();
-        self.invalidate_velocity_magnitude();
     }
 }
 

@@ -308,7 +308,7 @@ mod tests {
             let saved = bad.objects.get_mut(&id).unwrap();
             let physics = &mut saved.lifecycle.components.physics;
             match corruption {
-                0 => physics.as_mut().unwrap().accel.x = f32::NAN,
+                0 => physics.as_mut().unwrap().pending_velocity_change.x = f32::NAN,
                 1 => physics.as_mut().unwrap().owner = ObjectId(id.0 + 1),
                 _ => *physics = None,
             }

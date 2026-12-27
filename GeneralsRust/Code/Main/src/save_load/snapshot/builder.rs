@@ -252,7 +252,11 @@ impl SnapshotBuilder {
                 }
                 h
             },
-            movement: object.movement.clone(),
+            // A rigid contact can change solver velocity before the pose is published.
+            movement: crate::game_logic::Movement {
+                velocity: object.physical_velocity(),
+                ..object.movement.clone()
+            },
             experience: object.experience.clone(),
             experience_sink: object.experience_sink,
             experience_scalar,

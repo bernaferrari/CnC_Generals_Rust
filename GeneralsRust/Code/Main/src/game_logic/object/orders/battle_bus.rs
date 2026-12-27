@@ -104,8 +104,7 @@ impl Object {
             operation_frame,
             operation_effects,
         );
-        self.movement.velocity.x = 0.0;
-        self.movement.velocity.z = 0.0;
+        self.scrub_velocity_2d(0.);
         self.movement.target_position = None;
         self.set_ai_state(
             AIState::Idle,

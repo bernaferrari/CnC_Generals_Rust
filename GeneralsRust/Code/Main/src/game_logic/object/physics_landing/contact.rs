@@ -372,9 +372,9 @@ impl Object {
     // The floor absorbs the incoming normal velocity. A bounce queues
     // its own outgoing impulse, independent of penetration depth.
     fn stop_normal_velocity(&mut self) {
-        if self.movement.velocity.y != 0. {
-            self.movement.velocity.y = 0.;
-            self.invalidate_velocity_magnitude();
+        let velocity = self.physical_velocity();
+        if velocity.y != 0. {
+            self.set_physical_velocity(velocity.with_y(0.));
         }
     }
 
@@ -529,9 +529,10 @@ impl Object {
                         let slope = (new_pos.y - old_pos.y).abs().max(1.0);
                         if slope > 1.0 {
                             let scale = 1.0 / (slope * 4.0);
-                            self.movement.velocity.x *= scale;
-                            self.movement.velocity.z *= scale;
-                            self.invalidate_velocity_magnitude();
+                            let mut velocity = self.physical_velocity();
+                            velocity.x *= scale;
+                            velocity.z *= scale;
+                            self.set_physical_velocity(velocity);
                         }
                     }
                 }
@@ -685,8 +686,7 @@ impl Object {
             return (0.0, None);
         };
         let bounce = force.y / self.physics_get_mass();
-        self.movement.velocity.y = bounce;
-        self.invalidate_velocity_magnitude();
+        self.set_physical_velocity(self.physical_velocity().with_y(bounce));
         (bounce, self.prepare_stun_kill())
     }
 }

@@ -692,7 +692,6 @@ impl Object {
             self.horizontal_stepped_frame = None;
             self.movement.clear_path();
             self.movement.target_position = None;
-            self.invalidate_velocity_magnitude();
         }
         let mut sd = crate::game_logic::host_slow_death::HostSlowDeathData::from_ini_with_deadlines(
             current_frame, ini, deadlines,

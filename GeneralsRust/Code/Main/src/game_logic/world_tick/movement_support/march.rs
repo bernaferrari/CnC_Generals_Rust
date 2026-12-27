@@ -399,7 +399,7 @@ impl GameLogic {
             // skips a whole step then, and it stands still for one tick.
             if !obj.is_braking || !allow_2d_motive || (self.motion_rules.enhanced() && !was_braking) {
                 obj.horizontal_stepped_frame = Some(pose_frame);
-                let v = obj.movement.velocity;
+                let v = obj.physical_velocity();
                 let travel = Vec3::new(v.x * dt, 0., v.z * dt);
                 stepped += travel;
                 if obj.checks_ground_path(pose_frame)
@@ -411,10 +411,8 @@ impl GameLogic {
                     )
                 {
                     stepped = stop;
-                    obj.movement.velocity.x = along.x;
-                    obj.movement.velocity.z = along.z;
+                    obj.set_physical_velocity(along.with_y(v.y));
                     obj.is_blocked = true;
-                    obj.invalidate_velocity_magnitude();
                 } else if rolling
                     && self.motion_rules.enhanced()
                     && obj.pathfind_layer == PathfindLayerEnum::Ground as u8
@@ -440,8 +438,7 @@ impl GameLogic {
                             obj.jump_gravity_per_tick_squared(),
                         );
                         if lift > 0.0 {
-                            obj.movement.velocity.y = lift * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
-                            obj.invalidate_velocity_magnitude();
+                            obj.set_physical_velocity(v.with_y(lift * generals_sim::time::LOGIC_FRAMES_PER_SECOND));
                         }
                     }
                 }
@@ -652,12 +649,13 @@ impl GameLogic {
                 forward_speed,
                 ..rates
             };
+            let mut velocity = obj.physical_velocity();
             if let Some(forward) = legs_forward_speed
                 && !sliding && !back_into_post
             {
                 let impulse = travel_pass.walking_impulse(new_angle, force(forward));
                 if impulse != Vec3::ZERO {
-                    obj.movement.velocity += impulse;
+                    velocity += impulse;
                 }
             } else {
                 let heading = if sliding {
@@ -674,23 +672,23 @@ impl GameLogic {
                     // Turn the rolling component with the tyres. Leave collision
                     // impulses and gravity in world space. Loose ground permits slip.
                     let old = Vec3::new(current_angle.p_cos(), 0., -current_angle.p_sin());
-                    let v = obj.movement.velocity;
+                    let v = velocity;
                     let rolling = v.dot(old);
                     let turned = (heading - old) * (rolling * grip.clamp(0., 1.));
                     let candidate = v + turned;
                     let speed2 = v.with_y(0.).length_squared();
                     let next2 = candidate.with_y(0.).length_squared();
                     let scale = if next2 > speed2 { (speed2 / next2).sqrt() } else { 1. };
-                    obj.movement.velocity = (candidate * scale).with_y(v.y);
+                    velocity = (candidate * scale).with_y(v.y);
                 }
                 let forward = legs_forward_speed.or(other_forward_speed)
-                    .unwrap_or_else(|| obj.movement.velocity.dot(heading));
+                    .unwrap_or_else(|| velocity.dot(heading));
                 let applied = generals_sim::object::locomotor_motion::evaluate_locomotor_force_step(force(forward));
                 if applied != 0.0 {
-                    obj.movement.velocity += other_force_direction.unwrap_or(heading) * applied;
+                    velocity += other_force_direction.unwrap_or(heading) * applied;
                 }
             }
-            obj.invalidate_velocity_magnitude();
+            obj.set_physical_velocity(velocity);
 
             // Keep the rotated pose. Physics integrates once,
             // after the cheat and the projectile force-on.
@@ -1174,8 +1172,7 @@ impl GameLogic {
             let Some(unit) = self.objects.get_mut(&id) else { return Ok(false) };
             unit.is_braking = false;
             unit.maintain_pos_valid = false;
-            unit.movement.velocity = v.with_y(unit.movement.velocity.y);
-            unit.invalidate_velocity_magnitude();
+            unit.set_physical_velocity(v.with_y(unit.physical_velocity().y));
             outcome.blocked = false;
             if !self.apply_owned_locomotor_z_with_effects(id, None, pose_frame, effects)?
                 || !self.advance_chassis(id, &goal, current_pos, false, travel_pass, effects)

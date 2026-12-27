@@ -20,7 +20,7 @@ pub(crate) use defaults::{
 pub(in crate::game_logic::object) use defaults::{
     default_airborne_targeting_height, default_braking, default_crushable_level,
     default_donut_timer, default_experience_scalar, default_fall_height_damage_factor,
-    default_fast_as_possible, default_forward_friction, default_invalid_vel_mag,
+    default_fast_as_possible, default_forward_friction,
     default_lateral_friction, default_max_shots, default_min_fall_speed_for_damage,
     default_one_f32, default_pathfind_layer_ground, default_physics_mass,
     default_pitch_roll_yaw_factor, default_true, default_unset_pathfind_cell, default_z_friction,

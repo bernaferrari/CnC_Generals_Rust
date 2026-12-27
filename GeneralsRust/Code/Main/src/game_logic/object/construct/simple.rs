@@ -253,7 +253,6 @@ impl Object {
             lateral_friction,
             z_friction,
             aerodynamic_friction,
-            velocity_magnitude_cache: -1.0,
             center_of_mass_offset,
             pitch_roll_yaw_factor,
             is_braking: false,

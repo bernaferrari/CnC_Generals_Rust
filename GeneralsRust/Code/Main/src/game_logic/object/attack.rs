@@ -1353,7 +1353,7 @@ impl Object {
             return;
         };
         audio.stop_loop(self);
-        self.movement.velocity = glam::Vec3::ZERO;
+        self.set_physical_velocity(glam::Vec3::ZERO);
         self.movement.clear_path();
         self.movement.target_position = None;
         self.set_status_moving(false);
@@ -1399,7 +1399,7 @@ impl Object {
         self.movement_goal_object = None;
         audio.stop_loop(self);
         self.movement.target_position = None;
-        self.movement.velocity = Vec3::ZERO;
+        self.set_physical_velocity(Vec3::ZERO);
         self.set_status_moving(false);
         self.queue_for_path_frame = 0;
         self.movement.clear_path();

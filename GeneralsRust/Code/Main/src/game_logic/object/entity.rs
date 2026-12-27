@@ -265,10 +265,8 @@ pub struct Object {
     #[serde(default)]
     pub contained_items_mass: f32,
     /// Pending change in world velocity (units/second) for this logic tick.
-    #[serde(default, rename = "physics_accel")]
     pub pending_velocity_change: glam::Vec3,
     /// Previous tick’s change in world velocity, retained for locomotor visuals.
-    #[serde(default, rename = "physics_previous_accel")]
     pub(crate) last_velocity_change: glam::Vec3,
     /// C++ PhysicsBehavior::m_motiveForceExpires, an absolute logic frame.
     #[serde(default)]
@@ -301,9 +299,6 @@ pub struct Object {
     /// C++ m_aerodynamicFriction (per frame).
     #[serde(default)]
     pub aerodynamic_friction: f32,
-    /// Cached velocity magnitude (negative = invalid).
-    #[serde(default = "default_invalid_vel_mag")]
-    pub velocity_magnitude_cache: f32,
     /// C++ PhysicsBehaviorModuleData m_centerOfMassOffset.
     #[serde(default)]
     pub center_of_mass_offset: f32,

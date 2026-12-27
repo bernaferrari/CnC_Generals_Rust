@@ -125,7 +125,7 @@ impl Object {
             }
             generals_sim::object::locomotor::LocomotorPathLegFinish::ObservedInternalMoveArrival => {
                 self.movement.target_position = None;
-                self.movement.velocity = glam::Vec3::ZERO;
+                self.set_physical_velocity(glam::Vec3::ZERO);
                 self.set_status_moving(false);
                 self.is_braking = false;
             }
@@ -467,7 +467,7 @@ impl Object {
         }
         if matches!(self.ai_state(), AIState::Docked | AIState::Garrisoned) {
             self.movement.target_position = None;
-            self.movement.velocity = Vec3::ZERO;
+            self.set_physical_velocity(Vec3::ZERO);
             return;
         }
 
@@ -495,7 +495,7 @@ impl Object {
                     || self.movement.target_position.is_some_and(near)
             });
             if dest_walk.unwrap_or(true) {
-                self.movement.velocity = Vec3::ZERO;
+                self.set_physical_velocity(Vec3::ZERO);
                 self.set_status_moving(false);
                 return;
             }

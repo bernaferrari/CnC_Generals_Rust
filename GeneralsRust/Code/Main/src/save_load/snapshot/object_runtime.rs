@@ -140,8 +140,6 @@ pub struct ObjectRuntimeSnapshot {
     braking_factor: f32,
     /// C++ `Locomotor::m_closeEnoughDist` (None = leave the create-time value).
     close_enough_dist: Option<f32>,
-    /// C++ close-enough-is-3D flag.
-    close_enough_dist_3d: bool,
     /// C++ `Locomotor::m_donutTimer`.
     donut_timer: u32,
     /// C++ `Locomotor::m_preferredHeight`.
@@ -149,7 +147,9 @@ pub struct ObjectRuntimeSnapshot {
     /// C++ `Locomotor::m_preferredHeightDamping`.
     preferred_height_damping: f32,
     /// C++ `Locomotor::m_flags` (`LocoFlag` bit order).
-    loco_flags: u32,
+    loco_flags: u16,
+    /// Exact tick of the horizontal march. Vertical travel may still be pending.
+    horizontal_stepped_frame: Option<u32>,
     /// C++ `Locomotor::m_maintainPos` (None = invalid / unset).
     maintain_pos: Option<[f32; 3]>,
     /// C++ `Locomotor::m_angleOffset`.
@@ -245,11 +245,11 @@ impl ObjectRuntimeSnapshot {
             max_lift: object.max_lift,
             braking_factor: object.braking_factor,
             close_enough_dist: object.close_enough_dist,
-            close_enough_dist_3d: object.close_enough_dist_3d,
             donut_timer: object.donut_timer,
             preferred_height: object.loco_preferred_height,
             preferred_height_damping: object.loco_preferred_height_damping,
-            loco_flags: pack_loco_flags(object, game_logic.frame),
+            loco_flags: pack_loco_flags(object),
+            horizontal_stepped_frame: object.horizontal_stepped_frame,
             maintain_pos: object.maintain_pos.map(|p| [p.x, p.y, p.z]),
             wander_angle_offset: object.wander_angle_offset,
             wander_offset_increment: object.wander_offset_increment,
@@ -505,7 +505,6 @@ fn apply_clocks(game_logic: &mut GameLogic, id: ObjectId, entry: &ObjectRuntimeS
             .pilot_find_vehicle_mut(id)
             .expect("validated receiving pilot module") = saved;
     }
-    let frame = game_logic.frame;
     if let Some(object) = game_logic.objects.get_mut(&id) {
         object.core.script_targetable = entry.script_targetable;
         object.status.masked = entry.masked;
@@ -587,118 +586,40 @@ fn apply_clocks(game_logic: &mut GameLogic, id: ObjectId, entry: &ObjectRuntimeS
         object.max_lift = entry.max_lift;
         object.braking_factor = entry.braking_factor;
         object.close_enough_dist = entry.close_enough_dist;
-        object.close_enough_dist_3d = entry.close_enough_dist_3d;
         object.donut_timer = entry.donut_timer;
         object.loco_preferred_height = entry.preferred_height;
         object.loco_preferred_height_damping = entry.preferred_height_damping;
-        apply_loco_flags(object, entry.loco_flags, frame);
+        apply_loco_flags(object, entry.loco_flags);
+        object.horizontal_stepped_frame = entry.horizontal_stepped_frame;
         object.maintain_pos = entry.maintain_pos.map(glam::Vec3::from_array);
         object.wander_angle_offset = entry.wander_angle_offset;
         object.wander_offset_increment = entry.wander_offset_increment;
         object.locomotor_surfaces = entry.valid_locomotor_surfaces;
         object.downhill_only = entry.downhill_only;
-        if entry.loco_flags & WORLD_VELOCITY == 0 {
-            upgrade_legacy_motion(object, entry);
-        }
     }
 }
 
-/// Check speed ranges before retiring the receiving world's objects.
-/// Controller selection happens later, so allow for the largest conversion
-/// on every axis. Contact and aiming also need finite squared speeds.
+/// Contact and aiming use squared speeds. Reject values that would overflow
+/// those calculations before the receiving world releases any objects.
 pub(super) fn validate_motion_range(saved: &ObjectSnapshot) -> SaveLoadResult<()> {
-    use generals_sim::time::LOGIC_FRAMES_PER_SECOND as HZ;
-    use glam::Vec3;
-
-    let runtime = &saved.lifecycle.runtime;
-    let legacy = runtime.loco_flags & WORLD_VELOCITY == 0;
-    let scale = if legacy { HZ } else { 1. };
-    let fits = |value: Vec3| (value * scale).length_squared().is_finite();
-    // A legacy rigid body's host copy was stale. Only its solver velocity
-    // survives conversion. New records must have a usable host copy too.
-    let valid_speed = match &runtime.loose {
-        Some(body) => body.velocity.length_squared().is_finite()
-            && (legacy || fits(saved.movement.velocity)),
-        None => fits(saved.movement.velocity),
-    };
-    let valid_impulses = saved.lifecycle.components.physics.as_ref().is_none_or(|state| {
-        fits(state.accel) && fits(state.previous_accel)
-    });
-    let valid_skid = saved.lifecycle.behaviors.crash_skid.as_ref().is_none_or(|skid| {
-        fits(Vec3::new(skid.velocity[0], skid.velocity[1], 0.))
-            && fits(Vec3::X * skid.impact_speed)
-    });
-    if !valid_speed || !valid_impulses || !valid_skid {
-        let units = if legacy { "legacy" } else { "world" };
+    let valid = saved.movement.velocity.length_squared().is_finite()
+        && saved.lifecycle.runtime.loose.as_ref().is_none_or(|body| {
+            body.velocity == saved.movement.velocity
+        })
+        && saved.lifecycle.behaviors.crash_skid.as_ref().is_none_or(|skid| {
+            glam::Vec2::from_array(skid.velocity).length_squared().is_finite()
+                && (skid.impact_speed * skid.impact_speed).is_finite()
+        });
+    if !valid {
         return Err(SaveLoadError::Corrupted(format!(
-            "invalid physics lifecycle for object {} ({units} motion out of range)", saved.id.0
+            "invalid world motion for object {}", saved.id.0
         )));
     }
     Ok(())
 }
 
-/// Decode mixed-unit saves once, after both the locomotor and the physics
-/// continuation have been restored. New saves never infer units from state.
-fn upgrade_legacy_motion(object: &mut Object, entry: &ObjectRuntimeSnapshot) {
-    use generals_sim::time::LOGIC_FRAMES_PER_SECOND as HZ;
-    use glam::Vec3;
-
-    let payload = &object.payload;
-    let scripted = object.cargo_delivery.is_some()
-        || object.a10_strike_transport.is_some()
-        || object.spectre_gunship_update.is_some()
-        || object.scud_storm_missile_flight.is_some()
-        || entry.neutron_missile_flight.is_some()
-        || entry.cleanup_stream_flight.is_some()
-        || payload.carpet_bomb_payload
-        || payload.artillery_barrage_shell
-        || payload.a10_strike_missile
-        || payload.leaflet_transport_target.is_some()
-        || payload.leaflet_container
-        || payload.paradrop_transport_target.is_some()
-        || payload.paradrop_parachute
-        || payload.daisy_cutter_bomb
-        || payload.anthrax_bomb_payload
-        || payload.cluster_mines_bomb
-        || payload.emp_pulse_bomb
-        || payload.spectre_howitzer_shell
-        || payload.helix_napalm_bomb_projectile
-        || payload.aurora_bomb_projectile;
-    let scale = if scripted || object.loose.is_some() {
-        Vec3::splat(HZ)
-    } else if payload.countermeasure_flare || object.is_rappelling()
-        || object.artillery_barrage_transport.as_ref().is_some_and(|flight| !flight.uses_wing_physics())
-        || (object.loco_appearance == crate::game_logic::LocomotorAppearance::Thrust
-            && object.crash_skid.is_none() && object.slow_death.is_none() && object.debris_draw.is_none())
-    {
-        Vec3::ONE
-    } else if object.horizontal_stepped_frame.is_some() {
-        Vec3::new(1., HZ, 1.)
-    } else {
-        Vec3::splat(HZ)
-    };
-    if let Some(skid) = &mut object.crash_skid {
-        skid.velocity = skid.velocity.map(|axis| axis * HZ);
-        skid.impact_speed *= HZ;
-    }
-    // Rigid momentum was always in world units, even when its mirror was stale.
-    object.movement.velocity = object.loose.as_ref()
-        .map_or(object.movement.velocity * scale, |rigid| rigid.velocity);
-    object.pending_velocity_change *= scale;
-    object.last_velocity_change *= scale;
-    object.invalidate_velocity_magnitude();
-}
-
-// Bits 0-11 mirror C++ LocoFlag. Bit 12 tags all three velocity axes and
-// both impulse accumulators. Bit 31 records a horizontal step whose age is
-// stored in bits 16-30, saturating.
-const WORLD_VELOCITY: u32 = 1 << 12;
-const STEPPED_PRESENT: u32 = 1 << 31;
-const STEPPED_AGE_SHIFT: u32 = 16;
-const STEPPED_AGE_MAX: u32 = 0x7fff;
-
-fn pack_loco_flags(object: &crate::game_logic::Object, frame: u32) -> u32 {
-    let mut flags = WORLD_VELOCITY;
+fn pack_loco_flags(object: &Object) -> u16 {
+    let mut flags = 0;
     let mut set = |bit: u32, on: bool| {
         if on {
             flags |= 1 << bit;
@@ -717,14 +638,10 @@ fn pack_loco_flags(object: &crate::game_logic::Object, frame: u32) -> u32 {
     set(9, object.is_climbing);
     set(10, object.close_enough_dist_3d);
     set(11, object.wander_offset_increasing);
-    if let Some(stepped) = object.horizontal_stepped_frame {
-        let age = frame.saturating_sub(stepped).min(STEPPED_AGE_MAX);
-        flags |= STEPPED_PRESENT | (age << STEPPED_AGE_SHIFT);
-    }
     flags
 }
 
-fn apply_loco_flags(object: &mut crate::game_logic::Object, flags: u32, frame: u32) {
+fn apply_loco_flags(object: &mut Object, flags: u16) {
     let on = |bit: u32| flags & (1 << bit) != 0;
     object.is_braking = on(0);
     object.allow_invalid_position = on(1);
@@ -738,8 +655,6 @@ fn apply_loco_flags(object: &mut crate::game_logic::Object, flags: u32, frame: u
     object.is_climbing = on(9);
     object.close_enough_dist_3d = on(10);
     object.wander_offset_increasing = on(11);
-    object.horizontal_stepped_frame = (flags & STEPPED_PRESENT != 0)
-        .then(|| frame.saturating_sub((flags >> STEPPED_AGE_SHIFT) & STEPPED_AGE_MAX));
 }
 
 fn special_cheering_mask() -> u128 {
