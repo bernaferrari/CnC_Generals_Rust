@@ -123,6 +123,20 @@ impl GameLogic {
         self.mood_target(unit_id, called_by_ai, called_during_idle, None, None)
     }
 
+    pub(super) fn turret_mood_target(
+        &mut self, id: ObjectId, scan: &mut Option<MoodScanSnapshot>,
+    ) -> Option<ObjectId> {
+        // Preserve common target and cooldown handling even when a scan
+        // isn't due. A spawn invalidates the shared candidate roster.
+        if self.objects.registered_len() >= 128
+            && self.objects.get(&id).is_some_and(|o| o.next_mood_check_time <= self.frame)
+            && scan.as_ref().is_none_or(|s| s.registry_len != self.objects.registered_len())
+        {
+            *scan = Some(MoodScanSnapshot::build(self));
+        }
+        self.mood_target(id, true, true, None, scan.as_ref())
+    }
+
     fn mood_target(
         &mut self,
         unit_id: ObjectId,
@@ -272,8 +286,13 @@ impl GameLogic {
         if self.aidata_attack_ignore_insignificant_buildings() {
             flags |= IGNORE_INSIGNIFICANT_BUILDINGS;
         }
+        // An ordinary formation move ends in a defensive line. Fire
+        // from the post, but leave pursuit to attack-move orders.
+        let hold = called_during_idle && self.motion_rules.enhanced()
+            && self.objects.get(&unit_id).is_some_and(|o| self.fieldcraft.room.in_rank(o));
+        if hold { flags |= WITHIN_ATTACK_RANGE; }
         let found = self.scan_enemy(unit_id, range, flags, volley, snapshot);
-        if found.is_some() || flags & WITHIN_ATTACK_RANGE == 0 {
+        if found.is_some() || hold || flags & WITHIN_ATTACK_RANGE == 0 {
             return found;
         }
         // Nobody stands and watches his squad fight from ten paces back.

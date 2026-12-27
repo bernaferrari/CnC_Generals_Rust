@@ -690,6 +690,12 @@ fn own_tank_is_blocked_by_own_infantry() {
         "own infantry still blocks the tank"
     );
     assert!(
+        tank.ai_blocked_by(&inf, false),
+        "a stale relationship flag cannot authorize crushing one's own unit"
+    );
+    inf.owner_player_id = Some(1);
+    assert!(tank.ai_blocked_by(&inf, true), "an allied owner is protected");
+    assert!(
         !tank.ai_blocked_by(&inf, false),
         "enemy infantry with lower crushable is crush-through"
     );

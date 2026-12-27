@@ -70,6 +70,15 @@ impl ScanGroup {
     }
 }
 
+// Friendly-only bins can be rejected without reading a single row.
+// Unowned actors and undercover defectors must always reach live checks.
+#[derive(Default)]
+struct ScanCell {
+    owners: u64,
+    exceptional: bool,
+    rows: Vec<usize>,
+}
+
 /// One flat scan roster, built once per mood auto-acquire tick
 /// and reused by every scanning unit in `ObjectId` iteration order.
 ///
@@ -85,12 +94,16 @@ pub(in super::super) struct MoodScanSnapshot {
     candidates: Vec<MoodScanCandidate>,
     groups: Vec<ScanGroup>,
     has_team_overrides: bool,
-    registry_len: usize,
+    pub(super) registry_len: usize,
+    // A 128-unit bin stores candidate indices in registration order.
+    // Unusual geometry or map-wide queries keep the flat fallback.
+    cells: game_engine::common::fast_hash::FxHashMap<(i32, i32), ScanCell>,
+    max_radius: f32,
 }
 
 impl MoodScanSnapshot {
     pub(in super::super) fn build(logic: &GameLogic) -> Self {
-        Self::collect(logic, logic.objects.registered())
+        Self::collect(logic, logic.objects.registered(), true)
     }
 
     /// If all sentries and all shooters belong to one controller, the
@@ -120,14 +133,45 @@ impl MoodScanSnapshot {
                 .census()
                 .all(|(o, _)| o.owner_player_id == Some(owner) || !logic.objects.is_resting(&o.id))
         {
-            return Self::collect(logic, logic.objects.awake());
+            return Self::collect(logic, logic.objects.awake(), true);
         }
         Self::build(logic)
+    }
+
+    fn cell(x: f32, z: f32) -> (i32, i32) {
+        ((x / 128.).floor() as i32, (z / 128.).floor() as i32)
+    }
+
+    fn local_indices(&self, origin: glam::Vec2, reach: f32, enemies: Option<u64>) -> Option<Vec<usize>> {
+        let radius = reach + self.max_radius + 0.01;
+        if self.cells.is_empty() || !origin.is_finite() || !radius.is_finite() || reach < 0. { return None; }
+        let (x0, z0) = Self::cell(origin.x - radius, origin.y - radius);
+        let (x1, z1) = Self::cell(origin.x + radius, origin.y + radius);
+        let area = (1 + i64::from(x1) - i64::from(x0))
+            .saturating_mul(1 + i64::from(z1) - i64::from(z0));
+        if area > (self.candidates.len() / 4) as i64 { return None; }
+        let mut out = Vec::new();
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                let Some(cell) = self.cells.get(&(x, z)) else { continue };
+                if !cell.exceptional && enemies.is_some_and(|mask| mask & cell.owners == 0) {
+                    continue;
+                }
+                out.extend(cell.rows.iter().copied().filter(|&i| {
+                    let row = &self.candidates[i];
+                    enemies.is_none_or(|mask| row.owner_player_id >= 64 || row.undetected_defector
+                        || mask & (1 << row.owner_player_id) != 0)
+                }));
+            }
+        }
+        out.sort_unstable();
+        Some(out)
     }
 
     fn collect<'a>(
         logic: &GameLogic,
         rows: impl Iterator<Item = (&'a ObjectId, &'a Object)>,
+        shared: bool,
     ) -> Self {
         let candidates: Vec<_> = rows
             .filter(|(_, obj)| !obj.status.effectively_dead)
@@ -144,7 +188,27 @@ impl MoodScanSnapshot {
                 }
             })
             .collect();
+        let mut cells = game_engine::common::fast_hash::FxHashMap::<_, ScanCell>::default();
+        let mut max_radius = 0_f32;
+        if shared && candidates.len() >= 128 {
+            for (index, row) in candidates.iter().enumerate() {
+                if !row.x.is_finite() || !row.z.is_finite() || !row.bounding_radius.is_finite()
+                    || row.bounding_radius < 0. {
+                    cells.clear();
+                    break;
+                }
+                max_radius = max_radius.max(row.bounding_radius);
+                let cell = cells.entry(Self::cell(row.x, row.z)).or_default();
+                cell.rows.push(index);
+                if row.owner_player_id < 64 && !row.undetected_defector {
+                    cell.owners |= 1 << row.owner_player_id;
+                } else {
+                    cell.exceptional = true;
+                }
+            }
+        }
         MoodScanSnapshot {
+            cells, max_radius,
             groups: candidates.chunks(SCAN_GROUP).map(ScanGroup::new).collect(),
             candidates,
             has_team_overrides: logic.team_factory.has_relationship_overrides(),
@@ -223,7 +287,7 @@ impl GameLogic {
         let snapshot = match snapshot {
             Some(snap) if snap.registry_len == self.objects.registered_len() => snap,
             _ => {
-                fallback = MoodScanSnapshot::build(self);
+                fallback = MoodScanSnapshot::collect(self, self.objects.registered(), false);
                 &fallback
             }
         };
@@ -275,12 +339,13 @@ impl GameLogic {
             )
         });
         let origin = glam::Vec2::new(me_pos.x, me_pos.z);
-        let nearby = snapshot
-            .groups
-            .iter()
+        let local = snapshot.local_indices(origin, range + me_radius, enemy_owner_mask);
+        let groups = if local.is_some() { &snapshot.groups[..0] } else { &snapshot.groups[..] };
+        let nearby = groups.iter()
             .zip(snapshot.candidates.chunks(SCAN_GROUP))
             .filter(|(group, _)| group.overlaps(enemy_owner_mask, origin, range, me_radius))
-            .flat_map(|(_, rows)| rows);
+            .flat_map(|(_, rows)| rows)
+            .chain(local.into_iter().flatten().map(|i| &snapshot.candidates[i]));
         for cand in nearby {
             let oid = cand.id;
             if oid == unit_id {

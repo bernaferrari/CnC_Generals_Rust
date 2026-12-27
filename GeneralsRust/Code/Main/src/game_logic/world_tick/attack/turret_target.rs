@@ -256,7 +256,10 @@ impl GameLogic {
 
     /// C++ TurretAI::friend_checkForIdleMoodTarget (TurretAI.cpp:855-876).
     /// Leftover `turret.rs` friend_check_for_idle_mood_target: PreferMostDamage FromAi.
-    pub(super) fn turret_check_for_idle_mood_target(&mut self, unit_id: ObjectId, current_time: f32) {
+    pub(super) fn turret_check_for_idle_mood_target(
+        &mut self, unit_id: ObjectId, current_time: f32,
+        scan: &mut Option<super::super::mood::MoodScanSnapshot>,
+    ) {
         let strategy_center = self.objects.get(&unit_id).is_some_and(|u| {
             u.plays(crate::game_logic::Role::StrategyCenter)
                 || u.is_kind_of(KindOf::FSStrategyCenter)
@@ -270,7 +273,7 @@ impl GameLogic {
         if adj & AFFECT_RANGE_IGNORE_ALL != 0 {
             return;
         }
-        let Some(enemy) = self.get_next_mood_target(unit_id, true, true) else {
+        let Some(enemy) = self.turret_mood_target(unit_id, scan) else {
             return;
         };
         // Leftover: choose_best_weapon_for_target PreferMostDamage FromAi, then

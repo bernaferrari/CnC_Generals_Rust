@@ -1121,7 +1121,7 @@ impl GameLogic {
             let pace = (dist / goal.dt.max(0.001)).min(speed);
             // A blocked column must not orbit its next corner. As
             // progress slows, give the planned lane priority over drift.
-            let recover = (obj.standstill.1 as f32 / 24.).min(0.9);
+            let recover = (obj.standstill.1 as f32 / 15.).min(0.95);
             let mut velocity = course.lerp(direction, recover) * pace;
             if final_leg && dist < 18. {
                 velocity = (direction * pace).lerp(velocity, dist / 18.);
@@ -1129,8 +1129,13 @@ impl GameLogic {
             let step = (velocity - obj.movement.velocity.with_y(0.))
                 .clamp_length_max(goal.dt * (obj.heft(self.motion_rules).0 * grip).max(speed * 2.5));
             let v = obj.movement.velocity.with_y(0.) + step;
-            let v = if final_leg { v.clamp_length_max(pace) } else { v };
-            let v = travel_pass.crowd.rank_stride(obj, v, goal.dt);
+            // Brake before a tight turn. Passing a corner at cruise
+            // velocity otherwise sends the driver back around it in a loop.
+            let v = if !final_leg && dist < 20. {
+                v.lerp(direction * pace, 1. - dist / 20.)
+            } else { v }.clamp_length_max(pace);
+            let v = if final_leg && dist < 10. { direction * pace }
+                else { travel_pass.crowd.rank_stride(obj, v, goal.dt) };
             // Face down the lane, with small lateral corrections absorbed
             // by the suspension instead of steering left and right each tick.
             let facing = direction * 0.75 + v.normalize_or_zero() * 0.25;

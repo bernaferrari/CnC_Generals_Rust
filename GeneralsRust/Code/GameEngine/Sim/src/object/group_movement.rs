@@ -298,7 +298,12 @@ pub const MASS_ORDER: usize = 144;
 fn match_ranks(rows: &mut [&GroupMovementFacts], slots: &mut [Vec2]) {
     if rows.len() < 2 { return; }
     let (lo, hi) = slots.iter().fold((slots[0], slots[0]), |(lo, hi), &p| (lo.min(p), hi.max(p)));
-    let axis = usize::from(hi.y - lo.y > hi.x - lo.x);
+    // Split on the widest *shared* spread. A long north/south column
+    // arriving at a square formation should not weave through itself.
+    let (start, end) = rows.iter().fold((rows[0].position.xz(), rows[0].position.xz()),
+        |(lo,hi), m| (lo.min(m.position.xz()), hi.max(m.position.xz())));
+    let spread = (hi - lo) * (end - start);
+    let axis = usize::from(spread.y > spread.x);
     let mid = rows.len() / 2;
     rows.select_nth_unstable_by(mid, |a, b| {
         let (x, y) = (a.position.xz(), b.position.xz());

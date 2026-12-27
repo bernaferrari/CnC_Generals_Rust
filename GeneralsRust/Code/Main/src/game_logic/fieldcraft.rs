@@ -66,6 +66,61 @@ impl Man {
     }
 }
 
+/// A balanced 2D tree per side in a single flat roster. Rebuild only
+/// with the survey, then prune the far half of each split by distance.
+/// Reindex when reading an archive, including old ID-ordered rosters.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(from = "Vec<(u32, ObjectId, Vec3)>")]
+pub(crate) struct PositionIndex(Vec<(u32, ObjectId, Vec3)>);
+
+impl From<Vec<(u32, ObjectId, Vec3)>> for PositionIndex {
+    fn from(mut rows: Vec<(u32, ObjectId, Vec3)>) -> Self {
+        fn split(rows: &mut [(u32, ObjectId, Vec3)], axis: usize) {
+            if rows.len() < 2 { return; }
+            let (left, _, right) = rows.select_nth_unstable_by(rows.len() / 2, |a, b| {
+                a.2[axis].total_cmp(&b.2[axis]).then(a.1.cmp(&b.1))
+            });
+            split(left, 2 - axis);
+            split(right, 2 - axis);
+        }
+        rows.sort_unstable_by_key(|row| row.0);
+        let mut rest = &mut rows[..];
+        while !rest.is_empty() {
+            let n = rest.partition_point(|r| r.0 == rest[0].0);
+            let (group, next) = rest.split_at_mut(n);
+            split(group, 0);
+            rest = next;
+        }
+        Self(rows)
+    }
+}
+
+impl PositionIndex {
+    pub(crate) fn nearest(&self, owner: u32, at: Vec2, range: f32) -> Option<(ObjectId, Vec3, f32)> {
+        fn visit(rows: &[(u32, ObjectId, Vec3)], axis: usize, at: Vec2, range: f32,
+            best: &mut Option<(ObjectId, Vec3, f32)>) {
+            if rows.is_empty() { return; }
+            let (left, rest) = rows.split_at(rows.len() / 2);
+            let (_, id, p) = rest[0];
+            let d = at.distance(p.xz());
+            if d < range && best.is_none_or(|(old, _, r)| d < r || (d == r && id < old)) {
+                *best = Some((id, p, d));
+            }
+            let delta = at[axis] - p.xz()[axis];
+            let (near, far) = if delta < 0. { (left, &rest[1..]) } else { (&rest[1..], left) };
+            visit(near, 1 - axis, at, range, best);
+            if delta.abs() <= best.map_or(range, |b| b.2) {
+                visit(far, 1 - axis, at, range, best);
+            }
+        }
+        let start = self.0.partition_point(|r| r.0 < owner);
+        let end = self.0.partition_point(|r| r.0 <= owner);
+        let mut best = None;
+        visit(&self.0[start..end], 0, at, range, &mut best);
+        best
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Fieldcraft {
     men: BTreeMap<ObjectId, Man>,
@@ -78,7 +133,7 @@ pub(crate) struct Fieldcraft {
     /// Every foot soldier, as of the last survey.
     roster: Vec<ObjectId>,
     /// Enemies somebody on each side is shooting at.
-    contacts: Vec<(u32, ObjectId, Vec3)>,
+    contacts: PositionIndex,
     /// Men of each side per patch of ground, standing there or bound for it.
     crowd: BTreeMap<(u32, i32, i32), u16>,
 }
@@ -179,7 +234,7 @@ impl GameLogic {
         if now % 8 == 2 { self.go_back(); }
         if now % 8 == 6 { self.trade_places(); }
         let foul = !self.landscape.ground.is_empty();
-        if !foul && self.fieldcraft.halt.is_empty() && self.fieldcraft.contacts.is_empty() && self.fieldcraft.men.is_empty() { return Ok(()); }
+        if !foul && self.fieldcraft.halt.is_empty() && self.fieldcraft.contacts.0.is_empty() && self.fieldcraft.men.is_empty() { return Ok(()); }
         self.keep_posts();
         for id in std::mem::take(&mut self.fieldcraft.halt) {
             let done = self.enter_base_ai_idle_owned(id, effects);
@@ -224,7 +279,7 @@ impl GameLogic {
         self.fieldcraft.contacts = seen.into_iter().filter_map(|(owner, id)| {
             let o = self.objects.get(&id).filter(|o| o.is_alive() && !o.is_kind_of(KindOf::Aircraft))?;
             Some((owner, id, o.get_position()))
-        }).collect();
+        }).collect::<Vec<_>>().into();
     }
 
     /// Arrivals settle down, the frightened hug the ground, the dead are forgotten.
@@ -248,10 +303,9 @@ impl GameLogic {
                     let at = o.get_position().xz();
                     let owner = o.owner_player_id.unwrap_or_default();
                     let range = o.selected_weapon_slot().and_then(|s| o.weapon_slot(s)).map_or(0., |w| w.range);
-                    let foe = self.fieldcraft.contacts.iter().filter(|c| c.0 == owner)
-                        .map(|c| (c.1, c.2.xz(), c.2.xz().distance(at))).min_by(|a, b| a.2.total_cmp(&b.2)).filter(|f| f.2 < range * 0.9);
+                    let foe = self.fieldcraft.contacts.nearest(owner, at, range * 0.9);
                     if let Some((foe, to, _)) = foe {
-                        let ahead = (to - at).normalize_or_zero() * ROOM;
+                        let ahead = (to.xz() - at).normalize_or_zero() * ROOM;
                         let clear = self.fieldcraft.at(owner, at) < 2. && self.fieldcraft.at(owner, at + ahead) < 2.;
                         if (clear || stuck) && self.unit_command_attack_soft(id, foe) {
                             (man.post, man.prey, man.cover) = (None, None, 0.);
@@ -320,13 +374,14 @@ impl GameLogic {
         let Some(range) = o.selected_weapon_slot().and_then(|s| o.weapon_slot(s)).map(|w| w.range).filter(|r| *r > 40.) else { return Ok(false) };
         let state = o.ai_state();
         let marching = o.unit_ai_runtime.root_state() == AIState::AttackMoving || state == AIState::AttackMoving;
+        // A placed rank already has a defended post. It can engage
+        // nearby targets without abandoning that post to flank them.
+        if !marching && self.fieldcraft.room.in_rank(o) { return Ok(false); }
         let busy = o.target.is_some();
         // An attack whose victim is gone counts as standing about.
         if !(marching || busy || matches!(state, AIState::Idle | AIState::Attacking)) || o.status.using_ability { return Ok(false); }
-        let near = self.fieldcraft.contacts.iter().filter(|c| c.0 == owner)
-            .map(|c| (c.2, c.2.xz().distance(at.xz()))).min_by(|a, b| a.1.total_cmp(&b.1))
-            .filter(|(_, d)| *d < range * 2.4 + 30.);
-        let Some((foe, far)) = near else {
+        let near = self.fieldcraft.contacts.nearest(owner, at.xz(), range * 2.4 + 30.);
+        let Some((_, foe, far)) = near else {
             // Quiet again: back to the order he had.
             if busy || man.order.is_none() || now < man.contact + CALM + id.0 % 40 { return Ok(false); }
             // Not while the place he left still burns.
@@ -479,6 +534,19 @@ mod tests {
             assert!(post.distance(foe) < 100., "{post}");
             post.xz()
         }).collect()
+    }
+
+    #[test]
+    fn nearest_contact_keeps_owner_range_and_id_priority_on_ties() {
+        let roster: PositionIndex = vec![
+            (1, ObjectId(3), Vec3::X),
+            (2, ObjectId(1), Vec3::ZERO),
+            (1, ObjectId(2), -Vec3::X),
+        ].into();
+        assert_eq!(roster.nearest(1, Vec2::ZERO, 2.).unwrap().0, ObjectId(2));
+        assert!(roster.nearest(1, Vec2::ZERO, 1.).is_none());
+        assert!(roster.nearest(3, Vec2::ZERO, 100.).is_none());
+        assert_eq!(roster.nearest(2, Vec2::ZERO, 1.).unwrap().0, ObjectId(1));
     }
 
     #[test]

@@ -135,11 +135,14 @@ pub(super) struct TravelPass {
     // heap allocation or changing any driver's collision priority.
     legs: [Option<(Vec3, Vec3, f32, f32)>; 16],
     strides: [Option<Stride>; 16],
-    bands: std::collections::BTreeMap<i32, Vec<SegmentGroup>>,
+    bands: std::collections::BTreeMap<i32, std::collections::BTreeMap<i32, Vec<SegmentGroup>>>,
     segments: Vec<Segment>,
     // Only vehicles need the additional turret hulls.
     vehicles: Vec<TrafficShape>,
-    widest: f32,
+    widest: Vec3,
+    // An ordinary pedestrian step uses local separation against walking
+    // peers. Keep fast and mixed segments available for continuous contact.
+    has_solid_trace: bool,
 }
 
 /// A walking-speed sweep cannot hit another walker under TravelRules.
@@ -147,7 +150,7 @@ pub(super) struct TravelPass {
 /// all-walker property, adding one invalidates it. Mixed cells and fast
 /// movement always take the complete sweep, including pending cell moves.
 #[derive(Default)]
-struct WalkerCells {
+pub(super) struct WalkerCells {
     clear: game_engine::common::fast_hash::FxHashMap<usize, u32>,
     ranks: game_engine::common::fast_hash::FxHashMap<usize, (u32, u32, u8)>,
 }
@@ -156,7 +159,7 @@ impl WalkerCells {
     // Cache an all-friendly cell only for this pass. Registration of
     // another actor invalidates the stamp. Previously processed ranks
     // can move from marching to parked without ceasing to share space.
-    fn ranks_only(
+    pub(super) fn ranks_only(
         &mut self, world: &GameLogic, mover: &Object, key: (i32, i32),
         rows: &[crate::game_logic::partition_manager::CellOccupant],
     ) -> bool {
@@ -199,7 +202,7 @@ impl WalkerCells {
     }
 }
 
-/// Four consecutive paths in the original X-band order. Reject a whole
+/// Four consecutive paths in one cell. Reject a whole
 /// group on Z before fetching the other axes, let alone the actors. In a
 /// long marching column most groups are far ahead or behind the mover.
 #[derive(Default)]
@@ -252,6 +255,7 @@ struct Segment {
     birth: std::sync::Weak<()>,
     hull: Hull,
     vehicle: Option<usize>,
+    pedestrian: bool,
     delta: Vec3,
     end: Vec3,
 }
@@ -389,6 +393,9 @@ impl TravelPass {
             return step;
         }
         let hull = Hull::of(o);
+        let pedestrian = self.crowd.places.len() >= generals_sim::object::group_movement::MASS_ORDER
+            && GroundRole::of(o) == Some(GroundRole::Walker)
+            && (end - o.get_position()).length_squared() <= (2. * hull.half.x.min(hull.half.z)).powi(2);
         let traffic = (GroundRole::of(o) == Some(GroundRole::Vehicle))
             .then(|| TrafficShape::new(hull, o));
         let span = traffic.map_or_else(
@@ -397,15 +404,22 @@ impl TravelPass {
         );
         let band = |x: f32| (x / 40.).floor() as i32;
         let delta = end - start;
+        if pedestrian && !self.has_solid_trace { return step; }
         let mid = hull.center + delta * 0.5;
         let extent = span + delta.abs() * 0.5;
-        let range = extent.x + self.widest;
+        let range = extent + self.widest;
         let mut first = 1.;
         let mut normal = Vec3::ZERO;
         let ranks = world.fieldcraft.room.marching(o);
-        for (_, segments) in self.bands.range(band(mid.x - range)..=band(mid.x + range)) {
+        // Range both axes. A single X band may contain a whole column.
+        // Sparse ranges also bound the search for unusually fast movers.
+        let columns = self.bands.range(band(mid.x - range.x)..=band(mid.x + range.x));
+        for (_, segments) in columns.flat_map(|(_, column)| {
+            column.range(band(mid.z - range.z)..=band(mid.z + range.z))
+        }) {
             for index in segments.iter().flat_map(|group| group.overlaps(mid, extent)) {
                 let prev = &self.segments[index];
+                if pedestrian && prev.pedestrian { continue; }
                 let Some(other) = world.objects.get(&prev.id) else {
                     continue;
                 };
@@ -457,6 +471,9 @@ impl TravelPass {
     fn leave_trace(&mut self, world: &GameLogic, o: &Object, end: Vec3) {
         if !Self::traces(world, o, end) { return; }
         let hull = Hull::of(o);
+        let pedestrian = self.crowd.places.len() >= generals_sim::object::group_movement::MASS_ORDER
+            && GroundRole::of(o) == Some(GroundRole::Walker)
+            && (end - o.get_position()).length_squared() <= (2. * hull.half.x.min(hull.half.z)).powi(2);
         let traffic = (GroundRole::of(o) == Some(GroundRole::Vehicle))
             .then(|| TrafficShape::new(hull, o));
         let span = traffic.map_or_else(
@@ -468,16 +485,18 @@ impl TravelPass {
         {
             let midpoint = hull.center + delta * 0.5;
             let extent = span + delta.abs() * 0.5;
-            self.widest = self.widest.max(extent.x);
+            self.widest = self.widest.max(extent);
             SegmentGroup::append(
-                self.bands.entry(band(midpoint.x)).or_default(),
+                self.bands.entry(band(midpoint.x)).or_default().entry(band(midpoint.z)).or_default(),
                 self.segments.len(), midpoint, extent,
             );
             let vehicle = traffic.map(|shape| {
                 self.vehicles.push(shape);
                 self.vehicles.len() - 1
             });
+            self.has_solid_trace |= !pedestrian;
             self.segments.push(Segment {
+                pedestrian,
                 id: o.id,
                 birth: std::sync::Arc::downgrade(&o.visual_draw_identity_token),
                 hull,
@@ -720,11 +739,12 @@ impl GameLogic {
 
     /// A crowd coming apart. Friends in it all give way in the same tick, so
     /// they must not hold each other in place. Walls and enemies still do.
-    pub(super) fn sweep_shove(&self, o: &Object, to: Vec3) -> TravelStep {
+    pub(super) fn sweep_correction(&self, o: &Object, to: Vec3, cells: &mut WalkerCells) -> TravelStep {
         if !self.sweeps_actor(o) {
             return TravelStep::free(to, Vec3::ZERO);
         }
-        self.sweep_geometry_in_pass(o, to, Vec3::ZERO, self.flight_owner(o), None, true)
+        let shove = GroundRole::of(o) == Some(GroundRole::Vehicle);
+        self.sweep_geometry_in_pass(o, to, Vec3::ZERO, self.flight_owner(o), Some(cells), shove)
     }
 
     pub(super) fn sweep_geometry(

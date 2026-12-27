@@ -1,6 +1,6 @@
 //! Shared scratch for a batch of ground orders. Discover terrain clearance
-//! once per visited cell, independent of transient occupancy. The local
-//! steering pass owns traffic. Special surfaces and difficult searches fall
+//! once per visited cell, independent of transient occupancy. On a retry, price
+//! parked hulls separately so the search can find another lane. Special surfaces and difficult searches fall
 //! back to the ordinary layered solver.
 use super::{GridPos, PathfindingGrid, SURFACE_GROUND};
 use glam::Vec3;
@@ -15,6 +15,7 @@ pub(in crate::game_logic) struct RankRoutes {
     parent: Vec<usize>,
     heap: BinaryHeap<Reverse<(u32, u32, usize)>>,
     generation: u32,
+    avoid_parked: bool,
     pub(in crate::game_logic) searches: usize,
     pub(in crate::game_logic) expanded: usize,
 }
@@ -64,7 +65,9 @@ impl RankRoutes {
                 p.y += sy;
                 y += 2 * dx.abs();
             }
-            if self.clearance(grid, p) < width {
+            if self.clearance(grid, p) < width
+                || (self.avoid_parked && p != q && grid.parked.get(&p) == Some(&true))
+            {
                 return false;
             }
         }
@@ -77,6 +80,7 @@ impl RankRoutes {
         from: Vec3,
         to: Vec3,
         vehicle: bool,
+        retry: bool,
     ) -> Option<Vec<Vec3>> {
         if self.clearance.is_empty() {
             let n = (grid.width as usize).checked_mul(grid.height as usize)?;
@@ -89,6 +93,7 @@ impl RankRoutes {
             self.parent.resize(n, 0);
         }
         self.searches += 1;
+        self.avoid_parked = retry && !grid.parked.is_empty();
         let (a, b) = (grid.world_to_grid(from), grid.world_to_grid(to));
         if self.clearance(grid, a) == 0 || self.clearance(grid, b) == 0 {
             return None;
@@ -144,7 +149,16 @@ impl RankRoutes {
                 {
                     continue;
                 }
-                let g = cost + if diagonal { 14 } else { 10 } + if room < width { 36 } else { 0 };
+                // A parked tank is expensive but never seals off a goal.
+                // Keep the same distinction during shortcut selection above.
+                let toll = if self.avoid_parked {
+                    match grid.parked.get(&q) {
+                        Some(true) => 48,
+                        Some(false) if vehicle => 9,
+                        _ => 0,
+                    }
+                } else { 0 };
+                let g = cost + toll + if diagonal { 14 } else { 10 } + if room < width { 36 } else { 0 };
                 let j = index(q);
                 if self.seen[j] == self.generation && self.cost[j] <= g {
                     continue;
@@ -181,6 +195,25 @@ mod tests {
     use generals_sim::pathfinding::PathfindCellType;
 
     #[test]
+    fn retries_route_around_parked_armor_and_release_the_lane_when_it_leaves() {
+        let mut grid = PathfindingGrid::new(320., 320., 10.);
+        let (a, b) = (Vec3::new(35., 0., 155.), Vec3::new(285., 0., 155.));
+        let tank = (glam::Vec2::splat(155.), glam::Vec2::X, glam::Vec2::new(16., 9.));
+        grid.mark_parked(std::iter::once(tank));
+        let mut routes = RankRoutes::default();
+        let detour = routes.route(&grid, a, b, true, true).unwrap();
+        assert!(detour.len() > 2);
+        for leg in detour.windows(2) {
+            let from = grid.world_to_grid(leg[0]);
+            let to = grid.world_to_grid(leg[1]);
+            assert_ne!(grid.parked.get(&to), Some(&true));
+            assert!(routes.clear(&grid, from, to, 2));
+        }
+        grid.mark_parked(std::iter::empty());
+        assert_eq!(routes.route(&grid, a, b, true, true).unwrap(), [a, b]);
+    }
+
+    #[test]
     fn a_batch_reuses_clearance_without_reusing_a_previous_path() {
         let mut grid = PathfindingGrid::new(320., 320., 10.);
         for i in 0..23 {
@@ -189,7 +222,7 @@ mod tests {
         let mut routes = RankRoutes::default();
         let (a, b) = (Vec3::new(35., 0., 35.), Vec3::new(255., 0., 35.));
         for (from, to) in [(a, b), (b, a)] {
-            let path = routes.route(&grid, from, to, true).unwrap();
+            let path = routes.route(&grid, from, to, true, false).unwrap();
             assert_eq!((path.first(), path.last()), (Some(&from), Some(&to)));
             assert!(path.len() >= 3);
             assert!(
@@ -198,13 +231,13 @@ mod tests {
             );
         }
         let above = Vec3::new(35., 0., 255.);
-        assert_eq!(routes.route(&grid, a, above, false), Some(vec![a, above]));
+        assert_eq!(routes.route(&grid, a, above, false, false), Some(vec![a, above]));
         assert_eq!(
-            routes.route(&grid, above, above, true),
+            routes.route(&grid, above, above, true, false),
             Some(vec![above, above])
         );
         assert_eq!(
-            routes.route(&grid, a, Vec3::new(125., 0., 35.), false),
+            routes.route(&grid, a, Vec3::new(125., 0., 35.), false, false),
             None
         );
         assert_eq!(routes.searches, 5);
@@ -218,7 +251,7 @@ mod tests {
         let mut routes = RankRoutes::default();
         assert!(
             routes
-                .route(&grid, Vec3::new(5., 0., 5.), Vec3::new(45., 0., 45.), false)
+                .route(&grid, Vec3::new(5., 0., 5.), Vec3::new(45., 0., 45.), false, false)
                 .is_none()
         );
     }

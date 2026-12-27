@@ -55,6 +55,10 @@ pub(super) struct Crowd {
     cells: FxHashMap<(i32, i32), Vec<u32>>,
     pub(super) places: FxHashMap<ObjectId, u32>,
     widest: f32,
+    // One moment per small infantry bin. Work per pedestrian stays
+    // bounded even when several rows are entering the same doorway.
+    foot: FxHashMap<(i32, i32, u8), FootBin>,
+    mixed: game_engine::common::fast_hash::FxHashSet<(i32, i32)>,
     /// Who was asked to make way, by whom, and which way he is going.
     asked: BTreeMap<ObjectId, (ObjectId, Vec2)>,
     /// As good as there: a hull does not turn on the spot for the last steps.
@@ -97,6 +101,18 @@ fn touch(first: &mut Lanes, px: &Lanes, py: &Lanes, vx: &Lanes, vy: &Lanes, reac
     }
 }
 
+#[derive(Default)]
+struct FootBin {
+    center: Vec2,
+    velocity: Vec2,
+    count: u32,
+}
+
+fn foot_cell(p: Vec2) -> (i32, i32) {
+    let grid = (p / 10.).floor();
+    (grid.x as i32, grid.y as i32)
+}
+
 impl Crowd {
     pub(super) fn survey(world: &GameLogic) -> Self {
         let mut crowd = Self { fan: steering_fan(), ..Self::default() };
@@ -124,13 +140,84 @@ impl Crowd {
             crowd.places.insert(o.id, index);
             crowd.bodies.push(body);
         }
+        if crowd.bodies.len() >= generals_sim::object::group_movement::MASS_ORDER {
+            for b in &crowd.bodies {
+                if b.man {
+                    let (x,z) = foot_cell(b.at);
+                    let bin = crowd.foot.entry((x,z,b.layer)).or_default();
+                    bin.center += b.at;
+                    bin.velocity += b.going;
+                    bin.count += 1;
+                } else {
+                    // A vehicle can affect men in adjacent bins too.
+                    let reach = b.radius + b.half + 18.;
+                    if !reach.is_finite() || reach > 3. * CELL {
+                        // Unusual geometry keeps exact steering for the pass.
+                        crowd.foot.clear();
+                        break;
+                    }
+                    let (x0,z0) = cell(b.at - reach);
+                    let (x1,z1) = cell(b.at + reach);
+                    for z in z0..=z1 {
+                        for x in x0..=x1 { crowd.mixed.insert((x,z)); }
+                    }
+                }
+            }
+        }
         crowd
+    }
+
+    fn foot_course(&self, me: &Body, forward: Vec2) -> Option<Vec2> {
+        if self.foot.is_empty() || self.mixed.contains(&cell(me.at)) { return None; }
+        let (x,z) = foot_cell(me.at);
+        let mut pressure = Vec2::ZERO;
+        let mut opposing = 0_f32;
+        let side = forward.perp();
+        for j in z.saturating_sub(1)..=z.saturating_add(1) {
+            for i in x.saturating_sub(1)..=x.saturating_add(1) {
+                let Some(bin) = self.foot.get(&(i,j,me.layer)) else { continue };
+                let own = i == x && j == z;
+                let n = (bin.count - u32::from(own)) as f32;
+                if n == 0. { continue; }
+                let offset = (bin.center - me.at * bin.count as f32) / n;
+                let d2 = offset.length_squared();
+                if d2 >= 144. { continue; }
+                let weight = (1. - d2 / 144.) * n.min(4.);
+                pressure -= offset * weight;
+                if offset.dot(forward) > 0.
+                    && (bin.velocity - if own { me.going } else { Vec2::ZERO }).dot(forward) < -n * 2.
+                {
+                    opposing = opposing.max(weight);
+                }
+            }
+        }
+        // Opposing streams both step to their own left. Keep a continuous
+        // forward component so a column cannot be pinned by its rear ranks.
+        let drift = (pressure.dot(side) * 0.024 + opposing * 0.17).clamp(-0.58, 0.58);
+        let pace = (1. + pressure.dot(forward) * 0.014).clamp(0.65, 1.);
+        Some((forward * pace + side * drift).clamp_length_max(1.))
     }
 
     pub(super) fn near(&self, at: Vec2, reach: f32) -> impl Iterator<Item = &Body> {
         let (lo, hi) = (cell(at - reach), cell(at + reach));
         (lo.1..=hi.1).flat_map(move |y| (lo.0..=hi.0).map(move |x| (x, y)))
             .filter_map(|key| self.cells.get(&key)).flatten()
+            .map(|&i| &self.bodies[i as usize])
+    }
+
+    // Bound steering work even for an impossible spawn with hundreds
+    // of bodies at one point. Keep exact collision and terrain queries
+    // separate. Cycle the window by mover so one rank cannot dominate it.
+    fn rank_near(&self, me: &Body, reach: f32) -> impl Iterator<Item = &Body> {
+        const WINDOW: usize = 64;
+        let (lo, hi) = (cell(me.at - reach), cell(me.at + reach));
+        let seed = me.id.0 as usize;
+        (lo.1..=hi.1).flat_map(move |y| (lo.0..=hi.0).map(move |x| (x, y)))
+            .filter_map(|key| self.cells.get(&key))
+            .flat_map(move |rows| {
+                let start = if rows.len() > WINDOW { seed % rows.len() } else { 0 };
+                rows[start..].iter().chain(&rows[..start]).take(WINDOW)
+            })
             .map(|&i| &self.bodies[i as usize])
     }
 
@@ -143,12 +230,17 @@ impl Crowd {
             return None;
         }
         let forward = direction.xz();
+        if me.man && let Some(v) = self.foot_course(me, forward) {
+            return Some(Vec3::new(v.x, 0., v.y));
+        }
         let side = forward.perp();
         let mut push = Vec2::ZERO;
         let mut bend = 0_f32;
         let mut throttle = 1_f32;
-        let reach = me.radius + me.half + self.widest + if me.man { 12. } else { 28. };
-        for b in self.near(me.at, reach) {
+        // Fast columns need to pick a passing side before meeting nose
+        // to nose. Keep the shorter lookahead for parallel traffic.
+        let reach = me.radius + me.half + self.widest + if me.man { 12. } else { 48. };
+        for b in self.rank_near(me, reach) {
             if b.id == me.id || b.layer != me.layer || (!me.man && b.man) { continue; }
             let offset = b.at - me.at;
             let dist2 = offset.length_squared();
@@ -161,18 +253,20 @@ impl Crowd {
             if gap < room {
                 push -= normal * ((room - gap) / room);
             }
-            if ahead < 0. || ahead > room + 24. { continue; }
+            let along = b.going.dot(forward);
+            let opposing = along < -2.;
+            let horizon = if opposing && !me.man { 48. } else { 24. };
+            if ahead < 0. || ahead > room + horizon { continue; }
             let lateral = offset.dot(side);
             let across = me.radius + b.radius + b.half * b.axis.dot(side).abs() + 2.;
             if lateral.abs() > across { continue; }
-            let opposing = b.going.dot(forward) < -2.;
             if !me.man && b.moving && lateral.abs() < across * 0.82 && ahead < room + 12. {
                 let closing = ((room + 12. - ahead) / 14.).clamp(0., 1.);
-                let leader = (b.going.dot(forward) / o.effective_max_speed().max(1.)).clamp(0.35, 1.);
+                let leader = (along / o.effective_max_speed().max(1.)).clamp(0.35, 1.);
                 throttle = throttle.min(1. - closing * (1. - leader));
             }
-            if !opposing && b.moving && b.going.dot(forward) > 0.6 * me.going.length() { continue; }
-            let weight = (1. - lateral.abs() / across) * (1. - ahead / (room + 24.));
+            if !opposing && b.moving && along > 0.6 * me.going.length() { continue; }
+            let weight = (1. - lateral.abs() / across) * (1. - ahead / (room + horizon));
             let turn = if (opposing && lateral < across * 0.4) || lateral <= 0. { weight } else { -weight };
             if turn.abs() > bend.abs() { bend = turn; }
         }
@@ -193,13 +287,14 @@ impl Crowd {
             return velocity;
         };
         let step = velocity.xz() * dt;
-        if me.owner.is_none() || step.length_squared() < 1e-8 { return velocity; }
+        if (me.man && !self.foot.is_empty() && !self.mixed.contains(&cell(me.at)))
+            || me.owner.is_none() || step.length_squared() < 1e-8 { return velocity; }
         let stride = step.length();
         let reach = me.radius + self.widest + 2. * stride;
         let mut closing = 0.;
         let mut axis = Vec2::ZERO;
         let mut neighbours = 0;
-        for b in self.near(me.at, reach) {
+        for b in self.rank_near(me, reach) {
             if b.layer != me.layer || me.owner != b.owner || (me.man && b.man) || b.id == me.id { continue; }
             let to = b.at - me.at;
             let core = me.radius + b.radius;
@@ -293,7 +388,8 @@ impl GameLogic {
         // look-ahead for mixed traffic and for the final approach.
         if me.man && left > 28. && o.ai_state() == AIState::AttackMoving
             && crowd.cells.get(&cell(me.at)).is_some_and(|ids| ids.len() >= 8)
-            && crowd.near(me.at, 24.).all(|b| b.man || b.at.distance_squared(me.at) > 24. * 24.)
+            && ((!crowd.foot.is_empty() && !crowd.mixed.contains(&cell(me.at)))
+                || crowd.near(me.at, 24.).all(|b| b.man || b.at.distance_squared(me.at) > 24. * 24.))
             && let Some(v) = crowd.rank_course(o, Vec3::new(want.x, 0., want.y))
         {
             return Some(Course {
@@ -481,9 +577,16 @@ impl GameLogic {
             let surfaces = if o.locomotor_surfaces == 0 { generals_sim::pathfinding::SURFACE_GROUND } else { o.locomotor_surfaces };
             let grid = &self.pathfinding_system.grid;
             let reach = 2. * off.abs() + need;
+            // Infantry can filter through the column, while one parked
+            // chassis can be pushed off its post by successive arrivals.
+            let post = if body.man { None } else { self.fieldcraft.room.yield_post(id, body.at) };
+            let clearance = (body.radius + body.half + mover.radius + 4.).max(12.);
             let spot = [(side, need, 0.), (side, need * 0.85, 0.), (-side, reach, 0.), (side, need, body.radius * 2.), (side, need * 1.8, 0.), (-side, reach * 1.4, 0.)].into_iter()
                 .map(|(side, out, on)| body.at + want.perp() * side * out + want * on)
                 .find(|&p| {
+                    if post.is_some_and(|home| p.distance_squared(home) > clearance * clearance) {
+                        return false;
+                    }
                     let at = Vec3::new(p.x, height, p.y);
                     let cell = grid.world_to_grid(at);
                     grid.is_valid_pos(cell) && grid.cell_passable_for(cell, surfaces, false)
@@ -496,7 +599,7 @@ impl GameLogic {
                         && !crowd.standing(p, body.radius, id)
                 });
             let Some(spot) = spot else { continue };
-            self.fieldcraft.room.ask(id, body.at, now);
+            self.fieldcraft.room.ask(id, post.unwrap_or(body.at), now);
             self.stroll(id, from, spot);
             // He is under way now: the next one asking sees him go.
             crowd.bodies[i as usize].at = spot;
