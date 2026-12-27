@@ -15,6 +15,18 @@ fn with_global_data_residences_restored(f: impl FnOnce()) {
 }
 
 #[test]
+fn single_player_menu_load_stays_available_until_new_or_back_is_selected() {
+    crate::test_support::ensure_ambient_host();
+    let mut menu = SinglePlayerMenu::new();
+    assert!(menu.select_without_layout(false));
+    assert!(menu.initialized);
+    assert!(menu.select_without_layout(false));
+    assert!(menu.select_without_layout(true));
+    assert!(!menu.select_without_layout(true));
+    assert!(!menu.select_without_layout(false));
+}
+
+#[test]
 fn test_main_menu_lifecycle() {
     crate::test_support::ensure_ambient_host();
     let mut main_menu = MainMenu::new();

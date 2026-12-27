@@ -717,19 +717,14 @@ fn get_default_official_map() -> String {
     String::new()
 }
 
-fn default_starting_cash() -> u32 {
+/// Default from the active multiplayer settings, also used by the skirmish menu.
+pub fn default_starting_cash() -> u32 {
     with_multiplayer_settings(|settings| {
-        if let Some(choice) = settings
-            .starting_money_choices
-            .iter()
+        let choices = &settings.starting_money_choices;
+        choices.iter()
             .find(|choice| choice.is_default)
-        {
-            return choice.money.count_money();
-        }
-        if let Some(choice) = settings.starting_money_choices.first() {
-            return choice.money.count_money();
-        }
-        10000
+            .or_else(|| choices.first())
+            .map_or(10_000, |choice| choice.money.count_money())
     })
 }
 

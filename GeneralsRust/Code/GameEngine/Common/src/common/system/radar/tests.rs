@@ -1121,7 +1121,7 @@ fn test_view_box_lines_match_w3d_radar_conversion_and_colors() {
         &[],
     );
 
-    let lines = radar.build_view_box_lines(
+    let lines = radar.projection().build_view_box_lines(
         Coord3D::new(32.0, 32.0, 0.0),
         [
             Coord3D::new(32.0, 32.0, 0.0),
@@ -1165,7 +1165,7 @@ fn test_view_box_lines_clip_to_full_radar_window() {
         &[],
     );
 
-    let lines = radar.build_view_box_lines(
+    let lines = radar.projection().build_view_box_lines(
         Coord3D::new(-16.0, 64.0, 0.0),
         [
             Coord3D::new(-16.0, 64.0, 0.0),

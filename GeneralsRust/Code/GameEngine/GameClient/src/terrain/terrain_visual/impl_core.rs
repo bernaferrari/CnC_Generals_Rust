@@ -1314,27 +1314,22 @@ impl TerrainVisualImpl {
             Ok(value) if value > 0 => value,
             _ => return Ok(0),
         };
-        // C++ reads tile textures from the mounted art archives; this install
-        // may not carry every Art/Terrain TGA. The terrain renderer uses a
-        // deterministic stand-in color for a missing material slot.
-        let (image_width, image_height, available_tiles) = match resolved_image.as_ref() {
-            Some(image) => {
-                let w = image.width() as usize;
-                let h = image.height() as usize;
-                if w < 64 || h < 64 {
-                    return Ok(0);
-                }
-                (w, h, (w / 64).saturating_mul(h / 64))
+        // WorldHeightMap::countTiles/readTexClass count only complete squares,
+        // even when a rectangular sheet has enough pixels in total.
+        if let Some(image) = &resolved_image {
+            let columns = image.width() as usize / 64;
+            let rows = image.height() as usize / 64;
+            let side = columns.min(rows);
+            if columns > 10 || rows > 10 || side * side < num_tiles {
+                return Ok(0);
             }
-            None => (64, 64, num_tiles),
-        };
-        let read_tiles = num_tiles.min(available_tiles);
-        let rows = Self::source_tile_square_width(read_tiles, class.width);
-        if rows == 0 {
+        }
+        let rows = num_tiles.isqrt().min(10);
+        // The map's signed tile index reserves the two low orientation bits.
+        let needed_len = first_tile + rows * rows;
+        if needed_len > (i16::MAX as usize >> 2) + 1 {
             return Ok(0);
         }
-
-        let needed_len = first_tile.saturating_add(rows.saturating_mul(rows));
         if needed_len > self.source_tiles.len() {
             self.source_tiles.resize_with(needed_len, || None);
         }
@@ -1400,20 +1395,6 @@ impl TerrainVisualImpl {
         }
 
         Ok(count)
-    }
-
-    fn source_tile_square_width(num_tiles: usize, class_width: i32) -> usize {
-        if let Ok(width) = usize::try_from(class_width) {
-            if width > 0 && width <= 10 && num_tiles >= width.saturating_mul(width) {
-                return width;
-            }
-        }
-        for width in (1usize..=10).rev() {
-            if num_tiles >= width.saturating_mul(width) {
-                return width;
-            }
-        }
-        0
     }
 
     fn source_tile_texture_candidates(&self, class_name: &str) -> Vec<String> {

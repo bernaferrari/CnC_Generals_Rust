@@ -7,15 +7,54 @@ pub struct AnimateWindowManager<T: AnimationTarget> {
     needs_update: bool,
     reverse: bool,
     screen_size: (i32, i32),
+    policies: AnimationPolicies,
+}
+
+// Keep the policies separate from the lists they operate on so registration,
+// forward updates and reversal all use the same style dispatch.
+struct AnimationPolicies {
     slide_from_right: ProcessAnimateWindowSlideFromRight,
-    slide_from_right_fast: ProcessAnimateWindowSlideFromRightFast,
+    slide_from_right_fast: ProcessAnimateWindowSlideFromRight,
     slide_from_left: ProcessAnimateWindowSlideFromLeft,
     slide_from_top: ProcessAnimateWindowSlideFromTop,
-    slide_from_top_fast: ProcessAnimateWindowSlideFromTopFast,
+    slide_from_top_fast: ProcessAnimateWindowSlideFromTop,
     slide_from_bottom: ProcessAnimateWindowSlideFromBottom,
     slide_from_bottom_timed: ProcessAnimateWindowSlideFromBottomTimed,
     spiral: ProcessAnimateWindowSpiral,
     no_op: ProcessAnimateWindowNoOp,
+}
+
+impl AnimationPolicies {
+    fn new(screen_size: (i32, i32)) -> Self {
+        Self {
+            slide_from_right: ProcessAnimateWindowSlideFromRight::new(),
+            slide_from_right_fast: ProcessAnimateWindowSlideFromRight::fast(),
+            slide_from_left: ProcessAnimateWindowSlideFromLeft::new(),
+            slide_from_top: ProcessAnimateWindowSlideFromTop::new(),
+            slide_from_top_fast: ProcessAnimateWindowSlideFromTop::fast(),
+            slide_from_bottom: ProcessAnimateWindowSlideFromBottom::new(),
+            slide_from_bottom_timed: ProcessAnimateWindowSlideFromBottomTimed::new(),
+            spiral: ProcessAnimateWindowSpiral::new(screen_size),
+            no_op: ProcessAnimateWindowNoOp,
+        }
+    }
+
+    fn get<T: AnimationTarget>(
+        &mut self,
+        anim_type: AnimationType,
+    ) -> &mut dyn ProcessAnimateWindow<T> {
+        match anim_type {
+            AnimationType::SlideRight => &mut self.slide_from_right,
+            AnimationType::SlideRightFast => &mut self.slide_from_right_fast,
+            AnimationType::SlideLeft => &mut self.slide_from_left,
+            AnimationType::SlideTop => &mut self.slide_from_top,
+            AnimationType::SlideTopFast => &mut self.slide_from_top_fast,
+            AnimationType::SlideBottom => &mut self.slide_from_bottom,
+            AnimationType::SlideBottomTimed => &mut self.slide_from_bottom_timed,
+            AnimationType::Spiral => &mut self.spiral,
+            AnimationType::None => &mut self.no_op,
+        }
+    }
 }
 
 impl<T: AnimationTarget> AnimateWindowManager<T> {
@@ -27,21 +66,13 @@ impl<T: AnimationTarget> AnimateWindowManager<T> {
             needs_update: false,
             reverse: false,
             screen_size,
-            slide_from_right: ProcessAnimateWindowSlideFromRight::new(),
-            slide_from_right_fast: ProcessAnimateWindowSlideFromRightFast::new(),
-            slide_from_left: ProcessAnimateWindowSlideFromLeft::new(),
-            slide_from_top: ProcessAnimateWindowSlideFromTop::new(),
-            slide_from_top_fast: ProcessAnimateWindowSlideFromTopFast::new(),
-            slide_from_bottom: ProcessAnimateWindowSlideFromBottom::new(),
-            slide_from_bottom_timed: ProcessAnimateWindowSlideFromBottomTimed::new(),
-            spiral: ProcessAnimateWindowSpiral::new(screen_size),
-            no_op: ProcessAnimateWindowNoOp,
+            policies: AnimationPolicies::new(screen_size),
         }
     }
 
     pub fn set_screen_size(&mut self, width: i32, height: i32) {
         self.screen_size = (width, height);
-        self.spiral = ProcessAnimateWindowSpiral::new(self.screen_size);
+        self.policies.spiral = ProcessAnimateWindowSpiral::new(self.screen_size);
     }
 
     pub fn init(&mut self) {
@@ -68,91 +99,25 @@ impl<T: AnimationTarget> AnimateWindowManager<T> {
     pub fn update_at(&mut self, now: Instant) {
         let reverse = self.reverse;
         let screen_size = self.screen_size;
+        let mut advance = |anim_win: &mut AnimateWindow<T>| {
+            let process = self.policies.get::<T>(anim_win.anim_type);
+            if reverse {
+                process.reverse_animate_window(anim_win, now, screen_size)
+            } else {
+                process.update_animate_window(anim_win, now, screen_size)
+            }
+        };
+
         if self.needs_update {
             self.needs_update = false;
-            let (
-                slide_from_right,
-                slide_from_right_fast,
-                slide_from_left,
-                slide_from_top,
-                slide_from_top_fast,
-                slide_from_bottom,
-                slide_from_bottom_timed,
-                spiral,
-                no_op,
-            ) = (
-                &self.slide_from_right,
-                &self.slide_from_right_fast,
-                &self.slide_from_left,
-                &self.slide_from_top,
-                &self.slide_from_top_fast,
-                &self.slide_from_bottom,
-                &self.slide_from_bottom_timed,
-                &self.spiral,
-                &self.no_op,
-            );
             for anim_win in &mut self.win_must_finish_list {
-                let process: &dyn ProcessAnimateWindow<T> = match anim_win.anim_type {
-                    AnimationType::SlideRight => slide_from_right,
-                    AnimationType::SlideRightFast => slide_from_right_fast,
-                    AnimationType::SlideLeft => slide_from_left,
-                    AnimationType::SlideTop => slide_from_top,
-                    AnimationType::SlideTopFast => slide_from_top_fast,
-                    AnimationType::SlideBottom => slide_from_bottom,
-                    AnimationType::SlideBottomTimed => slide_from_bottom_timed,
-                    AnimationType::Spiral => spiral,
-                    AnimationType::None => no_op,
-                };
-
-                let finished = if reverse {
-                    process.reverse_animate_window(anim_win, now, screen_size)
-                } else {
-                    process.update_animate_window(anim_win, now, screen_size)
-                };
-                if !finished {
-                    self.needs_update = true;
-                }
+                // Every window advances, even if an earlier one is unfinished.
+                self.needs_update |= !advance(anim_win);
             }
         }
 
-        let (
-            slide_from_right,
-            slide_from_right_fast,
-            slide_from_left,
-            slide_from_top,
-            slide_from_top_fast,
-            slide_from_bottom,
-            slide_from_bottom_timed,
-            spiral,
-            no_op,
-        ) = (
-            &self.slide_from_right,
-            &self.slide_from_right_fast,
-            &self.slide_from_left,
-            &self.slide_from_top,
-            &self.slide_from_top_fast,
-            &self.slide_from_bottom,
-            &self.slide_from_bottom_timed,
-            &self.spiral,
-            &self.no_op,
-        );
         for anim_win in &mut self.win_list {
-            let process: &dyn ProcessAnimateWindow<T> = match anim_win.anim_type {
-                AnimationType::SlideRight => slide_from_right,
-                AnimationType::SlideRightFast => slide_from_right_fast,
-                AnimationType::SlideLeft => slide_from_left,
-                AnimationType::SlideTop => slide_from_top,
-                AnimationType::SlideTopFast => slide_from_top_fast,
-                AnimationType::SlideBottom => slide_from_bottom,
-                AnimationType::SlideBottomTimed => slide_from_bottom_timed,
-                AnimationType::Spiral => spiral,
-                AnimationType::None => no_op,
-            };
-            if reverse {
-                process.reverse_animate_window(anim_win, now, screen_size);
-            } else {
-                process.update_animate_window(anim_win, now, screen_size);
-            }
+            advance(anim_win);
         }
     }
 
@@ -171,7 +136,7 @@ impl<T: AnimationTarget> AnimateWindowManager<T> {
         let mut anim_win = AnimateWindow::new(window, anim_type, needs_to_finish);
         anim_win.set_delay(delay_ms);
         let screen_size = self.screen_size;
-        let process = self.process_for_mut(anim_type);
+        let process = self.policies.get::<T>(anim_type);
         process.set_max_duration(duration_ms);
         process.init_animate_window(&mut anim_win, screen_size);
         if needs_to_finish {
@@ -182,116 +147,37 @@ impl<T: AnimationTarget> AnimateWindowManager<T> {
         }
     }
 
-    fn process_for_mut(&mut self, anim_type: AnimationType) -> &mut dyn ProcessAnimateWindow<T> {
-        match anim_type {
-            AnimationType::SlideRight => &mut self.slide_from_right,
-            AnimationType::SlideRightFast => &mut self.slide_from_right_fast,
-            AnimationType::SlideLeft => &mut self.slide_from_left,
-            AnimationType::SlideTop => &mut self.slide_from_top,
-            AnimationType::SlideTopFast => &mut self.slide_from_top_fast,
-            AnimationType::SlideBottom => &mut self.slide_from_bottom,
-            AnimationType::SlideBottomTimed => &mut self.slide_from_bottom_timed,
-            AnimationType::Spiral => &mut self.spiral,
-            AnimationType::None => &mut self.no_op,
-        }
-    }
-
     pub fn reverse_animate_window(&mut self) {
         self.reverse = true;
         self.needs_update = true;
         let screen_size = self.screen_size;
-        let mut max_delay = 0;
-        for anim_win in &self.win_must_finish_list {
-            if anim_win.get_delay() > max_delay {
-                max_delay = anim_win.get_delay();
+        let max_delay = self
+            .win_must_finish_list
+            .iter()
+            .map(AnimateWindow::get_delay)
+            .max()
+            .unwrap_or(0);
+        for (windows, delay) in [
+            (&mut self.win_must_finish_list, max_delay),
+            (&mut self.win_list, 0),
+        ] {
+            for anim_win in windows {
+                self.policies
+                    .get::<T>(anim_win.anim_type)
+                    .init_reverse_animate_window(anim_win, delay, screen_size);
+                anim_win.finished = false;
             }
-        }
-
-        let (
-            slide_from_right,
-            slide_from_right_fast,
-            slide_from_left,
-            slide_from_top,
-            slide_from_top_fast,
-            slide_from_bottom,
-            slide_from_bottom_timed,
-            spiral,
-            no_op,
-        ) = (
-            &self.slide_from_right,
-            &self.slide_from_right_fast,
-            &self.slide_from_left,
-            &self.slide_from_top,
-            &self.slide_from_top_fast,
-            &self.slide_from_bottom,
-            &self.slide_from_bottom_timed,
-            &self.spiral,
-            &self.no_op,
-        );
-        for anim_win in &mut self.win_must_finish_list {
-            let process: &dyn ProcessAnimateWindow<T> = match anim_win.anim_type {
-                AnimationType::SlideRight => slide_from_right,
-                AnimationType::SlideRightFast => slide_from_right_fast,
-                AnimationType::SlideLeft => slide_from_left,
-                AnimationType::SlideTop => slide_from_top,
-                AnimationType::SlideTopFast => slide_from_top_fast,
-                AnimationType::SlideBottom => slide_from_bottom,
-                AnimationType::SlideBottomTimed => slide_from_bottom_timed,
-                AnimationType::Spiral => spiral,
-                AnimationType::None => no_op,
-            };
-            process.init_reverse_animate_window(anim_win, max_delay, screen_size);
-            anim_win.finished = false;
-        }
-
-        let (
-            slide_from_right,
-            slide_from_right_fast,
-            slide_from_left,
-            slide_from_top,
-            slide_from_top_fast,
-            slide_from_bottom,
-            slide_from_bottom_timed,
-            spiral,
-            no_op,
-        ) = (
-            &self.slide_from_right,
-            &self.slide_from_right_fast,
-            &self.slide_from_left,
-            &self.slide_from_top,
-            &self.slide_from_top_fast,
-            &self.slide_from_bottom,
-            &self.slide_from_bottom_timed,
-            &self.spiral,
-            &self.no_op,
-        );
-        for anim_win in &mut self.win_list {
-            let process: &dyn ProcessAnimateWindow<T> = match anim_win.anim_type {
-                AnimationType::SlideRight => slide_from_right,
-                AnimationType::SlideRightFast => slide_from_right_fast,
-                AnimationType::SlideLeft => slide_from_left,
-                AnimationType::SlideTop => slide_from_top,
-                AnimationType::SlideTopFast => slide_from_top_fast,
-                AnimationType::SlideBottom => slide_from_bottom,
-                AnimationType::SlideBottomTimed => slide_from_bottom_timed,
-                AnimationType::Spiral => spiral,
-                AnimationType::None => no_op,
-            };
-            process.init_reverse_animate_window(anim_win, 0, screen_size);
-            anim_win.finished = false;
         }
     }
 
     pub fn reset_to_rest_position(&mut self) {
-        for anim_win in &mut self.win_must_finish_list {
+        for anim_win in self
+            .win_must_finish_list
+            .iter_mut()
+            .chain(&mut self.win_list)
+        {
             let rest_pos = anim_win.rest_pos;
-            let win = &mut anim_win.window;
-            let _ = win.set_position(rest_pos.x, rest_pos.y);
-        }
-        for anim_win in &mut self.win_list {
-            let rest_pos = anim_win.rest_pos;
-            let win = &mut anim_win.window;
-            let _ = win.set_position(rest_pos.x, rest_pos.y);
+            anim_win.window.set_position(rest_pos.x, rest_pos.y);
         }
     }
 

@@ -163,3 +163,59 @@ fn spiral_observes_target_size_and_restores_the_exact_rest_position() {
     assert!(model.is_finished());
     assert_eq!(window.position(), (25, 40));
 }
+
+#[test]
+fn normal_and_fast_slides_advance_together_at_their_own_velocities() {
+    let mut model = AnimateWindowManager::new();
+    let windows = [
+        (AnimationType::SlideRight, Window::new((25, 40)), (785, 40)),
+        (
+            AnimationType::SlideRightFast,
+            Window::new((25, 40)),
+            (745, 40),
+        ),
+        (AnimationType::SlideTop, Window::new((25, 40)), (25, -720)),
+        (
+            AnimationType::SlideTopFast,
+            Window::new((25, 40)),
+            (25, -700),
+        ),
+    ];
+    for (style, window, _) in &windows {
+        model.register_window(window.clone(), *style, true, 100, 0);
+    }
+    model.update_at(Instant::now() + Duration::from_secs(1));
+    for (style, window, expected) in windows {
+        assert_eq!(window.position(), expected, "{style:?}");
+    }
+}
+
+#[test]
+fn only_fast_right_slide_refreshes_window_y_on_reversal() {
+    for (style, expected_y) in [
+        (AnimationType::SlideRight, 40),
+        (AnimationType::SlideRightFast, 90),
+    ] {
+        let mut model = AnimateWindowManager::new();
+        let mut window = Window::new((25, 40));
+        model.register_window(window.clone(), style, true, 100, 0);
+        let now = Instant::now() + Duration::from_secs(1);
+        model.update_at(now);
+        window.set_position(window.position().0, 90);
+        model.reverse_animate_window();
+        model.update_at(now);
+        assert_eq!(window.position(), (825, expected_y), "{style:?}");
+    }
+}
+
+#[test]
+fn reversing_delayed_optional_slides_does_not_wait_for_a_blocking_window() {
+    let mut model = AnimateWindowManager::new();
+    let window = Window::new((25, 40));
+    model.register_window(window.clone(), AnimationType::SlideTop, false, 100, 60_000);
+    model.update_at(Instant::now() + Duration::from_secs(120));
+    assert_eq!(window.position(), (25, -720));
+    model.reverse_animate_window();
+    model.update_at(Instant::now() + Duration::from_secs(1));
+    assert_eq!(window.position(), (25, -760));
+}

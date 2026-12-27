@@ -5,6 +5,7 @@ pub(super) struct ProcessAnimateWindowSlideFromRight {
     slow_down_threshold: i32,
     slow_down_ratio: f32,
     speed_up_ratio: f32,
+    refresh_y_on_reverse: bool,
 }
 
 impl ProcessAnimateWindowSlideFromRight {
@@ -15,6 +16,18 @@ impl ProcessAnimateWindowSlideFromRight {
             slow_down_threshold: 80,
             slow_down_ratio,
             speed_up_ratio: 2.0 - slow_down_ratio,
+            refresh_y_on_reverse: false,
+        }
+    }
+
+    pub(super) fn fast() -> Self {
+        let slow_down_ratio = 0.77;
+        Self {
+            max_vel: Coord2DF::new(-80.0, 0.0),
+            slow_down_threshold: 60,
+            slow_down_ratio,
+            speed_up_ratio: 3.0 - slow_down_ratio,
+            refresh_y_on_reverse: true,
         }
     }
 }
@@ -26,21 +39,14 @@ impl<T: AnimationTarget> ProcessAnimateWindow<T> for ProcessAnimateWindowSlideFr
         max_delay_ms: u64,
         _screen_size: (i32, i32),
     ) {
-        if anim_win.get_delay() > 0 {
-            anim_win.start_time =
-                Instant::now() + Duration::from_millis(max_delay_ms - anim_win.get_delay());
+        anim_win.reverse_slide(max_delay_ms);
+        // ProcessAnimateWindow.cpp: only SlideFromRightFast re-reads Y.
+        if self.refresh_y_on_reverse {
+            let (_, y) = anim_win.window.get_position();
+            anim_win.cur_pos.y = y;
+            anim_win.end_pos.y = y;
+            anim_win.start_pos.y = y;
         }
-        anim_win.vel.x *= -1.0;
-        anim_win.vel.y *= -1.0;
-        anim_win.finished = false;
-        let pos = {
-            let win = &anim_win.window;
-            let (x, y) = win.get_position();
-            Coord2D::new(x, y)
-        };
-        anim_win.cur_pos.y = pos.y;
-        anim_win.end_pos.y = pos.y;
-        anim_win.start_pos.y = pos.y;
     }
 
     fn init_animate_window(&self, anim_win: &mut AnimateWindow<T>, screen_size: (i32, i32)) {

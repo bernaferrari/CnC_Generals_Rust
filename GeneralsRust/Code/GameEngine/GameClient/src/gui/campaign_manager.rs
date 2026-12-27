@@ -8,14 +8,12 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use game_engine::common::ini::ini_misc_audio::AudioEventRTS;
+pub use game_engine::common::ini::{Campaign, Mission, MAX_DISPLAYED_UNITS, MAX_OBJECTIVE_LINES};
 use game_engine::common::ini::{
-    self, Campaign as IniCampaign, INI, INILoadType, Mission as IniMission, get_campaign_store,
+    self, INI, INILoadType, get_campaign_store,
     get_campaign_store_mut, init_campaign_store,
 };
 
-pub const MAX_OBJECTIVE_LINES: usize = 5;
-pub const MAX_DISPLAYED_UNITS: usize = 3;
 pub const INVALID_MISSION_NUMBER: i32 = -1;
 
 #[repr(i32)]
@@ -25,150 +23,6 @@ pub enum GameDifficulty {
     #[default]
     Normal = 1,
     Hard = 2,
-}
-
-#[derive(Debug, Clone)]
-pub struct Mission {
-    pub name: String,
-    pub map_name: String,
-    pub next_mission: String,
-    pub movie_label: String,
-    pub mission_objectives_label: [String; MAX_OBJECTIVE_LINES],
-    pub briefing_voice: AudioEventRTS,
-    pub location_name_label: String,
-    pub unit_names: [String; MAX_DISPLAYED_UNITS],
-    pub voice_length: i32,
-    pub general_name: String,
-}
-
-impl Default for Mission {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Mission {
-    pub fn new() -> Self {
-        Self {
-            name: String::new(),
-            map_name: String::new(),
-            next_mission: String::new(),
-            movie_label: String::new(),
-            mission_objectives_label: Default::default(),
-            briefing_voice: AudioEventRTS::default(),
-            location_name_label: String::new(),
-            unit_names: Default::default(),
-            voice_length: 0,
-            general_name: String::new(),
-        }
-    }
-
-    pub fn with_name(name: String) -> Self {
-        let mut mission = Self::new();
-        mission.name = name.to_lowercase();
-        mission
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct Campaign {
-    pub name: String,
-    pub first_mission: String,
-    pub campaign_name_label: String,
-    pub missions: Vec<Mission>,
-    pub final_movie_name: String,
-    pub is_challenge_campaign: bool,
-    pub player_faction_name: String,
-}
-
-impl Default for Campaign {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Campaign {
-    pub fn new() -> Self {
-        Self {
-            name: String::new(),
-            first_mission: String::new(),
-            campaign_name_label: String::new(),
-            missions: Vec::new(),
-            final_movie_name: String::new(),
-            is_challenge_campaign: false,
-            player_faction_name: String::new(),
-        }
-    }
-
-    pub fn with_name(name: String) -> Self {
-        let mut campaign = Self::new();
-        campaign.name = name.to_lowercase();
-        campaign
-    }
-
-    pub fn new_mission(&mut self, name: String) -> &mut Mission {
-        let name_lower = name.to_lowercase();
-
-        self.missions.retain(|m| m.name != name_lower);
-
-        let index = self.missions.len();
-        self.missions.push(Mission::with_name(name_lower));
-        &mut self.missions[index]
-    }
-
-    pub fn get_next_mission(&self, current: Option<&Mission>) -> Option<&Mission> {
-        let name = if let Some(current_mission) = current {
-            &current_mission.next_mission
-        } else {
-            &self.first_mission
-        };
-
-        if name.is_empty() {
-            return None;
-        }
-
-        let name_lower = name.to_lowercase();
-        self.missions.iter().find(|m| m.name == name_lower)
-    }
-
-    pub fn get_final_victory_movie(&self) -> &str {
-        &self.final_movie_name
-    }
-
-    pub fn is_challenge_campaign(&self) -> bool {
-        self.is_challenge_campaign
-    }
-}
-
-impl From<&IniCampaign> for Campaign {
-    fn from(c: &IniCampaign) -> Self {
-        Self {
-            name: c.name.clone(),
-            first_mission: c.first_mission.clone(),
-            campaign_name_label: c.campaign_name_label.clone(),
-            missions: c.missions.iter().map(Mission::from).collect(),
-            final_movie_name: c.final_movie_name.clone(),
-            is_challenge_campaign: c.is_challenge_campaign,
-            player_faction_name: c.player_faction_name.clone(),
-        }
-    }
-}
-
-impl From<&IniMission> for Mission {
-    fn from(m: &IniMission) -> Self {
-        Self {
-            name: m.name.clone(),
-            map_name: m.map_name.clone(),
-            next_mission: m.next_mission.clone(),
-            movie_label: m.movie_label.clone(),
-            mission_objectives_label: m.mission_objectives_label.clone(),
-            briefing_voice: m.briefing_voice.clone(),
-            location_name_label: m.location_name_label.clone(),
-            unit_names: m.unit_names.clone(),
-            voice_length: m.voice_length,
-            general_name: m.general_name.clone(),
-        }
-    }
 }
 
 const XFER_VERSION: u16 = 5;
@@ -278,7 +132,7 @@ impl CampaignManager {
         self.campaign_list = store
             .campaign_names()
             .iter()
-            .filter_map(|name| store.get_campaign(name).map(Campaign::from))
+            .filter_map(|name| store.get_campaign(name).cloned())
             .collect();
         if let Some((name, challenge, mission)) = active {
             let Some(index) = self.campaign_list.iter().position(|campaign| {

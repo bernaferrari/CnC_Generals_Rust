@@ -268,6 +268,7 @@ mod tests {
     struct Receiver {
         files: Vec<String>,
         version_queries: Vec<String>,
+        playback_error: Option<String>,
     }
     impl ReplayMenuReceiver for Receiver {
         fn version_differs(&mut self, filename: &str) -> bool {
@@ -276,7 +277,7 @@ mod tests {
         }
         fn playback_file(&mut self, filename: String) -> Result<(), String> {
             self.files.push(filename);
-            Ok(())
+            self.playback_error.take().map_or(Ok(()), Err)
         }
         fn restart(&mut self) -> Result<(), String> {
             panic!("unexpected restart")
@@ -310,8 +311,8 @@ mod tests {
         drop(parent_a);
         drop(owner_a);
         let mut receiver = Receiver::default();
-        second.playback(&mut receiver);
-        first.playback(&mut receiver);
+        second.playback(&mut receiver).unwrap();
+        first.playback(&mut receiver).unwrap();
         assert_eq!(receiver.files, ["B.rep", "A.rep"]);
         assert!(parent_b.borrow().is_hidden());
     }
@@ -332,15 +333,20 @@ mod tests {
                 .test_create_window(None, 0, 0, 40, 20)
                 .expect("foreign")
         });
-        let _ = parent.borrow_mut().hide_without_manager_side_effects(false);
-        let _ = foreign.borrow_mut().hide_without_manager_side_effects(false);
-        let mut receiver = Receiver::default();
-        ReplayPlayback::captured(
+        parent.borrow_mut().hide_without_manager_side_effects(false).unwrap();
+        foreign.borrow_mut().hide_without_manager_side_effects(false).unwrap();
+        let mut receiver = Receiver {
+            playback_error: Some("missing replay".into()),
+            ..Default::default()
+        };
+        let error = ReplayPlayback::captured(
             "missing.rep".into(),
             Some(Rc::downgrade(&parent)),
             owner.downgrade(),
         )
-        .playback(&mut receiver);
+        .playback(&mut receiver)
+        .unwrap_err();
+        assert_eq!(error, "missing replay");
         assert_eq!(receiver.files, ["missing.rep"]);
         assert!(parent.borrow().is_hidden());
         assert!(!foreign.borrow().is_hidden());
@@ -349,12 +355,16 @@ mod tests {
     fn direct_double_click_does_not_add_version_query() {
         crate::test_support::ensure_ambient_host();
         let mut receiver = Receiver::default();
-        ReplayMenuStep::Playback(ReplayPlayback::captured("direct.rep".into(), None, crate::gui::window_manager::WindowManagerOwner::new().downgrade()))
-            .complete(&mut receiver);
+        let owner = crate::gui::window_manager::WindowManagerOwner::new();
+        let capture = |name: &str| ReplayPlayback::captured(name.into(), None, owner.downgrade());
+        ReplayMenuStep::Playback(capture("direct.rep"))
+            .complete(&mut receiver)
+            .unwrap();
         assert_eq!(receiver.files, ["direct.rep"]);
         assert!(receiver.version_queries.is_empty());
-        ReplayMenuStep::CheckVersion(ReplayPlayback::captured("checked.rep".into(), None, crate::gui::window_manager::WindowManagerOwner::new().downgrade()))
-            .complete(&mut receiver);
+        ReplayMenuStep::CheckVersion(capture("checked.rep"))
+            .complete(&mut receiver)
+            .unwrap();
         assert_eq!(receiver.version_queries, ["checked.rep"]);
         assert_eq!(receiver.files, ["direct.rep", "checked.rep"]);
     }

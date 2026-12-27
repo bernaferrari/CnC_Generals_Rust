@@ -5,13 +5,7 @@ pub use TerrainVisualImpl as TerrainVisualSystem;
 
 type PublishedTerrainVisual = std::sync::Arc<parking_lot::Mutex<Option<TerrainVisualImpl>>>;
 
-#[inline]
-fn lock_or_recover<T>(lock: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    match lock.lock() {
-        Ok(guard) => guard,
-        Err(poisoned) => poisoned.into_inner(),
-    }
-}
+use game_engine::common::system::critical_section::lock_or_recover;
 
 /// The live client's terrain visual (C++ `TheTerrainVisual`), published on
 /// this game instance's CommonServices rather than a process static.

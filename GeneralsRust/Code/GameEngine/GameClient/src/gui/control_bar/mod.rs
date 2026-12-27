@@ -142,6 +142,20 @@ pub enum CommandOption {
     MustBeStopped = 0x00800000,
 }
 
+impl CommandOption {
+    /// ControlBar.h COMMAND_OPTION_NEED_TARGET plus the optional prisoner command.
+    pub(crate) fn needs_target(options: u32) -> bool {
+        let mask = Self::NeedTargetEnemyObject as u32
+            | Self::NeedTargetNeutralObject as u32
+            | Self::NeedTargetAllyObject as u32
+            | Self::NeedTargetPos as u32
+            | Self::ContextmodeCommand as u32;
+        #[cfg(feature = "allow_surrender")]
+        let mask = mask | Self::NeedTargetPrisoner as u32;
+        options & mask != 0
+    }
+}
+
 /// Command source type
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandSourceType {

@@ -37,11 +37,7 @@ pub(super) struct BridgeFxPendingQueue {
     pub particle_spawns: Vec<BridgeFxParticleSpawn>,
 }
 
-#[inline]
-fn read_or_recover<T: ?Sized>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
-    lock.read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+use game_engine::common::system::critical_section::read_or_recover;
 
 pub(super) fn bridge_fx_pending_queue(
     world: &Arc<WorldServices>,

@@ -7,8 +7,6 @@ mod options_menu;
 mod map_select_menu;
 mod options_residual;
 #[cfg(test)]
-mod options_os_wnd_tests;
-#[cfg(test)]
 mod tests;
 pub use map_select_menu::*;
 pub use options_menu::*;
@@ -274,6 +272,29 @@ impl SinglePlayerMenu {
         }
     }
 
+    fn bind_control_ids(&mut self) {
+        self.parent_id =
+            NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:SinglePlayerMenuParent") as i32;
+        self.button_new_id = NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonNew") as i32;
+        self.button_load_id =
+            NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonLoad") as i32;
+        self.button_back_id =
+            NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonBack") as i32;
+    }
+
+    // New and Back leave this menu. Load keeps it available below the popup.
+    fn select_without_layout(&mut self, leave_menu: bool) -> bool {
+        if !self.initialized {
+            self.bind_control_ids();
+            self.initialized = true;
+        }
+        if self.button_pushed {
+            return false;
+        }
+        self.button_pushed = leave_menu;
+        true
+    }
+
     fn initialize_with_effects(
         &mut self,
         layout: &WindowLayout,
@@ -283,13 +304,7 @@ impl SinglePlayerMenu {
             "Initializing Single Player Menu for layout: {}",
             layout.get_filename()
         );
-        self.parent_id =
-            NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:SinglePlayerMenuParent") as i32;
-        self.button_new_id = NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonNew") as i32;
-        self.button_load_id =
-            NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonLoad") as i32;
-        self.button_back_id =
-            NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonBack") as i32;
+        self.bind_control_ids();
         self.button_pushed = false;
         self.is_shutting_down = false;
 
@@ -1040,13 +1055,7 @@ mod credits_os_wnd_tests {
 /// Bind SinglePlayerMenu control IDs (no layout load).
 pub fn simulate_single_player_menu_bind_controls(effects: &mut WindowEventEffects<'_>) -> bool {
     effects.with_single_player_menu(|menu, effects| {
-        menu.parent_id =
-            NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:SinglePlayerMenuParent") as i32;
-        menu.button_new_id = NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonNew") as i32;
-        menu.button_load_id =
-            NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonLoad") as i32;
-        menu.button_back_id =
-            NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonBack") as i32;
+        menu.bind_control_ids();
         menu.initialized = true;
         menu.is_shutting_down = false;
         menu.button_pushed = false;
@@ -1058,71 +1067,21 @@ pub fn simulate_single_player_menu_bind_controls(effects: &mut WindowEventEffect
 pub fn simulate_single_player_menu_new_button_gadget_selected(
     effects: &mut WindowEventEffects<'_>,
 ) -> bool {
-    effects.with_single_player_menu(|menu, effects| {
-        if !menu.initialized {
-            menu.parent_id =
-                NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:SinglePlayerMenuParent") as i32;
-            menu.button_new_id =
-                NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonNew") as i32;
-            menu.button_load_id =
-                NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonLoad") as i32;
-            menu.button_back_id =
-                NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonBack") as i32;
-            menu.initialized = true;
-        }
-        if menu.button_pushed {
-            return false;
-        }
-        menu.button_pushed = true;
-        true
-    })
+    effects.with_single_player_menu(|menu, _| menu.select_without_layout(true))
 }
 
 /// Fire ButtonLoad without save/load menu open.
 pub fn simulate_single_player_menu_load_button_gadget_selected(
     effects: &mut WindowEventEffects<'_>,
 ) -> bool {
-    effects.with_single_player_menu(|menu, effects| {
-        if !menu.initialized {
-            menu.parent_id =
-                NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:SinglePlayerMenuParent") as i32;
-            menu.button_new_id =
-                NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonNew") as i32;
-            menu.button_load_id =
-                NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonLoad") as i32;
-            menu.button_back_id =
-                NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonBack") as i32;
-            menu.initialized = true;
-        }
-        if menu.button_pushed {
-            return false;
-        }
-        true
-    })
+    effects.with_single_player_menu(|menu, _| menu.select_without_layout(false))
 }
 
 /// Fire ButtonBack without shell pop.
 pub fn simulate_single_player_menu_back_button_gadget_selected(
     effects: &mut WindowEventEffects<'_>,
 ) -> bool {
-    effects.with_single_player_menu(|menu, effects| {
-        if !menu.initialized {
-            menu.parent_id =
-                NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:SinglePlayerMenuParent") as i32;
-            menu.button_new_id =
-                NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonNew") as i32;
-            menu.button_load_id =
-                NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonLoad") as i32;
-            menu.button_back_id =
-                NameKeyGenerator::name_to_key("SinglePlayerMenu.wnd:ButtonBack") as i32;
-            menu.initialized = true;
-        }
-        if menu.button_pushed {
-            return false;
-        }
-        menu.button_pushed = true;
-        true
-    })
+    effects.with_single_player_menu(|menu, _| menu.select_without_layout(true))
 }
 
 /// Clear button_pushed latch.

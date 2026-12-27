@@ -700,9 +700,20 @@ impl TextureManager {
             .map(|ext| ext.to_ascii_lowercase());
 
         match extension.as_deref() {
-            Some("tga") => image::load_from_memory_with_format(bytes, ImageFormat::Tga)
-                .ok()
-                .or_else(|| Self::decode_tga_image_manual(bytes)),
+            Some("tga") => {
+                // Use the mesh loader's TARGA.CPP origin handling for terrain too.
+                // Limit the expanded RGBA allocation before decoding RLE packets.
+                let w = u16::from_le_bytes(bytes.get(12..14)?.try_into().ok()?);
+                let h = u16::from_le_bytes(bytes.get(14..16)?.try_into().ok()?);
+                if w == 0 || h == 0 {
+                    return None;
+                }
+                image::Limits::default()
+                    .reserve_buffer(w.into(), h.into(), image::ColorType::Rgba8)
+                    .ok()?;
+                let tga = ww3d_assets::image::load_tga_from_memory(bytes).ok()?;
+                RgbaImage::from_raw(tga.width, tga.height, tga.data).map(DynamicImage::ImageRgba8)
+            }
             Some("dds") => image::load_from_memory_with_format(bytes, ImageFormat::Dds).ok(),
             Some("png") => image::load_from_memory_with_format(bytes, ImageFormat::Png).ok(),
             Some("jpg") | Some("jpeg") => {
@@ -711,149 +722,6 @@ impl TextureManager {
             Some("bmp") => image::load_from_memory_with_format(bytes, ImageFormat::Bmp).ok(),
             _ => image::load_from_memory(bytes).ok(),
         }
-    }
-
-    fn decode_tga_image_manual(bytes: &[u8]) -> Option<DynamicImage> {
-        if bytes.len() < 18 {
-            return None;
-        }
-
-        let id_length = bytes[0] as usize;
-        let color_map_type = bytes[1];
-        let image_type = bytes[2];
-        let color_map_length = u16::from_le_bytes([bytes[5], bytes[6]]) as usize;
-        let color_map_depth = bytes[7] as usize;
-        let width = u16::from_le_bytes([bytes[12], bytes[13]]) as u32;
-        let height = u16::from_le_bytes([bytes[14], bytes[15]]) as u32;
-        let bits_per_pixel = bytes[16];
-        let descriptor = bytes[17];
-
-        if width == 0 || height == 0 {
-            return None;
-        }
-        if !matches!(
-            (image_type, bits_per_pixel),
-            (2, 24) | (2, 32) | (10, 24) | (10, 32)
-        ) {
-            return None;
-        }
-
-        let mut offset = 18usize.saturating_add(id_length);
-        if color_map_type == 1 {
-            let cmap_bytes = color_map_length.saturating_mul(color_map_depth.saturating_add(7)) / 8;
-            offset = offset.saturating_add(cmap_bytes);
-        }
-        if offset >= bytes.len() {
-            return None;
-        }
-
-        let pixel_count = (width as usize).saturating_mul(height as usize);
-        let mut rgba = Vec::with_capacity(pixel_count.saturating_mul(4));
-        match (image_type, bits_per_pixel) {
-            (2, 24) => {
-                let expected = pixel_count.saturating_mul(3);
-                if bytes.len() < offset.saturating_add(expected) {
-                    return None;
-                }
-                for chunk in bytes[offset..offset + expected].chunks_exact(3) {
-                    rgba.extend_from_slice(&[chunk[2], chunk[1], chunk[0], 255]);
-                }
-            }
-            (2, 32) => {
-                let expected = pixel_count.saturating_mul(4);
-                if bytes.len() < offset.saturating_add(expected) {
-                    return None;
-                }
-                for chunk in bytes[offset..offset + expected].chunks_exact(4) {
-                    rgba.extend_from_slice(&[chunk[2], chunk[1], chunk[0], chunk[3]]);
-                }
-            }
-            (10, 24) => {
-                if !Self::decode_tga_rle(bytes, offset, pixel_count, 3, &mut rgba) {
-                    return None;
-                }
-            }
-            (10, 32) => {
-                if !Self::decode_tga_rle(bytes, offset, pixel_count, 4, &mut rgba) {
-                    return None;
-                }
-            }
-            _ => return None,
-        }
-
-        // TGA default origin is bottom-left; flip to top-left to match GPU/image crate convention.
-        let origin_upper_left = (descriptor & 0x20) != 0;
-        if !origin_upper_left {
-            let row_bytes = (width as usize).saturating_mul(4);
-            if row_bytes > 0 {
-                for y in 0..(height as usize / 2) {
-                    let top = y * row_bytes;
-                    let bottom = (height as usize - 1 - y) * row_bytes;
-                    for x in 0..row_bytes {
-                        rgba.swap(top + x, bottom + x);
-                    }
-                }
-            }
-        }
-
-        let image = RgbaImage::from_raw(width, height, rgba)?;
-        Some(DynamicImage::ImageRgba8(image))
-    }
-
-    fn decode_tga_rle(
-        bytes: &[u8],
-        mut offset: usize,
-        pixel_count: usize,
-        bytes_per_pixel: usize,
-        out: &mut Vec<u8>,
-    ) -> bool {
-        let mut written = 0usize;
-        while written < pixel_count && offset < bytes.len() {
-            let header = bytes[offset];
-            offset += 1;
-            let run_len = ((header & 0x7F) as usize).saturating_add(1);
-            let rle_packet = (header & 0x80) != 0;
-
-            if rle_packet {
-                if offset.saturating_add(bytes_per_pixel) > bytes.len() {
-                    return false;
-                }
-                let px = &bytes[offset..offset + bytes_per_pixel];
-                offset += bytes_per_pixel;
-                for _ in 0..run_len {
-                    if written >= pixel_count {
-                        break;
-                    }
-                    match bytes_per_pixel {
-                        3 => out.extend_from_slice(&[px[2], px[1], px[0], 255]),
-                        4 => out.extend_from_slice(&[px[2], px[1], px[0], px[3]]),
-                        _ => return false,
-                    }
-                    written += 1;
-                }
-            } else {
-                let run_bytes = run_len.saturating_mul(bytes_per_pixel);
-                if offset.saturating_add(run_bytes) > bytes.len() {
-                    return false;
-                }
-                for i in 0..run_len {
-                    if written >= pixel_count {
-                        break;
-                    }
-                    let start = offset + i * bytes_per_pixel;
-                    let px = &bytes[start..start + bytes_per_pixel];
-                    match bytes_per_pixel {
-                        3 => out.extend_from_slice(&[px[2], px[1], px[0], 255]),
-                        4 => out.extend_from_slice(&[px[2], px[1], px[0], px[3]]),
-                        _ => return false,
-                    }
-                    written += 1;
-                }
-                offset += run_bytes;
-            }
-        }
-
-        written == pixel_count
     }
 
     /// The decoded picture of a material, loading it on first use.
@@ -1134,6 +1002,21 @@ pub type TerrainTextures = TextureManager;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn presentation_regression_terrain_tga_normalizes_right_origin_for_raw_and_rle() {
+        for kind in [2, 10] {
+            let mut data = vec![0, 0, kind, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 24, 0x30];
+            if kind == 10 {
+                data.push(1); // two distinct pixels in one raw packet
+            }
+            data.extend_from_slice(&[3, 2, 1, 6, 5, 4]);
+            let image = TerrainTextures::decode_image_from_bytes("terrain.tga", &data).unwrap();
+            assert_eq!(image.as_bytes(), &[4, 5, 6, 255, 1, 2, 3, 255]);
+            data.pop();
+            assert!(TerrainTextures::decode_image_from_bytes("terrain.tga", &data).is_none());
+        }
+    }
 
     #[test]
     fn test_texture_creation() {

@@ -8,20 +8,27 @@ use super::{
     read_window_bounds, rgba_from_components, upgrade_window, window_rect,
 };
 
+#[derive(Clone, Copy)]
+pub(super) enum FadeStyle {
+    Window,
+    Flash,
+    ButtonFlash,
+}
+
 pub(super) struct FadeTransition {
-    frame_length: i32,
+    style: FadeStyle,
     is_finished: bool,
-    is_forward: bool,
-    draw_state: i32,
-    pos: ICoord2D,
-    size: ICoord2D,
-    win: Option<Weak<RefCell<GameWindow>>>,
+    pub(super) is_forward: bool,
+    pub(super) draw_state: i32,
+    pub(super) pos: ICoord2D,
+    pub(super) size: ICoord2D,
+    pub(super) win: Option<Weak<RefCell<GameWindow>>>,
 }
 
 impl FadeTransition {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(style: FadeStyle) -> Self {
         Self {
-            frame_length: 9,
+            style,
             is_finished: false,
             is_forward: true,
             draw_state: -1,
@@ -51,32 +58,28 @@ impl Transition for FadeTransition {
 
     fn update(&mut self, frame: i32, window_access: &mut TransitionWindowAccess<'_, '_>) {
         self.draw_state = -1;
-        match frame {
-            0 => {
-                if self.is_forward {
-                    return;
-                }
-                if let Some(win_rc) = upgrade_window(&self.win) {
-                    window_access.hide_window(&win_rc, true);
-                    self.is_finished = true;
-                }
+        if frame == 0 || frame == self.frame_length() {
+            let at_end = frame != 0;
+            if self.is_forward == at_end
+                && let Some(win) = upgrade_window(&self.win)
+            {
+                window_access.hide_window(&win, !at_end);
+                self.is_finished = true;
             }
-            1..=8 => {
-                if let Some(win_rc) = upgrade_window(&self.win) {
-                    window_access.hide_window(&win_rc, true);
+            return;
+        }
+        if !(1..self.frame_length()).contains(&frame) {
+            return;
+        }
+        match self.style {
+            FadeStyle::Window => {
+                if let Some(win) = upgrade_window(&self.win) {
+                    window_access.hide_window(&win, true);
                     self.draw_state = frame;
                 }
             }
-            9 => {
-                if !self.is_forward {
-                    return;
-                }
-                if let Some(win_rc) = upgrade_window(&self.win) {
-                    window_access.hide_window(&win_rc, false);
-                    self.is_finished = true;
-                }
-            }
-            _ => {}
+            FadeStyle::Flash => self.update_flash(frame, window_access),
+            FadeStyle::ButtonFlash => self.update_button_flash(frame, window_access),
         }
     }
 
@@ -90,6 +93,11 @@ impl Transition for FadeTransition {
         draw_context: &mut WindowDrawContext<'_>,
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
+        match self.style {
+            FadeStyle::Flash => return self.draw_flash(draw_context),
+            FadeStyle::ButtonFlash => return self.draw_button_flash(draw_context, window_access),
+            FadeStyle::Window => {}
+        }
         let alpha = match self.draw_state {
             state @ 1..=9 => (state * 25) as u8,
             _ => return,
@@ -107,7 +115,7 @@ impl Transition for FadeTransition {
     }
 
     fn skip(&mut self, window_access: &mut TransitionWindowAccess<'_, '_>) {
-        self.update(9, window_access);
+        self.update(self.frame_length(), window_access);
     }
 
     fn is_finished(&self) -> bool {
@@ -115,7 +123,12 @@ impl Transition for FadeTransition {
     }
 
     fn frame_length(&self) -> i32 {
-        self.frame_length
+        // GameWindowTransitions.h defines END after the last painted frame.
+        match self.style {
+            FadeStyle::Window => 10,
+            FadeStyle::Flash => 8,
+            FadeStyle::ButtonFlash => 17,
+        }
     }
 }
 

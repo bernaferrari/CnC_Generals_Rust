@@ -185,7 +185,7 @@ impl Transition for ScaleUpTransition {
         let rect = UIRect::new(x as f32, y as f32, (x1 - x) as f32, (y1 - y) as f32);
         if let Some(win_rc) = upgrade_window(&self.win) {
             let win_ref = window_access.borrow_window(&win_rc);
-            if draw_window_image(&win_ref, rect, 255, draw_context) {}
+            draw_window_image(&win_ref, rect, 255, draw_context);
         }
     }
 
@@ -384,7 +384,7 @@ impl Transition for MainMenuScaleUpTransition {
         let rect = UIRect::new(x as f32, y as f32, (x1 - x) as f32, (y1 - y) as f32);
         if let Some(grow_rc) = upgrade_window(&self.grow_win) {
             let grow_ref = window_access.borrow_window(&grow_rc);
-            if draw_window_image(&grow_ref, rect, 255, draw_context) {}
+            draw_window_image(&grow_ref, rect, 255, draw_context);
         }
     }
 
@@ -401,8 +401,14 @@ impl Transition for MainMenuScaleUpTransition {
     }
 }
 
-pub(super) struct MainMenuMediumScaleUpTransition {
-    frame_length: i32,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum MenuScaleTarget {
+    Medium,
+    Small,
+}
+
+pub(super) struct CenteredMenuScale {
+    target: MenuScaleTarget,
     is_finished: bool,
     is_forward: bool,
     draw_state: i32,
@@ -413,10 +419,10 @@ pub(super) struct MainMenuMediumScaleUpTransition {
     grow_win: Option<Weak<RefCell<GameWindow>>>,
 }
 
-impl MainMenuMediumScaleUpTransition {
-    pub(super) fn new() -> Self {
+impl CenteredMenuScale {
+    pub(super) fn new(target: MenuScaleTarget) -> Self {
         Self {
-            frame_length: 3,
+            target,
             is_finished: false,
             is_forward: true,
             draw_state: -1,
@@ -429,7 +435,7 @@ impl MainMenuMediumScaleUpTransition {
     }
 }
 
-impl Transition for MainMenuMediumScaleUpTransition {
+impl Transition for CenteredMenuScale {
     fn init(
         &mut self,
         win: Option<Rc<RefCell<GameWindow>>>,
@@ -439,7 +445,11 @@ impl Transition for MainMenuMediumScaleUpTransition {
         self.win = win.as_ref().map(Rc::downgrade);
         if let Some(win_rc) = win {
             (self.pos, self.size) = read_window_bounds(&win_rc, window_access);
-            self.grow_win = find_suffixed_grow_window(&win_rc, "Medium", window_access);
+            let suffix = match self.target {
+                MenuScaleTarget::Medium => "Medium",
+                MenuScaleTarget::Small => "Small",
+            };
+            self.grow_win = find_suffixed_grow_window(&win_rc, suffix, window_access);
         }
         let Some(grow_rc) = upgrade_window(&self.grow_win) else {
             self.is_finished = true;
@@ -447,10 +457,13 @@ impl Transition for MainMenuMediumScaleUpTransition {
         };
         let (gw, gh) = window_access.borrow_window(&grow_rc).get_size();
         self.increment_size = ICoord2D {
-            x: (gw - self.size.x) / self.frame_length,
-            y: (gh - self.size.y) / self.frame_length,
+            x: (gw - self.size.x) / self.frame_length(),
+            y: (gh - self.size.y) / self.frame_length(),
         };
-        copy_enabled_image_to_grow(&self.win, &self.grow_win, false, window_access);
+        // Only the small variant copies the enabled image in the original.
+        if self.target == MenuScaleTarget::Small {
+            copy_enabled_image_to_grow(&self.win, &self.grow_win, false, window_access);
+        }
 
         self.is_forward = false;
         self.update(0, window_access);
@@ -473,7 +486,7 @@ impl Transition for MainMenuMediumScaleUpTransition {
                 }
                 self.is_finished = true;
             }
-            3 => {
+            end if end == self.frame_length() => {
                 if !self.is_forward {
                     return;
                 }
@@ -485,8 +498,8 @@ impl Transition for MainMenuMediumScaleUpTransition {
                 }
                 self.is_finished = true;
             }
-            1 | 2 => {
-                if frame == 1 && self.is_forward {
+            n if (1..self.frame_length()).contains(&n) => {
+                if self.target == MenuScaleTarget::Medium && frame == 1 && self.is_forward {
                     window_access.play_sound("GUILogoMouseOver");
                 }
                 if let Some(win_rc) = upgrade_window(&self.win) {
@@ -504,6 +517,9 @@ impl Transition for MainMenuMediumScaleUpTransition {
     fn reverse(&mut self, window_access: &mut TransitionWindowAccess<'_, '_>) {
         self.is_finished = false;
         self.is_forward = false;
+        if self.target == MenuScaleTarget::Small {
+            return;
+        }
         if let Some(win_rc) = upgrade_window(&self.win) {
             window_access.hide_window(&win_rc, true);
         }
@@ -517,18 +533,18 @@ impl Transition for MainMenuMediumScaleUpTransition {
         draw_context: &mut WindowDrawContext<'_>,
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
-        if self.draw_state <= 0 || self.draw_state >= self.frame_length {
+        if self.draw_state <= 0 || self.draw_state >= self.frame_length() {
             return;
         }
         let rect = centered_scale_rect(self.pos, self.size, self.increment_size, self.draw_state);
         if let Some(win_rc) = upgrade_window(&self.win) {
             let win_ref = window_access.borrow_window(&win_rc);
-            if draw_window_image(&win_ref, rect, 255, draw_context) {}
+            draw_window_image(&win_ref, rect, 255, draw_context);
         }
     }
 
     fn skip(&mut self, window_access: &mut TransitionWindowAccess<'_, '_>) {
-        self.update(self.frame_length, window_access);
+        self.update(self.frame_length(), window_access);
     }
 
     fn is_finished(&self) -> bool {
@@ -536,135 +552,9 @@ impl Transition for MainMenuMediumScaleUpTransition {
     }
 
     fn frame_length(&self) -> i32 {
-        self.frame_length
-    }
-}
-
-pub(super) struct MainMenuSmallScaleDownTransition {
-    frame_length: i32,
-    is_finished: bool,
-    is_forward: bool,
-    draw_state: i32,
-    pos: ICoord2D,
-    size: ICoord2D,
-    increment_size: ICoord2D,
-    win: Option<Weak<RefCell<GameWindow>>>,
-    grow_win: Option<Weak<RefCell<GameWindow>>>,
-}
-
-impl MainMenuSmallScaleDownTransition {
-    pub(super) fn new() -> Self {
-        Self {
-            frame_length: 5,
-            is_finished: false,
-            is_forward: true,
-            draw_state: -1,
-            pos: ICoord2D::default(),
-            size: ICoord2D::default(),
-            increment_size: ICoord2D::default(),
-            win: None,
-            grow_win: None,
+        match self.target {
+            MenuScaleTarget::Medium => 3,
+            MenuScaleTarget::Small => 6,
         }
-    }
-}
-
-impl Transition for MainMenuSmallScaleDownTransition {
-    fn init(
-        &mut self,
-        win: Option<Rc<RefCell<GameWindow>>>,
-        _screen_size: (i32, i32),
-        window_access: &mut TransitionWindowAccess<'_, '_>,
-    ) {
-        self.win = win.as_ref().map(Rc::downgrade);
-        if let Some(win_rc) = win {
-            (self.pos, self.size) = read_window_bounds(&win_rc, window_access);
-            self.grow_win = find_suffixed_grow_window(&win_rc, "Small", window_access);
-        }
-        let Some(grow_rc) = upgrade_window(&self.grow_win) else {
-            self.is_finished = true;
-            return;
-        };
-        let (gw, gh) = window_access.borrow_window(&grow_rc).get_size();
-        self.increment_size = ICoord2D {
-            x: (gw - self.size.x) / self.frame_length,
-            y: (gh - self.size.y) / self.frame_length,
-        };
-
-        self.is_forward = false;
-        self.update(0, window_access);
-        self.is_finished = false;
-        self.is_forward = true;
-    }
-
-    fn update(&mut self, frame: i32, window_access: &mut TransitionWindowAccess<'_, '_>) {
-        self.draw_state = -1;
-        match frame {
-            0 => {
-                if self.is_forward {
-                    return;
-                }
-                if let Some(win_rc) = upgrade_window(&self.win) {
-                    window_access.hide_window(&win_rc, false);
-                }
-                if let Some(grow_rc) = upgrade_window(&self.grow_win) {
-                    window_access.hide_window(&grow_rc, true);
-                }
-                self.is_finished = true;
-            }
-            5 => {
-                if !self.is_forward {
-                    return;
-                }
-                if let Some(win_rc) = upgrade_window(&self.win) {
-                    window_access.hide_window(&win_rc, true);
-                }
-                if let Some(grow_rc) = upgrade_window(&self.grow_win) {
-                    window_access.hide_window(&grow_rc, false);
-                }
-                self.is_finished = true;
-            }
-            1..=4 => {
-                if let Some(win_rc) = upgrade_window(&self.win) {
-                    window_access.hide_window(&win_rc, true);
-                }
-                if let Some(grow_rc) = upgrade_window(&self.grow_win) {
-                    window_access.hide_window(&grow_rc, true);
-                }
-                self.draw_state = frame;
-            }
-            _ => {}
-        }
-    }
-
-    fn reverse(&mut self, _window_access: &mut TransitionWindowAccess<'_, '_>) {
-        self.is_finished = false;
-        self.is_forward = false;
-    }
-
-    fn draw(
-        &mut self,
-        draw_context: &mut WindowDrawContext<'_>,
-        window_access: &mut TransitionWindowAccess<'_, '_>,
-    ) {
-        if self.draw_state <= 0 || self.draw_state >= self.frame_length {
-            return;
-        }
-        let rect = centered_scale_rect(self.pos, self.size, self.increment_size, self.draw_state);
-        if let Some(win_rc) = upgrade_window(&self.win) {
-            let win_ref = window_access.borrow_window(&win_rc);
-            if draw_window_image(&win_ref, rect, 255, draw_context) {}
-        }
-    }
-
-    fn skip(&mut self, window_access: &mut TransitionWindowAccess<'_, '_>) {
-        self.update(self.frame_length, window_access);
-    }
-
-    fn is_finished(&self) -> bool {
-        self.is_finished
-    }
-
-    fn frame_length(&self) -> i32 {
-        self.frame_length
     }
 }

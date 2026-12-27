@@ -393,23 +393,8 @@ impl ParticleRenderer {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
-    use std::sync::Arc;
-
+    use super::super::tests::try_headless_renderer;
     use super::*;
-
-    fn try_headless_renderer() -> Option<ParticleRenderer> {
-        let instance = wgpu::Instance::default();
-        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&Default::default())).ok()?;
-        ParticleRenderer::new_with_depth_format(
-            Arc::new(device),
-            Arc::new(queue),
-            wgpu::TextureFormat::Rgba8Unorm,
-            wgpu::TextureFormat::Depth32Float,
-        )
-        .ok()
-    }
 
     #[test]
     fn texture_cache_preserves_negative_entries_and_aliases_case_insensitively() {

@@ -157,6 +157,27 @@ impl Default for TracerFXNugget {
     }
 }
 
+fn apply_positional_fx(
+    nugget: &dyn FXNugget,
+    primary: Option<&Object>,
+    secondary: Option<&Object>,
+    view: &mut FxViewServices<'_>,
+    world: Option<&Arc<WorldServices>>,
+) {
+    let primary_pos = primary.map(|obj| obj.get_position());
+    let primary_mtx = primary.map(|obj| obj.get_transform_matrix());
+    let secondary_pos = secondary.map(|obj| obj.get_position());
+    nugget.do_fx_pos_with_view_in_world(
+        primary_pos,
+        primary_mtx.as_ref(),
+        0.0,
+        secondary_pos,
+        0.0,
+        view,
+        world,
+    );
+}
+
 impl FXNugget for TracerFXNugget {
     fn do_fx_pos(
         &self,
@@ -225,18 +246,7 @@ impl FXNugget for TracerFXNugget {
         view: &mut FxViewServices<'_>,
         world: Option<&Arc<WorldServices>>,
     ) {
-        let primary_pos = primary.map(|obj| obj.get_position());
-        let primary_mtx = primary.map(|obj| obj.get_transform_matrix());
-        let secondary_pos = secondary.map(|obj| obj.get_position());
-        self.do_fx_pos_with_view_in_world(
-            primary_pos,
-            primary_mtx.as_ref(),
-            0.0,
-            secondary_pos,
-            0.0,
-            view,
-            world,
-        );
+        apply_positional_fx(self, primary, secondary, view, world);
     }
 
     fn do_fx_obj_host_with_view_in_world(
@@ -403,18 +413,7 @@ impl FXNugget for RayEffectFXNugget {
         view: &mut FxViewServices<'_>,
         world: Option<&Arc<WorldServices>>,
     ) {
-        let primary_pos = primary.map(|obj| obj.get_position());
-        let primary_mtx = primary.map(|obj| obj.get_transform_matrix());
-        let secondary_pos = secondary.map(|obj| obj.get_position());
-        self.do_fx_pos_with_view_in_world(
-            primary_pos,
-            primary_mtx.as_ref(),
-            0.0,
-            secondary_pos,
-            0.0,
-            view,
-            world,
-        );
+        apply_positional_fx(self, primary, secondary, view, world);
     }
 
     fn do_fx_obj_host_with_view_in_world(

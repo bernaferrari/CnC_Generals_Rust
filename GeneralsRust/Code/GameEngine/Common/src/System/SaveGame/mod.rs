@@ -8,7 +8,10 @@ use std::path::PathBuf;
 mod campaign_state;
 pub mod game_state;
 
-pub use game_state::{GameState, SaveFileType, SaveLoadLayoutType, format_mission_save_description, format_save_list_date_time, format_system_locale_time};
+pub use game_state::{
+    GameState, SaveFileType, SaveLoadLayoutType, format_mission_save_description,
+    format_save_list_date_time, format_system_locale_time, normalize_default_save_description_from_map_name,
+};
 
 pub use campaign_state::{
     CHALLENGE_MAX_SLOTS, CampaignManagerXferState, ChallengeGameInfoXfer, ChallengeSlotXfer,

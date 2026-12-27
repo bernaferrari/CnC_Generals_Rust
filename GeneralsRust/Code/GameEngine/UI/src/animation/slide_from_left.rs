@@ -26,13 +26,7 @@ impl<T: AnimationTarget> ProcessAnimateWindow<T> for ProcessAnimateWindowSlideFr
         max_delay_ms: u64,
         _screen_size: (i32, i32),
     ) {
-        if anim_win.get_delay() > 0 {
-            anim_win.start_time =
-                Instant::now() + Duration::from_millis(max_delay_ms - anim_win.get_delay());
-        }
-        anim_win.vel.x *= -1.0;
-        anim_win.vel.y *= -1.0;
-        anim_win.finished = false;
+        anim_win.reverse_slide(max_delay_ms);
     }
 
     fn init_animate_window(&self, anim_win: &mut AnimateWindow<T>, screen_size: (i32, i32)) {

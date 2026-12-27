@@ -447,6 +447,18 @@ fn try_headless_device() -> Option<(Arc<wgpu::Device>, Arc<wgpu::Queue>)> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub(super) fn try_headless_renderer() -> Option<ParticleRenderer> {
+    let (device, queue) = try_headless_device()?;
+    ParticleRenderer::new_with_depth_format(
+        device,
+        queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureFormat::Depth32Float,
+    )
+    .ok()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn make_volumetric_test_frame(
     specs: &[(
         FieldShader,
