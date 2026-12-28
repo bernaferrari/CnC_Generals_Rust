@@ -1,6 +1,9 @@
 //! AssaultTransportAIUpdate member tracking, eject/retrieve ticks, and final orders.
 use super::*;
 
+/// Close enough to where the attack-move was sent.
+const THERE: f32 = 40.;
+
 impl GameLogic {
     #[cfg(test)]
     /// C++ AssaultTransportAIUpdate wounded-retrieve + healthy re-exit.
@@ -116,6 +119,14 @@ impl GameLogic {
                         }
                     }
                 }
+            } else if is_attack_move
+                && self.objects.get(&crawler_id).is_some_and(|c| {
+                    c.ai_state() != AIState::AttackMoving
+                        && c.distance_to_pos(Vec3::from(goal)) < THERE
+                })
+            {
+                // The ride is over: take the squad back aboard and wait.
+                self.assault_transport_on_player_idle(crawler_id);
             } else if is_attack_move {
                 // C++: target gone + attack-move → continue aiAttackMoveToPosition.
                 let already = self

@@ -212,6 +212,10 @@ impl GameLogic {
         if !unit.is_alive() || unit.status.under_construction || !armed || !unit.has_max_shots_remaining() {
             return Ok(Failure);
         }
+        // Nothing left to drop: break off, and a jet flies home to rearm.
+        if unit.is_out_of_ammo() && !unit.is_kind_of(crate::game_logic::KindOf::Projectile) {
+            return Ok(Failure);
+        }
         let force = unit.force_attack;
         let passing = self.motion_rules.enhanced() && unit.fires_in_passing();
         let engaged = retaliating || passing || unit.unit_ai_runtime.current_leaf_state() == AIState::Attacking;
@@ -273,6 +277,10 @@ impl GameLogic {
             return Ok(Continue);
         }
         self.stand_to_fire(id);
+        // Unpack first: a gun that only works deployed cannot turn before.
+        if !self.ensure_deploy_style_ready_to_fire(id) {
+            return Ok(Continue);
+        }
         self.aim_and_fire(id, victim_id, now, effects)
     }
 

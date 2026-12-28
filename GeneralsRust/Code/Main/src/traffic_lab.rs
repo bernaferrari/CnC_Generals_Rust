@@ -11,6 +11,7 @@
 //! (one logic tick, or LAB_MAX_P95_MS on a calibrated runner). Use
 //! --stress to report all three mass crossings
 //! --battle [n] for two armies of n units fighting each other,
+//! --arsenal [unit] to have every armed unit hurt something on a firing range,
 //! or --pileup for 1,000 to 2,000 infantry spawned on the exact same point.
 
 use crate::command_executor::CommandExecutor;
@@ -20,6 +21,7 @@ use game_engine::common::fast_hash::FxHashMap;
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use std::time::Instant;
 
+mod arsenal;
 mod battle;
 mod diagnostics;
 mod metrics;
@@ -86,6 +88,9 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
     if name == "--battle" {
         let each = picture.and_then(|n| n.parse().ok()).unwrap_or(500);
         return battle::run(&definitions, each);
+    }
+    if name == "--arsenal" {
+        return arsenal::run(&definitions, picture);
     }
     if name == "--stress" {
         for scene in CROSSINGS {
