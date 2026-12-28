@@ -40,7 +40,6 @@ pub mod main_services;
 pub mod ai;
 pub mod ai_decisions;
 pub mod command_executor;
-pub mod command_integration;
 pub mod command_system;
 pub mod config;
 pub mod input_system;

@@ -71,7 +71,7 @@ impl GameLogic {
 
     /// World-position object pick without exposing object dual-walk to callers.
     ///
-    /// Priority bands mirror command_integration residual acquire:
+    /// Selection changes the priority of overlapping targets.
     /// - with selection: enemy attackable, then friendly selectable, then other
     /// - without selection: own selectable first, then any other selectable
     pub fn pick_object_id_at_world(

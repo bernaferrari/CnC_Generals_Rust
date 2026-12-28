@@ -123,8 +123,6 @@ impl CnCGameEngine {
         shell: bool,
         operation: NativeLogicOperation,
     ) -> crate::game_logic::NativeTickProgress {
-        #[cfg(feature = "game_client")]
-        let receiving_callback_observation = self.receiving_control_bar_callback_observation();
         if self.game_paused {
             assert!(matches!(operation, NativeLogicOperation::Begin));
             return crate::game_logic::NativeTickProgress::Complete(Default::default());
@@ -133,8 +131,54 @@ impl CnCGameEngine {
             self.game_logic.set_paused(false);
         }
         let paced_match = !shell && self.render_limit.paced();
-        let gather_eligible = self.host_physical_gather_evidence_eligible();
-        let local_player_id = self.local_player_id_for_ui();
+        // The command phase normally prefers the host timestamp over dt.
+        // For a paced match that would discard updates above 30 Hz.
+        let dt = if paced_match { generals_sim::time::LOGIC_FRAME_TIMESTEP } else { dt };
+        let timing = if shell || paced_match {
+            None
+        } else {
+            self.last_frame_timing
+        };
+        self.with_command_receivers(!shell, |logic, effects, before, after| {
+            match operation {
+                NativeLogicOperation::Begin => logic.begin_native_logic_tick(
+                    dt, timing.as_ref(), budget, effects, before, after,
+                ),
+                NativeLogicOperation::Resume(cursor, completion) => logic.resume_native_logic_tick(
+                    cursor, completion, effects, before, after,
+                ),
+            }
+        })
+    }
+
+    /// Input can flush commands between fixed ticks. Construction callbacks
+    /// receive the same services but never advance the simulation clock.
+    pub(super) fn host_apply_command_pipeline_op(
+        &mut self,
+        op: crate::game_logic::CommandPipelineOp,
+    ) -> bool {
+        self.with_command_receivers(false, |logic, mut effects, _, _| {
+            logic.apply_command_pipeline_op_with_effects(op, &mut effects)
+        })
+    }
+
+    /// The receivers borrow disjoint fields of this engine only for the
+    /// dispatch. No reference can escape into a paused script or next tick.
+    fn with_command_receivers<R>(
+        &mut self,
+        observe_match: bool,
+        dispatch: impl FnOnce(
+            &mut crate::game_logic::GameLogic,
+            crate::game_logic::ScriptPresentationEffects<'_>,
+            &mut dyn FnMut(u32) -> Option<u32>,
+            &mut dyn FnMut(&mut crate::game_logic::GameLogic),
+        ) -> R,
+    ) -> R {
+        #[cfg(feature = "game_client")]
+        let receiving_callback_observation = self.receiving_control_bar_callback_observation();
+        let gather = observe_match.then(|| {
+            (self.host_physical_gather_evidence_eligible(), self.local_player_id_for_ui())
+        });
         let pending_gather_attempts = &mut self.pending_physical_gather_attempts;
         let tracked_carriers = &mut self.physical_gather_carrier_ids;
         let playability = &mut self.interactive_playability;
@@ -240,20 +284,12 @@ impl CnCGameEngine {
             audio: audio.as_mut().map(|service| service.receiver()),
             ..Default::default()
         };
-        // The command phase normally prefers the host timestamp over dt.
-        // For a paced match that would discard updates above 30 Hz.
-        let dt = if paced_match { generals_sim::time::LOGIC_FRAME_TIMESTEP } else { dt };
-        let timing = if shell || paced_match {
-            None
-        } else {
-            self.last_frame_timing.as_ref()
-        };
         #[cfg(feature = "game_client")]
         let travel = (&mut self.world_environment, self.current_player_id);
         let mut observe = |logic: &mut crate::game_logic::GameLogic| {
             #[cfg(feature = "game_client")]
             travel.0.observe_travel_tick(logic, travel.1);
-            if !shell {
+            if let Some((gather_eligible, local_player_id)) = gather {
                 Self::host_drain_physical_gather_dropoffs(
                     &mut *logic,
                     gather_eligible,
@@ -265,47 +301,14 @@ impl CnCGameEngine {
                 logic.complete_presentation_observations();
             }
         };
-        match operation {
-            NativeLogicOperation::Begin => self.game_logic.begin_native_logic_tick(
-                dt,
-                timing,
-                budget,
-                effects,
-                |frame| {
-                    #[cfg(feature = "game_client")]
-                    {
-                        client_frame.set_frame(frame);
-                        Some(client_frame.frame())
-                    }
-                    #[cfg(not(feature = "game_client"))]
-                    {
-                        let _ = frame;
-                        None
-                    }
-                },
-                &mut observe,
-            ),
-            NativeLogicOperation::Resume(cursor, completion) => {
-                self.game_logic.resume_native_logic_tick(
-                    cursor,
-                    completion,
-                    effects,
-                    |frame| {
-                        #[cfg(feature = "game_client")]
-                        {
-                            client_frame.set_frame(frame);
-                            Some(client_frame.frame())
-                        }
-                        #[cfg(not(feature = "game_client"))]
-                        {
-                            let _ = frame;
-                            None
-                        }
-                    },
-                    &mut observe,
-                )
-            }
-        }
+        #[cfg(feature = "game_client")]
+        let mut before = |frame| {
+            client_frame.set_frame(frame);
+            Some(client_frame.frame())
+        };
+        #[cfg(not(feature = "game_client"))]
+        let mut before = |_| None;
+        dispatch(&mut self.game_logic, effects, &mut before, &mut observe)
     }
 
     fn capture_source_preparation(&self) -> SourcePreparationBefore {
