@@ -217,25 +217,12 @@ pub fn terrorist_suicide_weapon_for_profile(profile: TerroristDeathProfile) -> W
     Weapon {
         damage: profile.primary_damage(),
         range: SUICIDE_DYNAMITE_ATTACK_RANGE,
-        min_range: 0.0,
         reload_time: 0.05,
-        last_fire_time: 0.0,
-        last_fire_frame: 0,
         ammo: Some(1),
-        clip_size: 0,
-        clip_reload_time: 0.0,
         can_target_air: false,
         can_target_ground: true,
         projectile_speed: 999_999.0,
-        pre_attack_delay: 0.0,
-        splash_radius: 0.0,
-        suspend_fx_frame: 0,
-        reloading_clip: false,
-        last_bonus_rof: 0.0,
-        next_fire_frame: 0,
-        reload_started_frame: 0,
-        frame_clock_active: false,
-        frame_clock_status: Default::default(),
+        ..Weapon::default()
     }
 }
 

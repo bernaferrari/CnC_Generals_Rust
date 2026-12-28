@@ -68,6 +68,26 @@ pub fn format_duration(duration: Duration) -> String {
 // import path stable for score-screen and script consumers.
 pub use generals_sim::victory_conditions::VictoryCondition;
 
+/// Which C++ branch initiated Player::killPlayer. A script can remove a whole
+/// army before the ordinary victory pass detects the resulting empty base.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "source", rename_all = "snake_case")]
+pub enum EliminationSource {
+    Victory { rules: super::VictoryType },
+    PlayerKill { target: String, current_player: Option<String> },
+}
+
+/// Diagnostic snapshot before army cleanup. This is neither a kill credit nor
+/// an input to victory evaluation, and is discarded on reset or load.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PlayerElimination {
+    pub player_id: u32,
+    pub frame: u32,
+    pub cause: EliminationSource,
+    pub live_structures: u32,
+    pub victory_buildings: u32,
+}
+
 /// Frozen presentation/diagnostic result of a completed victory update.
 /// C++ keeps match completion latched separately from live winner queries.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

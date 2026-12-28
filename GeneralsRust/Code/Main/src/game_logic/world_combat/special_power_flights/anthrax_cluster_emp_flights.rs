@@ -655,8 +655,8 @@ impl GameLogic {
             self.hero_abilities
                 .record_disable_fx_until(pid, frame.saturating_add(lifetime));
             #[cfg(test)] {
-            self.supw_patriot_emp_sparks_spawned =
-                self.supw_patriot_emp_sparks_spawned.saturating_add(1);
+            self.observations.supw_patriot_emp_sparks_spawned =
+                self.observations.supw_patriot_emp_sparks_spawned.saturating_add(1);
             }
         }
     }
@@ -974,46 +974,11 @@ impl GameLogic {
         caster_id: Option<ObjectId>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
-        use crate::game_logic::{KindOf, ThingTemplate};
-
-        // C++ ObjectCreationList.cpp:1302-1305 (GenericObjectCreationNugget::
-        // reallyCreate): SUPERWEAPON_Frenzy* is a CreateObject nugget fired
-        // by OCLSpecialPower with the invoker as primary
-        // (OCLSpecialPower.cpp:163-185), so the marker owner is the invoker's
-        // EXACT controlling player (`getControllingPlayer()->getDefaultTeam()`),
-        // never a faction-label lookup (ambiguous with two same-faction
-        // players). A present-but-missing invoker object creates nothing and
-        // a dangling controller fails closed, matching the landed
-        // deliver-payload siblings. No invoker object at all (script/test
-        // convenience paths with no C++ analog) or an ownerless invoker keeps
-        // the legacy team-only fallback byte-identical.
-        let source_owner_player_id = match caster_id {
-            Some(cid) => {
-                let source = self.objects.get(&cid)?;
-                if source.owner_player_id.is_some() {
-                    Some(self.player_owner_for_host_object(source)?)
-                } else {
-                    None
-                }
-            }
-            None => None,
-        };
-        let tmpl = level.marker_template();
-        if !self.templates.contains_key(tmpl) {
-            let mut t = ThingTemplate::new(tmpl);
-            t.add_kind_of(KindOf::Immobile)
-                .set_health(1.0)
-                .set_cost(0, 0);
-            self.templates.insert(tmpl.to_string(), t);
-        }
-        // C++ ObjectCreationList.cpp:1345: `newObject(tmpl, debrisOwner)` —
-        // the marker joins the controlling player's default Team.
-        let mid = self.create_object_for_owner_or_team_with_effects(
-            tmpl,
+        let mid = self.spawn_special_power_marker(
+            level.marker_template(),
             team,
-            source_owner_player_id,
             position,
-            None,
+            caster_id,
             presentation_effects,
         )?;
         if let Some(o) = self.objects.get_mut(&mid) {

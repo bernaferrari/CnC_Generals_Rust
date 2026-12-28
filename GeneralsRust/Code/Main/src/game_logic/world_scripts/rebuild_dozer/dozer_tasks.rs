@@ -300,8 +300,8 @@ impl GameLogic {
             )?;
         }
         #[cfg(test)] {
-        self.dozer_cancel_task_events = self
-            .dozer_cancel_task_events
+        self.observations.dozer_cancel_task_events = self
+            .observations.dozer_cancel_task_events
             .saturating_add(ids.len() as u32);
         }
         Ok(())
@@ -434,7 +434,7 @@ impl GameLogic {
                 continue;
             }
 
-            #[cfg(test)] { self.resume_construction_events = self.resume_construction_events.saturating_add(1); }
+            #[cfg(test)] { self.observations.resume_construction_events = self.observations.resume_construction_events.saturating_add(1); }
             {
                 self.update_actively_constructing_model_conditions();
             }
@@ -444,7 +444,7 @@ impl GameLogic {
     }
 
     pub(in crate::game_logic) fn record_dozer_repair_complete(&mut self) {
-        #[cfg(test)] { self.repair_complete_events = self.repair_complete_events.saturating_add(1); }
+        #[cfg(test)] { self.observations.repair_complete_events = self.observations.repair_complete_events.saturating_add(1); }
     }
 
     /// C++ `DozerAIUpdate::getBoredRange` (DozerAIUpdate.cpp:2305-2312).
@@ -717,7 +717,7 @@ impl GameLogic {
                 if !self.dozer_new_task_repair(id, target_id)? {
                     continue;
                 }
-                #[cfg(test)] { self.dozer_bored_repair_events = self.dozer_bored_repair_events.saturating_add(1); }
+                #[cfg(test)] { self.observations.dozer_bored_repair_events = self.observations.dozer_bored_repair_events.saturating_add(1); }
                 continue;
             }
 
@@ -738,8 +738,8 @@ impl GameLogic {
                     // Approach residual — attack resolution happens in combat update.
                     self.path_approach_with_state(id, mine_pos, AIState::Attacking);
                     #[cfg(test)] {
-                    self.dozer_bored_mine_clear_events =
-                        self.dozer_bored_mine_clear_events.saturating_add(1);
+                    self.observations.dozer_bored_mine_clear_events =
+                        self.observations.dozer_bored_mine_clear_events.saturating_add(1);
                     }
                 }
             }

@@ -628,10 +628,10 @@ impl GameLogic {
                 .logic_random
                 .next_int(1, rules.update_rate_frames.max(1) as i32)
                 .max(1) as u32;
-            object.last_horde_refresh_frame = self.frame;
-            object.horde_next_wake_frame = self.frame.saturating_add(delay);
-            object.horde_wake_initialized = false;
-            object.horde_true_member = false;
+            object.bonuses.last_horde_refresh_frame = self.frame;
+            object.bonuses.horde_next_wake_frame = self.frame.saturating_add(delay);
+            object.bonuses.horde_wake_initialized = false;
+            object.bonuses.horde_true_member = false;
         }
 
         object.ensure_transition_damage_fx();

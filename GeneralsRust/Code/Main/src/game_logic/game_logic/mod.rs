@@ -189,6 +189,7 @@ impl GameLogic {
     /// Reset/load must not display a result from the previously observed world.
     pub(crate) fn clear_victory_observation(&mut self) {
         self.completed_victory_observation = None;
+        self.player_eliminations.clear();
     }
 
     /// Prepare the runtime-only VictoryConditions subsystem for a replacement

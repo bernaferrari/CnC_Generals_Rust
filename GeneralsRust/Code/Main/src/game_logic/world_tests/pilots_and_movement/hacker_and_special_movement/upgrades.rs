@@ -111,7 +111,7 @@ fn supply_warehouse_create_seeds_starting_boxes() {
         .unwrap();
     let supplies = logic.objects.get(&id).unwrap().stored_resources.supplies;
     assert_eq!(supplies, 400 * 75, "StartingBoxes 400 × $75");
-    assert!(logic.supply_create_warehouse_registers >= 1);
+    assert!(logic.observations.supply_create_warehouse_registers >= 1);
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn china_mines_upgrade_places_structure_minefield() {
         after >= before + 10,
         "SmartBorder ring should place 10 mines, before={before} after={after}"
     );
-    assert!(logic.structure_minefield_placements >= 10);
+    assert!(logic.observations.structure_minefield_placements >= 10);
     let mines = logic
         .objects
         .registered_values()

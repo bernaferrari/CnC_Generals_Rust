@@ -9,7 +9,7 @@ use gamelogic::locomotor::{core::Locomotor, ini_bridge::from_common_ini_template
 use generals_main::game_logic::locomotor_bootstrap::{
     apply_host_locomotor_binding, resolve_host_locomotor_binding_from_store,
 };
-use generals_main::game_logic::object::{Object, ObjectType};
+use generals_main::game_logic::object::Object;
 use generals_main::game_logic::{ObjectId, Team, ThingTemplate};
 use std::sync::Arc;
 
@@ -123,7 +123,11 @@ fn main_constructor_defaults_are_original_bignum_in_sec2() {
     let expected = bits(rows("load")[0][5]);
     assert_eq!(object().braking.to_bits(), expected);
     assert_eq!(
-        Object::new_simple(ObjectId(802), ObjectType::Vehicle, "BrakingSimple".into())
+        Object::new_under_construction(
+            ThingTemplate::new("BrakingScaffold"),
+            ObjectId(802),
+            Team::Neutral,
+        )
             .braking
             .to_bits(),
         expected

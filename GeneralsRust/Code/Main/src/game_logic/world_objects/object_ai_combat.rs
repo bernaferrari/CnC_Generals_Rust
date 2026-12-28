@@ -724,7 +724,7 @@ mod live_upgrade_mux_tests {
                 .iter()
                 .any(|event| event.event_type == UNIT && event.object_id == Some(producer))
         );
-        assert!(logic.eva_upgrade_complete == 0);
+        assert!(logic.observations.eva_upgrade_complete == 0);
         assert!(
             logic
                 .queued_audio_events
@@ -742,7 +742,7 @@ mod live_upgrade_mux_tests {
 
         logic.apply_host_upgrade_complete(Team::USA, 0, UPGRADE);
 
-        assert!(logic.eva_upgrade_complete > 0);
+        assert!(logic.observations.eva_upgrade_complete > 0);
         let unit_events: Vec<_> = logic
             .queued_audio_events
             .iter()

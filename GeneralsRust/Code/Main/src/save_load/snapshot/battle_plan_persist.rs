@@ -167,9 +167,9 @@ fn capture(game_logic: &GameLogic) -> BattlePlanRecordSnapshot {
         }
         object_bonuses.push(BattlePlanObjectBonusSnapshot {
             object_id: id,
-            bombardment: object.weapon_bonus_battle_plan_bombardment,
-            hold_the_line: object.weapon_bonus_battle_plan_hold_the_line,
-            search_and_destroy: object.weapon_bonus_battle_plan_search_and_destroy,
+            bombardment: object.bonuses.battle_plan_bombardment,
+            hold_the_line: object.bonuses.battle_plan_hold_the_line,
+            search_and_destroy: object.bonuses.battle_plan_search_and_destroy,
             sight_scalar_applied: sight,
         });
     }
@@ -182,9 +182,9 @@ fn capture(game_logic: &GameLogic) -> BattlePlanRecordSnapshot {
 fn clear_battle_plan_state(game_logic: &mut GameLogic) {
     game_logic.restore_battle_plans(HostBattlePlanRegistry::new());
     for object in game_logic.objects.registered_values_mut() {
-        object.weapon_bonus_battle_plan_bombardment = false;
-        object.weapon_bonus_battle_plan_hold_the_line = false;
-        object.weapon_bonus_battle_plan_search_and_destroy = false;
+        object.bonuses.battle_plan_bombardment = false;
+        object.bonuses.battle_plan_hold_the_line = false;
+        object.bonuses.battle_plan_search_and_destroy = false;
         object.battle_plan_sight_scalar_applied = 1.0;
         object.body_damage_scalar = 1.0;
     }
@@ -196,9 +196,9 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &BattlePlanRecordSnapshot)
         let Some(object) = game_logic.host_object_mut(bonus.object_id) else {
             continue;
         };
-        object.weapon_bonus_battle_plan_bombardment = bonus.bombardment;
-        object.weapon_bonus_battle_plan_hold_the_line = bonus.hold_the_line;
-        object.weapon_bonus_battle_plan_search_and_destroy = bonus.search_and_destroy;
+        object.bonuses.battle_plan_bombardment = bonus.bombardment;
+        object.bonuses.battle_plan_hold_the_line = bonus.hold_the_line;
+        object.bonuses.battle_plan_search_and_destroy = bonus.search_and_destroy;
         object.battle_plan_sight_scalar_applied = bonus.sight_scalar_applied;
         // HoldTheLine is the only battle-plan armor-scalar source in retail,
         // so the legacy object-bonus row losslessly reconstructs the persistent
@@ -239,8 +239,8 @@ mod tests {
         source.activate_battle_plan(0, HostBattlePlan::Bombardment, None);
         {
             let tank = source.host_object_mut(tank_id).expect("tank");
-            tank.weapon_bonus_battle_plan_bombardment = true;
-            assert!(tank.weapon_bonus_battle_plan_bombardment);
+            tank.bonuses.battle_plan_bombardment = true;
+            assert!(tank.bonuses.battle_plan_bombardment);
         }
         assert_eq!(
             source.battle_plans().active_plan_for_player(0),
@@ -267,7 +267,7 @@ mod tests {
         );
         let loaded = restored.host_object(tank_id).expect("restored tank");
         assert!(
-            loaded.weapon_bonus_battle_plan_bombardment,
+            loaded.bonuses.battle_plan_bombardment,
             "army Bombardment bonus must survive load"
         );
         assert!((loaded.battle_plan_damage_multiplier() - 1.20).abs() < 1e-4);

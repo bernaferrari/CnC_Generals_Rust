@@ -95,10 +95,10 @@ impl GameLogic {
             let changed = {
                 let object = self.objects.get_mut(&id).expect("validated object");
                 let flag = match condition {
-                    HostBattlePlan::Bombardment => &mut object.weapon_bonus_battle_plan_bombardment,
-                    HostBattlePlan::HoldTheLine => &mut object.weapon_bonus_battle_plan_hold_the_line,
+                    HostBattlePlan::Bombardment => &mut object.bonuses.battle_plan_bombardment,
+                    HostBattlePlan::HoldTheLine => &mut object.bonuses.battle_plan_hold_the_line,
                     HostBattlePlan::SearchAndDestroy => {
-                        &mut object.weapon_bonus_battle_plan_search_and_destroy
+                        &mut object.bonuses.battle_plan_search_and_destroy
                     }
                 };
                 if *flag == enabled {

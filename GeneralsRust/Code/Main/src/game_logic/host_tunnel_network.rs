@@ -619,25 +619,11 @@ pub fn tunnel_network_gun_weapon() -> Weapon {
     Weapon {
         damage: TUNNEL_NETWORK_GUN_DAMAGE,
         range: TUNNEL_NETWORK_GUN_RANGE,
-        min_range: 0.0,
         reload_time: TUNNEL_NETWORK_GUN_DELAY_FRAMES as f32 / TUNNEL_NETWORK_LOGIC_FPS,
-        last_fire_time: 0.0,
-        last_fire_frame: 0,
-        ammo: None,
-        clip_size: 0,
-        clip_reload_time: 0.0,
         can_target_air: false,
         can_target_ground: true,
         projectile_speed: TUNNEL_NETWORK_GUN_WEAPON_SPEED,
-        pre_attack_delay: 0.0,
-        splash_radius: 0.0,
-        suspend_fx_frame: 0,
-        reloading_clip: false,
-        last_bonus_rof: 0.0,
-        next_fire_frame: 0,
-        reload_started_frame: 0,
-        frame_clock_active: false,
-        frame_clock_status: Default::default(),
+        ..Weapon::default()
     }
 }
 
@@ -647,25 +633,11 @@ pub fn tunnel_network_gun_dummy_weapon() -> Weapon {
     Weapon {
         damage: TUNNEL_NETWORK_GUN_DUMMY_DAMAGE,
         range: TUNNEL_NETWORK_GUN_DUMMY_RANGE,
-        min_range: 0.0,
         reload_time: TUNNEL_NETWORK_GUN_DUMMY_DELAY_FRAMES as f32 / TUNNEL_NETWORK_LOGIC_FPS,
-        last_fire_time: 0.0,
-        last_fire_frame: 0,
-        ammo: None,
-        clip_size: 0,
-        clip_reload_time: 0.0,
         can_target_air: false,
         can_target_ground: true,
         projectile_speed: TUNNEL_NETWORK_GUN_WEAPON_SPEED,
-        pre_attack_delay: 0.0,
-        splash_radius: 0.0,
-        suspend_fx_frame: 0,
-        reloading_clip: false,
-        last_bonus_rof: 0.0,
-        next_fire_frame: 0,
-        reload_started_frame: 0,
-        frame_clock_active: false,
-        frame_clock_status: Default::default(),
+        ..Weapon::default()
     }
 }
 

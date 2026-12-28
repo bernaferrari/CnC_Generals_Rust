@@ -156,7 +156,7 @@ impl GameLogic {
     /// after moving over the victim. Even equal ROF values restart busy weapons.
     fn set_owned_drone_spotting_bonus(&mut self, id: ObjectId, enabled: bool) {
         let Some(master) = self.objects.get_mut(&id) else { return };
-        if master.weapon_bonus_drone_spotting == enabled {
+        if master.bonuses.drone_spotting == enabled {
             return;
         }
         master.set_weapon_bonus_drone_spotting(enabled);
@@ -440,8 +440,8 @@ impl GameLogic {
                 .get(&master)
                 .map_or(0.0, |o| o.health.current - before);
             if gain > 0.0 {
-                #[cfg(test)] { self.battle_drone_repairs += 1; }
-                #[cfg(test)] { self.battle_drone_repair_amount += gain; }
+                #[cfg(test)] { self.observations.battle_drone_repairs += 1; }
+                #[cfg(test)] { self.observations.battle_drone_repair_amount += gain; }
             }
         }
         Ok(())

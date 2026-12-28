@@ -12,77 +12,77 @@ impl GameLogic {
 
     #[cfg(test)]
     pub fn helix_minigun_fires(&self) -> u32 {
-        self.helix_minigun_fires
+        self.observations.helix_minigun_fires
     }
 
     #[cfg(test)]
     pub fn helix_minigun_units_hit(&self) -> u32 {
-        self.helix_minigun_units_hit
+        self.observations.helix_minigun_units_hit
     }
 
     #[cfg(test)]
     pub fn battle_drone_attaches(&self) -> u32 {
-        self.battle_drone_attaches
+        self.observations.battle_drone_attaches
     }
 
     #[cfg(test)]
     pub fn battle_drone_fires(&self) -> u32 {
-        self.battle_drone_fires
+        self.observations.battle_drone_fires
     }
 
     #[cfg(test)]
     pub fn battle_drone_repairs(&self) -> u32 {
-        self.battle_drone_repairs
+        self.observations.battle_drone_repairs
     }
 
     #[cfg(test)]
     pub fn battle_drone_repair_amount(&self) -> f32 {
-        self.battle_drone_repair_amount
+        self.observations.battle_drone_repair_amount
     }
 
     #[cfg(test)]
     pub fn tank_hunter_tnt_plants(&self) -> u32 {
-        self.tank_hunter_tnt_plants
+        self.observations.tank_hunter_tnt_plants
     }
 
     #[cfg(test)]
     pub fn hacker_disable_building_count(&self) -> u32 {
-        self.hacker_disable_building_count
+        self.observations.hacker_disable_building_count
     }
 
     #[cfg(test)]
     pub fn gattling_building_ground_fires(&self) -> u32 {
-        self.gattling_building_ground_fires
+        self.observations.gattling_building_ground_fires
     }
 
     #[cfg(test)]
     pub fn gattling_building_aa_fires(&self) -> u32 {
-        self.gattling_building_aa_fires
+        self.observations.gattling_building_aa_fires
     }
 
     #[cfg(test)]
     pub fn gattling_building_ramp_fast(&self) -> u32 {
-        self.gattling_building_ramp_fast
+        self.observations.gattling_building_ramp_fast
     }
 
     #[cfg(test)]
     pub fn patriot_ground_fires(&self) -> u32 {
-        self.patriot_ground_fires
+        self.observations.patriot_ground_fires
     }
 
     #[cfg(test)]
     pub fn patriot_aa_fires(&self) -> u32 {
-        self.patriot_aa_fires
+        self.observations.patriot_aa_fires
     }
 
     #[cfg(test)]
     pub fn supw_patriot_emp_sparks_spawned(&self) -> u32 {
-        self.supw_patriot_emp_sparks_spawned
+        self.observations.supw_patriot_emp_sparks_spawned
     }
 
     #[cfg(test)]
     pub fn patriot_assist_requests(&self) -> u32 {
-        self.patriot_assist_requests
+        self.observations.patriot_assist_requests
     }
 
     /// AssistingClipSize residual: real assist shots committed (fire commit,
@@ -96,7 +96,7 @@ impl GameLogic {
 
     #[cfg(test)]
     pub fn patriot_assist_accepts(&self) -> u32 {
-        self.patriot_assist_accepts
+        self.observations.patriot_assist_accepts
     }
 
     /// Weapon.ini LaserName residual beams still live at the current frame.
@@ -172,7 +172,7 @@ impl GameLogic {
 
     #[cfg(test)]
     pub fn stealth_detector_rate_scans(&self) -> u32 {
-        self.stealth_detector_rate_scans
+        self.observations.stealth_detector_rate_scans
     }
 
     /// DemoTrapUpdate weapon-slot mode (Proximity / Manual / Detonate).

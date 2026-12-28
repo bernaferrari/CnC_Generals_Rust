@@ -1154,70 +1154,9 @@ pub struct Object {
     #[serde(skip)]
     pub(crate) vision_spies: Rare<generals_sim::object::VisionSpies>,
 
-    /// Host residual weapon-bonus flags from PropagandaTowerBehavior.
-    /// C++ WEAPONBONUSCONDITION_ENTHUSIASTIC / SUBLIMINAL (rate-of-fire buff near speaker tower).
-    pub weapon_bonus_enthusiastic: bool,
-    pub weapon_bonus_subliminal: bool,
-    /// GarrisonContain / HelixContain own this condition independently of the
-    /// containment reference, which changes later in the callback sequence.
+    /// Object-owned C++ weapon conditions and their per-frame state.
     #[serde(default)]
-    pub weapon_bonus_garrisoned: bool,
-
-    /// Host residual HORDE weapon bonus (C++ WEAPONBONUSCONDITION_HORDE via HordeUpdate).
-    /// RubOffRadius honorary + leftover terrain-decal type/size/fade.
-    #[serde(default)]
-    pub weapon_bonus_horde: bool,
-    /// FiringTracker owns TARGET_FAERIE_FIRE after the last committed shot.
-    #[serde(default)]
-    pub weapon_bonus_target_faerie_fire: bool,
-    /// Host residual NATIONALISM weapon bonus (player Upgrade_Nationalism).
-    #[serde(default)]
-    pub weapon_bonus_nationalism: bool,
-    /// C++ WEAPONBONUSCONDITION_FANATICISM — only while NATIONALISM is set.
-    #[serde(default)]
-    pub weapon_bonus_fanaticism: bool,
-    /// C++ HordeUpdate::m_lastHordeRefreshFrame.
-    #[serde(default)]
-    pub last_horde_refresh_frame: u32,
-    /// C++ constructor first-wake + infantry UPDATE_SLEEP(UpdateRate).
-    #[serde(default)]
-    pub horde_next_wake_frame: u32,
-    /// True after the first HordeUpdate wake on this object.
-    #[serde(default)]
-    pub horde_wake_initialized: bool,
-    /// C++ HordeUpdate m_trueHordeMember (runtime-only; not in HordeUpdate Xfer).
-    #[serde(skip)]
-    pub horde_true_member: bool,
-
-    /// Host residual Frenzy / Rage temporary attack buff
-    /// (C++ WEAPONBONUSCONDITION_FRENZY_ONE/TWO/THREE via doTempWeaponBonus).
-    pub weapon_bonus_frenzy: bool,
-    /// Absolute host logic frame when Frenzy residual expires (0 = none).
-    pub weapon_bonus_frenzy_until_frame: u32,
-    /// Residual Frenzy tier 1..=3 (maps to FRENZY_ONE/TWO/THREE damage mult).
-    pub weapon_bonus_frenzy_level: u8,
-
-    /// Host residual USA Strategy Center battle-plan weapon bonuses
-    /// (C++ WEAPONBONUSCONDITION_BATTLEPLAN_* via Player::applyBattlePlanBonuses).
-    #[serde(default)]
-    pub weapon_bonus_battle_plan_bombardment: bool,
-    #[serde(default)]
-    pub weapon_bonus_battle_plan_hold_the_line: bool,
-    #[serde(default)]
-    pub weapon_bonus_battle_plan_search_and_destroy: bool,
-    /// C++ WEAPONBONUSCONDITION_DRONE_SPOTTING (Scout drone range-extend).
-    #[serde(default)]
-    pub weapon_bonus_drone_spotting: bool,
-    /// C++ WEAPONBONUSCONDITION_SOLO_HUMAN_*/SOLO_AI_*
-    /// (`Player::friend_applyDifficultyBonusesForObject`). 0 = unset;
-    /// 16..=21 match C++ discriminants (ALLOW_DEMORALIZE off).
-    #[serde(default)]
-    pub weapon_bonus_solo: u8,
-    /// C++ `Object::m_isReceivingDifficultyBonus` (Object.cpp:4410 v5).
-    /// Distinct from `weapon_bonus_solo` bits so load can restore the latch
-    /// without re-running `friend_applyDifficultyBonusesForObject`.
-    #[serde(default)]
-    pub is_receiving_difficulty_bonus: bool,
+    pub bonuses: bonuses::WeaponBonusState,
 
     /// Residual sight-range scale currently applied for SearchAndDestroy (1.0 = none).
     #[serde(default = "default_one_f32")]

@@ -361,9 +361,9 @@ impl GameLogic {
                 break;
             };
             let bit = if subliminal {
-                &mut target.weapon_bonus_subliminal
+                &mut target.bonuses.subliminal
             } else {
-                &mut target.weapon_bonus_enthusiastic
+                &mut target.bonuses.enthusiastic
             };
             if *bit == giving {
                 continue;

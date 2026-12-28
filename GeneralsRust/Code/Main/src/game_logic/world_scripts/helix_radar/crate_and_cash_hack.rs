@@ -57,19 +57,19 @@ impl GameLogic {
     /// clamp path / multiplayer academy classification).
     /// Last SuperweaponCashHack requested science-tier amount.
     pub fn last_cash_hack_request_amount(&self) -> u32 {
-        self.last_cash_hack_request_amount
+        self.observations.last_cash_hack_request_amount
     }
 
     #[cfg(test)]
     /// Last SuperweaponCashHack stolen amount.
     pub fn last_cash_hack_stolen_amount(&self) -> u32 {
-        self.last_cash_hack_stolen_amount
+        self.observations.last_cash_hack_stolen_amount
     }
 
     #[cfg(test)]
     /// Last SuperweaponCrateDrop spawned crate count.
     pub fn last_crate_drop_spawned(&self) -> u32 {
-        self.last_crate_drop_spawned
+        self.observations.last_crate_drop_spawned
     }
 
     #[cfg(test)]
@@ -190,7 +190,7 @@ impl GameLogic {
                 .with_priority(160),
         );
         let planned = SUPERWEAPON_CRATE_DROP_COUNT.max(1);
-        #[cfg(test)] { self.last_crate_drop_spawned = planned; }
+        #[cfg(test)] { self.observations.last_crate_drop_spawned = planned; }
         planned
     }
 
@@ -305,8 +305,8 @@ impl GameLogic {
                 self.spawn_sabotage_cash_floating_texts(cid, victim_id, stolen);
             }
         }
-        #[cfg(test)] { self.last_cash_hack_request_amount = amount; }
-        #[cfg(test)] { self.last_cash_hack_stolen_amount = stolen; }
+        #[cfg(test)] { self.observations.last_cash_hack_request_amount = amount; }
+        #[cfg(test)] { self.observations.last_cash_hack_stolen_amount = stolen; }
         Some(stolen)
     }
 }

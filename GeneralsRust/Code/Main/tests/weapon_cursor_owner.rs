@@ -49,7 +49,7 @@ fn world_with_upgrade_bonus(
     let id = game
         .create_object_for_player("CursorUnit", 1, glam::Vec3::ZERO)
         .unwrap();
-    game.host_object_mut(id).unwrap().weapon_bonus_solo = 16;
+    game.host_object_mut(id).unwrap().bonuses.solo = 16;
     game.host_object_mut(id)
         .unwrap()
         .weapon_bonus_player_upgrade = upgrade_radius.is_some();
@@ -259,9 +259,9 @@ fn contained_weapon_world_with_extra_rof(
     let carrier = game
         .create_object_for_player("Carrier", 1, glam::Vec3::ZERO)
         .unwrap();
-    game.host_object_mut(passenger).unwrap().weapon_bonus_solo = 16;
+    game.host_object_mut(passenger).unwrap().bonuses.solo = 16;
     game.host_object_mut(passenger).unwrap().contained_by = Some(carrier);
-    game.host_object_mut(carrier).unwrap().weapon_bonus_solo = 19;
+    game.host_object_mut(carrier).unwrap().bonuses.solo = 19;
     (game, passenger, carrier)
 }
 
@@ -931,7 +931,7 @@ fn helix_passenger_receives_authored_garrisoned_bonus() {
         .unwrap();
     let carrier = world.host_object_mut(helix).unwrap();
     assert!(carrier.is_helix_transport);
-    carrier.weapon_bonus_solo = generals_sim::weapon::WeaponBonusConditionType::SoloAiEasy as u8;
+    carrier.bonuses.solo = generals_sim::weapon::WeaponBonusConditionType::SoloAiEasy as u8;
     assert_eq!(
         world
             .weapon_cursor_radii(passenger, Primary)
@@ -950,7 +950,7 @@ fn helix_passenger_receives_authored_garrisoned_bonus() {
         world
             .host_object(passenger)
             .unwrap()
-            .weapon_bonus_garrisoned
+            .bonuses.garrisoned
     );
     // Weapon.cpp:1797–1817 appends additive deltas for all admitted flags.
     // 20 * (1 + 0.5 rider + 1.0 carrier + 0.25 garrisoned) = 55.
@@ -980,7 +980,7 @@ fn helix_passenger_receives_authored_garrisoned_bonus() {
     }
     let rider = world.host_object(passenger).unwrap();
     assert_eq!(rider.contained_by, None);
-    assert!(!rider.weapon_bonus_garrisoned);
+    assert!(!rider.bonuses.garrisoned);
     assert_eq!(
         world
             .weapon_cursor_radii(passenger, Primary)
@@ -1193,16 +1193,16 @@ fn contained_weapon_combines_distinct_source_and_carrier_conditions() {
             .passes_weapon_bonus_to_passengers()
     );
     assert_eq!(game.weapon_cursor_radii(passenger, Primary).unwrap().damage, 50.0);
-    game.host_object_mut(passenger).unwrap().weapon_bonus_frenzy = true;
+    game.host_object_mut(passenger).unwrap().bonuses.frenzy = true;
     game.host_object_mut(passenger)
         .unwrap()
-        .weapon_bonus_frenzy_level = 1;
-    game.host_object_mut(carrier).unwrap().weapon_bonus_frenzy = true;
+        .bonuses.frenzy_level = 1;
+    game.host_object_mut(carrier).unwrap().bonuses.frenzy = true;
     game.host_object_mut(carrier)
         .unwrap()
-        .weapon_bonus_frenzy_level = 3;
+        .bonuses.frenzy_level = 3;
     assert_eq!(game.weapon_cursor_radii(passenger, Primary).unwrap().damage, 70.0);
-    game.host_object_mut(carrier).unwrap().weapon_bonus_solo = 16;
+    game.host_object_mut(carrier).unwrap().bonuses.solo = 16;
     assert_eq!(game.weapon_cursor_radii(passenger, Primary).unwrap().damage, 50.0);
     game.host_object_mut(passenger)
         .unwrap()

@@ -110,7 +110,7 @@ fn battle_plan_archive_round_trip_uses_typed_bppl_without_legacy_frame() {
     );
     {
         let tank = source.host_object_mut(tank_id).expect("tank");
-        tank.weapon_bonus_battle_plan_bombardment = true;
+        tank.bonuses.battle_plan_bombardment = true;
         tank.battle_plan_sight_scalar_applied = 1.25;
     }
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -140,7 +140,7 @@ fn battle_plan_archive_round_trip_uses_typed_bppl_without_legacy_frame() {
         Some(crate::game_logic::host_strategy_center::HostBattlePlan::Bombardment)
     );
     let tank = receiving.host_object(tank_id).expect("restored tank");
-    assert!(tank.weapon_bonus_battle_plan_bombardment);
+    assert!(tank.bonuses.battle_plan_bombardment);
     assert_eq!(
         tank.battle_plan_sight_scalar_applied.to_bits(),
         1.25f32.to_bits()

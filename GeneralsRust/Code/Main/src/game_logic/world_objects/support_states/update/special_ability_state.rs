@@ -790,7 +790,7 @@ impl GameLogic {
             if is_tank_hunter {
                 #[cfg(test)]
                 {
-                    self.tank_hunter_tnt_plants = self.tank_hunter_tnt_plants.saturating_add(1);
+                    self.observations.tank_hunter_tnt_plants = self.observations.tank_hunter_tnt_plants.saturating_add(1);
                 }
                 self.queue_audio_event(
                     AudioEventRequest::new(crate::game_logic::host_tank_hunter::TNT_INITIATE_AUDIO)

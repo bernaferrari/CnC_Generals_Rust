@@ -137,7 +137,7 @@ fn missile_defender_laser_guided_spawns_laser_beam_object() {
         .unwrap();
 
     assert!(logic.activate_missile_defender_laser_guided(shooter, target));
-    assert!(logic.missile_defender_laser_beams_spawned >= 1);
+    assert!(logic.observations.missile_defender_laser_beams_spawned >= 1);
     let beam = logic
         .objects
         .laser_beams()
@@ -438,7 +438,7 @@ fn missile_defender_laser_guided_special_locks_secondary() {
     let o = logic.host_object(src).unwrap();
     assert_eq!(o.active_weapon_slot, 1);
     assert_eq!(o.target, Some(tgt));
-    assert!(logic.missile_defender_laser_specials >= 1);
+    assert!(logic.observations.missile_defender_laser_specials >= 1);
     let _ = SpecialPowerType::MissileDefenderLaserGuided;
 }
 
@@ -489,7 +489,7 @@ fn missile_defender_laser_oor_click_approaches() {
     assert_eq!(ch.kind, SpecialAbilityKind::LaserGuided);
     assert_eq!(ch.phase, SpecialAbilityPhase::Facing);
     assert_eq!(
-        logic.missile_defender_laser_beams_spawned, 0,
+        logic.observations.missile_defender_laser_beams_spawned, 0,
         "beam waits for StartAbilityRange"
     );
     let md = logic.host_object(src).unwrap();
@@ -539,7 +539,7 @@ fn missile_defender_laser_persist_survives_attacking() {
     logic
         .update_ai(&[src, tgt], 1.1)
         .expect("receiving AI operation succeeds");
-    assert!(logic.missile_defender_laser_specials >= 1);
+    assert!(logic.observations.missile_defender_laser_specials >= 1);
     let ch = logic
         .hero_abilities
         .ability_channel(src)
@@ -1257,8 +1257,8 @@ fn host_upgrade_complete_fanaticism_does_not_map_to_nationalism() {
         .add_completed_upgrade(UPGRADE_FANATICISM);
     logic.evaluate_horde_morale_bonus(id);
     let obj = logic.host_object(id).unwrap();
-    assert!(!obj.weapon_bonus_nationalism);
-    assert!(!obj.weapon_bonus_fanaticism);
+    assert!(!obj.bonuses.nationalism);
+    assert!(!obj.bonuses.fanaticism);
 }
 
 #[test]

@@ -599,7 +599,7 @@ impl GameLogic {
             } => {
                 let draw_icon_ui = self.get_draw_icon_ui();
                 if let Some(obj) = self.host_objects_mut().get_mut(&id) {
-                    let was = obj.weapon_bonus_horde;
+                    let was = obj.bonuses.horde;
                     obj.apply_horde_terrain_decal(was, now_horde, draw_icon_ui);
                 }
 

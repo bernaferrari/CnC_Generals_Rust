@@ -82,24 +82,6 @@ pub enum VictoryCondition {
     Draw,
 }
 
-/// Template binding projected from the host. The data mirrors Main's
-/// `PlayerTemplateIdentity`, while template resolution stays at the host
-/// projection boundary so simulation evaluation has no asset-store access.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct VictoryPlayerTemplateIdentity {
-    pub template_name: String,
-    pub template_index: Option<i32>,
-}
-
-impl VictoryPlayerTemplateIdentity {
-    pub fn new(template_name: impl Into<String>, template_index: Option<i32>) -> Self {
-        Self {
-            template_name: template_name.into(),
-            template_index,
-        }
-    }
-}
-
 /// Plain player input consumed by victory judgment.
 ///
 /// `playable` is the host-resolved PlayerTemplate fact only: false for an
@@ -171,17 +153,55 @@ impl VictoryArmyCensus {
             return self.is_complete();
         }
 
-        if counts_as_any_object(obj) {
-            self.has_any_objects = true;
-        }
+        self.observe_live_object(obj)
+    }
 
-        if counts_as_victory_building(obj) {
-            self.has_structures = true;
-        } else if counts_as_unit(obj) {
-            self.has_units = true;
-        }
-
+    fn observe_live_object(&mut self, obj: &VictoryObjectView) -> bool {
+        self.has_any_objects |= counts_as_any_object(obj);
+        self.has_structures |= counts_as_victory_building(obj);
+        self.has_units |= counts_as_unit(obj);
         self.is_complete()
+    }
+
+    /// Fold a host's live object stream once. Only playable slots participate in
+    /// the early exit. Never guess an owner in a same-faction mirror match.
+    pub fn for_players(
+        players: &[VictoryPlayerView],
+        objects: impl IntoIterator<Item = VictoryObjectView>,
+    ) -> HashMap<u32, Self> {
+        let mut armies: HashMap<_, _> = players
+            .iter()
+            .filter(|player| is_playable_victory_player(player))
+            .map(|player| (player.id, Self::default()))
+            .collect();
+        let mut incomplete = armies.len();
+        if incomplete == 0 {
+            return armies;
+        }
+        let usa = unique_faction_owner(players, Team::USA);
+        let china = unique_faction_owner(players, Team::China);
+        let gla = unique_faction_owner(players, Team::GLA);
+        for object in objects {
+            if !object.is_alive {
+                continue;
+            }
+            let owner = object.owner_player_id.or(match object.team {
+                Team::USA => usa,
+                Team::China => china,
+                Team::GLA => gla,
+                Team::Neutral => None,
+            });
+            let Some(army) = owner.and_then(|id| armies.get_mut(&id)) else {
+                continue;
+            };
+            if !army.is_complete() && army.observe_live_object(&object) {
+                incomplete -= 1;
+                if incomplete == 0 {
+                    break;
+                }
+            }
+        }
+        armies
     }
 
     pub fn is_complete(self) -> bool {
@@ -295,7 +315,6 @@ pub struct VictoryProjection {
     pub players: Vec<VictoryPlayerView>,
     pub armies: HashMap<u32, VictoryArmyCensus>,
     pub allies: VictoryAllianceInput,
-    pub player_templates: HashMap<u32, VictoryPlayerTemplateIdentity>,
 }
 
 impl VictoryProjection {
@@ -340,7 +359,10 @@ pub struct VictoryConditions {
     /// of the transition for `evaluate` callers.
     latched_outcome: Option<VictoryCondition>,
     pending_kills: Vec<u32>,
-    player_templates: HashMap<u32, VictoryPlayerTemplateIdentity>,
+    /// Only the PlayerTemplate eligibility is frozen. Observer and Team
+    /// state still come from the receiving roster at query time.
+    #[serde(default)]
+    excluded_templates: BTreeSet<u32>,
 }
 
 impl Default for VictoryConditions {
@@ -361,7 +383,7 @@ impl VictoryConditions {
             single_alliance_remaining: false,
             latched_outcome: None,
             pending_kills: Vec::new(),
-            player_templates: HashMap::new(),
+            excluded_templates: BTreeSet::new(),
         }
     }
 
@@ -375,7 +397,7 @@ impl VictoryConditions {
         self.single_alliance_remaining = false;
         self.latched_outcome = None;
         self.pending_kills.clear();
-        self.player_templates.clear();
+        self.excluded_templates.clear();
     }
 
     pub fn set_victory_conditions(&mut self, config: VictoryType) {
@@ -390,11 +412,10 @@ impl VictoryConditions {
         self.end_frame
     }
 
-    /// Template identities cached at the victory phase. Query callers use this
-    /// cache rather than re-resolving live lobby bindings, preserving C++
-    /// `cachePlayerPtrs` phase ownership.
-    pub fn player_templates(&self) -> &HashMap<u32, VictoryPlayerTemplateIdentity> {
-        &self.player_templates
+    /// C++ cachePlayerPtrs excludes unresolved, civilian and observer
+    /// templates. Missing bindings keep the host's permissive fallback.
+    pub fn template_playable(&self, player: u32) -> bool {
+        !self.excluded_templates.contains(&player)
     }
 
     /// C++ `VictoryConditions::update` with all host-owned lookups projected
@@ -405,12 +426,9 @@ impl VictoryConditions {
         frame: u32,
         game_mode: VictoryGameMode,
     ) -> Option<VictoryCondition> {
-        self.player_templates.clear();
-        self.player_templates.extend(
-            projection
-                .player_templates
-                .iter()
-                .map(|(&id, ident)| (id, ident.clone())),
+        self.excluded_templates.clear();
+        self.excluded_templates.extend(
+            projection.players.iter().filter(|p| !p.playable).map(|p| p.id),
         );
         // C++ VictoryConditions.cpp:125 — early-return unless isMultiplayer.
         if !is_multiplayer_or_skirmish_victory(game_mode) {
@@ -455,34 +473,20 @@ impl VictoryConditions {
             living_players.push(player_id);
         }
 
-        living_players.sort_unstable();
-
         if !self.single_alliance_remaining {
-            if living_players.is_empty() {
-                // C++ treats zero living players as zero remaining alliances:
-                // !multipleAlliances still sets the one-shot end latch.
+            // The host supplies slot order. Selecting the lowest ID also keeps
+            // direct, unordered simulation inputs deterministic without sorting.
+            let outcome = match living_players.iter().copied().min() {
+                None => Some(VictoryCondition::Draw),
+                Some(first) if living_players.iter().all(|&other| {
+                    other == first || projection.allies.are_allies(first, other)
+                }) => Some(VictoryCondition::Winner(first)),
+                Some(_) => None,
+            };
+            if outcome.is_some() {
                 self.single_alliance_remaining = true;
                 self.end_frame = Some(frame);
-                self.latched_outcome = Some(VictoryCondition::Draw);
-            } else {
-                // C++ update: first living player vs every other living player via areAllies.
-                // Once this becomes true, VictoryConditions.cpp:157 explicitly never checks again.
-                let single_alliance = player_view(&projection.players, living_players[0]).is_some_and(
-                    |first| {
-                        living_players[1..].iter().all(|id| {
-                            player_view(&projection.players, *id).is_some_and(|other| {
-                                projection.allies.are_allies(first.id, other.id)
-                            })
-                        })
-                    },
-                );
-
-                if single_alliance {
-                    // C++ sets m_endFrame with m_singleAllianceRemaining before scripts read it.
-                    self.single_alliance_remaining = true;
-                    self.end_frame = Some(frame);
-                    self.latched_outcome = Some(VictoryCondition::Winner(living_players[0]));
-                }
+                self.latched_outcome = outcome;
             }
         }
         self.refresh_alliance_states(&projection.players, &projection.allies);
@@ -536,13 +540,23 @@ impl VictoryConditions {
         allies: &VictoryAllianceInput,
         local_player_id: Option<u32>,
     ) -> bool {
+        self.local_alliance_result(players, allies, local_player_id).1
+    }
+
+    /// Report victory and defeat together without repeating the alliance scan.
+    pub fn local_alliance_result(
+        &self,
+        players: &[VictoryPlayerView],
+        allies: &VictoryAllianceInput,
+        local_player_id: Option<u32>,
+    ) -> (bool, bool) {
         if !self.is_single_alliance_remaining() {
-            return false;
+            return (false, false);
         }
-        // CPP observers return m_singleAllianceRemaining. The owning census
-        // already excludes observers from is_local_allied_victory, so this
-        // also covers an uncached local slot without another roster lookup.
-        !self.is_local_allied_victory(players, allies, local_player_id)
+        // C++ observers return m_singleAllianceRemaining for defeat. The
+        // winning census already excludes observers and uncached local slots.
+        let won = self.is_local_allied_victory(players, allies, local_player_id);
+        (won, !won)
     }
 
     /// Receiving VictoryConditions is the sole defeat-status owner.
@@ -678,10 +692,7 @@ mod tests {
         objects: &[VictoryObjectView],
         ally_pairs: &[(u32, u32)],
     ) -> VictoryProjection {
-        let mut armies = HashMap::new();
-        for player in &players {
-            armies.insert(player.id, census_for(&players, objects, player.id));
-        }
+        let armies = VictoryArmyCensus::for_players(&players, objects.iter().copied());
         let mut allies = VictoryAllianceInput::new();
         for &(a, b) in ally_pairs {
             allies.insert_mutual(a, b);
@@ -690,7 +701,6 @@ mod tests {
             players,
             armies,
             allies,
-            player_templates: HashMap::new(),
         }
     }
 
@@ -976,6 +986,60 @@ mod tests {
         assert!(!conditions.is_player_defeated(0));
         assert!(!conditions.is_player_defeated(1));
         assert!(!conditions.is_player_defeated(4));
+    }
+
+    #[test]
+    fn streamed_census_matches_individual_queries_and_stops_when_complete() {
+        let players = [
+            player(3, Team::USA),
+            player(7, Team::USA),
+            player(2, Team::GLA),
+            observer(9),
+        ];
+        let building = [KindOf::Structure, KindOf::MpCountForVictory];
+        let mut dead = object(Some(7), Team::USA, &building);
+        dead.is_alive = false;
+        let objects = [
+            object(None, Team::USA, &building),
+            object(Some(3), Team::GLA, &building),
+            object(Some(3), Team::USA, &[KindOf::Infantry]),
+            object(None, Team::GLA, &building),
+            object(None, Team::GLA, &[KindOf::Inert]),
+            object(Some(7), Team::USA, &[KindOf::Structure]),
+            object(Some(7), Team::USA, &[KindOf::Mine]),
+            dead,
+        ];
+        let armies = VictoryArmyCensus::for_players(&players, objects);
+        for id in [3, 7, 2] {
+            assert_eq!(armies[&id], census_for(&players, &objects, id));
+        }
+        assert!(!armies[&7].has_structures);
+        assert!(!armies.contains_key(&9));
+        let complete = objects
+            .into_iter()
+            .chain([
+                object(Some(7), Team::USA, &building),
+                object(Some(7), Team::USA, &[KindOf::Vehicle]),
+            ])
+            .chain(std::iter::from_fn(|| panic!("read beyond complete census")));
+        let all = VictoryArmyCensus::for_players(&players, complete);
+        assert!(all.values().all(|army| army.is_complete()));
+    }
+
+    #[test]
+    fn template_filter_is_frozen_until_the_next_evaluation() {
+        let mut conditions = VictoryConditions::new();
+        let mut input = projection(vec![player(2, Team::USA)], &[], &[]);
+        input.players[0].playable = false;
+        evaluate_skirmish(&mut conditions, &input, 1);
+        input.players[0].playable = true;
+        assert!(!conditions.template_playable(2));
+        evaluate_skirmish(&mut conditions, &input, 2);
+        assert!(conditions.template_playable(2));
+        input.players[0].playable = false;
+        evaluate_skirmish(&mut conditions, &input, 3);
+        conditions.reset();
+        assert!(conditions.template_playable(2));
     }
 
     #[test]

@@ -313,7 +313,7 @@ impl AiPass {
                 | obj.death_effects.pending_death_fx.is_some()
                 | obj.death_effects.pending_death_audio.is_some()
                 | obj.native_die_runtime.pending_create.is_some())
-            && !(obj.weapon_bonus_frenzy
+            && !(obj.bonuses.frenzy
                 | obj.status.faerie_fire
                 | obj.status.eject_invulnerable
                 | obj.status.disabled_subdued
@@ -555,9 +555,9 @@ impl GameLogic {
         let mut after = AfterDamage::default();
         let mut height_die_terrain = None;
         let mut defection_fx_available = false;
-        let frenzy_expired = obj.weapon_bonus_frenzy
-            && obj.weapon_bonus_frenzy_until_frame > 0
-            && self.frame >= obj.weapon_bonus_frenzy_until_frame;
+        let frenzy_expired = obj.bonuses.frenzy
+            && obj.bonuses.frenzy_until_frame > 0
+            && self.frame >= obj.bonuses.frenzy_until_frame;
         let defection_fx = obj
             .defection_helper
             .as_ref()

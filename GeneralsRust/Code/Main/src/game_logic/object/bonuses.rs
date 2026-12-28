@@ -1,5 +1,76 @@
 use super::*;
 
+/// Conditions owned by one unit. Containment, horde membership, temporary
+/// effects and difficulty have independent lifetimes. The per-module save
+/// records continue to carry their original fields in the original order.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct WeaponBonusState {
+    /// PropagandaTowerBehavior.
+    /// C++ WEAPONBONUSCONDITION_ENTHUSIASTIC / SUBLIMINAL (rate-of-fire buff near speaker tower).
+    pub enthusiastic: bool,
+    pub subliminal: bool,
+    /// GarrisonContain / HelixContain own this condition independently of the
+    /// containment reference, which changes later in the callback sequence.
+    #[serde(default)]
+    pub garrisoned: bool,
+
+    /// HORDE weapon bonus (C++ WEAPONBONUSCONDITION_HORDE via HordeUpdate).
+    #[serde(default)]
+    pub horde: bool,
+    /// FiringTracker owns TARGET_FAERIE_FIRE after the last committed shot.
+    #[serde(default)]
+    pub target_faerie_fire: bool,
+    /// NATIONALISM weapon bonus (player Upgrade_Nationalism).
+    #[serde(default)]
+    pub nationalism: bool,
+    /// C++ WEAPONBONUSCONDITION_FANATICISM — only while NATIONALISM is set.
+    #[serde(default)]
+    pub fanaticism: bool,
+    /// C++ HordeUpdate::m_lastHordeRefreshFrame.
+    #[serde(default)]
+    pub last_horde_refresh_frame: u32,
+    /// C++ constructor first-wake + infantry UPDATE_SLEEP(UpdateRate).
+    #[serde(default)]
+    pub horde_next_wake_frame: u32,
+    /// True after the first HordeUpdate wake on this object.
+    #[serde(default)]
+    pub horde_wake_initialized: bool,
+    /// C++ HordeUpdate m_trueHordeMember (runtime-only; not in HordeUpdate Xfer).
+    #[serde(skip)]
+    pub horde_true_member: bool,
+
+    /// Frenzy / Rage temporary attack buff
+    /// (C++ WEAPONBONUSCONDITION_FRENZY_ONE/TWO/THREE via doTempWeaponBonus).
+    pub frenzy: bool,
+    /// Absolute host logic frame when Frenzy expires (0 = none).
+    pub frenzy_until_frame: u32,
+    /// Frenzy tier 1..=3 (maps to FRENZY_ONE/TWO/THREE damage mult).
+    pub frenzy_level: u8,
+
+    /// USA Strategy Center battle-plan weapon bonuses
+    /// (C++ WEAPONBONUSCONDITION_BATTLEPLAN_* via Player::applyBattlePlanBonuses).
+    #[serde(default)]
+    pub battle_plan_bombardment: bool,
+    #[serde(default)]
+    pub battle_plan_hold_the_line: bool,
+    #[serde(default)]
+    pub battle_plan_search_and_destroy: bool,
+    /// C++ WEAPONBONUSCONDITION_DRONE_SPOTTING (Scout drone range-extend).
+    #[serde(default)]
+    pub drone_spotting: bool,
+    /// C++ WEAPONBONUSCONDITION_SOLO_HUMAN_*/SOLO_AI_*
+    /// (`Player::friend_applyDifficultyBonusesForObject`). 0 = unset;
+    /// 16..=21 match C++ discriminants (ALLOW_DEMORALIZE off).
+    #[serde(default)]
+    pub solo: u8,
+    /// C++ `Object::m_isReceivingDifficultyBonus` (Object.cpp:4410 v5).
+    /// Distinct from `solo` bits so load can restore the latch
+    /// without re-running `friend_applyDifficultyBonusesForObject`.
+    #[serde(default)]
+    pub is_receiving_difficulty_bonus: bool,
+}
+
+
 #[derive(Clone, Copy)]
 enum ExtraWeaponBonus<'a> {
     Ambient(Option<&'a str>),
@@ -32,31 +103,31 @@ impl Object {
                 flags.set(condition);
             }
         };
-        set(C::Garrisoned, self.weapon_bonus_garrisoned);
-        set(C::Horde, self.weapon_bonus_horde);
+        set(C::Garrisoned, self.bonuses.garrisoned);
+        set(C::Horde, self.bonuses.horde);
         set(C::ContinuousFireMean, self.continuous_fire_level & 1 != 0);
         set(C::ContinuousFireFast, self.continuous_fire_level & 2 != 0);
-        set(C::Nationalism, self.weapon_bonus_nationalism);
+        set(C::Nationalism, self.bonuses.nationalism);
         set(C::PlayerUpgrade, self.weapon_bonus_player_upgrade);
-        set(C::DroneSpotting, self.weapon_bonus_drone_spotting);
-        set(C::Enthusiastic, self.weapon_bonus_enthusiastic);
+        set(C::DroneSpotting, self.bonuses.drone_spotting);
+        set(C::Enthusiastic, self.bonuses.enthusiastic);
         set(C::Veteran, self.weapon_bonus_veteran);
         set(C::Elite, self.weapon_bonus_elite);
         set(C::Hero, self.weapon_bonus_hero);
         set(
             C::BattleplanBombardment,
-            self.weapon_bonus_battle_plan_bombardment,
+            self.bonuses.battle_plan_bombardment,
         );
         set(
             C::BattleplanHoldtheLine,
-            self.weapon_bonus_battle_plan_hold_the_line,
+            self.bonuses.battle_plan_hold_the_line,
         );
         set(
             C::BattleplanSearchAndDestroy,
-            self.weapon_bonus_battle_plan_search_and_destroy,
+            self.bonuses.battle_plan_search_and_destroy,
         );
-        set(C::Subliminal, self.weapon_bonus_subliminal);
-        match self.weapon_bonus_solo {
+        set(C::Subliminal, self.bonuses.subliminal);
+        match self.bonuses.solo {
             16 => set(C::SoloHumanEasy, true),
             17 => set(C::SoloHumanNormal, true),
             18 => set(C::SoloHumanHard, true),
@@ -65,26 +136,26 @@ impl Object {
             21 => set(C::SoloAiHard, true),
             _ => {}
         }
-        set(C::TargetFaerieFire, self.weapon_bonus_target_faerie_fire);
-        set(C::Fanaticism, self.weapon_bonus_fanaticism);
+        set(C::TargetFaerieFire, self.bonuses.target_faerie_fire);
+        set(C::Fanaticism, self.bonuses.fanaticism);
         set(
             C::FrenzyOne,
-            self.weapon_bonus_frenzy && self.weapon_bonus_frenzy_level <= 1,
+            self.bonuses.frenzy && self.bonuses.frenzy_level <= 1,
         );
         set(
             C::FrenzyTwo,
-            self.weapon_bonus_frenzy && self.weapon_bonus_frenzy_level == 2,
+            self.bonuses.frenzy && self.bonuses.frenzy_level == 2,
         );
         set(
             C::FrenzyThree,
-            self.weapon_bonus_frenzy && self.weapon_bonus_frenzy_level == 3,
+            self.bonuses.frenzy && self.bonuses.frenzy_level == 3,
         );
         flags
     }
 
     /// Whether Frenzy / Rage temporary attack buff residual is active.
     pub fn is_frenzy_buffed(&self) -> bool {
-        self.weapon_bonus_frenzy
+        self.bonuses.frenzy
     }
 
     /// Apply temporary Frenzy (C++ `TempWeaponBonusHelper::doTempWeaponBonus`).
@@ -94,45 +165,39 @@ impl Object {
     /// included). Same-level re-apply only resets the timer — leftover
     /// `do_temp_weapon_bonus` (`temp_weapon_bonus_helper.rs`).
     pub fn apply_weapon_bonus_frenzy(&mut self, level: u8, until_frame: u32) {
-        let lvl = level.clamp(1, 3);
-        // Leftover: if current_bonus != bonus { clear_temp_weapon_bonus(); }
-        // then always set current_bonus + frame_to_remove = now + duration.
-        if self.weapon_bonus_frenzy && self.weapon_bonus_frenzy_level != lvl {
-            self.weapon_bonus_frenzy = false;
-            self.weapon_bonus_frenzy_level = 0;
-            self.weapon_bonus_frenzy_until_frame = 0;
-        }
-        self.weapon_bonus_frenzy = true;
-        self.weapon_bonus_frenzy_level = lvl;
-        self.weapon_bonus_frenzy_until_frame = until_frame;
+        // A new pulse replaces all three values, even when it shortens
+        // or downgrades the previous effect.
+        self.bonuses.frenzy = true;
+        self.bonuses.frenzy_level = level.clamp(1, 3);
+        self.bonuses.frenzy_until_frame = until_frame;
     }
 
     /// Clear Frenzy residual weapon-bonus flags.
     pub fn clear_weapon_bonus_frenzy(&mut self) {
-        self.weapon_bonus_frenzy = false;
-        self.weapon_bonus_frenzy_until_frame = 0;
-        self.weapon_bonus_frenzy_level = 0;
+        self.bonuses.frenzy = false;
+        self.bonuses.frenzy_until_frame = 0;
+        self.bonuses.frenzy_level = 0;
     }
 
     /// Retail DAMAGE multiplier while Frenzy residual is active (1.0 when clear).
     pub fn frenzy_damage_multiplier(&self) -> f32 {
-        if !self.weapon_bonus_frenzy {
+        if !self.bonuses.frenzy {
             return 1.0;
         }
-        crate::game_logic::host_frenzy::HostFrenzyLevel::from_u8(self.weapon_bonus_frenzy_level)
+        crate::game_logic::host_frenzy::HostFrenzyLevel::from_u8(self.bonuses.frenzy_level)
             .damage_multiplier()
     }
 
     /// Whether any Strategy Center battle-plan residual weapon bonus is active.
     pub fn has_battle_plan_bonus(&self) -> bool {
-        self.weapon_bonus_battle_plan_bombardment
-            || self.weapon_bonus_battle_plan_hold_the_line
-            || self.weapon_bonus_battle_plan_search_and_destroy
+        self.bonuses.battle_plan_bombardment
+            || self.bonuses.battle_plan_hold_the_line
+            || self.bonuses.battle_plan_search_and_destroy
     }
 
     /// Retail BATTLEPLAN_BOMBARDMENT DAMAGE multiplier (1.0 when clear).
     pub fn battle_plan_damage_multiplier(&self) -> f32 {
-        if self.weapon_bonus_battle_plan_bombardment {
+        if self.bonuses.battle_plan_bombardment {
             crate::game_logic::host_strategy_center::BOMBARDMENT_DAMAGE_MULT
         } else {
             1.0

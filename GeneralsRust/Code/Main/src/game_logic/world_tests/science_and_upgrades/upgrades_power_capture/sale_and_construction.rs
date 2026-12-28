@@ -37,7 +37,7 @@ fn sell_last_tunnel_ejects_shared_pool() {
     assert!(logic.tunnel_network.record_enter(gla_key, uid, tid));
     assert_eq!(logic.tunnel_network.contain_count(gla_key), 1);
     assert!(logic.start_sell_object(tid).unwrap());
-    assert!(logic.sell_tunnel_last_ejects > 0);
+    assert!(logic.observations.sell_tunnel_last_ejects > 0);
     assert_eq!(logic.tunnel_network.contain_count(gla_key), 0);
     let u = logic.host_object(uid).expect("ejected");
     assert!(u.contained_by.is_none());
@@ -112,7 +112,7 @@ fn sell_ejects_garrison_and_kills_parked_aircraft() {
         );
     }
     assert!(logic.start_sell_object(bid).unwrap());
-    assert!(logic.sell_passengers_ejected > 0);
+    assert!(logic.observations.sell_passengers_ejected > 0);
     let r = logic.host_object(rid).expect("ranger ejected");
     assert!(r.contained_by.is_none());
     assert_eq!(r.ai_state(), AIState::Idle);
@@ -159,7 +159,7 @@ fn sell_ejects_garrison_and_kills_parked_aircraft() {
     );
     assert!(logic.objects.ordered_ids().contains(&jid));
     logic.process_destroy_list();
-    assert!(logic.sell_parked_units_killed > 0);
+    assert!(logic.observations.sell_parked_units_killed > 0);
     assert!(logic.host_object(jid).is_none());
 }
 
@@ -200,9 +200,9 @@ fn sell_destroys_owned_mines_by_producer() {
     }
     assert!(logic.start_sell_object(sid).unwrap());
     logic.process_destroy_list();
-    assert!(logic.host_object(mid).is_none() || logic.sell_owned_mines_destroyed > 0);
+    assert!(logic.host_object(mid).is_none() || logic.observations.sell_owned_mines_destroyed > 0);
     // Mine should be marked for destroy
-    assert!(logic.sell_owned_mines_destroyed > 0);
+    assert!(logic.observations.sell_owned_mines_destroyed > 0);
 }
 
 #[test]
@@ -319,8 +319,8 @@ fn sell_process_scaffold_sold_model_and_refund() {
         }
     }
     assert!(logic.host_object(id).is_none(), "sold object destroyed");
-    assert!(logic.sell_process_starts > 0);
-    assert!(logic.sell_process_finishes > 0);
+    assert!(logic.observations.sell_process_starts > 0);
+    assert!(logic.observations.sell_process_finishes > 0);
     // Refund 50% of 800 = 400 with default sell percentage.
     let money = logic
         .get_players()
@@ -595,8 +595,8 @@ fn construction_complete_radar_and_production_door_cycle() {
         )
         .expect("barracks");
     logic.notify_structure_construction_complete(bid).unwrap();
-    assert!(logic.structure_complete_events > 0);
-    assert!(logic.radar_construction_events > 0);
+    assert!(logic.observations.structure_complete_events > 0);
+    assert!(logic.observations.radar_construction_events > 0);
     let text = logic
         .last_radar_message_text()
         .unwrap_or("")
@@ -611,8 +611,8 @@ fn construction_complete_radar_and_production_door_cycle() {
     if let Some(b) = logic.host_object_mut(bid) {
         b.start_production_door_cycle(frame);
     }
-    logic.production_door_cycles = logic.production_door_cycles.saturating_add(1);
-    assert!(logic.production_door_cycles > 0);
+    logic.observations.production_door_cycles = logic.observations.production_door_cycles.saturating_add(1);
+    assert!(logic.observations.production_door_cycles > 0);
     let b = logic.host_object(bid).expect("b");
     assert!(host_model_condition_has(
         b.model_condition_bits,

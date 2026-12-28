@@ -120,7 +120,7 @@ fn world_with_upgrade_damage(
     game.host_object_mut(attacker)
         .unwrap()
         .auto_acquire_idle_bits = 0;
-    game.host_object_mut(attacker).unwrap().weapon_bonus_solo = 16;
+    game.host_object_mut(attacker).unwrap().bonuses.solo = 16;
     game.host_object_mut(attacker)
         .unwrap()
         .weapon_bonus_player_upgrade = upgrade_damage.is_some();
@@ -855,7 +855,7 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
         .host_object_mut(attacker)
         .unwrap()
         .auto_acquire_idle_bits = 0;
-    session.host_object_mut(attacker).unwrap().weapon_bonus_solo = 16;
+    session.host_object_mut(attacker).unwrap().bonuses.solo = 16;
     session
         .host_object_mut(attacker)
         .unwrap()

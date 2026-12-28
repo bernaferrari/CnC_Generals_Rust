@@ -257,7 +257,7 @@ fn lazr_patriot_laser_dual_slot() {
         "Lazr Patriot ground residual must damage (dealt={dealt_g}, before={hp_before}, after={hp_after})"
     );
     assert!(
-        game_logic.patriot_ground_fires > 0
+        game_logic.observations.patriot_ground_fires > 0
             || game_logic.base_defense_fires() > 0,
         "patriot residual fire honesty"
     );

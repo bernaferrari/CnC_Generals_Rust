@@ -591,8 +591,8 @@ impl GameLogic {
 
             if supply_lines_boost > 0 {
                 #[cfg(test)] {
-                self.supply_lines_bonus_cash_total = self
-                    .supply_lines_bonus_cash_total
+                self.observations.supply_lines_bonus_cash_total = self
+                    .observations.supply_lines_bonus_cash_total
                     .saturating_add(supply_lines_boost);
                 }
             }

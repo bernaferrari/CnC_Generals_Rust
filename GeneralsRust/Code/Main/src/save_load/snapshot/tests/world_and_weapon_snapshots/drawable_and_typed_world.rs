@@ -703,8 +703,8 @@ fn typed_world_appends_weapon_clip() {
                 barrel: WeaponBarrelStateSnapshot::default(),
             }),
         ];
-        object.weapon_bonus_target_faerie_fire = true;
-        object.weapon_bonus_garrisoned = true;
+        object.bonuses.target_faerie_fire = true;
+        object.bonuses.garrisoned = true;
         world.lifecycle_records.object_order.push(object_id);
         world.objects.insert(object_id, object);
 
@@ -737,6 +737,6 @@ fn typed_world_appends_weapon_clip() {
     assert_eq!(tertiary.reload_started_frame, 456);
     assert!(tertiary.frame_clock_active);
     assert_eq!(tertiary.frame_clock_status, WeaponFireStatus::OutOfAmmo);
-    assert!(object.weapon_bonus_target_faerie_fire);
-    assert!(object.weapon_bonus_garrisoned);
+    assert!(object.bonuses.target_faerie_fire);
+    assert!(object.bonuses.garrisoned);
 }

@@ -269,8 +269,8 @@ fn frame_keeps_the_weapon_bonus_values_present_at_publication() {
     let (mut world, id) = vehicle_world();
     let actor = world.host_object_mut(id).unwrap();
     actor.apply_weapon_bonus_frenzy(2, 999);
-    actor.weapon_bonus_horde = true;
-    actor.weapon_bonus_nationalism = true;
+    actor.bonuses.horde = true;
+    actor.bonuses.nationalism = true;
     actor.battle_plan_sight_scalar_applied = 1.25;
     let initial = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let actor = world.host_object_mut(id).unwrap();
@@ -279,12 +279,12 @@ fn frame_keeps_the_weapon_bonus_values_present_at_publication() {
     let current = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     for frame in [&initial, &current] {
         let row = &frame.objects[0];
-        assert!(row.weapon_bonus_frenzy);
-        assert_eq!(row.weapon_bonus_frenzy_level, 2);
-        assert!(row.weapon_bonus_horde && row.weapon_bonus_nationalism);
+        assert!(row.bonuses.frenzy);
+        assert_eq!(row.bonuses.frenzy_level, 2);
+        assert!(row.bonuses.horde && row.bonuses.nationalism);
     }
-    assert_eq!(initial.objects[0].weapon_bonus_frenzy_until_frame, 999);
-    assert_eq!(current.objects[0].weapon_bonus_frenzy_until_frame, 777);
+    assert_eq!(initial.objects[0].bonuses.frenzy_until_frame, 999);
+    assert_eq!(current.objects[0].bonuses.frenzy_until_frame, 777);
     assert_eq!(initial.objects[0].battle_plan_sight_scalar_applied, 1.25);
     assert_eq!(current.objects[0].battle_plan_sight_scalar_applied, 1.5);
 }

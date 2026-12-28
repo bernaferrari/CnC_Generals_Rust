@@ -24,10 +24,10 @@ fn point_defense_intercept_spawns_laser_beam_object() {
     logic.frame = 1;
     step_test_point_defense(&mut logic);
     assert!(
-        logic.point_defense_intercepts >= 1,
+        logic.observations.point_defense_intercepts >= 1,
         "PDL must intercept residual missile"
     );
-    assert!(logic.weapon_laser_beams_spawned >= 1);
+    assert!(logic.observations.weapon_laser_beams_spawned >= 1);
     let beam = logic
         .objects
         .laser_beams()
@@ -36,7 +36,7 @@ fn point_defense_intercept_spawns_laser_beam_object() {
         .expect("PDL beam object");
     assert_eq!(beam.template_name, PDL_LASER_BEAM_DEFAULT);
     let bid = beam.id;
-    assert!(logic.weapon_laser_beams_spawned >= 1);
+    assert!(logic.observations.weapon_laser_beams_spawned >= 1);
     logic.frame = logic
         .frame
         .saturating_add(PDL_LASER_BEAM_LIFETIME_FRAMES + 2);

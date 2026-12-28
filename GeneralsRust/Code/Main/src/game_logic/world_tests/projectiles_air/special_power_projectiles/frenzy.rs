@@ -104,10 +104,10 @@ fn frenzy_buffs_allies_and_boosts_damage() {
         ally.is_frenzy_buffed(),
         "in-radius ally must receive FRENZY residual buff"
     );
-    assert_eq!(ally.weapon_bonus_frenzy_level, 1);
+    assert_eq!(ally.bonuses.frenzy_level, 1);
     assert!((ally.frenzy_damage_multiplier() - 1.10).abs() < 0.001);
     assert_eq!(
-        ally.weapon_bonus_frenzy_until_frame,
+        ally.bonuses.frenzy_until_frame,
         game_logic.frame + HostFrenzyLevel::One.duration_frames()
     );
 
@@ -185,7 +185,7 @@ fn frenzy_buffs_allies_and_boosts_damage() {
     let until = game_logic
         .host_object(ally_id)
         .expect("ally")
-        .weapon_bonus_frenzy_until_frame;
+        .bonuses.frenzy_until_frame;
     assert!(until > game_logic.frame);
     game_logic.frame = until;
     game_logic
@@ -279,13 +279,13 @@ fn frenzy_replacement_restarts_a_fired_weapon_in_each_receiving_world() {
         assert!(logic.activate_frenzy(1, Vec3::ZERO, Some(shooter), HostFrenzyLevel::Two));
         let unit = logic.host_object(shooter).unwrap();
         let weapon = unit.weapon.as_ref().unwrap();
-        assert_eq!(unit.weapon_bonus_frenzy_level, 2);
+        assert_eq!(unit.bonuses.frenzy_level, 2);
         assert_eq!(weapon.reload_started_frame, 39);
         assert_eq!(weapon.last_fire_frame, 30);
         assert!((weapon.last_bonus_rof - rate).abs() < 0.001);
         assert_eq!(weapon.next_fire_frame, 39 + (60.0 / rate) as u32);
 
-        let expiry = unit.weapon_bonus_frenzy_until_frame;
+        let expiry = unit.bonuses.frenzy_until_frame;
         logic.frame = expiry - 3;
         let health = logic.host_object(target).unwrap().health.current;
         logic.update_combat(&[shooter, target], 1.0 / 30.0).unwrap();
@@ -293,7 +293,7 @@ fn frenzy_replacement_restarts_a_fired_weapon_in_each_receiving_world() {
         logic.frame = expiry;
         logic.update_ai(&[shooter], 1.0 / 30.0).unwrap();
         let unit = logic.host_object(shooter).unwrap();
-        assert!(!unit.weapon_bonus_frenzy);
+        assert!(!unit.bonuses.frenzy);
         let weapon = unit.weapon.as_ref().unwrap();
         assert_eq!(weapon.reload_started_frame, expiry);
         assert_eq!(weapon.last_fire_frame, expiry - 3);

@@ -53,7 +53,7 @@ fn dozer_repair_sets_actively_constructing_and_completes() {
     logic.host_object_mut(sid).unwrap().health.current = max;
     drive_dozer_frame(&mut logic, &[did, sid]);
     assert!(
-        logic.repair_complete_events == 0,
+        logic.observations.repair_complete_events == 0,
         "the validation cancel precedes the action state's full-health branch"
     );
     assert_eq!(logic.host_object(did).unwrap().dozer_tasks.current, DozerTask::Invalid);
@@ -117,7 +117,7 @@ fn resume_construction_assigns_dozer_and_model_bits() {
         .create_object("TestDozer", Team::USA, glam::Vec3::new(10.0, 0.0, 0.0))
         .expect("dozer");
     assert_eq!(logic.resume_construction(&[did], sid).expect("result"), true);
-    assert!(logic.resume_construction_events > 0);
+    assert!(logic.observations.resume_construction_events > 0);
     // privateResumeConstruction -> newTask(BUILD) records the request and
     // claims the site (DozerAIUpdate.cpp:1985-1986 setBuilder).
     assert_eq!(logic.host_object(did).unwrap().dozer_tasks.requests[0].target, Some(sid));
@@ -523,7 +523,7 @@ fn cancel_construction_clears_dozer_actively_constructing() {
         d.model_condition_bits,
         actively_constructing_model_bit()
     ));
-    assert!(logic.dozer_cancel_task_events > 0);
+    assert!(logic.observations.dozer_cancel_task_events > 0);
 }
 
 #[test]

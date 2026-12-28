@@ -99,6 +99,41 @@ fn spy_ping_dynamic_range_at_frame(
 }
 
 impl GameLogic {
+    /// OCLSpecialPower.cpp:163-185 and ObjectCreationList.cpp:1302-1345.
+    /// A marker joins its invoker's exact default team. A missing invoker or
+    /// stale player handle cannot silently select another same-faction player.
+    /// Calls without a caster or with an ownerless source retain team fallback.
+    pub(super) fn spawn_special_power_marker(
+        &mut self,
+        template: &str,
+        team: Team,
+        position: Vec3,
+        caster_id: Option<ObjectId>,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> Option<ObjectId> {
+        use crate::game_logic::{KindOf, ThingTemplate};
+
+        let owner = match caster_id {
+            Some(id) => {
+                let caster = self.objects.get(&id)?;
+                if caster.owner_player_id.is_some() {
+                    Some(self.player_owner_for_host_object(caster)?)
+                } else {
+                    None
+                }
+            }
+            None => None,
+        };
+        if !self.templates.contains_key(template) {
+            let mut marker = ThingTemplate::new(template);
+            marker.add_kind_of(KindOf::Immobile).set_health(1.0).set_cost(0, 0);
+            self.templates.insert(template.to_owned(), marker);
+        }
+        self.create_object_for_owner_or_team_with_effects(
+            template, team, owner, position, None, effects,
+        )
+    }
+
     /// C++ OCL GPSScrambler_InvisibleMarker.
     pub(crate) fn spawn_gps_scrambler_marker_with_effects(
         &mut self,
@@ -108,46 +143,11 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         use crate::game_logic::host_gps_scrambler::GPS_SCRAMBLER_INVISIBLE_MARKER;
-        use crate::game_logic::{KindOf, ThingTemplate};
-
-        // C++ ObjectCreationList.cpp:1302-1305 (GenericObjectCreationNugget::
-        // reallyCreate): SUPERWEAPON_GPSScrambler is a CreateObject nugget
-        // fired by OCLSpecialPower with the invoker as primary
-        // (OCLSpecialPower.cpp:163-185), so the marker owner is the invoker's
-        // EXACT controlling player (`getControllingPlayer()->getDefaultTeam()`),
-        // never a faction-label lookup (ambiguous with two same-faction
-        // players). A present-but-missing invoker object creates nothing and
-        // a dangling controller fails closed, matching the landed
-        // deliver-payload siblings. No invoker object at all (script/test
-        // convenience paths with no C++ analog) or an ownerless invoker keeps
-        // the legacy team-only fallback byte-identical.
-        let source_owner_player_id = match caster_id {
-            Some(cid) => {
-                let source = self.objects.get(&cid)?;
-                if source.owner_player_id.is_some() {
-                    Some(self.player_owner_for_host_object(source)?)
-                } else {
-                    None
-                }
-            }
-            None => None,
-        };
-        if !self.templates.contains_key(GPS_SCRAMBLER_INVISIBLE_MARKER) {
-            let mut t = ThingTemplate::new(GPS_SCRAMBLER_INVISIBLE_MARKER);
-            t.add_kind_of(KindOf::Immobile)
-                .set_health(1.0)
-                .set_cost(0, 0);
-            self.templates
-                .insert(GPS_SCRAMBLER_INVISIBLE_MARKER.to_string(), t);
-        }
-        // C++ ObjectCreationList.cpp:1345: `newObject(tmpl, debrisOwner)` —
-        // the marker joins the controlling player's default Team.
-        let mid = self.create_object_for_owner_or_team_with_effects(
+        let mid = self.spawn_special_power_marker(
             GPS_SCRAMBLER_INVISIBLE_MARKER,
             team,
-            source_owner_player_id,
             position,
-            None,
+            caster_id,
             presentation_effects,
         )?;
         if let Some(o) = self.objects.get_mut(&mid) {
@@ -342,46 +342,11 @@ impl GameLogic {
         caster_id: Option<ObjectId>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
-        use crate::game_logic::{KindOf, ThingTemplate};
-
-        // C++ ObjectCreationList.cpp:1302-1305 (GenericObjectCreationNugget::
-        // reallyCreate): SUPERWEAPON_EmergencyRepair* is a CreateObject nugget
-        // fired by OCLSpecialPower with the invoker as primary
-        // (OCLSpecialPower.cpp:163-185), so the marker owner is the invoker's
-        // EXACT controlling player (`getControllingPlayer()->getDefaultTeam()`),
-        // never a faction-label lookup (ambiguous with two same-faction
-        // players). A present-but-missing invoker object creates nothing and
-        // a dangling controller fails closed, matching the landed
-        // deliver-payload siblings. No invoker object at all (script/test
-        // convenience paths with no C++ analog) or an ownerless invoker keeps
-        // the legacy team-only fallback byte-identical.
-        let source_owner_player_id = match caster_id {
-            Some(cid) => {
-                let source = self.objects.get(&cid)?;
-                if source.owner_player_id.is_some() {
-                    Some(self.player_owner_for_host_object(source)?)
-                } else {
-                    None
-                }
-            }
-            None => None,
-        };
-        let tmpl = level.marker_template();
-        if !self.templates.contains_key(tmpl) {
-            let mut t = ThingTemplate::new(tmpl);
-            t.add_kind_of(KindOf::Immobile)
-                .set_health(1.0)
-                .set_cost(0, 0);
-            self.templates.insert(tmpl.to_string(), t);
-        }
-        // C++ ObjectCreationList.cpp:1345: `newObject(tmpl, debrisOwner)` —
-        // the marker joins the controlling player's default Team.
-        let mid = self.create_object_for_owner_or_team_with_effects(
-            tmpl,
+        let mid = self.spawn_special_power_marker(
+            level.marker_template(),
             team,
-            source_owner_player_id,
             position,
-            None,
+            caster_id,
             presentation_effects,
         )?;
         if let Some(o) = self.objects.get_mut(&mid) {

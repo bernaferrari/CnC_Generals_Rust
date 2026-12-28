@@ -199,26 +199,12 @@ pub fn troop_crawler_assault_weapon() -> Weapon {
     Weapon {
         damage: TROOP_CRAWLER_ASSAULT_DAMAGE,
         range: TROOP_CRAWLER_ASSAULT_RANGE,
-        min_range: 0.0,
         reload_time: (TROOP_CRAWLER_ASSAULT_DELAY_FRAMES as f32) / 30.0,
-        last_fire_time: 0.0,
-        last_fire_frame: 0,
-        ammo: None,
-        clip_size: 0,
-        clip_reload_time: 0.0,
         can_target_air: false,
         can_target_ground: true,
         // Instant residual "deploy pulse" (WeaponSpeed 0 in retail).
         projectile_speed: 0.0,
-        pre_attack_delay: 0.0,
-        splash_radius: 0.0,
-        suspend_fx_frame: 0,
-        reloading_clip: false,
-        last_bonus_rof: 0.0,
-        next_fire_frame: 0,
-        reload_started_frame: 0,
-        frame_clock_active: false,
-        frame_clock_status: Default::default(),
+        ..Weapon::default()
     }
 }
 

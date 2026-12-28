@@ -17,7 +17,7 @@ fn presentation_freezes_detector_stealth_timing() {
         obj.detector.range = 250.0;
         obj.detector.rate_frames = 15;
         obj.innate_stealth = true;
-        obj.weapon_bonus_frenzy_until_frame = 120;
+        obj.bonuses.frenzy_until_frame = 120;
         obj.consecutive_shots_at_target = 9;
         obj.continuous_fire_coast_until_frame = 40;
         obj.battle_plan_sight_scalar_applied = 1.25;
@@ -119,9 +119,9 @@ fn presentation_freezes_battle_plan_weapon_bonus() {
         .expect("id");
     {
         let obj = logic.host_object_mut(id).expect("obj");
-        obj.weapon_bonus_battle_plan_bombardment = true;
-        obj.weapon_bonus_battle_plan_hold_the_line = true;
-        obj.weapon_bonus_battle_plan_search_and_destroy = true;
+        obj.bonuses.battle_plan_bombardment = true;
+        obj.bonuses.battle_plan_hold_the_line = true;
+        obj.bonuses.battle_plan_search_and_destroy = true;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.battle_plan_bonus_object_count(), 1);
@@ -202,12 +202,12 @@ fn presentation_freezes_turret_and_weapon_bonus() {
         obj.turret_ai.turret_angle_deg = 33.0;
         obj.turret_ai.turret_pitch_deg = 12.0;
         obj.turret_ai.turret_idle_scanning = true;
-        obj.weapon_bonus_enthusiastic = true;
-        obj.weapon_bonus_horde = true;
-        obj.weapon_bonus_frenzy = true;
-        obj.weapon_bonus_frenzy_level = 2;
-        obj.weapon_bonus_nationalism = true;
-        obj.weapon_bonus_subliminal = true;
+        obj.bonuses.enthusiastic = true;
+        obj.bonuses.horde = true;
+        obj.bonuses.frenzy = true;
+        obj.bonuses.frenzy_level = 2;
+        obj.bonuses.nationalism = true;
+        obj.bonuses.subliminal = true;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.turret_idle_scan_count(), 1);

@@ -245,25 +245,13 @@ impl HostScudPoisonZone {
     }
 }
 
-/// Damage application plan for a single victim this tick.
+// Only fixtures run the SCUD zone planner. Its geometric admission differs
+// from the tractor's, but both produce the same ordered poison damage plan.
 #[cfg(test)]
-#[derive(Debug, Clone, Copy)]
-pub struct HostScudPoisonDamageHit {
-    pub target_id: ObjectId,
-    pub damage: f32,
-    pub zone_id: u32,
-}
-
-/// Result of resolving one poison zone's damage tick.
-#[cfg(test)]
-#[derive(Debug, Clone)]
-pub struct HostScudPoisonTickPlan {
-    pub zone_id: u32,
-    pub source_object: ObjectId,
-    pub source_team: super::Team,
-    pub hits: Vec<HostScudPoisonDamageHit>,
-    pub death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-}
+pub use crate::game_logic::host_toxin_tractor::{
+    HostToxinTractorPoisonHit as HostScudPoisonDamageHit,
+    HostToxinTractorPoisonTickPlan as HostScudPoisonTickPlan,
+};
 
 /// Host residual registry for SCUD MediumPoisonField zones.
 #[cfg(test)]

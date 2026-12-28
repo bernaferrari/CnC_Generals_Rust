@@ -588,7 +588,7 @@ fn can_fire_honors_weapon_bonus_rof() {
     // Base: not ready at t=0.5
     assert!(!o.can_fire(0.5));
     // With 2x ROF, effective reload = 0.5 → ready at t=0.5
-    o.weapon_bonus_enthusiastic = true;
+    o.bonuses.enthusiastic = true;
     // Enthusiastic mult is typically >1; if not, force via horde path.
     let bonus_set = weapon_bonus_test_set(&[("ENTHUSIASTIC", "RATE_OF_FIRE", 2.0)]);
     let (_, _, rof, _, _) = o.weapon_bonus_fields_with_solo_set(&bonus_set);
@@ -1048,9 +1048,9 @@ fn weapon_bonus_fields_stack_rof_and_damage() {
     let id = logic.create_object("WB_V", Team::USA, Vec3::ZERO).unwrap();
     {
         let o = logic.host_object_mut(id).unwrap();
-        o.weapon_bonus_enthusiastic = true;
-        o.weapon_bonus_horde = true;
-        o.weapon_bonus_battle_plan_bombardment = true;
+        o.bonuses.enthusiastic = true;
+        o.bonuses.horde = true;
+        o.bonuses.battle_plan_bombardment = true;
         let bonus_set = weapon_bonus_test_set(&[
             ("ENTHUSIASTIC", "RATE_OF_FIRE", ENTHUSIASTIC_RATE_OF_FIRE_MULT),
             ("HORDE", "RATE_OF_FIRE", INFANTRY_HORDE_ROF_MULT),
@@ -1100,8 +1100,8 @@ fn weapon_bonus_fields_apply_player_upgrade_and_fanaticism() {
     );
     assert!((80.0 * obj.weapon_bonus_fields_with_solo_set(&bonus_set).0 - 100.0).abs() < 0.001);
 
-    obj.weapon_bonus_nationalism = true;
-    obj.weapon_bonus_fanaticism = true;
+    obj.bonuses.nationalism = true;
+    obj.bonuses.fanaticism = true;
     let (_, _, rof, _, _) = obj.weapon_bonus_fields_with_solo_set(&bonus_set);
     // C++ appendBonuses: 1.0 + (1.25-1) + (1.25-1) = 1.50, not 1.25*1.25.
     let expected = INFANTRY_NATIONALISM_ROF_MULT + INFANTRY_FANATICISM_ROF_MULT - 1.0;

@@ -25,8 +25,8 @@ impl WeaponSlots {
             || object.secondary_weapon.is_some()
             || object.tertiary_weapon.is_some()
             || object.active_weapon_slot != 0
-            || object.weapon_bonus_target_faerie_fire
-            || object.weapon_bonus_garrisoned
+            || object.bonuses.target_faerie_fire
+            || object.bonuses.garrisoned
     }
     pub(crate) fn from_object(object: &Object) -> Self {
         Self {
@@ -34,8 +34,8 @@ impl WeaponSlots {
             secondary: object.secondary_weapon.clone(),
             tertiary: object.tertiary_weapon.clone(),
             active_slot: object.active_weapon_slot,
-            weapon_bonus_target_faerie_fire: object.weapon_bonus_target_faerie_fire,
-            weapon_bonus_garrisoned: object.weapon_bonus_garrisoned,
+            weapon_bonus_target_faerie_fire: object.bonuses.target_faerie_fire,
+            weapon_bonus_garrisoned: object.bonuses.garrisoned,
             frame_statuses: std::array::from_fn(|slot| {
                 object.weapon_slot(slot as u8).map_or(Default::default(), |weapon| weapon.frame_clock_status)
             }),
@@ -56,8 +56,8 @@ impl WeaponSlots {
         object.secondary_weapon = self.secondary;
         object.tertiary_weapon = self.tertiary;
         object.active_weapon_slot = self.active_slot;
-        object.weapon_bonus_target_faerie_fire = self.weapon_bonus_target_faerie_fire;
-        object.weapon_bonus_garrisoned = self.weapon_bonus_garrisoned;
+        object.bonuses.target_faerie_fire = self.weapon_bonus_target_faerie_fire;
+        object.bonuses.garrisoned = self.weapon_bonus_garrisoned;
         for slot in 0..3 {
             if let Some(weapon) = object.weapon_slot_mut(slot) {
                 weapon.suspend_fx_frame = self.suspend_frames[slot as usize];
@@ -117,8 +117,8 @@ mod tests {
             ..Weapon::default()
         });
         source.active_weapon_slot = 2;
-        source.weapon_bonus_target_faerie_fire = true;
-        source.weapon_bonus_garrisoned = true;
+        source.bonuses.target_faerie_fire = true;
+        source.bonuses.garrisoned = true;
         let mut restored = Object::new(
             ThingTemplate::new("WeaponClock"), ObjectId(2), Team::USA,
         );
@@ -142,8 +142,8 @@ mod tests {
         assert_eq!(tertiary.ammo, Some(0));
         assert_eq!(tertiary.frame_clock_status, WeaponFireStatus::OutOfAmmo);
         assert_eq!(restored.active_weapon_slot, 2);
-        assert!(restored.weapon_bonus_target_faerie_fire);
-        assert!(restored.weapon_bonus_garrisoned);
+        assert!(restored.bonuses.target_faerie_fire);
+        assert!(restored.bonuses.garrisoned);
         source.weapon = None;
         source.secondary_weapon = None;
         source.tertiary_weapon = None;
@@ -151,8 +151,8 @@ mod tests {
         let saved = source.capture_object_lifecycle().unwrap();
         assert!(saved.behaviors.weapon_slots.is_some(), "condition survives without a weapon");
         restored.apply_object_lifecycle(&saved).unwrap();
-        assert!(restored.weapon_bonus_target_faerie_fire);
-        assert!(restored.weapon_bonus_garrisoned);
+        assert!(restored.bonuses.target_faerie_fire);
+        assert!(restored.bonuses.garrisoned);
         assert!(restored.weapon.is_none());
         assert!(restored.tertiary_weapon.is_none());
     }

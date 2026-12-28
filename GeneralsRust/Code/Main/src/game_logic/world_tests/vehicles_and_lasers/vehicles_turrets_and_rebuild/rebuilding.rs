@@ -67,7 +67,7 @@ fn reconstructing_death_transfers_attackers_back_to_hole() {
     logic
         .mark_object_for_destruction(rid, None)
         .expect("reconstruction death start");
-    assert!(logic.rebuild_hole_recon_deaths > 0);
+    assert!(logic.observations.rebuild_hole_recon_deaths > 0);
     assert_eq!(logic.host_object(aid).unwrap().target, Some(hole));
     let h = logic.host_object(hole).unwrap();
     assert!(h.rebuild_hole.reconstructing_id.is_none());
@@ -122,7 +122,7 @@ fn rebuild_hole_transfers_sticky_bombs_to_reconstruction() {
             .and_then(|m| m.attached_to),
         Some(rid)
     );
-    assert!(logic.rebuild_hole_bomb_transfers > 0);
+    assert!(logic.observations.rebuild_hole_bomb_transfers > 0);
 }
 
 #[test]
@@ -165,7 +165,7 @@ fn rebuild_hole_transfers_attackers_and_cancel_skips_refund() {
         a.target = Some(sid);
     }
     let hole = logic.maybe_spawn_rebuild_hole(sid).expect("hole");
-    assert!(logic.rebuild_hole_attack_transfers > 0);
+    assert!(logic.observations.rebuild_hole_attack_transfers > 0);
     assert_eq!(logic.host_object(aid).unwrap().target, Some(hole));
     // Reconstructing cancel: no refund.
     if let Some(p) = logic.get_player_mut(0) {
@@ -228,13 +228,13 @@ fn gla_structure_death_spawns_rebuild_hole_and_reconstructs() {
         logic.frame.max(1).saturating_add(600),
         "WorkerRespawnDelay 20000ms → 600 frames"
     );
-    assert!(logic.rebuild_hole_spawns > 0);
+    assert!(logic.observations.rebuild_hole_spawns > 0);
     // Heal residual while waiting.
     if let Some(h) = logic.host_object_mut(hole) {
         h.health.current = 100.0;
     }
     let _ = logic.update_rebuild_holes();
-    assert!(logic.rebuild_hole_heals > 0);
+    assert!(logic.observations.rebuild_hole_heals > 0);
     // Force ready → worker + reconstructing building; hole stays masked.
     let now = logic.frame.max(1);
     if let Some(h) = logic.host_object_mut(hole) {
@@ -242,8 +242,8 @@ fn gla_structure_death_spawns_rebuild_hole_and_reconstructs() {
     }
     logic.frame = now;
     let _ = logic.update_rebuild_holes();
-    assert!(logic.rebuild_hole_reconstructs > 0);
-    assert!(logic.rebuild_hole_workers > 0);
+    assert!(logic.observations.rebuild_hole_reconstructs > 0);
+    assert!(logic.observations.rebuild_hole_workers > 0);
     let h = logic
         .host_object(hole)
         .expect("hole still present while reconstructing");
@@ -265,10 +265,10 @@ fn gla_structure_death_spawns_rebuild_hole_and_reconstructs() {
     let _ = logic.update_rebuild_holes();
     logic.process_destroy_list();
     assert!(logic.host_object(hole).is_none());
-    assert!(logic.rebuild_hole_completes > 0);
-    assert!(logic.rebuild_hole_spawns > 0);
-    assert!(logic.rebuild_hole_reconstructs > 0);
-    assert!(logic.rebuild_hole_workers > 0);
+    assert!(logic.observations.rebuild_hole_completes > 0);
+    assert!(logic.observations.rebuild_hole_spawns > 0);
+    assert!(logic.observations.rebuild_hole_reconstructs > 0);
+    assert!(logic.observations.rebuild_hole_workers > 0);
 }
 
 #[test]
@@ -364,7 +364,7 @@ fn rebuild_hole_worker_death_resumes_existing_scaffold() {
     let h = logic.host_object(hole).expect("hole after worker death");
     assert!(h.rebuild_hole.worker_id.is_none());
     assert_eq!(h.rebuild_hole.reconstructing_id, Some(rid));
-    assert!(logic.rebuild_hole_worker_restarts > 0);
+    assert!(logic.observations.rebuild_hole_worker_restarts > 0);
     // After WorkerRespawnDelay, a new worker must resume the same scaffold.
     let later = logic.frame.max(1).saturating_add(600);
     if let Some(h) = logic.host_object_mut(hole) {

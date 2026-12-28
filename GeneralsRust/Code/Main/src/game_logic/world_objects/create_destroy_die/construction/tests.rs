@@ -62,7 +62,7 @@ fn ordinary_scaffold_factory_observes_cpp_birth_before_payment_and_placement() {
                         object.model_condition_bits
                     )
                 );
-                assert_eq!(world.supply_create_warehouse_registers, 1);
+                assert_eq!(world.observations.supply_create_warehouse_registers, 1);
                 assert_eq!(world.get_player(0).unwrap().effective_supplies(), 1000);
             },
         )
@@ -308,7 +308,7 @@ fn ordinary_player_completion_reaches_owned_ai_script_and_power_before_modules()
         assert!(!object.construction_power_admitted);
         assert_eq!(world.get_player(0).unwrap().statistics.resources_spent(), 0);
         assert_eq!(world.get_player(0).unwrap().power_consumed, 0);
-        assert_eq!(world.supply_create_center_registers, 0);
+        assert_eq!(world.observations.supply_create_center_registers, 0);
         assert_eq!(world.ai_manager.ai_players[&0].next_building_time, 700.0);
         assert!(
             !crate::game_logic::host_preorder_create::has_preorder_model_bit(
@@ -329,14 +329,14 @@ fn ordinary_player_completion_reaches_owned_ai_script_and_power_before_modules()
         world.get_player(0).unwrap().statistics.resources_spent(),
         300
     );
-    assert_eq!(world.supply_create_center_registers, 1);
+    assert_eq!(world.observations.supply_create_center_registers, 1);
     world.notify_structure_construction_complete(id).unwrap();
     assert_eq!(world.get_player(0).unwrap().power_consumed, 15);
     assert_eq!(
         world.get_player(0).unwrap().statistics.resources_spent(),
         300
     );
-    assert_eq!(world.supply_create_center_registers, 1);
+    assert_eq!(world.observations.supply_create_center_registers, 1);
 }
 
 #[test]

@@ -79,12 +79,12 @@ fn detached_interpreter_toggle_changes_same_action_chain_birth_and_only_its_owne
         owner
             .host_object(existing)
             .unwrap()
-            .is_receiving_difficulty_bonus
+            .bonuses.is_receiving_difficulty_bonus
     );
     assert!(
         peer.host_object(peer_id)
             .unwrap()
-            .is_receiving_difficulty_bonus
+            .bonuses.is_receiving_difficulty_bonus
     );
     let mut action = toggle(false);
     action.next_action = Some(Box::new(spawn()));
@@ -106,7 +106,7 @@ fn detached_interpreter_toggle_changes_same_action_chain_birth_and_only_its_owne
         owner
             .host_objects()
             .registered_values()
-            .all(|object| !object.is_receiving_difficulty_bonus)
+            .all(|object| !object.bonuses.is_receiving_difficulty_bonus)
     );
     assert!(
         peer
@@ -118,7 +118,7 @@ fn detached_interpreter_toggle_changes_same_action_chain_birth_and_only_its_owne
     assert!(
         peer.host_object(peer_id)
             .unwrap()
-            .is_receiving_difficulty_bonus
+            .bonuses.is_receiving_difficulty_bonus
     );
     owner
         .with_owned_script_engine(|engine, world| {
@@ -129,7 +129,7 @@ fn detached_interpreter_toggle_changes_same_action_chain_birth_and_only_its_owne
         owner
             .host_objects()
             .registered_values()
-            .all(|object| object.is_receiving_difficulty_bonus)
+            .all(|object| object.bonuses.is_receiving_difficulty_bonus)
     );
 }
 
@@ -144,7 +144,7 @@ fn owned_birth_policy_survives_real_snapshot_and_controls_next_factory_admission
         !owner
             .host_object(first)
             .unwrap()
-            .is_receiving_difficulty_bonus
+            .bonuses.is_receiving_difficulty_bonus
     );
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
@@ -166,7 +166,7 @@ fn owned_birth_policy_survives_real_snapshot_and_controls_next_factory_admission
         !restored
             .host_object(next)
             .unwrap()
-            .is_receiving_difficulty_bonus
+            .bonuses.is_receiving_difficulty_bonus
     );
     restored.reset();
     assert!(
@@ -187,7 +187,7 @@ fn each_factory_admission_reads_the_current_interpreter_policy() {
     let id = world
         .create_object_for_player("OwnedBonusStructure", 0, Vec3::ZERO)
         .unwrap();
-    assert!(!world.host_object(id).unwrap().is_receiving_difficulty_bonus);
+    assert!(!world.host_object(id).unwrap().bonuses.is_receiving_difficulty_bonus);
 
     world
         .script_interpreter()
@@ -197,8 +197,8 @@ fn each_factory_admission_reads_the_current_interpreter_policy() {
     let next = world
         .create_object_for_player("OwnedBonusStructure", 0, Vec3::ZERO)
         .unwrap();
-    assert!(world.host_object(next).unwrap().is_receiving_difficulty_bonus);
-    assert!(!world.host_object(id).unwrap().is_receiving_difficulty_bonus);
+    assert!(world.host_object(next).unwrap().bonuses.is_receiving_difficulty_bonus);
+    assert!(!world.host_object(id).unwrap().bonuses.is_receiving_difficulty_bonus);
 }
 
 #[test]
@@ -215,14 +215,14 @@ fn actual_birth_and_save_use_selected_session_difficulty_independently_of_peer()
     assert_eq!(easy.get_difficulty(), crate::ai::AIDifficulty::Easy);
     assert_eq!(hard.get_difficulty(), crate::ai::AIDifficulty::Hard);
     assert_eq!(
-        easy.host_object(easy_id).unwrap().weapon_bonus_solo,
+        easy.host_object(easy_id).unwrap().bonuses.solo,
         crate::game_logic::host_faction_skirmish::solo_weapon_bonus_condition(
             true,
             crate::ai::AIDifficulty::Easy
         )
     );
     assert_eq!(
-        hard.host_object(hard_id).unwrap().weapon_bonus_solo,
+        hard.host_object(hard_id).unwrap().bonuses.solo,
         crate::game_logic::host_faction_skirmish::solo_weapon_bonus_condition(
             true,
             crate::ai::AIDifficulty::Hard
@@ -239,8 +239,8 @@ fn actual_birth_and_save_use_selected_session_difficulty_independently_of_peer()
         .create_object_for_player("OwnedBonusStructure", 0, Vec3::ZERO)
         .unwrap();
     assert_eq!(
-        restored.host_object(next).unwrap().weapon_bonus_solo,
-        hard.host_object(hard_id).unwrap().weapon_bonus_solo
+        restored.host_object(next).unwrap().bonuses.solo,
+        hard.host_object(hard_id).unwrap().bonuses.solo
     );
     assert_eq!(easy.get_difficulty(), crate::ai::AIDifficulty::Easy);
 }

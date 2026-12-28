@@ -5,10 +5,10 @@ use super::firepoints::*;
 impl GameLogic {
     pub(in crate::game_logic) fn set_owned_garrison_bonus(&mut self, id: ObjectId, enabled: bool) {
         let Some(object) = self.objects.get_mut(&id) else { return };
-        if object.weapon_bonus_garrisoned == enabled {
+        if object.bonuses.garrisoned == enabled {
             return;
         }
-        object.weapon_bonus_garrisoned = enabled;
+        object.bonuses.garrisoned = enabled;
         self.notify_owned_weapon_bonus_change(id);
     }
 
@@ -422,7 +422,7 @@ impl GameLogic {
         )? {
             return Ok(());
         }
-        #[cfg(test)] { self.garrison_fires = self.garrison_fires.saturating_add(1); }
+        #[cfg(test)] { self.observations.garrison_fires = self.observations.garrison_fires.saturating_add(1); }
         let flash_muzzle = self
             .objects
             .get(&garrisoned_id)

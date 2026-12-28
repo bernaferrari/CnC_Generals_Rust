@@ -178,8 +178,8 @@ impl GameLogic {
             building_pickup,
         );
         #[cfg(test)] {
-        self.supply_lines_bonus_cash_total = self
-            .supply_lines_bonus_cash_total
+        self.observations.supply_lines_bonus_cash_total = self
+            .observations.supply_lines_bonus_cash_total
             .saturating_add(supply_lines_boost);
         }
         self.queue_authored_crate_sound(picker_id, false);

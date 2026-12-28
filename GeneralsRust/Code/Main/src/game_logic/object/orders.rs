@@ -347,7 +347,7 @@ impl Object {
 
     /// C++ Object::setWeaponBonusCondition(DRONE_SPOTTING).
     pub fn set_weapon_bonus_drone_spotting(&mut self, enabled: bool) {
-        self.weapon_bonus_drone_spotting = enabled;
+        self.bonuses.drone_spotting = enabled;
     }
 
     /// C++ BodyModule::setArmorSetFlag(ARMORSET_PLAYER_UPGRADE).
@@ -514,9 +514,9 @@ impl Object {
         if draw_icon_ui {
             // HordeUpdate.cpp:296: not a KINDOF_PORTABLE_STRUCTURE overlord ride-on.
             if now_in_horde && !self.is_kind_of(crate::game_logic::KindOf::PortableStructure) {
-                let has_nationalism = self.weapon_bonus_nationalism;
+                let has_nationalism = self.bonuses.nationalism;
                 // evaluateMoraleBonus already nested FANATICISM inside NATIONALISM.
-                let has_fanaticism = self.weapon_bonus_fanaticism;
+                let has_fanaticism = self.bonuses.fanaticism;
                 let ty = horde_decal_type(is_infantry, has_nationalism, has_fanaticism);
                 if is_infantry {
                     let (sx, sy) = template_shadow_size(

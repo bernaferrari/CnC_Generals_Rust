@@ -211,7 +211,7 @@ fn script_set_rank_level_plays_eva_general_level_up() {
         .unwrap();
     run_rank_script(&mut logic, action);
     assert_eq!(logic.players.get(&0).expect("p").rank_level, 3);
-    assert!(logic.eva_general_level_up > 0);
+    assert!(logic.observations.eva_general_level_up > 0);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::GeneralLevelUp),
@@ -437,7 +437,7 @@ fn try_under_attack_event_base_eva_and_throttle() {
         )
         .expect("cc");
     assert!(logic.try_under_attack_event(id));
-    assert!(logic.under_attack_events > 0);
+    assert!(logic.observations.under_attack_events > 0);
     assert!(logic.eva_base_under_attack_count() > 0);
     let events = logic.take_eva_requests();
     assert!(

@@ -66,24 +66,13 @@ impl HostScriptExecutionDriver<'_> {
     ) -> generals_sim::scripting::world::ScriptOwnerQuery<(bool, bool, bool)> {
         let victory = &self.world.victory_conditions;
         let players = &self.world.players;
+        let local = self.world.local_player_id();
+        let (won, lost) =
+            crate::game_logic::victory_conditions::host_local_alliance_result(victory, players, local);
         generals_sim::scripting::world::ScriptOwnerQuery::Present((
-            crate::game_logic::victory_conditions::host_is_local_allied_victory(
-                victory,
-                players,
-                self.world.player_template_definitions.as_ref(),
-                self.world.local_player_id(),
-            ),
-            crate::game_logic::victory_conditions::host_is_local_allied_defeat(
-                victory,
-                players,
-                self.world.player_template_definitions.as_ref(),
-                self.world.local_player_id(),
-            ),
-            crate::game_logic::victory_conditions::host_local_player_defeated(
-                victory,
-                players,
-                self.world.local_player_id(),
-            ),
+            won,
+            lost,
+            crate::game_logic::victory_conditions::host_local_player_defeated(victory, players, local),
         ))
     }
 
@@ -151,6 +140,10 @@ impl HostScriptExecutionDriver<'_> {
         if let Some(id) = self.script_player_id(player, current) {
             return Some(self.world.kill_player_with_interpreter_with_effects(
                 id,
+                crate::game_logic::EliminationSource::PlayerKill {
+                    target: player.to_owned(),
+                    current_player: current.map(str::to_owned),
+                },
                 self.interpreter,
                 &mut self.ui,
             ));

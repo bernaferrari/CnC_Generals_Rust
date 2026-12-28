@@ -372,7 +372,7 @@ impl GameLogic {
                 || !o.special_powers.cooldowns.is_empty()
                 || o.status.faerie_fire
                 || o.status.eject_invulnerable
-                || o.weapon_bonus_frenzy
+                || o.bonuses.frenzy
                 || o.frame_to_force_reload != 0
                 || o.continuous_fire_coast_until_frame != 0
                 || (o.last_fire_frame != 0 && frame.wrapping_sub(o.last_fire_frame) < 120)

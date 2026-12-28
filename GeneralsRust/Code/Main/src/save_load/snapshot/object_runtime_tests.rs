@@ -310,7 +310,7 @@ fn snapshot_round_trips_object_xfer_clocks() {
         object.turret_ai.turret_substate = TurretSubState::Aim;
         object.turret_ai.turret_target_id = Some(ObjectId(9));
         object.stealth_update.frames_granted = 600;
-        object.weapon_bonus_solo = 16;
+        object.bonuses.solo = 16;
         object.exit_path_cursor = generals_sim::containment_exit::ExitPathCursor::from_saved(260);
         object.cheer_timer = 1.5;
         object.model_condition_bits |=
@@ -318,9 +318,9 @@ fn snapshot_round_trips_object_xfer_clocks() {
         for (state, remaining) in object.weapon_instances.iter_mut().zip([Some(vec![2, 0]), Some(vec![1]), None]) {
             state.restore_scatter_targets(remaining.map(generals_sim::weapon::ScatterTargets::from_remaining));
         }
-        object.weapon_bonus_horde = true;
-        object.weapon_bonus_enthusiastic = true;
-        object.weapon_bonus_subliminal = true;
+        object.bonuses.horde = true;
+        object.bonuses.enthusiastic = true;
+        object.bonuses.subliminal = true;
         object.safe_occlusion_frame = 12_345;
         object.health_box_offset = [12.5, -3.0, 4.25];
         object.last_fire_frame = 4_200;
@@ -367,9 +367,9 @@ fn snapshot_round_trips_object_xfer_clocks() {
     assert_eq!(loaded.turret_ai.turret_substate, TurretSubState::Aim);
     assert_eq!(loaded.turret_ai.turret_target_id, Some(ObjectId(9)));
     assert_eq!(loaded.stealth_update.frames_granted, 600);
-    assert_eq!(loaded.weapon_bonus_solo, 16);
+    assert_eq!(loaded.bonuses.solo, 16);
     assert!(
-        loaded.is_receiving_difficulty_bonus,
+        loaded.bonuses.is_receiving_difficulty_bonus,
         "m_isReceivingDifficultyBonus latch follows restored SOLO bits"
     );
     assert_eq!(loaded.exit_path_cursor.saved(), 260);
@@ -382,9 +382,9 @@ fn snapshot_round_trips_object_xfer_clocks() {
         [0, 1, 2].map(|slot| loaded.weapon_scatter_targets_remaining(slot)),
         [Some(&[2, 0][..]), Some(&[1][..]), None]
     );
-    assert!(loaded.weapon_bonus_horde);
-    assert!(loaded.weapon_bonus_enthusiastic);
-    assert!(loaded.weapon_bonus_subliminal);
+    assert!(loaded.bonuses.horde);
+    assert!(loaded.bonuses.enthusiastic);
+    assert!(loaded.bonuses.subliminal);
     assert_eq!(loaded.safe_occlusion_frame, 12_345);
     assert_eq!(loaded.health_box_offset, [12.5, -3.0, 4.25]);
     assert_eq!(loaded.last_fire_frame, 4_200);
@@ -532,9 +532,9 @@ fn owned_runtime_round_trips_cheer_scatter_horde_bonus() {
         for (state, remaining) in object.weapon_instances.iter_mut().zip([Some(vec![4, 1, 0]), None, Some(vec![2])]) {
             state.restore_scatter_targets(remaining.map(generals_sim::weapon::ScatterTargets::from_remaining));
         }
-        object.weapon_bonus_horde = true;
-        object.weapon_bonus_enthusiastic = true;
-        object.weapon_bonus_subliminal = true;
+        object.bonuses.horde = true;
+        object.bonuses.enthusiastic = true;
+        object.bonuses.subliminal = true;
     }
 
     let record = capture_record(&source).expect("capture Object runtime");
@@ -554,9 +554,9 @@ fn owned_runtime_round_trips_cheer_scatter_horde_bonus() {
         [0, 1, 2].map(|slot| loaded.weapon_scatter_targets_remaining(slot)),
         [Some(&[4, 1, 0][..]), None, Some(&[2][..])]
     );
-    assert!(loaded.weapon_bonus_horde);
-    assert!(loaded.weapon_bonus_enthusiastic);
-    assert!(loaded.weapon_bonus_subliminal);
+    assert!(loaded.bonuses.horde);
+    assert!(loaded.bonuses.enthusiastic);
+    assert!(loaded.bonuses.subliminal);
 }
 
 #[test]

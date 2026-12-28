@@ -563,8 +563,8 @@ fn same_id_structure_topple_uses_each_receiving_solo_bonus_set() {
             };
             first.admit_weapon_bonus_entries(&[entry(1.5)]);
             second.admit_weapon_bonus_entries(&[entry(2.0)]);
-            first.host_object_mut(first_source).unwrap().weapon_bonus_solo = 16;
-            second.host_object_mut(second_source).unwrap().weapon_bonus_solo = 16;
+            first.host_object_mut(first_source).unwrap().bonuses.solo = 16;
+            second.host_object_mut(second_source).unwrap().bonuses.solo = 16;
             let position = glam::Vec3::new(20.0, 0.0, 12.0);
             let first_victim = first
                 .create_object_for_player("OwnedCrushStructure", 0, position)
@@ -580,8 +580,8 @@ fn same_id_structure_topple_uses_each_receiving_solo_bonus_set() {
             second.update_owned_partition_with_effects(&mut Default::default()).unwrap();
             kill(&mut first, first_source);
             kill(&mut second, second_source);
-            first.host_object_mut(first_source).unwrap().weapon_bonus_solo = 16;
-            second.host_object_mut(second_source).unwrap().weapon_bonus_solo = 16;
+            first.host_object_mut(first_source).unwrap().bonuses.solo = 16;
+            second.host_object_mut(second_source).unwrap().bonuses.solo = 16;
             effects.try_iter().for_each(drop);
             first
                 .apply_structure_topple_crush_samples(

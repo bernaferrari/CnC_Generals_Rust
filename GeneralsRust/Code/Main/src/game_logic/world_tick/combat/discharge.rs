@@ -44,10 +44,10 @@ impl GameLogic {
         let flip = self
             .objects
             .get(&attacker_id)
-            .is_some_and(|attacker| attacker.weapon_bonus_target_faerie_fire != victim_painted);
+            .is_some_and(|attacker| attacker.bonuses.target_faerie_fire != victim_painted);
         if flip {
             if let Some(attacker) = self.objects.get_mut(&attacker_id) {
-                attacker.weapon_bonus_target_faerie_fire = victim_painted;
+                attacker.bonuses.target_faerie_fire = victim_painted;
             }
             self.notify_owned_weapon_bonus_change(attacker_id);
         }

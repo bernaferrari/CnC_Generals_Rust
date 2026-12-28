@@ -262,6 +262,14 @@ fn observation_scenario(complete_receipts: bool) {
     assert_eq!(owner.get_player(1).unwrap().resources.supplies, 0);
     assert_eq!(owner.peek_defeat_events(), &[1]);
     assert_eq!(owner.victory_conditions.end_frame(), Some(phase_frame));
+    let event = owner.player_elimination(1).unwrap();
+    assert_eq!(event.frame, phase_frame);
+    assert_eq!(event.victory_buildings, 0);
+    assert_eq!(
+        event.cause,
+        crate::game_logic::EliminationSource::Victory { rules: VictoryType::NO_BUILDINGS }
+    );
+    assert!(other.player_elimination(1).is_none());
     assert_observers(&mut owner, Some(VictoryCondition::Winner(0)));
     assert_eq!(owner.take_defeat_events(), vec![1]);
     let alliances = owner.take_alliance_events();
@@ -279,6 +287,7 @@ fn observation_scenario(complete_receipts: bool) {
     drop(other);
     assert_observers(&mut owner, Some(VictoryCondition::Winner(0)));
     owner.reset();
+    assert!(owner.player_elimination(1).is_none());
     assert_observers(&mut owner, None);
 }
 
@@ -444,12 +453,11 @@ fn foreign_observer_cannot_exempt_the_owners_dead_player_from_defeat() {
     assert_eq!(owner.get_player(1).unwrap().resources.supplies, 0);
     assert_eq!(frame.local_supplies, 0);
     assert!(
-        crate::game_logic::victory_conditions::host_is_local_allied_defeat(
+        crate::game_logic::victory_conditions::host_local_alliance_result(
             &owner.victory_conditions,
             &owner.players,
-            owner.player_template_definitions.as_ref(),
             owner.local_player_id(),
-        )
+        ).1
     );
     assert_eq!(other.get_player(0).unwrap().resources.supplies, 1234);
     assert!(other.host_object(other_ids[0]).unwrap().is_alive());
@@ -495,12 +503,11 @@ fn owned_observer_remains_exempt_with_an_ordinary_foreign_slot() {
     assert_eq!(owner.get_player(0).unwrap().resources.supplies, 1234);
     // CPP isLocalAlliedDefeat returns m_singleAllianceRemaining for observers.
     assert!(
-        crate::game_logic::victory_conditions::host_is_local_allied_defeat(
+        crate::game_logic::victory_conditions::host_local_alliance_result(
             &owner.victory_conditions,
             &owner.players,
-            owner.player_template_definitions.as_ref(),
             owner.local_player_id(),
-        )
+        ).1
     );
     assert_eq!(owner.get_player(1).unwrap().resources.supplies, 0);
 }

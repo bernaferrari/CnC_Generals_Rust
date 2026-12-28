@@ -276,23 +276,13 @@ pub fn mig_weapon(loadout: MigLoadout) -> Weapon {
         range: MIG_RANGE,
         min_range: MIG_MIN_RANGE,
         reload_time: delay_frames_to_reload_secs(MIG_DELAY_FRAMES),
-        last_fire_time: 0.0,
-        last_fire_frame: 0,
         ammo: Some(MIG_CLIP_SIZE),
         clip_size: MIG_CLIP_SIZE,
         clip_reload_time: delay_frames_to_reload_secs(clip_reload_frames),
         can_target_air: true,
         can_target_ground: true,
         projectile_speed: MIG_PROJECTILE_SPEED,
-        pre_attack_delay: 0.0,
-        splash_radius: 0.0,
-        suspend_fx_frame: 0,
-        reloading_clip: false,
-        last_bonus_rof: 0.0,
-        next_fire_frame: 0,
-        reload_started_frame: 0,
-        frame_clock_active: false,
-        frame_clock_status: Default::default(),
+        ..Weapon::default()
     }
 }
 

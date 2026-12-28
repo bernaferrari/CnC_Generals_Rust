@@ -429,3 +429,16 @@ mod defection_timer_owner_tests {
         assert_eq!((timer.detection_start, timer.detection_end), (10, 70));
     }
 }
+
+#[test]
+fn constructing_an_already_bound_unit_shares_the_definition_until_a_write() {
+    let mut template = ThingTemplate::new("SharedUnit");
+    template.bind_selected_weapon_sets([None, None, None]);
+    let shared = SharedTemplate::from(template);
+    let mut first = Object::new(shared.clone(), ObjectId(101), Team::USA);
+    let second = Object::new(shared, ObjectId(102), Team::USA);
+    assert!(std::ptr::eq(first.get_template(), second.get_template()));
+    first.template_mut().sight_range = 99.;
+    assert!(!std::ptr::eq(first.get_template(), second.get_template()));
+    assert_ne!(first.get_template().sight_range, second.get_template().sight_range);
+}

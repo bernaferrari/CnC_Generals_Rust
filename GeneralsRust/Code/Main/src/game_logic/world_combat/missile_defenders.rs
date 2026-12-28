@@ -110,8 +110,8 @@ impl GameLogic {
                 LASER_GUIDED_BEAM_LIFETIME_FRAMES,
             ));
         #[cfg(test)] {
-        self.missile_defender_laser_beams_spawned =
-            self.missile_defender_laser_beams_spawned.saturating_add(1);
+        self.observations.missile_defender_laser_beams_spawned =
+            self.observations.missile_defender_laser_beams_spawned.saturating_add(1);
         }
         Some(bid)
     }
@@ -448,8 +448,8 @@ impl GameLogic {
                 let _ = self.engage_target_decision_aware(object_id, channel.target_id);
             }
             #[cfg(test)] {
-            self.missile_defender_laser_specials = self
-                .missile_defender_laser_specials
+            self.observations.missile_defender_laser_specials = self
+                .observations.missile_defender_laser_specials
                 .saturating_add(1);
             }
             // PersistentPrepTime 500ms keeps the beam and re-triggers.
@@ -650,6 +650,48 @@ impl GameLogic {
         let _ = self.apply_combat_cycle_rider(container_id, rider);
     }
 
+    /// Apply the preselected hits in order. Each callback can invalidate
+    /// later victims, and destruction runs only after the last damage callback.
+    pub(super) fn apply_poison_zone_tick(
+        &mut self,
+        plan: &crate::game_logic::host_toxin_tractor::HostToxinTractorPoisonTickPlan,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<(f32, u32, u32)> {
+        let mut total_damage = 0.0;
+        let mut applications = 0;
+        let mut destroyed = Vec::new();
+        for hit in &plan.hits {
+            let Some(target) = self.objects.get_mut(&hit.target_id).filter(|obj| obj.is_alive()) else {
+                continue;
+            };
+            let target_id = target.id;
+            let killed = self.apply_settled_damage_owned_with_effects(
+                target_id,
+                hit.damage,
+                Some(plan.source_object),
+                crate::game_logic::host_poisoned_behavior::poison_weapon_damage_type(),
+                plan.death_type,
+                None,
+                effects,
+            )?;
+            total_damage += hit.damage;
+            applications += 1;
+            if killed {
+                destroyed.push(hit.target_id);
+            }
+        }
+
+        let count = destroyed.len() as u32;
+        for id in destroyed {
+            let _ = self.mark_object_for_destruction_with_effects(
+                id,
+                Some(plan.source_team),
+                effects,
+            );
+        }
+        Ok((total_damage, applications, count))
+    }
+
     /// Advance Toxin Tractor poison field zones (medium spray + small death).
     pub(in super::super) fn update_toxin_tractor_poison_zones_with_effects(
         &mut self,
@@ -732,43 +774,8 @@ impl GameLogic {
         let frame = self.frame;
 
         for plan in plans {
-            let mut total_damage = 0.0_f32;
-            let mut applications = 0_u32;
-            let mut destroyed = 0_u32;
-            let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
-
-            for hit in &plan.hits {
-                if let Some(target) = self.objects.get_mut(&hit.target_id) {
-                    if !target.is_alive() {
-                        continue;
-                    }
-                    let receiving_damage_target_id = target.id;
-                    let killed = self.apply_settled_damage_owned_with_effects(
-                        receiving_damage_target_id,
-                        hit.damage,
-                        Some(plan.source_object),
-                        crate::game_logic::host_poisoned_behavior::poison_weapon_damage_type(),
-                        plan.death_type,
-                        None,
-                        presentation_effects,
-                    )?;
-                    total_damage += hit.damage;
-                    applications += 1;
-                    if killed {
-                        destroyed += 1;
-                        destroy_ids.push((hit.target_id, plan.source_team));
-                    }
-                }
-            }
-
-            for (id, killer_team) in destroy_ids {
-                let _ = self.mark_object_for_destruction_with_effects(
-                    id,
-                    Some(killer_team),
-                    presentation_effects,
-                );
-            }
-
+            let (total_damage, applications, destroyed) =
+                self.apply_poison_zone_tick(&plan, presentation_effects)?;
             self.toxin_tractor.record_tick_complete(
                 plan.zone_id,
                 total_damage,
@@ -868,8 +875,8 @@ impl GameLogic {
         }
 
         #[cfg(test)] {
-        self.comanche_rocket_pod_area_attacks = self
-            .comanche_rocket_pod_area_attacks
+        self.observations.comanche_rocket_pod_area_attacks = self
+            .observations.comanche_rocket_pod_area_attacks
             .saturating_add(1);
         }
 
@@ -1019,8 +1026,8 @@ impl GameLogic {
         }
 
         #[cfg(test)] {
-        self.sentry_drone_auto_fires =
-            self.sentry_drone_auto_fires.saturating_add(1);
+        self.observations.sentry_drone_auto_fires =
+            self.observations.sentry_drone_auto_fires.saturating_add(1);
         }
         Ok(())
     }
@@ -1238,20 +1245,20 @@ impl GameLogic {
         match kind {
             SlaveDroneKind::Scout => {
                 #[cfg(test)] {
-                self.scout_drone_attaches =
-                    self.scout_drone_attaches.saturating_add(1);
+                self.observations.scout_drone_attaches =
+                    self.observations.scout_drone_attaches.saturating_add(1);
                 }
             }
             SlaveDroneKind::Hellfire => {
                 #[cfg(test)] {
-                self.hellfire_drone_attaches =
-                    self.hellfire_drone_attaches.saturating_add(1);
+                self.observations.hellfire_drone_attaches =
+                    self.observations.hellfire_drone_attaches.saturating_add(1);
                 }
             }
             SlaveDroneKind::Battle => {
                 #[cfg(test)] {
-                self.battle_drone_attaches =
-                    self.battle_drone_attaches.saturating_add(1);
+                self.observations.battle_drone_attaches =
+                    self.observations.battle_drone_attaches.saturating_add(1);
                 }
             }
         }

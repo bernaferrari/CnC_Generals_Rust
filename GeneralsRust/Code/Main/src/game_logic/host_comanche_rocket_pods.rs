@@ -177,25 +177,11 @@ pub fn comanche_cannon_weapon() -> Weapon {
     Weapon {
         damage: COMANCHE_CANNON_DAMAGE,
         range: COMANCHE_CANNON_RANGE,
-        min_range: 0.0,
         reload_time: delay_frames_to_reload_secs(COMANCHE_CANNON_DELAY_FRAMES),
-        last_fire_time: 0.0,
-        last_fire_frame: 0,
-        ammo: None,
-        clip_size: 0,
-        clip_reload_time: 0.0,
         can_target_air: true,
         can_target_ground: true,
         projectile_speed: 999_999.0,
-        pre_attack_delay: 0.0,
-        splash_radius: 0.0,
-        suspend_fx_frame: 0,
-        reloading_clip: false,
-        last_bonus_rof: 0.0,
-        next_fire_frame: 0,
-        reload_started_frame: 0,
-        frame_clock_active: false,
-        frame_clock_status: Default::default(),
+        ..Weapon::default()
     }
 }
 
@@ -204,25 +190,14 @@ pub fn comanche_antitank_weapon() -> Weapon {
     Weapon {
         damage: COMANCHE_AT_PRIMARY_DAMAGE,
         range: COMANCHE_AT_RANGE,
-        min_range: 0.0,
         reload_time: delay_frames_to_reload_secs(COMANCHE_AT_DELAY_FRAMES),
-        last_fire_time: 0.0,
-        last_fire_frame: 0,
         ammo: Some(COMANCHE_AT_CLIP_SIZE),
         clip_size: COMANCHE_AT_CLIP_SIZE,
         clip_reload_time: COMANCHE_AT_CLIP_RELOAD_SECS,
         can_target_air: false,
         can_target_ground: true,
         projectile_speed: 99999.0,
-        pre_attack_delay: 0.0,
-        splash_radius: 0.0,
-        suspend_fx_frame: 0,
-        reloading_clip: false,
-        last_bonus_rof: 0.0,
-        next_fire_frame: 0,
-        reload_started_frame: 0,
-        frame_clock_active: false,
-        frame_clock_status: Default::default(),
+        ..Weapon::default()
     }
 }
 
@@ -231,25 +206,14 @@ pub fn comanche_rocket_pod_weapon() -> Weapon {
     Weapon {
         damage: ROCKET_POD_PRIMARY_DAMAGE,
         range: ROCKET_POD_ATTACK_RANGE,
-        min_range: 0.0,
         reload_time: delay_frames_to_reload_secs(ROCKET_POD_DELAY_FRAMES),
-        last_fire_time: 0.0,
-        last_fire_frame: 0,
         ammo: Some(ROCKET_POD_CLIP_SIZE),
         clip_size: ROCKET_POD_CLIP_SIZE,
         clip_reload_time: ROCKET_POD_CLIP_RELOAD_SECS,
         can_target_air: false,
         can_target_ground: true,
         projectile_speed: 99999.0,
-        pre_attack_delay: 0.0,
-        splash_radius: 0.0,
-        suspend_fx_frame: 0,
-        reloading_clip: false,
-        last_bonus_rof: 0.0,
-        next_fire_frame: 0,
-        reload_started_frame: 0,
-        frame_clock_active: false,
-        frame_clock_status: Default::default(),
+        ..Weapon::default()
     }
 }
 

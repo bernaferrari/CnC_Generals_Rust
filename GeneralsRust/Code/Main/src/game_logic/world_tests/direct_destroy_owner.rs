@@ -284,7 +284,7 @@ fn forced_penalty_kill_overrides_scalar_and_keeps_cpp_extra4_ordinal() {
     let (mut world, id) = world_with_owner();
     let object = world.host_object_mut(id).unwrap();
     object.health.current = 80.0;
-    object.weapon_bonus_battle_plan_hold_the_line = true;
+    object.bonuses.battle_plan_hold_the_line = true;
     let _ = world.apply_owned_kill(
         id,
         crate::game_logic::combat::DamageType::Penalty,

@@ -42,7 +42,7 @@ fn firewall_black_napalm_upgraded_segments_and_damage() {
     assert!(logic.fire_walls().upgraded_activations >= 1);
     assert!(
         logic.fire_walls().upgraded_activations >= 1
-            || logic.dragon_tank_black_napalm_upgrades > 0
+            || logic.observations.dragon_tank_black_napalm_upgrades > 0
     );
 
     let upgraded_segments = logic

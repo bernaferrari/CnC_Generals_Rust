@@ -937,7 +937,7 @@ fn strategy_center_battle_plan_door_animation() {
         !game_logic
             .host_object(ally_id)
             .unwrap()
-            .weapon_bonus_battle_plan_bombardment,
+            .bonuses.battle_plan_bombardment,
         "army buff residual must wait for unpack ACTIVE"
     );
     assert_eq!(game_logic.battle_plans().door_active_count(), 0);
@@ -958,7 +958,7 @@ fn strategy_center_battle_plan_door_animation() {
         game_logic
             .host_object(ally_id)
             .unwrap()
-            .weapon_bonus_battle_plan_bombardment,
+            .bonuses.battle_plan_bombardment,
         "ACTIVE residual must apply Bombardment army buffs"
     );
     {
@@ -1032,7 +1032,7 @@ fn strategy_center_battle_plan_door_animation() {
         game_logic
             .host_object(ally_id)
             .unwrap()
-            .weapon_bonus_battle_plan_hold_the_line
+            .bonuses.battle_plan_hold_the_line
     );
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::SearchAndDestroy, Some(sc_id),));
     // Pack HoldTheLine door2 closing first.
@@ -1129,7 +1129,7 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter() {
         game_logic
             .host_object(ally_id)
             .unwrap()
-            .weapon_bonus_battle_plan_bombardment
+            .bonuses.battle_plan_bombardment
     );
     assert!(game_logic.host_object(sc_id).unwrap().weapon.is_some());
 
@@ -1179,7 +1179,7 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter() {
         game_logic
             .host_object(ally_id)
             .unwrap()
-            .weapon_bonus_battle_plan_bombardment,
+            .bonuses.battle_plan_bombardment,
         "recenter residual must not clear army buffs until pack"
     );
     assert!(game_logic.host_object(sc_id).unwrap().weapon.is_some());
@@ -1278,7 +1278,7 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter() {
         game_logic
             .host_object(ally_id)
             .unwrap()
-            .weapon_bonus_battle_plan_hold_the_line,
+            .bonuses.battle_plan_hold_the_line,
         "HoldTheLine buffs after full pack+unpack ACTIVE residual"
     );
     assert_eq!(

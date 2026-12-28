@@ -258,43 +258,8 @@ impl GameLogic {
         let frame = self.frame;
 
         for plan in plans {
-            let mut total_damage = 0.0_f32;
-            let mut applications = 0_u32;
-            let mut destroyed = 0_u32;
-            let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
-
-            for hit in &plan.hits {
-                if let Some(target) = self.objects.get_mut(&hit.target_id) {
-                    if !target.is_alive() {
-                        continue;
-                    }
-                    let receiving_damage_target_id = target.id;
-                    let killed = self.apply_settled_damage_owned_with_effects(
-                        receiving_damage_target_id,
-                        hit.damage,
-                        Some(plan.source_object),
-                        crate::game_logic::host_poisoned_behavior::poison_weapon_damage_type(),
-                        plan.death_type,
-                        None,
-                        presentation_effects,
-                    )?;
-                    total_damage += hit.damage;
-                    applications += 1;
-                    if killed {
-                        destroyed += 1;
-                        destroy_ids.push((hit.target_id, plan.source_team));
-                    }
-                }
-            }
-
-            for (id, killer_team) in destroy_ids {
-                let _ = self.mark_object_for_destruction_with_effects(
-                    id,
-                    Some(killer_team),
-                    presentation_effects,
-                );
-            }
-
+            let (total_damage, applications, destroyed) =
+                self.apply_poison_zone_tick(&plan, presentation_effects)?;
             self.scud_poison_zones.record_tick_complete(
                 plan.zone_id,
                 total_damage,

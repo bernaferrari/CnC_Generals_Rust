@@ -159,7 +159,7 @@ fn propaganda_clock_enthusiastic_callback_precedes_subliminal_callback() {
         // Reversing the conditions would consume two draws per recipient.
         expected.next_int(600, 900);
         let target = game.host_object(id).unwrap();
-        assert!(target.weapon_bonus_enthusiastic && target.weapon_bonus_subliminal);
+        assert!(target.bonuses.enthusiastic && target.bonuses.subliminal);
         let weapon = target.weapon_slot(0).unwrap();
         assert_eq!(weapon.next_fire_frame, game.frame);
         assert_eq!(weapon.reload_started_frame, game.frame);
@@ -177,7 +177,7 @@ fn propaganda_clock_dispatches_each_bit_in_inside_order_without_numeric_rof_chan
     assert_propaganda_clock_events(&game, &expected, &inside, 2);
     for &id in &inside {
         let target = game.host_object(id).unwrap();
-        assert!(target.weapon_bonus_enthusiastic && target.weapon_bonus_subliminal);
+        assert!(target.bonuses.enthusiastic && target.bonuses.subliminal);
         // Two towers still deliver only the first benefactor's one tick.
         assert!((target.health.current - (40.0 + 4.0 / 30.0)).abs() < 0.0001);
     }
@@ -239,8 +239,8 @@ fn propaganda_clock_preserves_overlapping_tower_remove_then_regrant_order() {
             assert_propaganda_clock_events(&game, &expected, &inside, 2);
             for &id in &inside {
                 let target = game.host_object(id).unwrap();
-                assert_eq!(target.weapon_bonus_enthusiastic, leaving_index == 0);
-                assert_eq!(target.weapon_bonus_subliminal, leaving_index == 0);
+                assert_eq!(target.bonuses.enthusiastic, leaving_index == 0);
+                assert_eq!(target.bonuses.subliminal, leaving_index == 0);
             }
             // A later surviving tower will regrant next tick, not via a
             // coverage union at the end of this tick.
@@ -265,7 +265,7 @@ fn propaganda_clock_delete_clears_immediately_even_with_another_tower_covering()
     assert_propaganda_clock_events(&game, &expected, &inside, 2);
     for &id in &inside {
         let target = game.host_object(id).unwrap();
-        assert!(!target.weapon_bonus_enthusiastic && !target.weapon_bonus_subliminal);
+        assert!(!target.bonuses.enthusiastic && !target.bonuses.subliminal);
     }
     assert!(game.propaganda_scan.inside(towers[0]).is_empty());
     game.destroy_object(towers[0]).unwrap();
@@ -293,7 +293,7 @@ fn propaganda_clock_base_tower_does_not_clear_an_existing_subliminal_bit() {
     game.frame += 1;
     game.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     for &id in &inside {
-        assert!(game.host_object(id).unwrap().weapon_bonus_subliminal);
+        assert!(game.host_object(id).unwrap().bonuses.subliminal);
     }
     assert_eq!(game.logic_random.seed_words(), before);
 }
@@ -325,7 +325,7 @@ fn propaganda_pulse_skips_disabled_except_held_and_removes_influence() {
     {
         let unit = logic.host_object(unit_id).expect("unit");
         assert!(
-            unit.weapon_bonus_enthusiastic,
+            unit.bonuses.enthusiastic,
             "enabled tower must grant ENTHUSIASTIC"
         );
     }
@@ -343,10 +343,10 @@ fn propaganda_pulse_skips_disabled_except_held_and_removes_influence() {
     {
         let unit = logic.host_object(unit_id).expect("unit");
         assert!(
-            !unit.weapon_bonus_enthusiastic,
+            !unit.bonuses.enthusiastic,
             "disabled tower must removeAllInfluence (clear ENTHUSIASTIC)"
         );
-        assert!(!unit.weapon_bonus_subliminal);
+        assert!(!unit.bonuses.subliminal);
         assert!(
             (unit.health.current - hp_after_pulse).abs() < 0.01,
             "disabled tower must not keep healing"
@@ -367,7 +367,7 @@ fn propaganda_pulse_skips_disabled_except_held_and_removes_influence() {
     {
         let unit = logic.host_object(unit_id).expect("unit");
         assert!(
-            unit.weapon_bonus_enthusiastic,
+            unit.bonuses.enthusiastic,
             "HELD-only tower must keep pulsing (C++ DISABLED_HELD exception)"
         );
     }
@@ -400,7 +400,7 @@ fn propaganda_pulse_skips_sold_tower_and_removes_influence() {
     {
         let unit = logic.host_object(unit_id).expect("unit");
         assert!(
-            unit.weapon_bonus_enthusiastic,
+            unit.bonuses.enthusiastic,
             "enabled tower must grant ENTHUSIASTIC"
         );
     }
@@ -418,10 +418,10 @@ fn propaganda_pulse_skips_sold_tower_and_removes_influence() {
     {
         let unit = logic.host_object(unit_id).expect("unit");
         assert!(
-            !unit.weapon_bonus_enthusiastic,
+            !unit.bonuses.enthusiastic,
             "sold tower must removeAllInfluence (clear ENTHUSIASTIC)"
         );
-        assert!(!unit.weapon_bonus_subliminal);
+        assert!(!unit.bonuses.subliminal);
         assert!(
             (unit.health.current - hp_after_pulse).abs() < 0.01,
             "sold tower must not keep healing"
@@ -463,7 +463,7 @@ fn listening_outpost_is_not_a_propaganda_heal_aura() {
         .unwrap();
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     let unit = logic.host_object(unit_id).expect("unit");
-    assert!(!unit.weapon_bonus_enthusiastic);
+    assert!(!unit.bonuses.enthusiastic);
     assert!((unit.health.current - before).abs() < 0.01);
 }
 
@@ -486,7 +486,7 @@ fn propaganda_scan_delay_lags_enter_and_leave() {
         !logic
             .host_object(unit_id)
             .unwrap()
-            .weapon_bonus_enthusiastic
+            .bonuses.enthusiastic
     );
 
     logic.set_fixture_object_position(unit_id, Vec3::new(20.0, 0.0, 0.0));
@@ -498,7 +498,7 @@ fn propaganda_scan_delay_lags_enter_and_leave() {
         !logic
             .host_object(unit_id)
             .unwrap()
-            .weapon_bonus_enthusiastic,
+            .bonuses.enthusiastic,
         "enter waits for next 2s scan"
     );
 
@@ -512,7 +512,7 @@ fn propaganda_scan_delay_lags_enter_and_leave() {
         logic
             .host_object(unit_id)
             .unwrap()
-            .weapon_bonus_enthusiastic
+            .bonuses.enthusiastic
     );
 
     logic.set_fixture_object_position(unit_id, Vec3::new(300.0, 0.0, 0.0));
@@ -524,7 +524,7 @@ fn propaganda_scan_delay_lags_enter_and_leave() {
         logic
             .host_object(unit_id)
             .unwrap()
-            .weapon_bonus_enthusiastic,
+            .bonuses.enthusiastic,
         "leave keeps buff until next scan"
     );
     logic.frame +=
@@ -537,7 +537,7 @@ fn propaganda_scan_delay_lags_enter_and_leave() {
         !logic
             .host_object(unit_id)
             .unwrap()
-            .weapon_bonus_enthusiastic
+            .bonuses.enthusiastic
     );
 }
 
@@ -580,7 +580,7 @@ fn emperor_in_helix_does_not_pulse() {
         .unwrap();
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     let unit = logic.host_object(unit_id).unwrap();
-    assert!(!unit.weapon_bonus_enthusiastic);
+    assert!(!unit.bonuses.enthusiastic);
     assert!((unit.health.current - before).abs() < 0.01);
 }
 
@@ -628,7 +628,7 @@ fn emperor_single_containment_suppresses_scan_but_preserves_influence() {
         logic
             .host_object(unit_id)
             .unwrap()
-            .weapon_bonus_enthusiastic,
+            .bonuses.enthusiastic,
         "uncontained Emperor scan must acquire the beneficiary"
     );
     let hp_before_contain = logic.host_object(unit_id).unwrap().health.current;
@@ -637,7 +637,7 @@ fn emperor_single_containment_suppresses_scan_but_preserves_influence() {
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     let unit = logic.host_object(unit_id).unwrap();
     assert!(
-        unit.weapon_bonus_enthusiastic,
+        unit.bonuses.enthusiastic,
         "single containment suppresses scanning but must not remove influence"
     );
     assert!(
@@ -672,7 +672,7 @@ fn propaganda_allows_allied_players() {
         logic
             .host_object(unit_id)
             .unwrap()
-            .weapon_bonus_enthusiastic,
+            .bonuses.enthusiastic,
         "ALLOW_ALLIES must buff a co-op teammate"
     );
 }
@@ -721,12 +721,12 @@ fn propaganda_skips_drone_and_unarmed_dozer_rof() {
         !logic
             .host_object(drone_id)
             .unwrap()
-            .weapon_bonus_enthusiastic,
+            .bonuses.enthusiastic,
         "drone without SCORE is not in the apply set"
     );
     let dozer = logic.host_object(dozer_id).unwrap();
     assert!(
-        !dozer.weapon_bonus_enthusiastic,
+        !dozer.bonuses.enthusiastic,
         "unarmed dozer heals but gets no ROF flags"
     );
     assert!(dozer.health.current > dozer_before);
@@ -781,11 +781,11 @@ fn propaganda_subliminal_uses_controlling_player_not_first_same_team() {
     {
         let unit = logic.host_object(unit_id).expect("unit");
         assert!(
-            unit.weapon_bonus_enthusiastic,
+            unit.bonuses.enthusiastic,
             "owner without upgrade still grants base ENTHUSIASTIC"
         );
         assert!(
-            !unit.weapon_bonus_subliminal,
+            !unit.bonuses.subliminal,
             "teammate SubliminalMessaging must not upgrade another player's tower"
         );
     }
@@ -803,7 +803,7 @@ fn propaganda_subliminal_uses_controlling_player_not_first_same_team() {
     {
         let unit = logic.host_object(unit_id).expect("unit");
         assert!(
-            unit.weapon_bonus_subliminal,
+            unit.bonuses.subliminal,
             "controlling player's hasUpgradeComplete must grant SUBLIMINAL"
         );
     }
@@ -1378,12 +1378,12 @@ fn propaganda_constructor_scan_waits_for_delay_from_frame_zero() {
 
     logic.frame = 59;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-    assert!(!logic.host_object(target).unwrap().weapon_bonus_enthusiastic);
+    assert!(!logic.host_object(target).unwrap().bonuses.enthusiastic);
     assert_eq!(logic.host_object(target).unwrap().health.current, 50.0);
 
     logic.frame = 60;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-    assert!(logic.host_object(target).unwrap().weapon_bonus_enthusiastic);
+    assert!(logic.host_object(target).unwrap().bonuses.enthusiastic);
     assert!(logic.host_object(target).unwrap().health.current > 50.0);
 }
 
@@ -1422,10 +1422,10 @@ fn propaganda_authored_module_data_controls_radius_delay_and_heal() {
     // though it would be inside the legacy speaker residual radius 150.
     logic.frame = 26;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-    assert!(!logic.host_object(target).unwrap().weapon_bonus_enthusiastic);
+    assert!(!logic.host_object(target).unwrap().bonuses.enthusiastic);
     logic.frame = 27;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-    assert!(!logic.host_object(target).unwrap().weapon_bonus_enthusiastic);
+    assert!(!logic.host_object(target).unwrap().bonuses.enthusiastic);
 
     {
         let (unit, partition_unit) = logic.host_object_and_partition_mut(target).unwrap();
@@ -1442,13 +1442,13 @@ fn propaganda_authored_module_data_controls_radius_delay_and_heal() {
     logic.frame = 53;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     assert!(
-        !logic.host_object(target).unwrap().weapon_bonus_enthusiastic,
+        !logic.host_object(target).unwrap().bonuses.enthusiastic,
         "entry still waits for the next 27-frame scan"
     );
     logic.frame = 54;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     let after = logic.host_object(target).unwrap().health.current;
-    assert!(logic.host_object(target).unwrap().weapon_bonus_enthusiastic);
+    assert!(logic.host_object(target).unwrap().bonuses.enthusiastic);
     assert!(
         (after - 50.1).abs() < 0.002,
         "one frame at 3%/sec of 100 HP must heal 0.1, got {after}"
@@ -1489,7 +1489,7 @@ fn propaganda_scan_does_not_reject_under_construction_beneficiary() {
         .unwrap();
     logic.frame = 60;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-    assert!(logic.host_object(target).unwrap().weapon_bonus_enthusiastic);
+    assert!(logic.host_object(target).unwrap().bonuses.enthusiastic);
     assert!(logic.host_object(target).unwrap().health.current > 50.0);
 }
 
@@ -1541,7 +1541,7 @@ End
         .unwrap();
     logic.frame = 60;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-    assert!(!logic.host_object(target).unwrap().weapon_bonus_enthusiastic);
+    assert!(!logic.host_object(target).unwrap().bonuses.enthusiastic);
     assert_eq!(logic.host_object(target).unwrap().health.current, 50.0);
 }
 
@@ -1571,7 +1571,7 @@ fn propaganda_authored_affects_self_buffs_and_heals_source() {
         .unwrap();
     logic.frame = 30;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-    assert!(logic.host_object(source).unwrap().weapon_bonus_enthusiastic);
+    assert!(logic.host_object(source).unwrap().bonuses.enthusiastic);
     assert!(
         logic.host_object(source).unwrap().health.current > 50.0,
         "AffectsSelf source must receive its own heal"

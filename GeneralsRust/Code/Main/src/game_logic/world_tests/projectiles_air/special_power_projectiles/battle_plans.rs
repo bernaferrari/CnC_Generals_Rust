@@ -136,7 +136,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         !game_logic
             .host_object(ally_id)
             .unwrap()
-            .weapon_bonus_battle_plan_bombardment,
+            .bonuses.battle_plan_bombardment,
         "army buffs must wait for unpack ACTIVE residual"
     );
     assert_eq!(
@@ -162,13 +162,13 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
 
     let ally = game_logic.host_object(ally_id).expect("ally");
     assert!(
-        ally.weapon_bonus_battle_plan_bombardment,
+        ally.bonuses.battle_plan_bombardment,
         "ally tank must receive Bombardment residual after ACTIVE"
     );
     assert!((ally.battle_plan_damage_multiplier() - BOMBARDMENT_DAMAGE_MULT).abs() < 0.001);
     let infantry = game_logic.host_object(infantry_id).expect("infantry");
     assert!(
-        infantry.weapon_bonus_battle_plan_bombardment,
+        infantry.bonuses.battle_plan_bombardment,
         "ally infantry must receive Bombardment residual"
     );
     // Enemy residual: not buffed (same-team filter).
@@ -176,7 +176,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         !game_logic
             .host_object(enemy_id)
             .unwrap()
-            .weapon_bonus_battle_plan_bombardment,
+            .bonuses.battle_plan_bombardment,
         "enemy must not receive battle plan residual"
     );
     // Structure residual: InvalidMember STRUCTURE.
@@ -184,7 +184,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         !game_logic
             .host_object(barracks_id)
             .unwrap()
-            .weapon_bonus_battle_plan_bombardment,
+            .bonuses.battle_plan_bombardment,
         "structure must not receive army battle plan residual"
     );
     // Aircraft residual: InvalidMember AIRCRAFT.
@@ -192,7 +192,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         !game_logic
             .host_object(aircraft_id)
             .unwrap()
-            .weapon_bonus_battle_plan_bombardment,
+            .bonuses.battle_plan_bombardment,
         "aircraft must not receive army battle plan residual"
     );
 
@@ -267,14 +267,14 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         !game_logic
             .host_object(ally_id)
             .unwrap()
-            .weapon_bonus_battle_plan_bombardment,
+            .bonuses.battle_plan_bombardment,
         "PACKING residual must clear prior army buffs"
     );
     assert!(game_logic.battle_plans().pack_clear_count() >= 1);
     advance_battle_plan_switch_to_active(&mut game_logic);
     let ally = game_logic.host_object(ally_id).expect("ally");
-    assert!(ally.weapon_bonus_battle_plan_hold_the_line);
-    assert!(!ally.weapon_bonus_battle_plan_bombardment);
+    assert!(ally.bonuses.battle_plan_hold_the_line);
+    assert!(!ally.bonuses.battle_plan_bombardment);
     assert!(
         (ally.battle_plan_armor_damage_scalar() - HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR).abs() < 0.001
     );
@@ -363,8 +363,8 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::SearchAndDestroy, Some(center_id)));
     advance_battle_plan_switch_to_active(&mut game_logic);
     let ally = game_logic.host_object(ally_id).expect("ally");
-    assert!(ally.weapon_bonus_battle_plan_search_and_destroy);
-    assert!(!ally.weapon_bonus_battle_plan_hold_the_line);
+    assert!(ally.bonuses.battle_plan_search_and_destroy);
+    assert!(!ally.bonuses.battle_plan_hold_the_line);
     let range_multiplier = game_logic.receiving_weapon_bonus_fields_for_slot(ally, 0).1;
     assert!((range_multiplier - SEARCH_AND_DESTROY_RANGE_MULT).abs() < 0.001);
     let center = game_logic.host_object(center_id).expect("center");

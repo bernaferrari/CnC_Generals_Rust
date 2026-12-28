@@ -287,7 +287,7 @@ fn horde_morale_reads_the_players_completed_nationalism_and_fanaticism() {
         .expect("rg");
     let flags = |logic: &GameLogic, id| {
         let o = logic.host_object(id).unwrap();
-        (o.weapon_bonus_nationalism, o.weapon_bonus_fanaticism)
+        (o.bonuses.nationalism, o.bonuses.fanaticism)
     };
 
     logic.evaluate_horde_morale_bonus(before);
@@ -968,7 +968,7 @@ End
         (actual_damage - raw_requested_drain).abs() < 0.001,
         "the retail StructureArmor Penalty default and zero scalar armor preserve the requested drain (requested {raw_requested_drain}, actual {actual_damage})"
     );
-    assert_eq!(logic.overcharge_exhaustions, 0);
+    assert_eq!(logic.observations.overcharge_exhaustions, 0);
 
     {
         let mut executor = CommandExecutor::new(&mut logic, 0);
@@ -1015,7 +1015,7 @@ End
         dead_plant.power_provided, 10,
         "onDelete withdraws the boost while base Team power is still installed"
     );
-    assert_eq!(logic.overcharge_exhaustions, 0);
+    assert_eq!(logic.observations.overcharge_exhaustions, 0);
     assert!(
         logic.has_pending_destroy_work(),
         "retail DestroyDie must queue the reactor without a fabricated topple"

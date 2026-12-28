@@ -233,12 +233,23 @@ impl GameLogic {
         player_id: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        self.kill_player_with_interpreter_with_effects(player_id, None, effects)
+        self.kill_player_with_interpreter_with_effects(
+            player_id,
+            crate::game_logic::EliminationSource::Victory { rules: self.victory_type() },
+            None,
+            effects,
+        )
+    }
+
+    /// Read the first elimination on this timeline without re-running the census.
+    pub fn player_elimination(&self, player_id: u32) -> Option<&crate::game_logic::PlayerElimination> {
+        self.player_eliminations.iter().find(|event| event.player_id == player_id)
     }
 
     pub(crate) fn kill_player_with_interpreter_with_effects(
         &mut self,
         player_id: u32,
+        cause: crate::game_logic::EliminationSource,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
@@ -261,12 +272,35 @@ impl GameLogic {
             None => unique_team == Some(player_id) && player_team == Some(obj.team),
         };
 
+        // ScriptActions.cpp:2517 can kill a live player. VictoryConditions.cpp:196
+        // may call us again later that frame, after the buildings are gone.
+        let mut event = crate::game_logic::PlayerElimination {
+            player_id,
+            frame: self.frame,
+            cause,
+            live_structures: 0,
+            victory_buildings: 0,
+        };
         let container_ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, obj)| owned(obj) && !obj.contained_units().is_empty())
+            .filter(|(_, obj)| owned(obj))
+            .inspect(|(_, obj)| {
+                if obj.is_alive() && obj.is_kind_of(KindOf::Structure) {
+                    event.live_structures += 1;
+                    if generals_sim::victory_conditions::counts_as_victory_building(
+                        &crate::game_logic::victory_conditions::victory_object_view(obj),
+                    ) {
+                        event.victory_buildings += 1;
+                    }
+                }
+            })
+            .filter(|(_, obj)| !obj.contained_units().is_empty())
             .map(|(id, _)| *id)
             .collect();
+        if self.player_elimination(player_id).is_none() {
+            self.player_eliminations.push(event);
+        }
         for container_id in container_ids {
             self.evacuate_container_now_with_effects(container_id, false, effects)?;
         }

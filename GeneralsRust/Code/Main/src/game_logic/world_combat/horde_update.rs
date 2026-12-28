@@ -119,11 +119,11 @@ impl GameLogic {
                 // loop mutates below; a member's fields only change when that
                 // member itself is processed, so this precomputation is exact.
                 let (_, scan_due, ..) = horde_take_wake(
-                    object.horde_wake_initialized,
+                    object.bonuses.horde_wake_initialized,
                     object.is_kind_of(KindOf::Infantry),
                     wake_frame,
-                    object.last_horde_refresh_frame,
-                    object.horde_next_wake_frame,
+                    object.bonuses.last_horde_refresh_frame,
+                    object.bonuses.horde_next_wake_frame,
                     rules.update_rate_frames,
                 );
                 let position = object.get_position();
@@ -137,7 +137,7 @@ impl GameLogic {
                     off_map: object.status.off_map,
                     is_infantry: object.is_kind_of(KindOf::Infantry),
                     rules,
-                    true_horde_member: object.horde_true_member && object.weapon_bonus_horde,
+                    true_horde_member: object.bonuses.horde_true_member && object.bonuses.horde,
                     scan_due,
                     scan: HordeScanUnit {
                         x: position.x,
@@ -176,25 +176,25 @@ impl GameLogic {
                     continue;
                 };
                 let (awake, due, initialized, last, next) = horde_take_wake(
-                    object.horde_wake_initialized,
+                    object.bonuses.horde_wake_initialized,
                     member.is_infantry,
                     frame,
-                    object.last_horde_refresh_frame,
-                    object.horde_next_wake_frame,
+                    object.bonuses.last_horde_refresh_frame,
+                    object.bonuses.horde_next_wake_frame,
                     member.rules.update_rate_frames,
                 );
-                object.horde_wake_initialized = initialized;
-                object.last_horde_refresh_frame = last;
-                object.horde_next_wake_frame = next;
+                object.bonuses.horde_wake_initialized = initialized;
+                object.bonuses.last_horde_refresh_frame = last;
+                object.bonuses.horde_next_wake_frame = next;
                 if !awake {
                     continue;
                 }
-                let was = object.weapon_bonus_horde;
+                let was = object.bonuses.horde;
                 let mut now = was;
-                let mut true_member = object.horde_true_member;
+                let mut true_member = object.bonuses.horde_true_member;
                 if due {
                     (now, true_member) = membership.expect("wake and scan share the same frame");
-                    object.horde_true_member = true_member;
+                    object.bonuses.horde_true_member = true_member;
                 }
                 (awake, due, was, now, true_member)
             };
@@ -236,9 +236,9 @@ impl GameLogic {
     fn set_owned_morale_condition(&mut self, id: ObjectId, index: u8, enabled: bool) {
         let Some(object) = self.objects.get_mut(&id) else { return };
         let flag = match index {
-            0 => &mut object.weapon_bonus_horde,
-            1 => &mut object.weapon_bonus_nationalism,
-            _ => &mut object.weapon_bonus_fanaticism,
+            0 => &mut object.bonuses.horde,
+            1 => &mut object.bonuses.nationalism,
+            _ => &mut object.bonuses.fanaticism,
         };
         if *flag == enabled { return; }
         *flag = enabled;
@@ -320,9 +320,9 @@ mod tests {
                 // dedicated scheduling tests cover the constructor stagger.
                 let object = world.objects.get_mut(&id).unwrap();
                 if object.thing().template.horde_update.is_some() {
-                    object.horde_wake_initialized = true;
-                    object.last_horde_refresh_frame = 0;
-                    object.horde_next_wake_frame = 0;
+                    object.bonuses.horde_wake_initialized = true;
+                    object.bonuses.last_horde_refresh_frame = 0;
+                    object.bonuses.horde_next_wake_frame = 0;
                 }
                 id
             })
@@ -330,7 +330,7 @@ mod tests {
     }
 
     fn in_horde(world: &GameLogic, id: ObjectId) -> bool {
-        world.host_object(id).unwrap().weapon_bonus_horde
+        world.host_object(id).unwrap().bonuses.horde
     }
 
     #[test]
@@ -371,8 +371,8 @@ mod tests {
         });
         world.apply_owned_horde_morale(id, false, MoraleUpgrades::default());
         let object = world.objects.get(&id).unwrap();
-        assert!(!object.weapon_bonus_nationalism);
-        assert!(object.weapon_bonus_fanaticism);
+        assert!(!object.bonuses.nationalism);
+        assert!(object.bonuses.fanaticism);
     }
 
     #[test]
@@ -419,9 +419,9 @@ mod tests {
         let mut restored = armed_world(&ini);
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
         let restored_shooter = restored.host_object(shooter).unwrap();
-        assert!(restored_shooter.weapon_bonus_horde);
-        assert!(!restored_shooter.weapon_bonus_nationalism);
-        assert!(restored_shooter.weapon_bonus_fanaticism);
+        assert!(restored_shooter.bonuses.horde);
+        assert!(!restored_shooter.bonuses.nationalism);
+        assert!(restored_shooter.bonuses.fanaticism);
         for game in [&mut source, &mut restored] {
             game.frame = 36;
             assert!(!game.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
@@ -620,8 +620,8 @@ End
         let b = world.create_object_for_player("PlainRifleman", 0, Vec3::new(10.0, 0.0, 0.0)).unwrap();
         for id in [a, b] {
             let object = world.objects.get(&id).unwrap();
-            assert!(!object.horde_wake_initialized);
-            assert!((1..=30).contains(&object.horde_next_wake_frame));
+            assert!(!object.bonuses.horde_wake_initialized);
+            assert!((1..=30).contains(&object.bonuses.horde_next_wake_frame));
         }
         world.update_horde_modules();
         assert!(!in_horde(&world, a));
@@ -669,7 +669,7 @@ End
         world.frame = 10;
         for &id in &ids {
             let object = world.objects.get_mut(&id).unwrap();
-            object.horde_next_wake_frame = 10;
+            object.bonuses.horde_next_wake_frame = 10;
         }
         world.update_horde_modules();
         assert!(ids.iter().all(|&id| in_horde(&world, id)));
@@ -778,7 +778,7 @@ End
             spawn(&mut world, "Tank", 0, &[6.; 192]);
             world.update_horde_modules();
             for id in squad {
-                assert!(world.objects[&id].horde_true_member, "lost member {id:?} in {mode:?}");
+                assert!(world.objects[&id].bonuses.horde_true_member, "lost member {id:?} in {mode:?}");
                 assert!(in_horde(&world, id));
             }
         }
@@ -798,7 +798,7 @@ End
         let ids = spawn(&mut world, "PlainRifleman", 0, &[0.0, 10.0]);
         world.frame = 10;
         for &id in &ids {
-            world.objects.get_mut(&id).unwrap().horde_next_wake_frame = 10;
+            world.objects.get_mut(&id).unwrap().bonuses.horde_next_wake_frame = 10;
         }
         world.update_horde_modules();
         assert!(ids.iter().all(|&id| in_horde(&world, id)));

@@ -211,7 +211,7 @@ fn native_material_observations_use_frozen_death_exact_frenzy_mine_and_disguise_
     object.health.current = 0.;
     object.status.effectively_dead = false;
     object.drawable_tint_status = 0x20;
-    object.weapon_bonus_enthusiastic = true;
+    object.bonuses.enthusiastic = true;
     object.template_mut().kind_of.insert(KindOf::DemoTrap);
     object.camo_friendly_opacity = 0.375;
     object.disguise.pending_template = Some("PendingMask".into());

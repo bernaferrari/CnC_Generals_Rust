@@ -249,8 +249,8 @@ fn propaganda_tower_recovers_hp_and_sets_enthusiastic() {
             unit.health.current + 0.01 < unit.health.maximum,
             "unit must be damaged before propaganda heal"
         );
-        assert!(!unit.weapon_bonus_enthusiastic);
-        assert!(!unit.weapon_bonus_subliminal);
+        assert!(!unit.bonuses.enthusiastic);
+        assert!(!unit.bonuses.subliminal);
     }
     let before = game_logic
         .host_object(unit_id)
@@ -279,11 +279,11 @@ fn propaganda_tower_recovers_hp_and_sets_enthusiastic() {
         unit.health.current
     );
     assert!(
-        unit.weapon_bonus_enthusiastic,
+        unit.bonuses.enthusiastic,
         "in-range unit must receive ENTHUSIASTIC residual buff"
     );
     assert!(
-        !unit.weapon_bonus_subliminal,
+        !unit.bonuses.subliminal,
         "base tower without upgrade must not grant SUBLIMINAL"
     );
     assert!(
@@ -422,7 +422,7 @@ fn propaganda_tower_out_of_range_then_in_range() {
             (unit.health.current - before).abs() < 0.01,
             "out-of-range unit must not receive propaganda heal"
         );
-        assert!(!unit.weapon_bonus_enthusiastic);
+        assert!(!unit.bonuses.enthusiastic);
     }
     assert!(game_logic.propaganda_heals() == 0
         && game_logic.propaganda_buffs() == 0);
@@ -444,7 +444,7 @@ fn propaganda_tower_out_of_range_then_in_range() {
     {
         let unit = game_logic.host_object(unit_id).expect("unit");
         assert!(
-            !unit.weapon_bonus_enthusiastic,
+            !unit.bonuses.enthusiastic,
             "enter waits for next scan (C++ m_scanDelayInFrames)"
         );
     }
@@ -460,7 +460,7 @@ fn propaganda_tower_out_of_range_then_in_range() {
             unit.health.current > before,
             "in-range unit must recover HP from propaganda residual"
         );
-        assert!(unit.weapon_bonus_enthusiastic);
+        assert!(unit.bonuses.enthusiastic);
     }
     assert!(game_logic.propaganda_heals() > 0
         || game_logic.propaganda_buffs() > 0);
@@ -482,7 +482,7 @@ fn propaganda_tower_out_of_range_then_in_range() {
     {
         let unit = game_logic.host_object(unit_id).expect("unit");
         assert!(
-            unit.weapon_bonus_enthusiastic,
+            unit.bonuses.enthusiastic,
             "leave keeps ENTHUSIASTIC until next scan"
         );
     }
@@ -493,10 +493,10 @@ fn propaganda_tower_out_of_range_then_in_range() {
     {
         let unit = game_logic.host_object(unit_id).expect("unit");
         assert!(
-            !unit.weapon_bonus_enthusiastic,
+            !unit.bonuses.enthusiastic,
             "next scan after leave must clear ENTHUSIASTIC"
         );
-        assert!(!unit.weapon_bonus_subliminal);
+        assert!(!unit.bonuses.subliminal);
     }
 }
 
@@ -543,7 +543,7 @@ fn propaganda_tower_skips_enemy_units() {
         (enemy.health.current - before).abs() < 0.01,
         "enemy unit must not be healed by China speaker tower residual"
     );
-    assert!(!enemy.weapon_bonus_enthusiastic);
+    assert!(!enemy.bonuses.enthusiastic);
     assert!(game_logic.propaganda_heals() == 0
         && game_logic.propaganda_buffs() == 0);
 }
@@ -616,9 +616,9 @@ fn propaganda_tower_subliminal_upgrade_buff_and_faster_heal() {
     }
 
     let unit = game_logic.host_object(unit_id).expect("unit");
-    assert!(unit.weapon_bonus_enthusiastic);
+    assert!(unit.bonuses.enthusiastic);
     assert!(
-        unit.weapon_bonus_subliminal,
+        unit.bonuses.subliminal,
         "upgraded tower must grant SUBLIMINAL residual buff"
     );
     // 4% of max (80) per second * 1s = ~3.2 HP; base would be ~1.6.
@@ -688,7 +688,7 @@ fn propaganda_tower_name_helix_propaganda_heals() {
     }
     let unit = game_logic.host_object(unit_id).expect("unit");
     assert!(unit.health.current > before);
-    assert!(unit.weapon_bonus_enthusiastic);
+    assert!(unit.bonuses.enthusiastic);
     assert!(game_logic.propaganda_heals() > 0
         || game_logic.propaganda_buffs() > 0);
 }

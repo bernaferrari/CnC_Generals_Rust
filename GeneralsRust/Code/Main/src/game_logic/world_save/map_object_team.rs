@@ -343,7 +343,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let id = birth.id;
-        assert_eq!(world.supply_create_center_registers, 0);
+        assert_eq!(world.observations.supply_create_center_registers, 0);
         assert!(!world.is_pathfinding_static_blocked(cell.x, cell.y));
 
         world.apply_update_obj_values_from_map_properties_with_effects(
@@ -352,7 +352,7 @@ mod tests {
         assert_eq!(world.host_object(id).unwrap().unit_health_script_percent(), 50);
         birth.finish(&mut world, &mut effects).unwrap();
 
-        assert_eq!(world.supply_create_center_registers, 1);
+        assert_eq!(world.observations.supply_create_center_registers, 1);
         assert!(world.is_pathfinding_static_blocked(cell.x, cell.y));
     }
 
@@ -380,10 +380,10 @@ mod tests {
             birth.finish(&mut peer, &mut effects),
             Err(generals_sim::GameLogicError::InvalidObject(raw_id)) if raw_id == id.0
         ));
-        assert_eq!(world.supply_create_center_registers, 0);
-        assert_eq!(peer.supply_create_center_registers, 0);
+        assert_eq!(world.observations.supply_create_center_registers, 0);
+        assert_eq!(peer.observations.supply_create_center_registers, 0);
         peer_birth.finish(&mut peer, &mut effects).unwrap();
-        assert_eq!(peer.supply_create_center_registers, 1);
+        assert_eq!(peer.observations.supply_create_center_registers, 1);
     }
 
     #[test]

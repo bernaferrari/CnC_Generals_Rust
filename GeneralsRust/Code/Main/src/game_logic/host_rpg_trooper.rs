@@ -136,23 +136,10 @@ pub fn rpg_trooper_weapon(has_ap_rockets: bool) -> Weapon {
         range,
         min_range,
         reload_time: delay_frames_to_reload_secs(delay),
-        last_fire_time: 0.0,
-        last_fire_frame: 0,
-        ammo: None,
-        clip_size: 0,
-        clip_reload_time: 0.0,
         can_target_air: true,
         can_target_ground: true,
         projectile_speed: speed,
-        pre_attack_delay: 0.0,
-        splash_radius: 0.0,
-        suspend_fx_frame: 0,
-        reloading_clip: false,
-        last_bonus_rof: 0.0,
-        next_fire_frame: 0,
-        reload_started_frame: 0,
-        frame_clock_active: false,
-        frame_clock_status: Default::default(),
+        ..Weapon::default()
     }
 }
 

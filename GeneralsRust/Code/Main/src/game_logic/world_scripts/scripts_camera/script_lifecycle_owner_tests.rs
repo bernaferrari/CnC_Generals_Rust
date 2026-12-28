@@ -770,13 +770,20 @@ fn named_kill_topple_callback_reads_only_the_supplied_interpreter() {
 
 #[test]
 fn player_kill_targets_exact_same_faction_owner_and_missing_is_inert() {
-    let (mut owner, id, _) = world();
+    let base = crate::fixture_content::FixtureObject::new("OwnedBase")
+        .kind_of("STRUCTURE MP_COUNT_FOR_VICTORY")
+        .health(1000.0);
+    let (mut owner, id, _) = super::named_command_test_support::world_with(&[base], &[], "");
+    let center = owner
+        .create_object_for_player("OwnedBase", 1, Vec3::new(100.0, 100.0, 0.0))
+        .unwrap();
     owner.add_player(Player::new(3, Team::USA, "SameFactionPeer", true));
     let other = owner
         .create_object_for_player("OwnedNamedInfantry", 3, Vec3::ZERO)
         .unwrap();
     let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
     execute(&mut owner, &engine, ScriptActionType::PlayerKill, "Missing");
+    assert!(owner.player_elimination(1).is_none());
     assert!(owner.host_object(id).unwrap().is_alive());
     execute(
         &mut owner,
@@ -787,4 +794,15 @@ fn player_kill_targets_exact_same_faction_owner_and_missing_is_inert() {
     assert!(!owner.host_object(id).unwrap().is_alive());
     assert!(owner.host_object(other).unwrap().is_alive());
     assert!(owner.players[&3].is_alive);
+    assert!(!owner.host_object(center).unwrap().is_alive());
+    // The victory pass follows the script and observes the now-empty base.
+    // Preserve the original trigger and its pre-cleanup building count.
+    owner.kill_player_for_victory(1).unwrap();
+    let event = owner.player_elimination(1).unwrap();
+    assert_eq!((event.live_structures, event.victory_buildings), (1, 1));
+    assert!(matches!(
+        &event.cause,
+        crate::game_logic::EliminationSource::PlayerKill { target, .. } if target == "NamedOwner"
+    ));
+    assert!(owner.player_elimination(3).is_none());
 }

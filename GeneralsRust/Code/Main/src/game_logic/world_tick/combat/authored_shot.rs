@@ -252,8 +252,8 @@ impl GameLogic {
     fn record_owned_weapon_shot(&mut self, id: ObjectId, slot: u8, target: Option<ObjectId>, name: Option<&str>) {
         let faerie = target.and_then(|id| self.objects.get(&id)).is_some_and(Object::is_faerie_fire);
         let Some(object) = self.objects.get_mut(&id) else { return };
-        if object.weapon_bonus_target_faerie_fire != faerie {
-            object.weapon_bonus_target_faerie_fire = faerie;
+        if object.bonuses.target_faerie_fire != faerie {
+            object.bonuses.target_faerie_fire = faerie;
             self.notify_owned_weapon_bonus_change(id);
         }
         let Some(object) = self.objects.get_mut(&id) else { return };

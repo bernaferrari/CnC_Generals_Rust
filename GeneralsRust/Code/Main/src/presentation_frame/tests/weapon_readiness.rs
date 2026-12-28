@@ -83,7 +83,7 @@ fn frozen_weapon_readiness_uses_the_receiving_combat_rules() {
             ..Weapon::default()
         });
         object.weapon_fire_status = WeaponFireStatus::BetweenFiringShots;
-        object.weapon_bonus_solo = 16;
+        object.bonuses.solo = 16;
         world.add_object(object);
         world
     }

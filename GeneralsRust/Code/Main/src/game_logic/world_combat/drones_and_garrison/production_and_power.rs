@@ -131,8 +131,8 @@ impl GameLogic {
         let _ = obj;
         if has_warehouse_create || had_supplies {
             #[cfg(test)] {
-            self.supply_create_warehouse_registers =
-                self.supply_create_warehouse_registers.saturating_add(1);
+            self.observations.supply_create_warehouse_registers =
+                self.observations.supply_create_warehouse_registers.saturating_add(1);
             }
         }
         if has_warehouse_create {
@@ -152,8 +152,8 @@ impl GameLogic {
             .is_some_and(|obj| obj.thing().template.has_supply_center_create);
         if is_supply_center {
             #[cfg(test)] {
-            self.supply_create_center_registers =
-                self.supply_create_center_registers.saturating_add(1);
+            self.observations.supply_create_center_registers =
+                self.observations.supply_create_center_registers.saturating_add(1);
             }
             // C++ walks every player ResourceGatheringManager::addSupplyCenter.
             for player in self.players.values_mut() {

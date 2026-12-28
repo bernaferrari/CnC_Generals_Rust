@@ -228,7 +228,7 @@ fn actual_script_difficulty_reclassifies_kept_cache_once_on_receiving_nonlocal_h
     assert!(owner.players[&0].is_human);
     assert_eq!(owner.local_player_id(), None);
     let object = owner.host_object(id).unwrap();
-    assert!(object.is_receiving_difficulty_bonus);
+    assert!(object.bonuses.is_receiving_difficulty_bonus);
     assert_eq!(
         (object.health.current, object.health.maximum),
         (150.0, 150.0),
@@ -256,7 +256,7 @@ fn actual_script_difficulty_reclassifies_kept_cache_once_on_receiving_nonlocal_h
         })
         .unwrap();
     let object = owner.host_object(id).unwrap();
-    assert!(!object.is_receiving_difficulty_bonus);
+    assert!(!object.bonuses.is_receiving_difficulty_bonus);
     assert_eq!(
         (object.health.current, object.health.maximum),
         (100.0, 100.0)
@@ -297,7 +297,7 @@ fn actual_script_difficulty_reclassifies_kept_cache_once_on_receiving_nonlocal_h
         (object.health.current, object.health.maximum),
         (90.0, 300.0)
     );
-    assert!(object.is_receiving_difficulty_bonus);
+    assert!(object.bonuses.is_receiving_difficulty_bonus);
     assert_eq!(
         owner.health_events.snapshot_ordered().len(),
         health_events,

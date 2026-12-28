@@ -204,9 +204,9 @@ fn mid_frenzy_snapshot_restores_weapon_bonus_state() {
             .host_object_and_partition_mut(object_id)
             .expect("created object");
         object.apply_weapon_bonus_frenzy(2, 720);
-        assert!(object.weapon_bonus_frenzy);
-        assert_eq!(object.weapon_bonus_frenzy_level, 2);
-        assert_eq!(object.weapon_bonus_frenzy_until_frame, 720);
+        assert!(object.bonuses.frenzy);
+        assert_eq!(object.bonuses.frenzy_level, 2);
+        assert_eq!(object.bonuses.frenzy_until_frame, 720);
     }
 
     let builder = SnapshotBuilder::new();
@@ -226,9 +226,9 @@ fn mid_frenzy_snapshot_restores_weapon_bonus_state() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore");
     let loaded = restored.host_object(object_id).expect("restored object");
-    assert!(loaded.weapon_bonus_frenzy);
-    assert_eq!(loaded.weapon_bonus_frenzy_level, 2);
-    assert_eq!(loaded.weapon_bonus_frenzy_until_frame, 720);
+    assert!(loaded.bonuses.frenzy);
+    assert_eq!(loaded.bonuses.frenzy_level, 2);
+    assert_eq!(loaded.bonuses.frenzy_until_frame, 720);
     assert!(loaded.is_frenzy_buffed());
 }
 
@@ -378,8 +378,8 @@ fn script_held_and_attitude_survive_snapshot_restore() {
             .expect("created object");
         object.set_status_disabled_held(true);
         object.ai_attitude = -1; // Passive
-        object.is_receiving_difficulty_bonus = true;
-        object.weapon_bonus_solo = 16;
+        object.bonuses.is_receiving_difficulty_bonus = true;
+        object.bonuses.solo = 16;
     }
 
     let builder = SnapshotBuilder::new();
@@ -404,10 +404,10 @@ fn script_held_and_attitude_survive_snapshot_restore() {
     assert!(!loaded.can_move());
     assert_eq!(loaded.ai_attitude, -1, "Passive attitude must survive load");
     assert!(
-        loaded.is_receiving_difficulty_bonus,
+        loaded.bonuses.is_receiving_difficulty_bonus,
         "difficulty latch must survive load"
     );
-    assert_eq!(loaded.weapon_bonus_solo, 16);
+    assert_eq!(loaded.bonuses.solo, 16);
 }
 
 #[test]
@@ -1444,8 +1444,8 @@ fn snapshot_restore_preserves_tertiary_weapon_and_permanent_lock() {
     };
     {
         let object = source.host_object_mut(id).expect("source object");
-        object.weapon_bonus_target_faerie_fire = true;
-        object.weapon_bonus_garrisoned = true;
+        object.bonuses.target_faerie_fire = true;
+        object.bonuses.garrisoned = true;
         object.weapon = Some(Weapon {
             damage: 7.0,
             range: 100.0,
@@ -1487,8 +1487,8 @@ fn snapshot_restore_preserves_tertiary_weapon_and_permanent_lock() {
     assert!((restored_tertiary.last_fire_time - tertiary.last_fire_time).abs() < f32::EPSILON);
     assert_eq!(restored_tertiary.next_fire_frame, 317);
     assert_eq!(restored_tertiary.reload_started_frame, 280);
-    assert!(object.weapon_bonus_target_faerie_fire);
-    assert!(object.weapon_bonus_garrisoned);
+    assert!(object.bonuses.target_faerie_fire);
+    assert!(object.bonuses.garrisoned);
     assert!(restored_tertiary.frame_clock_active);
     assert!(restored_tertiary.reloading_clip);
     assert_eq!(restored_tertiary.frame_clock_status, WeaponFireStatus::ReloadingClip);

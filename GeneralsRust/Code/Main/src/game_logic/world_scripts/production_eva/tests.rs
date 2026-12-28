@@ -116,7 +116,7 @@ fn campaign_ally_hero_detection_skipped() {
         .create_object_for_player("ChinaInfantryBlackLotus", 1, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("ally lotus");
     logic.try_eva_hero_detected(id);
-    assert!(logic.eva_hero_detected == 0);
+    assert!(logic.observations.eva_hero_detected == 0);
 }
 
 #[test]
@@ -145,7 +145,7 @@ fn fire_stealth_discover_skips_hero_eva_when_detector_not_local() {
         .expect("ai detector");
     logic.fire_stealth_discover_feedback(hero, &[det]);
     assert!(
-        logic.eva_hero_detected == 0,
+        logic.observations.eva_hero_detected == 0,
         "AI detector revealing an enemy hero must not announce to local"
     );
 }
@@ -184,7 +184,7 @@ fn fire_stealth_discover_enemy_hero_eva_throttled_by_try_event() {
         .create_object_for_player("AmericaVehicleHumvee", 0, glam::Vec3::new(5.0, 0.0, 0.0))
         .expect("local detector");
     logic.fire_stealth_discover_feedback(hero_a, &[det]);
-    assert!(logic.eva_hero_detected > 0);
+    assert!(logic.observations.eva_hero_detected > 0);
     // The admitted StealthUpdate EnemyDetectionEvaEvent is an authored name,
     // so it is delivered as a named operation, not a typed EvaEvent request.
     let events = logic.eva_announcements.take_delivery().operations;
@@ -195,10 +195,10 @@ fn fire_stealth_discover_enemy_hero_eva_throttled_by_try_event() {
             )),
         "{events:?}"
     );
-    let before = logic.eva_hero_detected;
+    let before = logic.observations.eva_hero_detected;
     logic.fire_stealth_discover_feedback(hero_b, &[det]);
     assert_eq!(
-        logic.eva_hero_detected, before,
+        logic.observations.eva_hero_detected, before,
         "second hero in one scan must be throttled by Radar tryEvent"
     );
 }
@@ -262,7 +262,7 @@ fn superweapon_ready_skips_hidden_by_script_timer() {
     logic.hide_script_superweapon_object_for_test(ObjectId(1));
     logic.try_eva_superweapon_ready(ObjectId(1), Team::USA, "AmericaParticleUplinkCannon");
     assert!(
-        logic.eva_superweapon_ready == 0,
+        logic.observations.eva_superweapon_ready == 0,
         "hideObjectSuperweaponDisplayByScript must skip SuperweaponReady EVA"
     );
 }
@@ -276,7 +276,7 @@ fn superweapon_ready_ignores_global_display_hide() {
     logic.set_script_superweapon_display_enabled_for_test(false);
     logic.try_eva_superweapon_ready(source_id, Team::USA, "AmericaParticleUplinkCannon");
     assert!(
-        logic.eva_superweapon_ready > 0,
+        logic.observations.eva_superweapon_ready > 0,
         "global m_superweaponHiddenByScript is draw-only"
     );
     let events = logic.take_eva_requests();
@@ -305,7 +305,7 @@ fn superweapon_ready_skips_hidden_by_science_and_never_clears() {
     let _ = logic.take_eva_requests();
     logic.try_eva_superweapon_ready_for_source(id);
     assert!(
-        logic.eva_superweapon_ready == 0,
+        logic.observations.eva_superweapon_ready == 0,
         "m_hiddenByScience never clears after later science grant"
     );
 }
@@ -323,7 +323,7 @@ fn superweapon_ready_announces_when_science_owned_at_creation() {
     logic.on_structure_superweapon_creation(id);
     let _ = logic.take_eva_requests();
     logic.try_eva_superweapon_ready_for_source(id);
-    assert!(logic.eva_superweapon_ready > 0);
+    assert!(logic.observations.eva_superweapon_ready > 0);
     let events = logic.take_eva_requests();
     assert!(
         events
@@ -339,10 +339,10 @@ fn superweapon_ready_resumes_after_script_show() {
     logic.add_player(Player::new(0, Team::USA, "Local", true));
     logic.hide_script_superweapon_object_for_test(ObjectId(1));
     logic.try_eva_superweapon_ready(ObjectId(1), Team::USA, "AmericaParticleUplinkCannon");
-    assert!(logic.eva_superweapon_ready == 0);
+    assert!(logic.observations.eva_superweapon_ready == 0);
     logic.restore_script_superweapon_hidden_objects([]);
     logic.try_eva_superweapon_ready(ObjectId(1), Team::USA, "AmericaParticleUplinkCannon");
-    assert!(logic.eva_superweapon_ready > 0);
+    assert!(logic.observations.eva_superweapon_ready > 0);
 }
 
 #[test]
@@ -352,7 +352,7 @@ fn superweapon_ready_for_player_skips_when_all_sources_hidden() {
     logic.hide_script_superweapon_object_for_test(id);
     logic.try_eva_superweapon_ready_for_player(0, "AmericaParticleUplinkCannon");
     assert!(
-        logic.eva_superweapon_ready == 0,
+        logic.observations.eva_superweapon_ready == 0,
         "shared-timer ready must skip when every matching object is hidden"
     );
 }
@@ -374,7 +374,7 @@ fn superweapon_ready_suppressed_while_under_construction_then_announces_on_compl
     // Cooldown expires while still under construction: must NOT announce.
     logic.update_construction(&[id], 0.1).unwrap();
     assert_eq!(
-        logic.eva_superweapon_ready, 0,
+        logic.observations.eva_superweapon_ready, 0,
         "C++ InGameUI.cpp:3535 suppresses ready EVA while UNDER_CONSTRUCTION"
     );
     assert!(logic.objects.get(&id).unwrap().special_power_ready);
@@ -382,7 +382,7 @@ fn superweapon_ready_suppressed_while_under_construction_then_announces_on_compl
     logic.objects.get_mut(&id).unwrap().status.under_construction = false;
     logic.update_construction(&[id], 0.1).unwrap();
     assert_eq!(
-        logic.eva_superweapon_ready, 1,
+        logic.observations.eva_superweapon_ready, 1,
         "ready EVA must fire once after construction finishes"
     );
     let events = logic.take_eva_requests();
@@ -394,7 +394,7 @@ fn superweapon_ready_suppressed_while_under_construction_then_announces_on_compl
     );
     // Subsequent ticks must not re-announce while still ready.
     logic.update_construction(&[id], 0.1).unwrap();
-    assert_eq!(logic.eva_superweapon_ready, 1);
+    assert_eq!(logic.observations.eva_superweapon_ready, 1);
 }
 
 #[test]
@@ -425,7 +425,7 @@ fn multi_superweapon_object_announces_each_module_independently_on_its_own_timer
         !logic.objects.get(&id).unwrap().special_power_ready,
         "aggregate readiness is still false while module 1 is reloading"
     );
-    assert_eq!(logic.eva_superweapon_ready, 1);
+    assert_eq!(logic.observations.eva_superweapon_ready, 1);
     assert_eq!(
         logic.take_eva_requests(),
         vec![EvaEvent::SuperweaponReadyOwnParticleCannon]
@@ -433,12 +433,12 @@ fn multi_superweapon_object_announces_each_module_independently_on_its_own_timer
 
     // Tick 2 (0.10s): ParticleCannon stays latched, NuclearMissile still has 0.05s left.
     logic.update_construction(&[id], 0.1).unwrap();
-    assert_eq!(logic.eva_superweapon_ready, 1);
+    assert_eq!(logic.observations.eva_superweapon_ready, 1);
     assert!(logic.take_eva_requests().is_empty());
 
     // Tick 3 (0.10s): NuclearMissile becomes ready and announces its own family!
     logic.update_construction(&[id], 0.1).unwrap();
-    assert_eq!(logic.eva_superweapon_ready, 2);
+    assert_eq!(logic.observations.eva_superweapon_ready, 2);
     assert_eq!(
         logic.take_eva_requests(),
         vec![EvaEvent::SuperweaponReadyOwnNuke]
@@ -454,7 +454,7 @@ fn multi_superweapon_object_announces_each_module_independently_on_its_own_timer
     logic.update_construction(&[id], 0.02).unwrap();
     assert!(logic.take_eva_requests().is_empty());
     logic.update_construction(&[id], 0.05).unwrap();
-    assert_eq!(logic.eva_superweapon_ready, 3);
+    assert_eq!(logic.observations.eva_superweapon_ready, 3);
     assert_eq!(
         logic.take_eva_requests(),
         vec![EvaEvent::SuperweaponReadyOwnParticleCannon]
@@ -473,7 +473,7 @@ fn baikonur_rocket_does_not_announce_nuke_ready_or_launched_eva() {
     let _ = logic.take_eva_requests();
     logic.tick_shared_special_power_timers(0.1);
     assert_eq!(
-        logic.eva_superweapon_ready, 0,
+        logic.observations.eva_superweapon_ready, 0,
         "BaikonurRocket must not fire NuclearMissile ready EVA"
     );
     assert!(

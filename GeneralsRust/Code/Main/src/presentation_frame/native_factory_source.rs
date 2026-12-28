@@ -170,7 +170,7 @@ impl GameLogic {
                 && object.owner_player_id == Some(local_player_id),
             bomb_type,
             bomb_timer_seconds: bomb_seconds,
-            weapon_bonus_enthusiastic: object.weapon_bonus_enthusiastic,
+            weapon_bonus_enthusiastic: object.bonuses.enthusiastic,
             show_healing: object.should_show_healing_icon(frame),
             healing_icon_type: if object.is_kind_of(KindOf::Structure) {
                 1

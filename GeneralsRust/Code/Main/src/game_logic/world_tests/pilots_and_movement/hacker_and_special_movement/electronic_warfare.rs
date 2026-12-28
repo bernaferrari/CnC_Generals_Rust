@@ -432,7 +432,7 @@ fn ecm_missile_jam_scatters_in_flight_projectile() {
     logic.tick_native_lifecycle(ecm).unwrap();
     logic.apply_owned_projectileless_delayed_damage().unwrap();
     assert_eq!(logic.objects[&missile].subdual_damage, 100.0);
-    assert_eq!(logic.ecm_missiles_jammed, 0);
+    assert_eq!(logic.observations.ecm_missiles_jammed, 0);
     assert_eq!(logic.logic_random.seed_words(), rng_before);
     assert_eq!(
         logic.combat_system.projectiles_snapshot().iter().find(|shot| shot.id == missile).unwrap().target_id,
@@ -457,7 +457,7 @@ fn ecm_missile_jam_scatters_in_flight_projectile() {
     );
 
     assert_eq!(logic.objects[&missile].subdual_damage, 200.0);
-    assert!(logic.ecm_missiles_jammed > 0);
+    assert!(logic.observations.ecm_missiles_jammed > 0);
     let object = logic.objects.get(&missile).expect("missile still exists");
     assert!(object.is_alive(), "jam must not explode the missile");
     assert_ne!(

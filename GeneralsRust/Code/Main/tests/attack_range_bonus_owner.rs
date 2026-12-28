@@ -63,7 +63,7 @@ End
     logic
         .host_object_mut(attacker)
         .expect("attacker object")
-        .weapon_bonus_solo =
+        .bonuses.solo =
         generals_main::game_logic::host_enum_table_residual::WEAPON_BONUS_SOLO_HUMAN_EASY_ORDINAL
             as u8;
     (logic, attacker, target)

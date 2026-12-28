@@ -3,7 +3,28 @@ use super::*;
 mod behavior_hooks;
 mod from_template;
 mod queries;
-mod simple;
+
+impl Object {
+    /// Fixtures can override the display category independently of KindOf.
+    /// All simulation state must still come from the normal template path.
+    #[cfg(test)]
+    pub(crate) fn new_simple(id: ObjectId, object_type: ObjectType, template_name: String) -> Self {
+        let mut object = Self::new(ThingTemplate::new(&template_name), id, Team::Neutral);
+        object.object_type = object_type;
+        object
+    }
+
+    pub fn new_under_construction(template: ThingTemplate, id: ObjectId, team: Team) -> Self {
+        let mut obj = Self::new(template, id, team);
+        obj.construction_percent = 0.0;
+        obj.set_status_under_construction(true);
+        // C++ DozerAIUpdate::construct (DozerAIUpdate.cpp:1706-1708):
+        // newly constructed objects start at one hit point.
+        obj.internal_change_health(1.0 - obj.health.current);
+
+        obj
+    }
+}
 
 /// C++ `ThingTemplate::getOcclusionDelay()`. Leftover factory when loaded,
 /// else GameData DefaultOcclusionDelay 3000ms → 90f.

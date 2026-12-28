@@ -206,12 +206,12 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&object_id) else {
             return;
         };
-        if apply == object.is_receiving_difficulty_bonus {
+        if apply == object.bonuses.is_receiving_difficulty_bonus {
             return;
         }
         let owner_player_id = object.owner_player_id;
         // CPP Object2038 stores the toggle even outside single-player games.
-        object.is_receiving_difficulty_bonus = apply;
+        object.bonuses.is_receiving_difficulty_bonus = apply;
         if !self.is_single_player_scenario() {
             return;
         }
@@ -258,10 +258,10 @@ impl GameLogic {
             return;
         };
         let condition = if apply { solo } else { 0 };
-        if object.weapon_bonus_solo == condition {
+        if object.bonuses.solo == condition {
             return;
         }
-        object.weapon_bonus_solo = condition;
+        object.bonuses.solo = condition;
         self.notify_owned_weapon_bonus_change(object_id);
     }
 

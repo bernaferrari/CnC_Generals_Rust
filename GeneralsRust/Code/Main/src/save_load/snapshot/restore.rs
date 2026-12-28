@@ -647,8 +647,8 @@ impl SnapshotBuilder {
             object.temporary_weapon_runtime =
                 generals_sim::weapon::temporary::TemporaryWeaponRuntimeBundle::default();
         }
-        object.weapon_bonus_target_faerie_fire = snapshot.weapon_bonus_target_faerie_fire;
-        object.weapon_bonus_garrisoned = snapshot.weapon_bonus_garrisoned;
+        object.bonuses.target_faerie_fire = snapshot.weapon_bonus_target_faerie_fire;
+        object.bonuses.garrisoned = snapshot.weapon_bonus_garrisoned;
         // Restore only the normalized accepted-discharge marker. A zero
         // sequence or malformed slot fails closed inside Object, so stale AI
         // fire-intent data can never become a post-load visual replay cue.
@@ -702,9 +702,9 @@ impl SnapshotBuilder {
         // C++ TempWeaponBonusHelper::xfer (`TempWeaponBonusHelper.cpp:112-113`)
         // writes m_currentBonus + m_frameToRemove. Absent/default tails stay
         // inactive (fail-closed).
-        object.weapon_bonus_frenzy = snapshot.weapon_bonus_frenzy;
-        object.weapon_bonus_frenzy_level = snapshot.weapon_bonus_frenzy_level;
-        object.weapon_bonus_frenzy_until_frame = snapshot.weapon_bonus_frenzy_until_frame;
+        object.bonuses.frenzy = snapshot.weapon_bonus_frenzy;
+        object.bonuses.frenzy_level = snapshot.weapon_bonus_frenzy_level;
+        object.bonuses.frenzy_until_frame = snapshot.weapon_bonus_frenzy_until_frame;
 
         self.restore_object_type_data(&snapshot.object_type, &mut object)?;
         self.restore_object_modules(

@@ -315,25 +315,11 @@ pub fn humvee_gun_weapon() -> Weapon {
     Weapon {
         damage: HUMVEE_GUN_DAMAGE,
         range: HUMVEE_GUN_RANGE,
-        min_range: 0.0,
         reload_time: delay_frames_to_reload_secs(HUMVEE_GUN_DELAY_FRAMES),
-        last_fire_time: 0.0,
-        last_fire_frame: 0,
-        ammo: None,
-        clip_size: 0,
-        clip_reload_time: 0.0,
         can_target_air: false,
         can_target_ground: true,
         projectile_speed: HUMVEE_GUN_WEAPON_SPEED,
-        pre_attack_delay: 0.0,
-        splash_radius: 0.0,
-        suspend_fx_frame: 0,
-        reloading_clip: false,
-        last_bonus_rof: 0.0,
-        next_fire_frame: 0,
-        reload_started_frame: 0,
-        frame_clock_active: false,
-        frame_clock_status: Default::default(),
+        ..Weapon::default()
     }
 }
 
@@ -343,25 +329,12 @@ pub fn humvee_ground_tow_weapon() -> Weapon {
     Weapon {
         damage: HUMVEE_GROUND_TOW_DAMAGE,
         range: HUMVEE_GROUND_TOW_RANGE,
-        min_range: 0.0,
         reload_time: delay_frames_to_reload_secs(HUMVEE_GROUND_TOW_CYCLE_FRAMES),
-        last_fire_time: 0.0,
-        last_fire_frame: 0,
         ammo: Some(HUMVEE_GROUND_TOW_CLIP_SIZE),
-        clip_size: 0,
-        clip_reload_time: 0.0,
         can_target_air: false,
         can_target_ground: true,
         projectile_speed: HUMVEE_GROUND_TOW_WEAPON_SPEED,
-        pre_attack_delay: 0.0,
-        splash_radius: 0.0,
-        suspend_fx_frame: 0,
-        reloading_clip: false,
-        last_bonus_rof: 0.0,
-        next_fire_frame: 0,
-        reload_started_frame: 0,
-        frame_clock_active: false,
-        frame_clock_status: Default::default(),
+        ..Weapon::default()
     }
 }
 
@@ -371,25 +344,12 @@ pub fn humvee_air_tow_weapon() -> Weapon {
     Weapon {
         damage: HUMVEE_AIR_TOW_DAMAGE,
         range: HUMVEE_AIR_TOW_RANGE,
-        min_range: 0.0,
         reload_time: delay_frames_to_reload_secs(HUMVEE_AIR_TOW_CYCLE_FRAMES),
-        last_fire_time: 0.0,
-        last_fire_frame: 0,
         ammo: Some(1),
-        clip_size: 0,
-        clip_reload_time: 0.0,
         can_target_air: true,
         can_target_ground: false,
         projectile_speed: HUMVEE_AIR_TOW_WEAPON_SPEED,
-        pre_attack_delay: 0.0,
-        splash_radius: 0.0,
-        suspend_fx_frame: 0,
-        reloading_clip: false,
-        last_bonus_rof: 0.0,
-        next_fire_frame: 0,
-        reload_started_frame: 0,
-        frame_clock_active: false,
-        frame_clock_status: Default::default(),
+        ..Weapon::default()
     }
 }
 

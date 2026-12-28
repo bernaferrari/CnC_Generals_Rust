@@ -505,7 +505,7 @@ fn garrison_range_bonus_extends_is_within_attack_range() {
     // GarrisonContain::onContaining sets WEAPONBONUSCONDITION_GARRISONED
     // separately from the AI state (GarrisonContain.cpp:1605); the session
     // GameData set supplies RANGE 133% (Weapon.cpp:1797-1816).
-    atk.weapon_bonus_garrisoned = true;
+    atk.bonuses.garrisoned = true;
     let mut garrison_bonus = generals_sim::weapon::WeaponBonus::new();
     garrison_bonus.set_field(generals_sim::weapon::WeaponBonusField::Range, 1.33);
     let mut bonus_set = generals_sim::weapon::WeaponBonusSet::new();

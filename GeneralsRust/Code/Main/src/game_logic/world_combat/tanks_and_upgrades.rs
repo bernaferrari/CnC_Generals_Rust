@@ -70,7 +70,7 @@ impl GameLogic {
         if let Some(horde) = self
             .objects
             .get(&object_id)
-            .map(|obj| obj.weapon_bonus_horde)
+            .map(|obj| obj.bonuses.horde)
         {
             self.apply_owned_horde_morale(object_id, horde, upgrades);
         }

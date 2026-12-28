@@ -183,8 +183,8 @@ impl ObjectRuntimeSnapshot {
             aiming_weapon: object.status.is_aiming_weapon,
             firing_weapon: object.status.is_firing_weapon,
             target_position: object.target_location,
-            nationalism: object.weapon_bonus_nationalism,
-            fanaticism: object.weapon_bonus_fanaticism,
+            nationalism: object.bonuses.nationalism,
+            fanaticism: object.bonuses.fanaticism,
             selectable: object.core.selectable,
             pilot_find_vehicle: game_logic.host_objects().pilot_find_vehicle(id),
             cleanup_stream_flight: game_logic.host_objects().cleanup_stream_flight(id),
@@ -219,15 +219,15 @@ impl ObjectRuntimeSnapshot {
             turret_enabled: object.turret_ai.turret_enabled,
             turret_substate: object.turret_ai.turret_substate.ordinal(),
             turret_rotating: object.turret_ai.turret_rotating,
-            weapon_bonus_solo: object.weapon_bonus_solo,
+            weapon_bonus_solo: object.bonuses.solo,
             which_exit_path: object.exit_path_cursor.saved(),
             cheer_timer: object.cheer_timer,
             special_cheering: object_has_special_cheering(object),
             weapon_scatter_targets: object.weapon_instances.each_ref()
                 .map(|state| state.scatter_targets().cloned()),
-            weapon_bonus_horde: object.weapon_bonus_horde,
-            weapon_bonus_enthusiastic: object.weapon_bonus_enthusiastic,
-            weapon_bonus_subliminal: object.weapon_bonus_subliminal,
+            weapon_bonus_horde: object.bonuses.horde,
+            weapon_bonus_enthusiastic: object.bonuses.enthusiastic,
+            weapon_bonus_subliminal: object.bonuses.subliminal,
             safe_occlusion_frame: object.safe_occlusion_frame,
             health_box_offset: object.health_box_offset,
             last_fire_frame: object.last_fire_frame,
@@ -508,8 +508,8 @@ fn apply_clocks(game_logic: &mut GameLogic, id: ObjectId, entry: &ObjectRuntimeS
     if let Some(object) = game_logic.objects.get_mut(&id) {
         object.core.script_targetable = entry.script_targetable;
         object.status.masked = entry.masked;
-        object.weapon_bonus_nationalism = entry.nationalism;
-        object.weapon_bonus_fanaticism = entry.fanaticism;
+        object.bonuses.nationalism = entry.nationalism;
+        object.bonuses.fanaticism = entry.fanaticism;
         object.core.selectable = entry.selectable;
         object.core.single_use_command_used = entry.single_use_command_used;
         object.ai_attitude = entry.ai_attitude;
@@ -537,8 +537,8 @@ fn apply_clocks(game_logic: &mut GameLogic, id: ObjectId, entry: &ObjectRuntimeS
         object.turret_ai.turret_enabled = entry.turret_enabled;
         object.turret_ai.turret_substate = TurretSubState::from_ordinal(entry.turret_substate);
         object.turret_ai.turret_rotating = entry.turret_rotating;
-        object.weapon_bonus_solo = entry.weapon_bonus_solo;
-        object.is_receiving_difficulty_bonus = entry.weapon_bonus_solo != 0;
+        object.bonuses.solo = entry.weapon_bonus_solo;
+        object.bonuses.is_receiving_difficulty_bonus = entry.weapon_bonus_solo != 0;
         object.exit_path_cursor =
             generals_sim::containment_exit::ExitPathCursor::from_saved(entry.which_exit_path);
         object.cheer_timer = entry.cheer_timer;
@@ -546,9 +546,9 @@ fn apply_clocks(game_logic: &mut GameLogic, id: ObjectId, entry: &ObjectRuntimeS
         for (state, targets) in object.weapon_instances.iter_mut().zip(&entry.weapon_scatter_targets) {
             state.restore_scatter_targets(targets.clone());
         }
-        object.weapon_bonus_horde = entry.weapon_bonus_horde;
-        object.weapon_bonus_enthusiastic = entry.weapon_bonus_enthusiastic;
-        object.weapon_bonus_subliminal = entry.weapon_bonus_subliminal;
+        object.bonuses.horde = entry.weapon_bonus_horde;
+        object.bonuses.enthusiastic = entry.weapon_bonus_enthusiastic;
+        object.bonuses.subliminal = entry.weapon_bonus_subliminal;
         object.safe_occlusion_frame = entry.safe_occlusion_frame;
         object.health_box_offset = entry.health_box_offset;
         object.last_fire_frame = entry.last_fire_frame;

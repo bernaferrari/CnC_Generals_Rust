@@ -31,6 +31,7 @@ fn stats(game: &HeadlessSkirmish, id: u32) -> Result<Value, String> {
     let s = &player.statistics;
     Ok(json!({
         "actions": game.ai_actions(id),
+        "elimination": game.logic().player_elimination(id),
         "cash": player.resources.supplies,
         "units": s.units_built(),
         "structures": s.structures_built(),
@@ -147,6 +148,14 @@ mod tests {
                     }
                     let record = drive(game, 180).unwrap();
                     assert_eq!(record["result"], result);
+                    for id in [0, 1] {
+                        let event = &record["stats"][id as usize]["elimination"];
+                        assert_eq!(event.is_object(), defeated.contains(&id));
+                        if defeated.contains(&id) {
+                            assert_eq!(event["player_id"], id);
+                            assert_eq!(event["victory_buildings"], 0);
+                        }
+                    }
                     if defeated.is_empty() {
                         assert_eq!(record["frame"], 180);
                         for stats in record["stats"].as_array().unwrap() {

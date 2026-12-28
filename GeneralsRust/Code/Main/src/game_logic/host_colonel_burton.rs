@@ -152,25 +152,14 @@ pub fn burton_sniper_weapon() -> Weapon {
     Weapon {
         damage,
         range,
-        min_range: 0.0,
         reload_time: delay_frames_to_reload_secs(delay),
-        last_fire_time: 0.0,
-        last_fire_frame: 0,
         ammo: Some(BURTON_CLIP_SIZE),
         clip_size: BURTON_CLIP_SIZE,
         clip_reload_time: delay_frames_to_reload_secs(BURTON_CLIP_RELOAD_FRAMES),
         can_target_air: false,
         can_target_ground: true,
         projectile_speed: 999_999.0,
-        pre_attack_delay: 0.0,
-        splash_radius: 0.0,
-        suspend_fx_frame: 0,
-        reloading_clip: false,
-        last_bonus_rof: 0.0,
-        next_fire_frame: 0,
-        reload_started_frame: 0,
-        frame_clock_active: false,
-        frame_clock_status: Default::default(),
+        ..Weapon::default()
     }
 }
 
@@ -180,10 +169,7 @@ pub fn burton_knife_weapon() -> Weapon {
     Weapon {
         damage: BURTON_KNIFE_DAMAGE,
         range: BURTON_KNIFE_RANGE,
-        min_range: 0.0,
         reload_time: delay_frames_to_reload_secs(BURTON_KNIFE_DELAY_FRAMES),
-        last_fire_time: 0.0,
-        last_fire_frame: 0,
         ammo: Some(BURTON_KNIFE_CLIP_SIZE),
         clip_size: BURTON_KNIFE_CLIP_SIZE,
         clip_reload_time: delay_frames_to_reload_secs(BURTON_KNIFE_DELAY_FRAMES),
@@ -191,14 +177,7 @@ pub fn burton_knife_weapon() -> Weapon {
         can_target_ground: true,
         projectile_speed: 999_999.0,
         pre_attack_delay: delay_frames_to_reload_secs(BURTON_KNIFE_PRE_ATTACK_FRAMES),
-        splash_radius: 0.0,
-        suspend_fx_frame: 0,
-        reloading_clip: false,
-        last_bonus_rof: 0.0,
-        next_fire_frame: 0,
-        reload_started_frame: 0,
-        frame_clock_active: false,
-        frame_clock_status: Default::default(),
+        ..Weapon::default()
     }
 }
 

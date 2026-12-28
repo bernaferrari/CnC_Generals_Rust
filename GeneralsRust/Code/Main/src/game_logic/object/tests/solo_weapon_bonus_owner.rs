@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn explicit_solo_set_is_authoritative_and_neutral_when_missing_condition() {
     let mut object = make_ground_unit("SoloBonusOwner", 4, KindOf::Infantry);
-    object.weapon_bonus_solo = 16;
+    object.bonuses.solo = 16;
     let entry = |value| game_engine::common::ini::ini_game_data::WeaponBonusEntry {
         condition: "SOLO_HUMAN_EASY".into(),
         field: "DAMAGE".into(),

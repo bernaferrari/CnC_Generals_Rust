@@ -909,8 +909,8 @@ impl GameLogic {
             data.producer_id,
         );
         #[cfg(test)] {
-        self.mine_proximity_detonations =
-            self.mine_proximity_detonations.saturating_add(1);
+        self.observations.mine_proximity_detonations =
+            self.observations.mine_proximity_detonations.saturating_add(1);
         }
         self.apply_mine_splash_with_effects(
             mine_id, blast_pos, damage, radius, kind, mine_team, producer, effects,

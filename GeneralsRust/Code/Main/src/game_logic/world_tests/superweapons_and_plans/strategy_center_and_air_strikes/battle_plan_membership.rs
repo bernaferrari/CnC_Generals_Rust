@@ -63,7 +63,7 @@ fn battle_plan_membership_cpp_kindof_bits_not_weapon_runtime() {
         logic
             .host_object(member)
             .expect("member")
-            .weapon_bonus_battle_plan_bombardment,
+            .bonuses.battle_plan_bombardment,
         "CAN_ATTACK KindOf alone is valid membership even without a live weapon"
     );
 }
@@ -125,7 +125,7 @@ fn battle_plan_mid_unpack_reselect_waits_for_active_and_idle_update_boundaries()
         logic
             .host_object(member)
             .expect("member")
-            .weapon_bonus_battle_plan_bombardment
+            .bonuses.battle_plan_bombardment
     );
     assert_eq!(
         logic.battle_plans().active_plan_for_player(0),
@@ -182,7 +182,7 @@ fn battle_plan_mid_unpack_reselect_waits_for_active_and_idle_update_boundaries()
         logic
             .host_object(member)
             .expect("member")
-            .weapon_bonus_battle_plan_hold_the_line
+            .bonuses.battle_plan_hold_the_line
     );
     assert_eq!(
         logic.battle_plans().active_plan_for_player(0),
@@ -236,7 +236,7 @@ fn battle_plan_duplicate_hold_the_line_counts_transition_once_and_invert_at_zero
         (logic.host_object(member).expect("member").body_damage_scalar - expected).abs() < 0.0001,
         "0→1 applies HoldTheLine once to the persistent body scalar"
     );
-    assert!(logic.host_object(member).expect("member").weapon_bonus_battle_plan_hold_the_line);
+    assert!(logic.host_object(member).expect("member").bonuses.battle_plan_hold_the_line);
 
     assert!(logic.activate_battle_plan(0, HostBattlePlan::HoldTheLine, Some(center_b)));
     advance_battle_plan_door_to_active(&mut logic);
@@ -252,7 +252,7 @@ fn battle_plan_duplicate_hold_the_line_counts_transition_once_and_invert_at_zero
         (logic.host_object(member).expect("member").body_damage_scalar - expected).abs() < 0.0001,
         "2→1 must not invert or multiply the persistent scalar"
     );
-    assert!(logic.host_object(member).expect("member").weapon_bonus_battle_plan_hold_the_line);
+    assert!(logic.host_object(member).expect("member").bonuses.battle_plan_hold_the_line);
 
     logic.destroy_object(center_b).expect("destroy second center");
     assert_eq!(logic.battle_plans().battle_plan_count_for_player(0, HostBattlePlan::HoldTheLine), 0);
@@ -261,7 +261,7 @@ fn battle_plan_duplicate_hold_the_line_counts_transition_once_and_invert_at_zero
         (restored_scalar - 2.0).abs() < 0.0001,
         "1→0 applies the inverted scalar and restores the pre-plan product; got {restored_scalar}"
     );
-    assert!(!logic.host_object(member).expect("member").weapon_bonus_battle_plan_hold_the_line);
+    assert!(!logic.host_object(member).expect("member").bonuses.battle_plan_hold_the_line);
 }
 
 #[test]
@@ -293,8 +293,8 @@ fn battle_plan_independent_plan_counts_coexist_and_new_object_gets_accumulated_r
         .create_object_for_player("TestTank", 0, Vec3::new(50.0, 0.0, 0.0))
         .expect("created while both plans are active");
     let object = logic.host_object(member).expect("member");
-    assert!(object.weapon_bonus_battle_plan_hold_the_line);
-    assert!(object.weapon_bonus_battle_plan_bombardment);
+    assert!(object.bonuses.battle_plan_hold_the_line);
+    assert!(object.bonuses.battle_plan_bombardment);
     assert!(
         (object.body_damage_scalar - HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR).abs() < 0.0001,
         "creation receives the player's accumulated plan row once"
@@ -341,7 +341,7 @@ fn battle_plan_search_and_destroy_delete_inverts_persistent_sight_not_zeroes() {
         assert!((object.vision_range - 200.0 * SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR).abs() < 0.001);
         assert!((object.shroud_clearing_range - 150.0 * SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR).abs() < 0.001);
         assert!((object.battle_plan_sight_scalar_applied - SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR).abs() < 0.001);
-        assert!(object.weapon_bonus_battle_plan_search_and_destroy);
+        assert!(object.bonuses.battle_plan_search_and_destroy);
     }
 
     logic.destroy_object(center).expect("destroy center");
@@ -357,7 +357,7 @@ fn battle_plan_search_and_destroy_delete_inverts_persistent_sight_not_zeroes() {
         object.shroud_clearing_range
     );
     assert!((object.battle_plan_sight_scalar_applied - 1.0).abs() < 0.001);
-    assert!(!object.weapon_bonus_battle_plan_search_and_destroy);
+    assert!(!object.bonuses.battle_plan_search_and_destroy);
 }
 
 #[test]
@@ -401,7 +401,7 @@ fn battle_plan_team_departure_inverts_and_entry_reapplies_accumulated_bonus() {
         (object.body_damage_scalar - buffed).abs() < 0.0001,
         "team entry reapplies the accumulated persistent scalar"
     );
-    assert!(object.weapon_bonus_battle_plan_hold_the_line);
+    assert!(object.bonuses.battle_plan_hold_the_line);
 }
 
 #[test]

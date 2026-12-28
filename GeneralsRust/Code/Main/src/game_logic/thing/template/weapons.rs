@@ -222,7 +222,7 @@ impl ThingTemplate {
                 continue;
             }
             let lower = key.to_ascii_lowercase();
-            if lower == "preferredagainst" || lower.starts_with("preferredagainst") {
+            if lower.starts_with("preferredagainst") {
                 if let Some((slot, kinds)) = parse_preferred_against_value(value) {
                     if let Some(slot_kinds) = self.preferred_against.get_mut(slot as usize) {
                         *slot_kinds = kinds;
@@ -230,7 +230,7 @@ impl ThingTemplate {
                 }
                 continue;
             }
-            if lower == "autochoosesources" || lower.starts_with("autochoosesources") {
+            if lower.starts_with("autochoosesources") {
                 if let Some((slot, mask)) = parse_auto_choose_value(value) {
                     if let Some(slot_mask) = self.auto_choose_masks.get_mut(slot as usize) {
                         *slot_mask = mask;
@@ -243,39 +243,16 @@ impl ThingTemplate {
         }
     }
 
-    /// Fill create-time policy from the receiving Object INI. Standalone
-    /// templates may still use the legacy asset manager.
-    pub(in crate::game_logic) fn bind_weapon_set_create_policy(&mut self) {
-        if self.preferred_against.iter().all(Vec::is_empty) && !self.share_weapon_reload_time {
-            fn base_set(definition: &crate::assets::ObjectDefinition) -> Option<&crate::assets::WeaponSetDefinition> {
-                definition.weapon_sets.iter().find(|set| set.is_unconditional())
-            }
-
-            let set = if let Some(definition) = self.receiving_object_definition.as_deref() {
-                base_set(definition).cloned()
-            } else if !self.has_receiving_weapon_sets() {
-                crate::assets::get_asset_manager().and_then(|manager| {
-                    let manager = manager.lock().ok()?;
-                    base_set(manager.get_object_definition(&self.name)?).cloned()
-                })
-            } else {
-                None
-            };
-            if let Some(set) = set {
-                self.apply_weapon_set_definition(&set);
-            }
-        }
-        self.apply_retail_button_only_auto_choose();
+    fn needs_button_only_secondary(&self) -> bool {
+        self.auto_choose_masks.get(1).copied() == Some(u32::MAX)
+            && self.plays(crate::game_logic::Role::MissileDefender)
     }
 
     /// C++ `AutoChooseSources = SECONDARY NONE` (Jarmen snipe / Missile Defender
     /// laser). Stamp only while the slot is still the WeaponTemplateSet::clear
     /// default so authored INI bits win.
     pub fn apply_retail_button_only_auto_choose(&mut self) {
-        if self.auto_choose_masks.get(1).copied() != Some(u32::MAX) {
-            return;
-        }
-        if self.plays(crate::game_logic::Role::MissileDefender) {
+        if self.needs_button_only_secondary() {
             self.auto_choose_masks[1] = 0;
         }
     }
@@ -338,5 +315,42 @@ mod weapon_install_clock_tests {
                 .suspend_fx_frame,
             7
         );
+    }
+}
+
+impl crate::game_logic::thing::SharedTemplate {
+    /// Fill create-time policy from the receiving Object INI. Standalone
+    /// templates may still use the legacy asset manager.
+    pub(in crate::game_logic) fn bind_weapon_set_create_policy(&mut self) {
+        if self.preferred_against.iter().all(Vec::is_empty) && !self.share_weapon_reload_time {
+            fn base_set(definition: &crate::assets::ObjectDefinition) -> Option<&crate::assets::WeaponSetDefinition> {
+                definition.weapon_sets.iter().find(|set| set.is_unconditional())
+            }
+
+            if let Some(definition) = self.receiving_object_definition.clone() {
+                // Borrow the set from the shared definition. Copying the set
+                // here would allocate its names and attributes for every unit.
+                if let Some(set) = base_set(&definition)
+                    && !set.attributes.is_empty()
+                {
+                    self.apply_weapon_set_definition(set);
+                }
+            } else if !self.has_receiving_weapon_sets() {
+                let set = crate::assets::get_asset_manager().and_then(|manager| {
+                    let manager = manager.lock().ok()?;
+                    base_set(manager.get_object_definition(&self.name)?)
+                        .filter(|set| !set.attributes.is_empty())
+                        .cloned()
+                });
+                if let Some(set) = set {
+                    self.apply_weapon_set_definition(&set);
+                }
+            }
+        }
+        // A mutable dereference copies a shared template. Avoid it for
+        // units whose authored slot mask already has the desired policy.
+        if self.needs_button_only_secondary() {
+            self.auto_choose_masks[1] = 0;
+        }
     }
 }

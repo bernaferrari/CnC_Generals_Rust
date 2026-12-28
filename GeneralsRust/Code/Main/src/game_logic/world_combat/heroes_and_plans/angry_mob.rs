@@ -80,7 +80,7 @@ impl GameLogic {
                 }),
             );
         }
-        #[cfg(test)] { self.angry_mob_projectiles_spawned = self.angry_mob_projectiles_spawned.saturating_add(1); }
+        #[cfg(test)] { self.observations.angry_mob_projectiles_spawned = self.observations.angry_mob_projectiles_spawned.saturating_add(1); }
         Some(pid)
     }
 

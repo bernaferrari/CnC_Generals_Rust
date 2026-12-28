@@ -11,7 +11,7 @@ impl GameLogic {
         until: u32,
     ) {
         let Some(object) = self.objects.get(&id) else { return };
-        let old = object.weapon_bonus_frenzy.then_some(object.weapon_bonus_frenzy_level);
+        let old = object.bonuses.frenzy.then_some(object.bonuses.frenzy_level);
         let level = level.map(|level| level.clamp(1, 3));
         if old != level {
             if old.is_some() {

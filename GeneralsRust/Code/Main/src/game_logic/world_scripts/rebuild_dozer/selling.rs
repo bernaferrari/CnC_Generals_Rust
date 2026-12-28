@@ -37,12 +37,7 @@ impl GameLogic {
             return;
         }
         let pos = container.get_position();
-        // Snapshot occupants.
-        let occupants: Vec<ObjectId> = self
-            .objects
-            .get(&structure_id)
-            .map(|o| o.contained_units())
-            .unwrap_or_default();
+        let occupants = container.contained_units();
 
         // Eject passengers around structure (OpenContain::onSelling).
         for (i, uid) in occupants.iter().copied().enumerate() {
@@ -55,57 +50,12 @@ impl GameLogic {
                             .expect("rail selling exit requires its receiving services");
                     }
                 }
-                #[cfg(test)] { self.sell_passengers_ejected = self.sell_passengers_ejected.saturating_add(1); }
+                #[cfg(test)] { self.observations.sell_passengers_ejected = self.observations.sell_passengers_ejected.saturating_add(1); }
                 continue;
             }
             self.remove_owned_occupant_with_bonus_callback(structure_id, uid, effects);
-            // Eject residual.
-            if let Some(unit) = self.objects.get_mut(&uid) {
-                let angle = (uid.0 as f32 + i as f32 * 1.11) * 0.7;
-                let offset = glam::Vec3::new(angle.p_cos(), 0.0, angle.p_sin()) * 10.0;
-                unit.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                    &mut self.queued_audio_events,
-                ));
-                if !self.set_owned_object_position_with_effects(
-                    uid,
-                    pos + offset,
-                    tree_move_frame,
-                    effects,
-                ) {
-                    #[cfg(test)] { self.sell_passengers_ejected = self.sell_passengers_ejected.saturating_add(1); }
-                    continue;
-                }
-                let unit = self
-                    .objects
-                    .get_mut(&uid)
-                    .expect("position callback preserves this birth");
-                unit.clear_target(&mut crate::game_logic::ObjectAudio::queue(
-                    &mut self.queued_audio_events,
-                ));
-                let containment_actor_id = unit.id;
-                Self::set_owned_containment_in_parts(
-                    &mut self.objects,
-                    &mut self.partition_manager,
-                    &mut self.ai_groups,
-                    &mut self.pathfinding_system,
-                    containment_actor_id,
-                    None,
-                    true,
-                );
-                let unit = self
-                    .objects
-                    .get_mut(&containment_actor_id)
-                    .expect("containment operation preserves this birth");
-                unit.set_ai_state(
-                    AIState::Idle,
-                    self.frame,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                );
-                {}
-                unit.set_status_moving(false);
-                unit.set_status_attacking(false);
-            }
-            #[cfg(test)] { self.sell_passengers_ejected = self.sell_passengers_ejected.saturating_add(1); }
+            self.finish_passenger_ejection(uid, i, pos, tree_move_frame, effects);
+            #[cfg(test)] { self.observations.sell_passengers_ejected = self.observations.sell_passengers_ejected.saturating_add(1); }
         }
 
         // C++ TunnelContain::onSelling: last tunnel kicks shared pool passengers.
@@ -176,12 +126,12 @@ impl GameLogic {
                             unit.set_status_attacking(false);
                         }
                         #[cfg(test)] {
-                        self.sell_passengers_ejected =
-                            self.sell_passengers_ejected.saturating_add(1);
+                        self.observations.sell_passengers_ejected =
+                            self.observations.sell_passengers_ejected.saturating_add(1);
                         }
                         #[cfg(test)] {
-                        self.sell_tunnel_last_ejects =
-                            self.sell_tunnel_last_ejects.saturating_add(1);
+                        self.observations.sell_tunnel_last_ejects =
+                            self.observations.sell_tunnel_last_ejects.saturating_add(1);
                         }
                     }
                 }
@@ -234,7 +184,7 @@ impl GameLogic {
         }
         self.admit_local_drawable_deselected(object_id);
         self.sell_list.enqueue(object_id, frame);
-        #[cfg(test)] { self.sell_process_starts = self.sell_process_starts.saturating_add(1); }
+        #[cfg(test)] { self.observations.sell_process_starts = self.observations.sell_process_starts.saturating_add(1); }
         // BuildAssistant.cpp: callbacks observe the installed SOLD/list state.
         self.cancel_all_production(object_id);
         self.on_selling_container_with_effects(object_id, effects);
@@ -243,7 +193,7 @@ impl GameLogic {
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI,
         );
         let killed = self.kill_all_parked_units_with_effects(object_id, effects)?;
-        #[cfg(test)] { self.sell_parked_units_killed = self.sell_parked_units_killed.saturating_add(killed); }
+        #[cfg(test)] { self.observations.sell_parked_units_killed = self.observations.sell_parked_units_killed.saturating_add(killed); }
         // C++ sellObject: destroy mines owned by this structure (producerID).
         let mine_ids: Vec<ObjectId> = self
             .objects
@@ -267,7 +217,7 @@ impl GameLogic {
             .collect();
         for mid in mine_ids {
             let _ = self.destroy_object_with_effects(mid, effects);
-            #[cfg(test)] { self.sell_owned_mines_destroyed = self.sell_owned_mines_destroyed.saturating_add(1); }
+            #[cfg(test)] { self.observations.sell_owned_mines_destroyed = self.observations.sell_owned_mines_destroyed.saturating_add(1); }
         }
         let _ = team;
         Ok(true)
@@ -322,7 +272,7 @@ impl GameLogic {
             // Cancel any leftover production (C++ cancel again at finish).
             self.cancel_all_production(id);
             let _ = self.destroy_object_with_effects(id, effects);
-            #[cfg(test)] { self.sell_process_finishes = self.sell_process_finishes.saturating_add(1); }
+            #[cfg(test)] { self.observations.sell_process_finishes = self.observations.sell_process_finishes.saturating_add(1); }
             let msg = crate::localization::localize("hud.sell.complete", "Structure sold");
             self.queue_radar_message_for_team(team, msg);
         }

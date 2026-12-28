@@ -230,12 +230,27 @@ function detail(m) {
     collected: "Resources collected",
     spent: "Resources spent",
   };
-  const rows = Object.entries(labels)
-    .map(
-      ([key, title]) =>
-        `<tr><th>${title}</th>${m.stats?.map((s) => `<td>${s[key] == null ? "–" : num(s[key])}</td>`).join("")}</tr>`,
-    )
+  const row = (title, cell) =>
+    `<tr><th>${title}</th>${(m.stats || []).map((s) => `<td>${cell(s)}</td>`).join("")}</tr>`;
+  let rows = Object.entries(labels)
+    .map(([key, title]) => row(title, (s) => (s[key] == null ? "–" : num(s[key]))))
     .join("");
+  // Old histories only contain score counters. Never infer an elimination from them.
+  if (m.stats?.some((s) => s.elimination)) {
+    rows += row("Elimination", ({ elimination: event }) => {
+      if (event?.cause.source === "player_kill") return "Script order";
+      if (event?.cause.source !== "victory") return "–";
+      if (event.cause.rules === "NO_BUILDINGS") return "No qualifying buildings";
+      if (event.cause.rules === "NO_UNITS") return "No units";
+      return "No qualifying objects";
+    });
+    for (const [key, title] of [
+      ["frame", "Elimination frame"],
+      ["live_structures", "Buildings before cleanup"],
+      ["victory_buildings", "Counted for victory"],
+    ])
+      rows += row(title, (s) => (s.elimination ? num(s.elimination[key]) : "–"));
+  }
   $("stats").innerHTML =
     `<p>${result(m)} · ${duration(m.frame)} · Seed ${m.seed}</p><table><thead><tr><th></th><th>${general(m.left)}</th><th>${general(m.right)}</th></tr></thead><tbody>${rows}</tbody></table>`;
   if (m.error) $("stats").textContent = m.error;

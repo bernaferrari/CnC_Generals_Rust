@@ -9,7 +9,6 @@ use gamelogic::locomotor::ini_bridge::{convert_named, from_common_ini_template};
 use generals_main::game_logic::locomotor_bootstrap::{
     LocomotorDefinition, apply_host_locomotor_binding, resolve_host_locomotor_binding_from_store,
 };
-use generals_main::game_logic::object::ObjectType;
 use generals_main::game_logic::{
     GameLogic, KindOf, LocomotorAppearance, Object, ObjectId, Team, ThingTemplate,
 };
@@ -270,7 +269,11 @@ fn literal_scalars_without_name_match_all_original_predicate_rows() {
 fn constructor_missing_serde_and_literal_clone_roundtrip_preserve_scalars() {
     assert_eq!(object().airborne_targeting_height, i32::MAX);
     assert_eq!(
-        Object::new_simple(ObjectId(903), ObjectType::Vehicle, "AirborneSimple".into())
+        Object::new_under_construction(
+            ThingTemplate::new("AirborneScaffold"),
+            ObjectId(903),
+            Team::Neutral,
+        )
             .airborne_targeting_height,
         i32::MAX
     );

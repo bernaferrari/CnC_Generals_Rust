@@ -135,7 +135,6 @@ impl Object {
             })
             .unwrap_or(template.mood_attack_check_rate);
 
-        let locomotor_set_names = template.locomotor_set_names.clone();
         let cur_locomotor_name = template.locomotor_name.clone();
         let crusher_level = template.crusher_level;
         let crushable_level = template.crushable_level;
@@ -158,49 +157,12 @@ impl Object {
         let authored_passengers_allowed_to_fire =
             template.contain_module.passengers_allowed_to_fire;
 
-        // Determine object type from template
-        let object_type = if template.is_kind_of(KindOf::Infantry) {
-            ObjectType::Infantry
-        } else if template.is_kind_of(KindOf::Vehicle) {
-            ObjectType::Vehicle
-        } else if template.is_kind_of(KindOf::Aircraft) {
-            ObjectType::Aircraft
-        } else if template.is_kind_of(KindOf::Structure) {
-            ObjectType::Building
-        } else {
-            ObjectType::Neutral
-        };
-
+        let object_type = spawn_type(&template);
         // C++ Object copies ThingTemplate::m_geometryInfo; pick radius is the
         // bounding circle (`Geometry.cpp:468-495`), not a KindOf table.
         let selection_radius = template.geometry_info.bounding_circle_radius();
 
-        let mut building_data = if object_type == ObjectType::Building {
-            let building_type = BuildingType::from_template_name(&template_name);
-            Some(BuildingData::new(building_type))
-        } else {
-            None
-        };
-
-        // `GarrisonContain::ContainMax` is an authored containment interface,
-        // not a building-name category.  HealContain uses the same ContainMax
-        // body-count list (C++ OpenContain) so barracks/hospitals are enterable
-        // without becoming GarrisonContain (garrison_contain_max stays None).
-        let authored_garrison_capacity = if matches!(
-            template.contain_module.kind,
-            crate::game_logic::ContainModuleKind::Garrison
-                | crate::game_logic::ContainModuleKind::Heal
-        ) {
-            template.contain_module.slots
-        } else {
-            None
-        }
-        .or(template.garrison_contain_max);
-        if let (Some(building), Some(contain_max)) =
-            (building_data.as_mut(), authored_garrison_capacity)
-        {
-            building.max_garrison = contain_max;
-        }
+        let building_data = (object_type == ObjectType::Building).then(|| spawn_building(&template));
 
         let special_power_cooldown = template.special_power_cooldown;
         let spawn_behavior = initial_spawn_behavior(&template);
@@ -240,45 +202,13 @@ impl Object {
         let allow_collide_force = template.allow_collide_force;
         let allow_bouncing = template.allow_bouncing;
 
-        let (mut power_provided, mut power_consumed) = building_data
-            .as_ref()
-            .map(|data| (data.power_output, data.power_requirement))
-            .unwrap_or((0, 0));
-        // C++ `EnergyProduction` is a parsed Object INI field.  In
-        // particular, do not derive power use from a Particle/Scud/Nuke
-        // basename: a spoofed structure with those words owns no power delta.
-        if let Some(energy) = template.energy_production {
-            let (p, c) =
-                crate::game_logic::host_superweapon_kindof::apply_energy_production_to_power(
-                    energy,
-                );
-            power_provided = p;
-            power_consumed = c;
-        } else if let Some(energy) =
-            crate::game_logic::host_superweapon_kindof::superweapon_energy_production_for_template(
-                &template_name,
-            )
-        {
-            // Retail Object INI EnergyProduction residual for the Superweapon
-            // link-key structures (PUC / Nuke drain 10, Scud Storm 0). Applied
-            // when the live template carries no parsed energy so map-placed
-            // and test-spawned SW structures still match retail team power.
-            let (p, c) =
-                crate::game_logic::host_superweapon_kindof::apply_energy_production_to_power(
-                    energy,
-                );
-            power_provided = p;
-            power_consumed = c;
-        }
-
-        let mut template = template;
+        let (power_provided, power_consumed) = spawn_power(&template, building_data.as_ref());
         template.bind_weapon_set_create_policy();
         let tracker = template.weapon_tracker_bind();
         let dock_starting_boxes = template.dock_starting_boxes.unwrap_or(0);
         let vision_range = template.sight_range.max(0.0);
         let shroud_clearing_range = template.resolved_shroud_clearing_range().max(0.0);
         let locomotor_set_names = template.locomotor_set_names.clone();
-        let locomotor_name = template.locomotor_name.clone();
         let turret = turret_spawn_for_thing_template(&template);
         let alt_turret = super::super::turret_spawn::turret_spawn_alt_for_thing_template(&template);
         let is_fs_fake = template.is_kind_of(crate::game_logic::KindOf::FSFake);
@@ -565,7 +495,7 @@ impl Object {
             ),
             construction_power_admitted: false,
             object_type,
-            template_name: template_name.clone(),
+            template_name,
             target_location: None,
             crate_created: None,
             hijacker: Default::default(),
@@ -694,28 +624,7 @@ impl Object {
             stealth_update_awake: false,
             disguise: Default::default(),
             vision_spies: Default::default(),
-            weapon_bonus_enthusiastic: false,
-            weapon_bonus_subliminal: false,
-            weapon_bonus_garrisoned: false,
-            weapon_bonus_horde: false,
-            weapon_bonus_target_faerie_fire: false,
-            weapon_bonus_nationalism: false,
-            weapon_bonus_fanaticism: false,
-            last_horde_refresh_frame: 0,
-            horde_next_wake_frame: 0,
-            horde_wake_initialized: false,
-            horde_true_member: false,
-
-            weapon_bonus_frenzy: false,
-            weapon_bonus_frenzy_until_frame: 0,
-            weapon_bonus_frenzy_level: 0,
-            weapon_bonus_battle_plan_bombardment: false,
-            weapon_bonus_battle_plan_hold_the_line: false,
-            weapon_bonus_battle_plan_search_and_destroy: false,
-            weapon_bonus_drone_spotting: false,
-            weapon_bonus_solo: 0,
-            is_receiving_difficulty_bonus: false,
-
+            bonuses: Default::default(),
             battle_plan_sight_scalar_applied: 1.0,
             body_damage_scalar: 1.0,
 
@@ -817,4 +726,45 @@ impl Object {
             safe_occlusion_frame: logic_frame.saturating_add(occlusion_delay_frames),
         }
     }
+}
+
+fn spawn_type(template: &ThingTemplate) -> ObjectType {
+    if template.is_kind_of(KindOf::Infantry) {
+        ObjectType::Infantry
+    } else if template.is_kind_of(KindOf::Vehicle) {
+        ObjectType::Vehicle
+    } else if template.is_kind_of(KindOf::Aircraft) {
+        ObjectType::Aircraft
+    } else if template.is_kind_of(KindOf::Structure) {
+        ObjectType::Building
+    } else {
+        ObjectType::Neutral
+    }
+}
+
+fn spawn_building(template: &ThingTemplate) -> BuildingData {
+    let mut building = BuildingData::new(BuildingType::from_template_name(&template.name));
+    // HealContain shares the occupied body count with GarrisonContain.
+    // It must not turn a hospital into a garrison.
+    use crate::game_logic::ContainModuleKind;
+    let slots = match template.contain_module.kind {
+        ContainModuleKind::Garrison | ContainModuleKind::Heal => template.contain_module.slots,
+        _ => None,
+    };
+    if let Some(capacity) = slots.or(template.garrison_contain_max) {
+        building.max_garrison = capacity;
+    }
+    building
+}
+
+fn spawn_power(template: &ThingTemplate, building: Option<&BuildingData>) -> (i32, i32) {
+    use crate::game_logic::host_superweapon_kindof::{
+        apply_energy_production_to_power, superweapon_energy_production_for_template,
+    };
+    // An authored EnergyProduction (including zero) takes precedence over
+    // the retail superweapon fallback and the building category defaults.
+    template.energy_production
+        .or_else(|| superweapon_energy_production_for_template(&template.name))
+        .map(apply_energy_production_to_power)
+        .unwrap_or_else(|| building.map_or((0, 0), |b| (b.power_output, b.power_requirement)))
 }

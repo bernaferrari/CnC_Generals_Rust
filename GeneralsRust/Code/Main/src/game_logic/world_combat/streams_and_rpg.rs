@@ -27,8 +27,8 @@ impl GameLogic {
         let prev_victim = obj.consecutive_shot_target.map(|id| id.0);
         let new_victim = target_id.map(|id| id.0);
         let coast_until = obj.continuous_fire_coast_until_frame;
-        let in_horde = obj.weapon_bonus_horde;
-        let nationalism = obj.weapon_bonus_nationalism;
+        let in_horde = obj.bonuses.horde;
+        let nationalism = obj.bonuses.nationalism;
         let chain = has_chain_guns_upgrade(&obj.applied_upgrades);
 
         let (new_level, consecutive, entered_fast) = minigunner_on_shot_fired(

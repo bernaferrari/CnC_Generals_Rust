@@ -412,7 +412,7 @@ fn battle_plan_condition_edges_restart_busy_weapon_even_without_rof_change() {
     let (mut world, shooter, target) = authored_clock_world(30, 90, 0, false);
     world.frame = 15;
     assert!(world.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
-    world.objects.get_mut(&shooter).unwrap().weapon_bonus_battle_plan_hold_the_line = true;
+    world.objects.get_mut(&shooter).unwrap().bonuses.battle_plan_hold_the_line = true;
     world.frame = 35;
     let expected = game_engine::common::random_value::SessionRandom::from_state(world.logic_random.snapshot());
     // Player.cpp sets BOMBARDMENT first, then clears HOLDTHELINE.
@@ -496,7 +496,7 @@ fn authored_target_faerie_is_a_post_shot_condition_and_coast_uses_its_restart() 
     let bonused_delay = (expected.next_int(30, 90) as f32 / 1.5).floor() as u32;
     assert!(game.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
     let actor = &game.objects[&shooter];
-    assert!(actor.weapon_bonus_target_faerie_fire);
+    assert!(actor.bonuses.target_faerie_fire);
     assert_eq!(actor.weapon.as_ref().unwrap().next_fire_frame, 15 + bonused_delay);
     assert_eq!(actor.continuous_fire_coast_until_frame, 22 + bonused_delay);
     assert_eq!(game.logic_random.seed_words(), expected.seed_words());
@@ -505,7 +505,7 @@ fn authored_target_faerie_is_a_post_shot_condition_and_coast_uses_its_restart() 
     let _last_bonused_shot = expected.next_int(30, 90);
     let delay = expected.next_int(30, 90) as u32;
     assert!(game.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
-    assert!(!game.objects[&shooter].weapon_bonus_target_faerie_fire);
+    assert!(!game.objects[&shooter].bonuses.target_faerie_fire);
     assert_eq!(game.objects[&shooter].weapon.as_ref().unwrap().next_fire_frame, game.frame + delay);
     assert_eq!(game.logic_random.seed_words(), expected.seed_words());
 }
@@ -547,18 +547,18 @@ fn garrison_callbacks_restart_before_containment_reference_changes() {
     assert!(world.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
     assert!(world.objects.get_mut(&container).unwrap().add_occupant(shooter));
     world.objects.get_mut(&shooter).unwrap().contained_by = Some(container);
-    assert!(!world.objects[&shooter].weapon_bonus_garrisoned,
+    assert!(!world.objects[&shooter].bonuses.garrisoned,
         "the reference alone is not GarrisonContain::onContaining");
     world.frame = 35;
     let expected = game_engine::common::random_value::SessionRandom::from_state(world.logic_random.snapshot());
     let delay = expected.next_int(30, 90) as u32;
     world.apply_garrison_contain_on_enter(container, shooter);
-    assert!(world.objects[&shooter].weapon_bonus_garrisoned);
+    assert!(world.objects[&shooter].bonuses.garrisoned);
     assert_eq!(world.objects[&shooter].weapon.as_ref().unwrap().next_fire_frame, 35 + delay);
     assert_eq!(world.logic_random.seed_words(), expected.seed_words());
     let delay = expected.next_int(30, 90) as u32;
     assert!(world.remove_owned_occupant_with_bonus_callback(container, shooter, &mut Default::default()));
-    assert!(!world.objects[&shooter].weapon_bonus_garrisoned);
+    assert!(!world.objects[&shooter].bonuses.garrisoned);
     assert_eq!(world.objects[&shooter].contained_by, Some(container),
         "onRemoving clears the condition before Object::onRemovedFrom");
     assert_eq!(world.objects[&shooter].weapon.as_ref().unwrap().next_fire_frame, 35 + delay);
@@ -576,7 +576,7 @@ fn helix_death_scatter_draws_precede_bonus_restart_and_keep_reference_installed(
     assert!(world.objects.get_mut(&container).unwrap().add_occupant(shooter));
     world.objects.get_mut(&shooter).unwrap().contained_by = Some(container);
     world.apply_helix_contain_on_enter(container, shooter);
-    assert!(world.objects[&shooter].weapon_bonus_garrisoned);
+    assert!(world.objects[&shooter].bonuses.garrisoned);
     world.objects.get_mut(&container).unwrap().status.effectively_dead = true;
     world.frame = 35;
     let radius = world.objects[&container].geometry_info().bounding_circle_radius();
@@ -585,7 +585,7 @@ fn helix_death_scatter_draws_precede_bonus_restart_and_keep_reference_installed(
     expected.next_real(radius, radius + radius / 2.0);
     let delay = expected.next_int(30, 90) as u32;
     assert!(world.remove_owned_occupant_with_bonus_callback(container, shooter, &mut Default::default()));
-    assert!(!world.objects[&shooter].weapon_bonus_garrisoned);
+    assert!(!world.objects[&shooter].bonuses.garrisoned);
     assert_eq!(world.objects[&shooter].contained_by, Some(container));
     assert_eq!(world.objects[&shooter].weapon.as_ref().unwrap().next_fire_frame, 35 + delay);
     assert_eq!(world.logic_random.seed_words(), expected.seed_words());
