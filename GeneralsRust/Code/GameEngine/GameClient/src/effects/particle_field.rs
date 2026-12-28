@@ -2,7 +2,7 @@
 //! the dirt. Here the emitters only say where the field is and how strong, and
 //! one low bank of vapour is drawn there: it clings to the ground, pools in
 //! hollows, churns slowly and carries motes that climb out of it.
-use super::super::gas_volume::{GasBody, GasFrame, smooth};
+use super::super::gas_volume::{GasBody, GasFrame, VAPOUR, smooth};
 use super::*;
 use glam::Vec2;
 
@@ -45,7 +45,7 @@ impl Taint {
     pub(super) fn colors(self) -> (Vec3, Vec3) {
         let c = |a: [f32; 3], b: [f32; 3]| (a.into(), b.into());
         match self {
-            Self::Toxin => c([0.31, 0.43, 0.10], [0.58, 0.70, 0.30]),
+            Self::Toxin => c([0.45, 0.51, 0.13], [0.78, 0.80, 0.36]),
             Self::Anthrax => c([0.21, 0.25, 0.47], [0.47, 0.52, 0.74]),
             Self::Gamma => c([0.36, 0.20, 0.47], [0.62, 0.45, 0.74]),
             Self::Radiation => c([0.44, 0.54, 0.50], [0.66, 0.80, 0.76]),
@@ -134,20 +134,61 @@ fn seed(at: Vec3) -> u32 { at.x.to_bits() ^ at.y.to_bits().rotate_left(13) }
 #[derive(Clone, Debug, Default)]
 pub struct GasBanks {
     list: Vec<Field>,
+    /// What the poisoned ground itself gives off, patch by patch, and the
+    /// strength each of them is on its way to.
+    ground: std::collections::BTreeMap<(i32, i32), (Field, f32)>,
+    looked: f32,
     time: f32,
 }
 
+/// Ground this wide feeds a bank or two.
+const PATCH: f32 = 46.;
+
 impl GasBanks {
-    pub fn is_empty(&self) -> bool { self.list.is_empty() }
+    pub fn is_empty(&self) -> bool { self.list.is_empty() && self.ground.is_empty() }
+
+    /// Gas hangs where the ground harms, follows the poison wherever it runs
+    /// and goes when it does. `foul` gives places, Z up, and their dose.
+    pub fn rise_from<I: Iterator<Item = (Vec3, f32)>>(&mut self, time: f32, foul: impl FnOnce() -> I) {
+        if (0. ..0.2).contains(&(time - self.looked)) { return; }
+        self.looked = time;
+        let mut patches = std::collections::BTreeMap::<(i32, i32), (Vec3, f32, f32)>::new();
+        for (at, dose) in foul() {
+            if dose < 0.05 { continue; }
+            let p = (at.truncate() / PATCH).floor();
+            let dose = dose.min(1.5);
+            let patch = patches.entry((p.x as i32, p.y as i32)).or_default();
+            *patch = (patch.0 + at * dose, patch.1 + dose, patch.2 + 1.);
+        }
+        for (_, goal) in self.ground.values_mut() { *goal = 0.; }
+        for (key, (sum, dose, cells)) in patches {
+            let at = sum / dose;
+            // Few cells are a puddle, a full patch joins its neighbours.
+            let radius = PATCH * 0.66 * (cells / 8.).sqrt().clamp(0.4, 1.);
+            let goal = 1.6 * smooth(0.04, 0.55, dose / cells);
+            let taint = self.list.iter().find(|f| f.at.distance(at) < f.radius + 20.).map_or(Taint::Toxin, |f| f.taint);
+            let new = Field { taint, at, radius, load: 0., seed: (key.0 as u32).wrapping_mul(0x9e37_79b9) ^ (key.1 as u32).rotate_left(16) };
+            let (field, wanted) = self.ground.entry(key).or_insert((new, goal));
+            (field.at, field.radius, *wanted) = (field.at.lerp(at, 0.2), field.radius + (radius - field.radius) * 0.2, goal);
+        }
+    }
 
     /// Move on to `time` and put the banks in the place of their sources.
     pub(super) fn follow(&mut self, sources: &mut Vec<Field>, time: f32, wind: Vec2) {
         let dt = time - self.time;
         self.time = time;
         // Another match, or a jump in time: nothing to carry over.
-        if !(0. ..2.).contains(&dt) { self.list.clear(); }
+        if !(0. ..2.).contains(&dt) { self.list.clear(); self.ground.clear(); }
         let dt = dt.clamp(0., 2.);
         let toward = |rate: f32| 1. - (-dt / rate).exp();
+        self.ground.retain(|_, (field, goal)| {
+            field.load += (*goal - field.load) * toward(if *goal > field.load { 1.1 } else { 3.5 });
+            field.load > 0.02 || *goal > 0.
+        });
+        // Where the ground gives off gas, an effect that stood in for it does not.
+        let ground = &self.ground;
+        sources.retain(|s| s.taint == Taint::Fuel || s.taint == Taint::Radiation
+            || !ground.values().any(|(g, goal)| *goal > 0.2 && g.at.distance(s.at) < s.radius));
         let mut fed = vec![false; self.list.len()];
         sources.retain(|s| {
             // A flame eats sprayed fuel at once.
@@ -178,6 +219,7 @@ impl GasBanks {
             b.load > 0.02 && b.at.is_finite()
         });
         sources.extend(self.list.iter().copied());
+        sources.extend(self.ground.values().map(|(field, _)| *field));
     }
 }
 
@@ -186,41 +228,76 @@ pub(super) fn add(
     pickup: &impl Fn(Vec3) -> (f32, PickupSurface),
     transmission: &impl Fn(Vec3, Vec3) -> f32,
 ) {
+    let smoke = gas.bodies.len();
     for field in fields {
         let strength = field.strength();
         // Fallout has settled. It lies on the ground and hangs in no bank.
         if strength < 0.03 || field.taint == Taint::Radiation { continue; }
         let (dense, thin) = field.taint.colors();
         let center = field.at.with_z(pickup(field.at).0);
-        let count = (5. + field.radius * 0.13).clamp(5., 17.) as usize;
-        let each = field.radius * 1.55 / (count as f32).sqrt();
+        let wind = wind.clamp_length_max(10.);
+        let vapour = |at: Vec3, wide: f32, high: f32, tau: f32, pale: f32| GasBody {
+            density: tau / (2. * high),
+            tint: dense.lerp(thin, pale).to_array(),
+            torn: VAPOUR,
+            age: STANDING,
+            ..GasBody::ball(at, wide, high)
+        };
+        // A film of it lies everywhere the ground is foul.
+        let low = 6. + 0.06 * field.radius;
+        gas.bodies.push(vapour(center + Vec3::Z * low * 0.5, field.radius * 1.12, low, 0.45 * strength, 0.55));
+        // Soot adrift in it takes on its colour.
+        for body in &mut gas.bodies[..smoke] {
+            let near = 1. - smooth(0.7, 1.5, Vec3::from(body.center).distance(center) / (field.radius + 0.5 * body.radius));
+            if near <= 0. || body.heat > 0.1 || body.tint[0] > 0.3 { continue; }
+            body.tint = Vec3::from(body.tint).lerp(dense, 0.85 * near * strength).to_array();
+            body.density *= 1. - 0.5 * near * strength;
+        }
+        // Out of that rise banks, each with a life of its own: it wells up,
+        // rolls downwind, spreads, sinks back, and another follows elsewhere.
+        // None ever starts or ends in plain sight.
+        let count = (0.0024 * field.radius * field.radius).clamp(1., 15.).round() as usize;
+        let each = field.radius * 1.45 / (count as f32).sqrt();
         for i in 0..count {
-            let out = field.radius * 0.92 * ((i as f32 + 0.35) / count as f32).sqrt();
-            let turn = i as f32 * 2.39996 + std::f32::consts::TAU * field.chance(0, 1);
-            // Slow, unrelated drifts. The bank churns without going anywhere.
-            let (a, b) = (field.chance(i, 2) * std::f32::consts::TAU, field.chance(i, 3) * std::f32::consts::TAU);
-            let sway = Vec2::new((time * 0.23 + a).sin(), (time * 0.19 + b).cos()) * each * 0.30
-                + wind.clamp_length_max(10.) * (0.10 * each / 10.);
-            let mut at = center + (Vec2::from_angle(turn) * out + sway).extend(0.);
+            let life = 7. + 6. * field.chance(i, 2);
+            let clock = time / life + field.chance(i, 3);
+            let (turn, u) = (clock.floor() as usize % 512, clock.fract());
+            let pick = |lane| field.chance(i + 97 * turn, lane);
+            let show = smooth(0., 0.28, u) * (1. - smooth(0.55, 1., u));
+            if show < 0.01 { continue; }
+            let out = field.radius * 0.86 * ((i as f32 + pick(4)) / count as f32).sqrt();
+            let way = Vec2::from_angle(i as f32 * 2.39996 + std::f32::consts::TAU * field.chance(0, 1) + 0.9 * (pick(5) - 0.5));
+            let roll = (way * 0.35 + Vec2::from_angle(std::f32::consts::TAU * pick(6)) * 0.45) * each * u + wind * (0.10 * u * life);
+            let mut at = center + (way * out + roll).extend(0.);
             let clear = transmission(center + Vec3::Z * 4., at + Vec3::Z * 4.);
             at = center.lerp(at, 0.3 + 0.7 * clear);
             let level = pickup(at).0;
             if (level - center.z).abs() > 0.5 * field.radius + 8. { continue; }
             // Vapour is heavy. It leaves rises and collects below them.
             let pool = ((center.z - level) / 14.).clamp(-0.7, 0.7);
-            let wide = each * (0.85 + 0.35 * field.chance(i, 4)) * (1. + 0.06 * (time * 0.4 + b).sin());
-            let high = (6. + 0.17 * field.radius.min(60.)) * (0.7 + 0.6 * field.chance(i, 5)) * (1. + 0.4 * pool);
-            let edge = 1. - 0.55 * smooth(0.45, 1., out / field.radius);
-            let tau = 1.7 * strength * edge * (1. + pool);
-            gas.bodies.push(GasBody {
-                density: tau / (2. * high),
-                tint: dense.lerp(thin, 0.35 + 0.5 * field.chance(i, 6)).to_array(),
-                // Thick enough to have folds, too heavy to billow.
-                torn: 1.45,
-                carry: 0.,
-                age: STANDING,
-                ..GasBody::ball(at.with_z(level + 0.55 * high), wide, high)
-            });
+            let edge = 1. - 0.45 * smooth(0.45, 1., out / field.radius);
+            let wide = each * (0.80 + 0.40 * pick(7)) * (0.75 + 0.55 * u);
+            let swell = 0.55 + 0.85 * smooth(0., 0.4, u) * (1. - 0.6 * smooth(0.45, 1., u));
+            let high = (7. + 0.60 * each) * (0.55 + 0.85 * pick(8)) * swell * edge * (1. + 0.4 * pool);
+            let tau = 1.7 * strength * show * edge * (1. + pool);
+            gas.bodies.push(vapour(at.with_z(level + 0.5 * high), wide, high, tau, 0.15 + 0.6 * pick(9)));
+            // Warm pockets let go of a wisp that twists upward and is gone.
+            if pick(20) > 0.62 || each < 12. { continue; }
+            let up = smooth(0.05, 0.75, u);
+            let tall = (22. + 34. * pick(21)) * up;
+            let fade = smooth(0.08, 0.3, u) * (1. - smooth(0.5, 0.92, u));
+            let mut from = at.with_z(level + 0.6 * high);
+            for k in 1..=3 {
+                let part = k as f32 / 3.;
+                let bend = Vec2::from_angle(3.4 * part + 1.6 * u + 6.28 * pick(22)) * (7. * part * up) + wind * (0.35 * part * up);
+                let to = (at + bend.extend(0.)).with_z(level + 0.6 * high + tall * part);
+                let thick = (3.5 + 3.5 * pick(23)) * (0.8 + 0.7 * part) * (0.7 + 0.6 * u);
+                gas.bodies.push(GasBody {
+                    density: 1.1 * strength * fade * (1. - 0.6 * part) / (2. * thick),
+                    tint: thin.to_array(), torn: VAPOUR, age: STANDING, ..GasBody::tube(from, to, thick)
+                });
+                from = to;
+            }
         }
     }
 }
@@ -232,7 +309,7 @@ pub(super) fn motes(fields: &[Field], time: f32, wind: Vec2, pickup: &impl Fn(Ve
         let strength = field.strength();
         if strength < 0.1 || field.taint == Taint::Fuel { continue; }
         let color = field.taint.mote();
-        for i in 0..(4. + field.radius * 0.30).min(34.) as usize {
+        for i in 0..(0.0045 * field.radius * field.radius).clamp(2., 34.) as usize {
             let life = 2.4 + 2.2 * field.chance(i, 11);
             let clock = time / life + field.chance(i, 12);
             let (turn, u) = (clock.floor() as usize, clock.fract());

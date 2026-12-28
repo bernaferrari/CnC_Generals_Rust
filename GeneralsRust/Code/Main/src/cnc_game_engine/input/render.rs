@@ -994,6 +994,13 @@ impl CnCGameEngine {
             || self.last_presentation_frame.as_ref().is_some_and(|s| s.has_airborne_effects()),
             |s| !s.bursts.is_empty() || s.airborne.as_ref().is_some_and(|air| air.parcels().iter().any(|p| p.visible_cloud())),
         );
+        if style != 0 && let Some(scene) = self.last_presentation_frame.as_deref() {
+            // Poison is only seen where the player can see.
+            self.gunfire.banks.rise_from(draw_tick as f32 * generals_sim::time::LOGIC_FRAME_TIMESTEP, || surface_fx.ground_effects.iter()
+                .filter(|(p, c)| c.gas + c.dissolved > 0.05
+                    && scene.fow_grid().state_at_world_xy(p.x, p.y) == crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE)
+                .map(|(p, c)| (glam::Vec3::new(p.x, p.y, c.height), c.gas + c.dissolved)));
+        }
         if prepared_particles.is_none()
             && (self.render_pipeline.native_terrain().is_some_and(|map| map.has_rotor_wash())
                 || !surface_fx.patches.is_empty()

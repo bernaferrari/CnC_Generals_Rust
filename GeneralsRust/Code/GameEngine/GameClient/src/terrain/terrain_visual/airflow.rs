@@ -263,6 +263,11 @@ impl SurfaceAirflow {
             })
     }
 
+    /// Rotors as they are now, Z up, with the reach of their wash.
+    pub(crate) fn rotors(&self) -> impl Iterator<Item = (glam::Vec3, f32)> + '_ {
+        self.live.iter().filter(|s| s[3] > 0.).map(|&[x, altitude, y, radius]| (glam::Vec3::new(x, y, altitude), radius))
+    }
+
     pub(crate) fn is_still(&self) -> bool {
         self.wings.is_empty() && self.wind == Vec2::ZERO && self.live[0][3] == 0. && self.history.weights == [0.; 4]
     }

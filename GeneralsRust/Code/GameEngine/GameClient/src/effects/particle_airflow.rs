@@ -1,3 +1,4 @@
+use super::super::gas_volume::{GasBody, VAPOUR};
 use super::*;
 use crate::terrain::terrain_visual::SurfaceAirflow;
 
@@ -352,6 +353,9 @@ impl ParticleRenderFrame {
     /// how they were made, and explosions act in `gas_blow`. `air` is Y-up.
     pub fn stir_gas(&mut self, air: &SurfaceAirflow) {
         let Some(gas) = self.gas.as_mut() else { return };
+        // What each rotor drives out from under it: how much, and its colour.
+        let rotors: Vec<_> = air.rotors().collect();
+        let mut driven = vec![(0f32, Vec3::ZERO, 0f32, 0f32); rotors.len()];
         for b in &mut gas.bodies {
             let at = Vec3::from(b.center);
             let flow = air.sample_exposed(at.truncate(), at.z, |_| true);
@@ -361,6 +365,14 @@ impl ParticleRenderFrame {
             let push = (flow.lateral - air.wind) * (loose * (14. + 1.1 * size));
             let down = flow.downwash * loose;
             if push.length_squared() < 0.04 && down < 0.02 { continue; }
+            if let Some(i) = (0..rotors.len()).min_by(|&i, &j| {
+                let far = |k: usize| rotors[k].0.truncate().distance_squared(at.truncate());
+                far(i).total_cmp(&far(j))
+            }) {
+                let load = down * b.density * b.height * (1. - b.heat.min(1.));
+                let d = &mut driven[i];
+                *d = (d.0 + load, d.1 + Vec3::from(b.tint) * load, d.2 + (at.z - 0.5 * b.height) * load, d.3 + load * f32::from(b.is_vapour()));
+            }
             b.center[0] += push.x;
             b.center[1] += push.y;
             b.center[2] -= down * 0.35 * b.height.min(24.);
@@ -368,8 +380,21 @@ impl ParticleRenderFrame {
             let (wide, flat) = (1. + 0.7 * down, 1. - 0.45 * down);
             b.radius *= wide;
             b.height *= flat;
-            b.density /= wide * wide * flat * (1. + 0.8 * down);
-            b.torn = (b.torn + 0.35 * down).min(0.95);
+            b.density /= wide * wide * flat * (1. + 2.6 * down);
+            if !b.is_vapour() { b.torn = (b.torn + 0.35 * down).min(0.95); }
+        }
+        // It comes up again around the disc, in a roll that turns over itself.
+        for ((at, radius), (load, tint, floor, vapour)) in rotors.into_iter().zip(driven) {
+            if load < 0.03 { continue; }
+            let (thick, much) = (0.24 * radius, 1. - (-1.2 * load).exp());
+            gas.bodies.push(GasBody {
+                ring: 1.12 * radius,
+                density: 1.5 * much / (2. * thick),
+                tint: (tint / load).to_array(),
+                torn: if vapour > 0.5 * load { VAPOUR } else { 0.7 },
+                roll: -2.2 * gas.light.time,
+                ..GasBody::ball(at.with_z(floor / load + 0.75 * thick), thick, thick)
+            });
         }
     }
 

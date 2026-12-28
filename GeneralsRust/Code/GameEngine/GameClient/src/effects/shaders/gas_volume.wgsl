@@ -136,6 +136,8 @@ struct Sample {
     core: f32,
     // -1 at the underside of the gas, 1 at its top.
     rise: f32,
+    // 1 for heavy vapour that lies in banks, 0 for smoke.
+    vapour: f32,
     // Where this sample sits in the noise.
     at: vec3f,
     // Next body along the ray, for skipping clear air.
@@ -254,24 +256,33 @@ fn sample_gas(p: vec3f, t: f32, run: Interval) -> Sample {
     if s.fill <= 0.01 { return s; }
     let inv = 1. / max(mass, 1e-6);
     s.sigma *= inv; s.heat *= inv; if blaze > 1. { s.heat = max(s.heat, blaze); } s.tint *= inv; torn *= inv; s.size *= inv; s.rise *= inv;
-    // Heavy vapour lies in banks. It has folds but no billows.
+    // Heavy vapour does not climb like smoke. It creeps, and its folds turn
+    // over in place.
     let vapour = saturate(torn - 1.);
+    s.vapour = vapour;
     torn = min(torn, 1.);
-    let grain = max(smoothstep(9., 30., s.size), vapour);
-    let at = p + carry / max(lead, 1e-12) - vec3f(0., 0., gas.eye.w * 4.);
+    let grain = max(smoothstep(9., 30., s.size), 0.45 * vapour);
+    var at = p + carry / max(lead, 1e-12) - gas.eye.w * mix(vec3f(0., 0., 4.), vec3f(2.2, 1.5, 1.4), vapour);
+    if vapour > 0. {
+        // Draw the folds out into curls, or a bank looks like cotton wool.
+        let swirl = textureSampleLevel(noise_map, noise_sampler, p / 88. + vec3f(0., 0., gas.eye.w * 0.012), 0.);
+        at += vapour * (vec3f(swirl.r, swirl.g, swirl.r + swirl.g - 0.5) - 0.5) * vec3f(36., 36., 15.);
+    }
     s.at = at;
     let shape = lobes(at, grain, s.size);
     s.lobe = shape.x;
     // Bite the creases out of the smooth body. Its middle stays solid.
-    let bite = (1. - s.lobe) * mix(0.70, 0.94, torn) * (1. - 0.62 * vapour) + shape.y * torn * 0.16;
-    s.lobe = mix(s.lobe, 0.8, 0.7 * vapour);
+    let bite = (1. - s.lobe) * mix(0.70, 0.94, torn) + shape.y * torn * 0.16;
     let core = pow(solid / max(s.sigma, 1e-6), 0.3333);
     s.core = saturate(core);
     // Thin out toward the rim, so a lone lobe never pops in at full weight.
-    s.density = smoothstep(0., mix(mix(0.10, 0.40, torn), 0.85, vapour), core - bite) * smoothstep(0., 0.38, core);
+    s.density = smoothstep(0., mix(mix(0.10, 0.40, torn), 0.55, vapour), core - bite) * smoothstep(0., 0.38, core);
+    // Thin vapour is bright and yellow, a deep bank of it dark and green.
+    s.tint *= mix(vec3f(1.), mix(vec3f(1.30, 1.18, 0.88), vec3f(0.56, 0.72, 0.50), smoothstep(0.15, 0.95, core * (0.55 + 0.6 * s.density))), vapour);
     if s.density > 0.003 {
         let toward = main_lobe(at + gas.sun.xyz * mix(min(2.6, 0.5 * s.size), 7.5, grain), grain, s.size);
-        s.facing = smoothstep(-0.6, 0.6, s.lobe - toward);
+        let edge = mix(0.6, 0.38, vapour);
+        s.facing = smoothstep(-edge, edge, s.lobe - toward);
     }
     return s;
 }
@@ -465,8 +476,10 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
             let t1 = min(reach, span.y);
             if t1 <= t0 { continue; }
             // Bodies cross over between the two as they thin out.
-            let solid = max(smoothstep(0.45, 1.1, b.shape.z * (t1 - t0)) * (1. - smoothstep(0.86, 0.93, b.tint.w)),
-                smoothstep(0.01, 0.03, b.shape.w));
+            // Banks of vapour keep their depth until they are nearly gone.
+            let through = b.shape.z * (t1 - t0);
+            let solid = max(select(smoothstep(0.45, 1.1, through) * (1. - smoothstep(0.86, 0.93, b.tint.w)),
+                smoothstep(0.25, 0.7, through), b.tint.w > 1.), smoothstep(0.01, 0.03, b.shape.w));
             // A crowded ray veils what it has no room to march, or that gas
             // would come and go with the order of the list.
             let share = select(1. - solid, 1., active_count == MAX_ACTIVE);
@@ -527,7 +540,7 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
             }
             let s = sample_gas(p, t, run);
             // Hurry as steps run out, so no ray ends inside a cloud.
-            if s.fill > 0.01 { stride = clamp(s.size * pace, span / 50., span / 6.) * (1. + 0.05 * f32(i)); }
+            if s.fill > 0.01 { stride = clamp(s.size * pace * (1. + 0.6 * s.vapour), span / 50., span / 6.) * (1. + 0.05 * f32(i)); }
             // Dust in front of a fireball must not use up the ray before it gets
             // there. Whatever is left of the way is always within reach.
             let least = 0.6 * (far_t - t) / f32(32 - i);
@@ -542,7 +555,7 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
                 continue;
             }
             // Only a dense surface earns fine steps. Thin gas has none to find.
-            let firm = smoothstep(0.15, 0.7, s.sigma * stride);
+            let firm = smoothstep(0.15, 0.7, s.sigma * stride) * (1. - 0.8 * s.vapour);
             if firm > 0.3 && clear > 0.5 && close == 0 && taken > 2. * fine {
                 // Came in on a long step: go back and find the surface precisely.
                 t = max(near_t, t - taken) + fine * offset;
@@ -576,10 +589,13 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
             }
             let tau = 1.45 * h * optical.x;
             // Multiple scattering keeps thick gas from going black.
-            let direct = max(exp(-tau), 0.34 * exp(-0.18 * tau)) * mix(0.30, 1.30, s.facing);
-            let crease = mix(0.46, 1.06, s.lobe);
+            let direct = max(exp(-tau), 0.34 * exp(-0.18 * tau)) * mix(mix(0.30, 0.12, s.vapour), mix(1.30, 1.72, s.vapour), s.facing);
+            let crease = mix(mix(0.46, 0.30, s.vapour), 1.06, s.lobe);
             let ambient = mix(ground_light, sky_light, saturate(0.62 + 0.5 * s.rise));
-            var glow = s.tint * (sun_light * direct * rim + ambient * crease);
+            // Vapour is clearer than soot: light comes through and picks up its colour.
+            var glow = s.tint * (sun_light * direct * rim + ambient * crease) * (1. + 0.30 * s.vapour);
+            // It shines a little by itself, most of all down in its folds.
+            glow += s.vapour * s.tint * s.tint * (0.07 + 0.30 * (1. - s.lobe)) * (0.8 - 0.4 * s.rise);
             if s.heat > 0.004 {
                 // Burning folds still have form: they shine brighter where they bulge.
                 let relief = mix(0.70, 1.16, s.lobe) * mix(0.90, 1.08, s.facing);
@@ -598,7 +614,9 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
                 let reachable = max(exp(-0.9 * h * optical.y), 0.22);
                 glow = warmed(glow, (0.10 + 0.90 * s.tint) * g.rgb * (reachable * mix(0.22, 1.35, side) * (1. - s.heat / 0.6)));
             }
-            let absorb = 1. - exp(-s.sigma * s.density * step);
+            // However deep the poison, whoever stands in it can be made out.
+            let hides = mix(1., smoothstep(0.42, 0.85, clear), s.vapour);
+            let absorb = (1. - exp(-s.sigma * s.density * step)) * hides;
             light += clear * absorb * glow;
             clear *= 1. - absorb;
             if clear < 0.04 { clear = 0.; break; }

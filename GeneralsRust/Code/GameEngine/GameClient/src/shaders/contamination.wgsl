@@ -177,15 +177,15 @@ fn contaminate(base: vec3f, value: f32, p: vec2f, danger: vec2f, footprint: f32)
         let pool = smoothstep(0.42, 0.50 + 0.02 * footprint, level);
         let stain = smoothstep(0.06, 0.46, level);
         let depth = smoothstep(0.44, 0.95, level);
-        out.albedo = mix(out.albedo, out.albedo * vec3f(0.66, 0.80, 0.30), 0.85 * max(stain, sour));
-        let liquid = mix(vec3f(0.36, 0.42, 0.11), vec3f(0.13, 0.20, 0.05), depth);
+        out.albedo = mix(out.albedo, out.albedo * vec3f(0.62, 0.70, 0.42), 0.80 * max(stain, sour * (0.55 + 0.45 * smoothstep(-0.3, 0.3, mid + broad))));
+        let liquid = mix(vec3f(0.19, 0.20, 0.08), vec3f(0.075, 0.092, 0.035), depth);
         out.albedo = mix(out.albedo, liquid, 0.86 * pool);
         // A bright meniscus at the rim, then slow oily bands across the pool.
         let rim = pool * (1. - smoothstep(0.50, 0.60, level));
         let flow = vec2f(camera.time * 0.13, -camera.time * 0.09);
         let skin = surface_noise(vec2f(dot(p, vec2f(0.10, 0.07)), dot(p, vec2f(-0.07, 0.10))) + flow + 1.6 * mid + swirl);
         let band = 1. - smoothstep(0.02, 0.09 + 0.02 * footprint, abs(skin));
-        out.albedo += (vec3f(0.30, 0.36, 0.12) * rim * 0.7 + vec3f(0.17, 0.25, 0.16) * band * pool * (0.4 + 0.6 * depth));
+        out.albedo += (vec3f(0.16, 0.20, 0.07) * rim * 0.6 + vec3f(0.08, 0.11, 0.07) * band * pool * (0.4 + 0.6 * depth));
         // Bubbles swell, thin and burst, each on its own clock.
         if footprint < 1.4 {
             let q = p * 0.22;
@@ -195,9 +195,9 @@ fn contaminate(base: vec3f, value: f32, p: vec2f, danger: vec2f, footprint: f32)
             let r = length(fract(q) - 0.3 - 0.4 * h) * 4.5;
             let size = 0.25 + 0.95 * age;
             let ring = 1. - smoothstep(0.10, 0.34, abs(r - size));
-            out.albedo += vec3f(0.42, 0.52, 0.16) * ring * pool * (1. - age) * step(0.45, h.x);
+            out.albedo += vec3f(0.24, 0.30, 0.10) * ring * pool * (1. - age) * step(0.45, h.x);
         }
-        out.glow += vec3f(0.05, 0.10, 0.01) * pool;
+        out.glow += vec3f(0.015, 0.028, 0.003) * pool;
         let froth = froth_rim(danger.y, p);
         out.albedo = mix(out.albedo, vec3f(0.30, 0.42, 0.05), saturate(0.7 * froth));
         out.glow += vec3f(0.13, 0.19, 0.03) * froth;

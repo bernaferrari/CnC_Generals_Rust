@@ -163,7 +163,12 @@ impl From<&GasBody> for RayBody {
     }
 }
 
+/// `torn` of heavy vapour, which the shader folds and lights in its own way.
+pub(super) const VAPOUR: f32 = 2.;
+
 impl GasBody {
+    pub(super) fn is_vapour(&self) -> bool { self.torn > 1. }
+
     pub(super) fn ball(center: Vec3, radius: f32, height: f32) -> Self {
         Self { center: center.to_array(), radius, height, ..Self::zeroed() }
     }

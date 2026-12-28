@@ -73,6 +73,19 @@ impl AirScene {
         }
     }
 
+    /// How hard rotors press fresh air down here, from 0 to 1.
+    pub(super) fn downdraft(&self, world: &GameLogic, at: Vec3) -> f32 {
+        AirFootprints::nearby(self.wake_index.as_ref(), &self.wakes, at)
+            .map(|w| match *w {
+                Wake::Rotor(pos, radius) if pos.y > at.y => {
+                    let press = airflow::rotor((at - pos).xz() / radius, pos.y - at.y, radius).1;
+                    if press > 0. && world.airflow_reaches_surface(pos, at, |_| true) { press } else { 0. }
+                }
+                _ => 0.,
+            })
+            .fold(0., f32::max)
+    }
+
     pub(super) fn wash(&self, world: &GameLogic, at: Vec3) -> Vec2 {
         AirFootprints::nearby(self.wake_index.as_ref(), &self.wakes, at)
             .map(|w| w.sample(world, at))

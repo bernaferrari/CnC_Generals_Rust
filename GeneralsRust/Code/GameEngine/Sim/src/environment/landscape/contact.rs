@@ -200,6 +200,19 @@ impl Ground {
             c.gust = (c.gust + velocity).clamp_length_max(32.);
         }
     }
+    /// Clean air pressed down by a rotor, `strength` from 0 to 1 for a tenth
+    /// of a second. It carries off smoke and most of the poison. What has
+    /// soaked in stays, so ground under a helicopter is safer and never safe.
+    pub fn air_out(&mut self, at: Vec2, strength: f32) {
+        const SOAKED: [f32; 2] = [0.09, 0.05];
+        if !(strength > 0.) { return; }
+        let Some(c) = self.cells.get_mut(&key(at)) else { return };
+        let stays = (-0.35 * strength.min(1.)).p_exp();
+        for (v, rest) in [&mut c.gas, &mut c.dissolved].into_iter().zip(SOAKED) {
+            *v = v.min(rest + (*v - rest).max(0.) * stays);
+        }
+        c.smoke *= stays;
+    }
     pub fn spill(&mut self, p: Vec2, amount: f32) -> f32 {
         let Some(c) = self.touch(p) else { return 0. };
         let captured = amount.max(0.).min((4. - c.fuel).max(0.));
@@ -398,6 +411,17 @@ mod tests {
             assert_eq!(field.sample(A).height, h);
         }
         assert_eq!(edges, 24);
+    }
+    #[test]
+    fn rotors_thin_poison_but_leave_what_soaked_in() {
+        let mut g = Ground::default();
+        g.deposit(A, Deposit::Gas, 1.);
+        g.deposit(A, Deposit::Smoke, 1.);
+        for _ in 0..30 { g.air_out(A, 1.); }
+        let c = g.sample(A);
+        assert!(c.gas > 0.05 && c.gas < 0.2 && c.smoke < 0.01, "{} {}", c.gas, c.smoke);
+        g.air_out(B, 1.);
+        assert_eq!(g.sample(B), Cell::default());
     }
     #[test]
     fn downwash_drives_embers_and_ventilates_a_fire() {

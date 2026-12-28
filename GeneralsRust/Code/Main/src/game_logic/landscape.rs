@@ -521,7 +521,10 @@ impl GameLogic {
             scene.index_wakes(samples);
             let waves = self.atmosphere.pressure_field(samples);
             let mut transfers = Vec::new();
+            let mut aired = Vec::new();
             for at in points {
+                let press = scene.downdraft(self, at);
+                if press > 0. { aired.push((at.xz(), press)); }
                 let gust = scene.wash(self, at) * super::atmosphere::SURFACE_WAKE_SPEED;
                 // Beyond the excavated core the airborne front can still
                 // push a slick or tear a gap in smoke. Keep the terrain
@@ -544,6 +547,7 @@ impl GameLogic {
                     transfers.push((at.xz(), gust));
                 }
             }
+            for (at, press) in aired { land.ground.air_out(at, press); }
             for (at, gust) in transfers {
                 let cell = land.ground.sample(at);
                 if cell.water > 0.01 || cell.material == Material::Water {
