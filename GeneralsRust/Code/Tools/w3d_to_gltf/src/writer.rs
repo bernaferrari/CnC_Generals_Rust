@@ -8,10 +8,8 @@ use crate::writer_buffers::*;
 use crate::writer_materials::{build_materials_for_mesh, push_material_for_mesh};
 use anyhow::Result;
 
-// material utilities are in writer_materials.rs
-
+/// Build the scene and its single binary buffer in W3D source order.
 pub fn convert_to_gltf(file: &W3dFile) -> Result<(JsonValue, Vec<u8>)> {
-    // We'll assemble a minimal valid glTF JSON ourselves for compatibility
     let mut root = json!({
         "asset": { "version": "2.0", "generator": "W3D->glTF (GeneralsRust)" },
         "scenes": [ { "nodes": [] } ],
@@ -31,740 +29,435 @@ pub fn convert_to_gltf(file: &W3dFile) -> Result<(JsonValue, Vec<u8>)> {
 
     let mut scene_nodes: Vec<usize> = Vec::new();
     let mut bin: Vec<u8> = Vec::new();
-    let buffer_index = 0usize;
-
-    // Convert hierarchy into nodes first (optional) and prepare skin joints
-    let mut joint_node_indices: Option<Vec<usize>> = None;
-    let mut skeleton_root_index: Option<usize> = None;
-    let hierarchy_ref = file.hierarchies.first();
-    if let Some(h) = hierarchy_ref {
-        let mut node_indices: Vec<usize> = Vec::with_capacity(h.pivots.len());
-        for p in &h.pivots {
-            let node_index = push_node_json(
-                &mut root,
-                json!({
-                    "name": p.name(),
-                    "translation": [p.translation.x, p.translation.y, p.translation.z],
-                    "rotation": [p.rotation.q[0], p.rotation.q[1], p.rotation.q[2], p.rotation.q[3]]
-                }),
-            )?;
-            node_indices.push(node_index);
-        }
-        for (i, p) in h.pivots.iter().enumerate() {
-            if p.parent_idx != 0xFFFF_FFFF {
-                let parent = p.parent_idx as usize;
-                ensure_children_vec_json(&mut root, parent);
-                if let Some(nodes) = root.get_mut("nodes").and_then(|v| v.as_array_mut()) {
-                    if let Some(parent_obj) = nodes.get_mut(parent).and_then(|v| v.as_object_mut())
-                    {
-                        let arr = parent_obj
-                            .get_mut("children")
-                            .and_then(|v| v.as_array_mut())
-                            .ok_or_else(|| {
-                                anyhow::anyhow!("glTF parent node missing children array")
-                            })?;
-                        arr.push(json!(node_indices[i]));
-                    }
-                }
-            } else {
-                scene_nodes.push(node_indices[i]);
-                if skeleton_root_index.is_none() {
-                    skeleton_root_index = Some(node_indices[i]);
-                }
-            }
-        }
-        joint_node_indices = Some(node_indices);
-    }
-
-    // Prepare skin (inverse bind matrices) only if there is a hierarchy and at least one mesh has valid per-vertex influences
-    let mut skin_index_opt: Option<usize> = None;
-    let uses_skin = file
-        .meshes
-        .iter()
-        .any(|m| !m.vertex_influences.is_empty() && m.vertex_influences.len() == m.vertices.len());
-    if uses_skin {
-        if let (Some(h), Some(joints)) = (hierarchy_ref, &joint_node_indices) {
-            // Build inverse bind matrices once
-            let globals = compute_global_transforms(h);
-            let ibms: Vec<[f32; 16]> = globals.iter().map(|m| invert_rt_mat4(m)).collect();
-            // write IBMs to buffer
-            while bin.len() % 4 != 0 {
-                bin.push(0);
-            }
-            let ibm_offset = bin.len();
-            for m in &ibms {
-                for f in m {
-                    bin.extend_from_slice(&f.to_le_bytes());
-                }
-            }
-            let ibm_view = push_view_json(
-                &mut root,
-                buffer_index,
-                ibm_offset as u32,
-                (bin.len() - ibm_offset) as u32,
-            );
-            let ibm_acc = push_accessor_mat4_f32_json(&mut root, ibm_view, ibms.len() as u32);
-            // create skin referencing all joints
-            let skins = root
-                .get_mut("skins")
-                .and_then(|v| v.as_array_mut())
-                .ok_or_else(|| anyhow::anyhow!("glTF root missing skins array"))?;
-            let skin_idx = skins.len();
-            skins.push(json!({
-                "inverseBindMatrices": ibm_acc,
-                "joints": joints,
-                "skeleton": skeleton_root_index.unwrap_or(0)
-            }));
-            skin_index_opt = Some(skin_idx);
-        }
-    }
-
-    // Export lights (KHR_lights_punctual) if present
-    if !file.lights.is_empty() {
-        // Ensure extensionsUsed contains KHR_lights_punctual
-        {
-            let eu = root
-                .get_mut("extensionsUsed")
-                .and_then(|v| v.as_array_mut());
-            if let Some(arr) = eu {
-                if !arr
-                    .iter()
-                    .any(|e| e.as_str() == Some("KHR_lights_punctual"))
-                {
-                    arr.push(json!("KHR_lights_punctual"));
-                }
-            } else {
-                root.as_object_mut()
-                    .ok_or_else(|| anyhow::anyhow!("glTF root is not an object"))?
-                    .insert("extensionsUsed".into(), json!(["KHR_lights_punctual"]));
-            }
-        }
-        // Ensure root extensions object
-        if root.get("extensions").is_none() {
-            root.as_object_mut()
-                .ok_or_else(|| anyhow::anyhow!("glTF root is not an object"))?
-                .insert("extensions".into(), json!({}));
-        }
-        // Create lights array
-        let mut light_indices: Vec<usize> = Vec::with_capacity(file.lights.len());
-        {
-            let extensions = root
-                .get_mut("extensions")
-                .and_then(|v| v.as_object_mut())
-                .ok_or_else(|| anyhow::anyhow!("glTF root missing extensions object"))?;
-            if extensions.get("KHR_lights_punctual").is_none() {
-                extensions.insert("KHR_lights_punctual".into(), json!({"lights":[]}));
-            }
-            let khr = extensions
-                .get_mut("KHR_lights_punctual")
-                .and_then(|v| v.as_object_mut())
-                .ok_or_else(|| {
-                    anyhow::anyhow!("glTF KHR_lights_punctual extension is not an object")
-                })?;
-            let lights_arr = khr
-                .get_mut("lights")
-                .and_then(|v| v.as_array_mut())
-                .ok_or_else(|| {
-                    anyhow::anyhow!("glTF KHR_lights_punctual missing lights array")
-                })?;
-            for l in &file.lights {
-                let mut obj = json!({
-                    "type": match l.kind { W3dLightKind::Point => "point", W3dLightKind::Directional => "directional", W3dLightKind::Spot => "spot" },
-                    "color": [l.color.r as f32/255.0, l.color.g as f32/255.0, l.color.b as f32/255.0],
-                    "intensity": l.intensity as f32
-                });
-                if let Some(r) = l.range {
-                    obj.as_object_mut()
-                        .ok_or_else(|| anyhow::anyhow!("glTF light entry is not an object"))?
-                        .insert("range".into(), json!(r));
-                }
-                if let W3dLightKind::Spot = l.kind {
-                    if let Some(ang) = l.spot_angle {
-                        obj.as_object_mut()
-                            .ok_or_else(|| anyhow::anyhow!("glTF light entry is not an object"))?
-                            .insert(
-                                "spot".into(),
-                                json!({"outerConeAngle": (ang.to_radians()) }),
-                            );
-                    }
-                }
-                let idx = lights_arr.len();
-                lights_arr.push(obj);
-                light_indices.push(idx);
-            }
-        }
-        // Create a node per light and attach extension reference
-        for (i, l) in file.lights.iter().enumerate() {
-            let mut node = json!({ "name": format!("Light_{}", i) });
-            if let Some(p) = l.position {
-                node.as_object_mut()
-                    .ok_or_else(|| anyhow::anyhow!("glTF light node is not an object"))?
-                    .insert("translation".into(), json!([p.x, p.y, p.z]));
-            }
-            if let Some(d) = l.direction {
-                let q = quat_from_to([0.0, 0.0, -1.0], [d.x, d.y, d.z]);
-                node.as_object_mut()
-                    .ok_or_else(|| anyhow::anyhow!("glTF light node is not an object"))?
-                    .insert("rotation".into(), json!([q[0], q[1], q[2], q[3]]));
-            }
-            // Add node extension reference
-            node.as_object_mut()
-                .ok_or_else(|| anyhow::anyhow!("glTF light node is not an object"))?
-                .insert(
-                    "extensions".into(),
-                    json!({"KHR_lights_punctual": {"light": light_indices[i]}}),
-                );
-            let ni = push_node_json(&mut root, node)?;
-            scene_nodes.push(ni);
-        }
-    }
-
-    // Convert meshes with better validation and error handling
-    for mesh in &file.meshes {
-        // Skip meshes without vertices or triangles
-        if mesh.vertices.is_empty() {
-            log::warn!("Skipping mesh '{}' - no vertices", mesh.mesh_name());
-            continue;
-        }
-        if mesh.triangles.is_empty() {
-            log::warn!("Skipping mesh '{}' - no triangles", mesh.mesh_name());
-            continue;
-        }
-
-        // Align buffer to 4-byte boundary before starting mesh data
-        while bin.len() % 4 != 0 {
-            bin.push(0);
-        }
-
-        let positions_offset = bin.len();
-        for v in &mesh.vertices {
-            bin.extend_from_slice(&v.x.to_le_bytes());
-            bin.extend_from_slice(&v.y.to_le_bytes());
-            bin.extend_from_slice(&v.z.to_le_bytes());
-        }
-        while bin.len() % 4 != 0 {
-            bin.push(0);
-        }
-
-        // Normals: prefer source if valid; otherwise compute from geometry. Always normalized.
-        let mut norm_view_opt: Option<usize> = None;
-        let normals_to_use: Vec<[f32; 3]> = {
-            let mut valid = mesh.normals.len() == mesh.vertices.len() && !mesh.normals.is_empty();
-            if valid {
-                // verify all finite and non-zero; if many invalid, recompute
-                let mut bad = 0usize;
-                for n in &mesh.normals {
-                    let len2 = n.x * n.x + n.y * n.y + n.z * n.z;
-                    if !len2.is_finite() || len2 <= 1.0e-10 {
-                        bad += 1;
-                    }
-                }
-                if bad > 0 {
-                    valid = false;
-                }
-            }
-            if valid {
-                mesh.normals
-                    .iter()
-                    .map(|n| {
-                        let mut x = n.x;
-                        let mut y = n.y;
-                        let mut z = n.z;
-                        let l2 = x * x + y * y + z * z;
-                        if l2 > 1.0e-10 && l2.is_finite() {
-                            let inv = 1.0 / l2.sqrt();
-                            x *= inv;
-                            y *= inv;
-                            z *= inv;
-                        } else {
-                            x = 0.0;
-                            y = 0.0;
-                            z = 1.0;
-                        }
-                        [x, y, z]
-                    })
-                    .collect()
-            } else {
-                compute_vertex_normals(&mesh.vertices, &mesh.triangles)
-            }
-        };
-        if !normals_to_use.is_empty() {
-            let normals_offset = bin.len();
-            for n in &normals_to_use {
-                bin.extend_from_slice(&n[0].to_le_bytes());
-                bin.extend_from_slice(&n[1].to_le_bytes());
-                bin.extend_from_slice(&n[2].to_le_bytes());
-            }
-            while bin.len() % 4 != 0 {
-                bin.push(0);
-            }
-            let norm_view_len = (normals_to_use.len() * 3 * 4) as u32;
-            let norm_view = push_view_json_with_target(
-                &mut root,
-                buffer_index,
-                normals_offset as u32,
-                norm_view_len,
-                34962,
-            );
-            norm_view_opt = Some(norm_view);
-        }
-
-        // Take stage 0 UVs if present, with V-flip for OpenGL compatibility
-        let uvs: Vec<W3dTexCoord> = mesh
-            .material_passes
-            .get(0)
-            .and_then(|p| p.texture_stages.get(0))
-            .map(|st| st.tex_coords.clone())
-            .unwrap_or_default();
-        let mut uv_view_opt: Option<usize> = None;
-        // Only emit TEXCOORD_0 when it matches vertex count
-        if !uvs.is_empty() && uvs.len() == mesh.vertices.len() {
-            let uvs_offset = bin.len();
-            for uv in &uvs {
-                bin.extend_from_slice(&uv.u.to_le_bytes());
-                bin.extend_from_slice(&(1.0 - uv.v).to_le_bytes());
-            }
-            while bin.len() % 4 != 0 {
-                bin.push(0);
-            }
-            let uv_view_len = (uvs.len() * 2 * 4) as u32;
-            let uv_view = push_view_json_with_target(
-                &mut root,
-                buffer_index,
-                uvs_offset as u32,
-                uv_view_len,
-                34962,
-            );
-            uv_view_opt = Some(uv_view);
-        }
-
-        // Choose index component type based on max index
-        let mut max_index: u32 = 0;
-        for t in &mesh.triangles {
-            for idx in t.v_indices {
-                if idx > max_index {
-                    max_index = idx;
-                }
-            }
-        }
-        let use_u16 = max_index <= u16::MAX as u32;
-        // Build buffer views
-        let pos_view_len = (mesh.vertices.len() * 3 * 4) as u32;
-        let pos_view = push_view_json_with_target(
-            &mut root,
-            buffer_index,
-            positions_offset as u32,
-            pos_view_len,
-            34962,
-        );
-
-        // Accessors
-        let pos_acc = push_accessor_vec3_json_with_bounds(
-            &mut root,
-            pos_view,
-            mesh.vertices.len() as u32,
-            compute_min_max_vec3(&mesh.vertices),
-        )?;
-        let mut norm_acc_opt: Option<usize> = None;
-        if let Some(norm_view) = norm_view_opt {
-            norm_acc_opt = Some(push_accessor_vec3_json(
-                &mut root,
-                norm_view,
-                mesh.normals.len() as u32,
-            ));
-        }
-        let mut uv_acc_opt: Option<usize> = None;
-        if let Some(uv_view) = uv_view_opt {
-            uv_acc_opt = Some(push_accessor_vec2_json(
-                &mut root,
-                uv_view,
-                uvs.len() as u32,
-            ));
-        }
-
-        let mut attributes = serde_json::Map::new();
-        attributes.insert("POSITION".into(), json!(pos_acc));
-        if let Some(norm_acc) = norm_acc_opt {
-            attributes.insert("NORMAL".into(), json!(norm_acc));
-        }
-        if let Some(uv_acc) = uv_acc_opt {
-            attributes.insert("TEXCOORD_0".into(), json!(uv_acc));
-        }
-        // Add additional TEXCOORD_n (stages) if exist
-        if let Some(pass0) = mesh.material_passes.get(0) {
-            for (stage_idx, stage) in pass0.texture_stages.iter().enumerate().skip(1) {
-                if stage.tex_coords.len() == mesh.vertices.len() {
-                    while bin.len() % 4 != 0 {
-                        bin.push(0);
-                    }
-                    let off = bin.len();
-                    for uv in &stage.tex_coords {
-                        bin.extend_from_slice(&uv.u.to_le_bytes());
-                        bin.extend_from_slice(&(1.0 - uv.v).to_le_bytes());
-                    }
-                    let view = push_view_json_with_target(
-                        &mut root,
-                        buffer_index,
-                        off as u32,
-                        (bin.len() - off) as u32,
-                        34962,
-                    );
-                    let acc =
-                        push_accessor_vec2_json(&mut root, view, stage.tex_coords.len() as u32);
-                    attributes.insert(format!("TEXCOORD_{}", stage_idx), json!(acc));
-                }
-            }
-        }
-        // Add vertex colors as COLOR_0 if available
-        if !mesh.vertex_colors.is_empty() && mesh.vertex_colors.len() == mesh.vertices.len() {
-            while bin.len() % 4 != 0 {
-                bin.push(0);
-            }
-            let col_off = bin.len();
-            for c in &mesh.vertex_colors {
-                let rf = c.r as f32 / 255.0;
-                let gf = c.g as f32 / 255.0;
-                let bf = c.b as f32 / 255.0;
-                bin.extend_from_slice(&rf.to_le_bytes());
-                bin.extend_from_slice(&gf.to_le_bytes());
-                bin.extend_from_slice(&bf.to_le_bytes());
-            }
-            let col_view = push_view_json_with_target(
-                &mut root,
-                buffer_index,
-                col_off as u32,
-                (bin.len() - col_off) as u32,
-                34962,
-            );
-            let col_acc =
-                push_accessor_vec3_f32_json(&mut root, col_view, mesh.vertex_colors.len() as u32);
-            attributes.insert("COLOR_0".into(), json!(col_acc));
-        }
-        // Compute tangents if normals+uvs present and a normal map is likely used (bump flag)
-        let has_bump = mesh
-            .textures
-            .iter()
-            .any(|t| (t.info.attributes & crate::writer_materials::W3DTEXTURE_TYPE_BUMPMAP) != 0);
-        if has_bump && !uvs.is_empty() {
-            let tangents = compute_tangents_basic(&mesh.vertices, &uvs, &mesh.triangles, None);
-            // Validate tangents: require all finite and non-zero; otherwise omit entirely and let viewer compute
-            let mut invalid = 0usize;
-            for t in &tangents {
-                let l2 = t[0] * t[0] + t[1] * t[1] + t[2] * t[2];
-                if !l2.is_finite() || l2 <= 1.0e-10 {
-                    invalid += 1;
-                }
-            }
-            if !tangents.is_empty() && invalid == 0 {
-                while bin.len() % 4 != 0 {
-                    bin.push(0);
-                }
-                let tan_off = bin.len();
-                for t4 in &tangents {
-                    for f in t4 {
-                        bin.extend_from_slice(&f.to_le_bytes());
-                    }
-                }
-                let tan_view = push_view_json_with_target(
-                    &mut root,
-                    buffer_index,
-                    tan_off as u32,
-                    (bin.len() - tan_off) as u32,
-                    34962,
-                );
-                let tan_acc =
-                    push_accessor_vec4_f32_json(&mut root, tan_view, tangents.len() as u32);
-                attributes.insert("TANGENT".into(), json!(tan_acc));
-            } else {
-                log::info!(
-                    "Omitting TANGENT (not robust) for mesh '{}'",
-                    mesh.mesh_name()
-                );
-            }
-        }
-        // Basic skinning: if influences present, add JOINTS_0 (VEC4 u16) and WEIGHTS_0 (VEC4 f32)
-        if !mesh.vertex_influences.is_empty() && mesh.vertex_influences.len() == mesh.vertices.len()
-        {
-            // Align
-            while bin.len() % 4 != 0 {
-                bin.push(0);
-            }
-            let joints_view_off = bin.len();
-            for inf in &mesh.vertex_influences {
-                let j0: u16 = inf.bone_idx as u16;
-                let j = [j0, 0u16, 0u16, 0u16];
-                for comp in &j {
-                    bin.extend_from_slice(&comp.to_le_bytes());
-                }
-            }
-            let joints_view = push_view_json_with_target(
-                &mut root,
-                buffer_index,
-                joints_view_off as u32,
-                (bin.len() - joints_view_off) as u32,
-                34962,
-            );
-            let joints_acc = push_accessor_vec4_u16_json(
-                &mut root,
-                joints_view,
-                mesh.vertex_influences.len() as u32,
-            );
-            attributes.insert("JOINTS_0".into(), json!(joints_acc));
-
-            while bin.len() % 4 != 0 {
-                bin.push(0);
-            }
-            let weights_view_off = bin.len();
-            for _ in &mesh.vertex_influences {
-                let w = [1.0f32, 0.0f32, 0.0f32, 0.0f32];
-                for comp in &w {
-                    bin.extend_from_slice(&comp.to_le_bytes());
-                }
-            }
-            let weights_view = push_view_json_with_target(
-                &mut root,
-                buffer_index,
-                weights_view_off as u32,
-                (bin.len() - weights_view_off) as u32,
-                34962,
-            );
-            let weights_acc = push_accessor_vec4_f32_json(
-                &mut root,
-                weights_view,
-                mesh.vertex_influences.len() as u32,
-            );
-            attributes.insert("WEIGHTS_0".into(), json!(weights_acc));
-        }
-        // If morph targets exist, write POSITION deltas to targets and create weights
-        let mut targets_array: Vec<JsonValue> = Vec::new();
-        // Keep morph weights separate from attribute map to avoid non-standard semantics
-        let mut morph_weights_for_primitive: Option<JsonValue> = None;
-        if !mesh.morph_targets.is_empty() {
-            // create buffer view for each target's position deltas
-            let mut target_weights: Vec<f32> = Vec::with_capacity(mesh.morph_targets.len());
-            let mut target_names: Vec<String> = Vec::with_capacity(mesh.morph_targets.len());
-            for mt in &mesh.morph_targets {
-                // Align
-                while bin.len() % 4 != 0 {
-                    bin.push(0);
-                }
-                let off = bin.len();
-                for d in &mt.deltas {
-                    bin.extend_from_slice(&d[0].to_le_bytes());
-                    bin.extend_from_slice(&d[1].to_le_bytes());
-                    bin.extend_from_slice(&d[2].to_le_bytes());
-                }
-                let view = push_view_json(
-                    &mut root,
-                    buffer_index,
-                    off as u32,
-                    (bin.len() - off) as u32,
-                );
-                let acc = push_accessor_vec3_json(&mut root, view, mesh.vertices.len() as u32);
-                let mut target_obj = serde_json::Map::new();
-                target_obj.insert("POSITION".into(), json!(acc));
-                targets_array.push(JsonValue::Object(target_obj));
-                target_weights.push(mt.weight);
-                target_names.push(mt.name.clone());
-            }
-            // Store weights for the mesh primitive (standard field on primitive)
-            morph_weights_for_primitive = Some(json!(target_weights));
-            // target_names are kept in extras (non-standard) on the mesh, if desired
-        }
-
-        // Build primitives. If per-triangle material indices exist, split primitives by material.
-        let mut primitives: Vec<JsonValue> = Vec::new();
-        if let Some(per_tri) = &mesh.per_tri_materials {
-            // Prepare material indices in glTF for all W3D materials
-            let gltf_mats = build_materials_for_mesh(&mut root, mesh);
-            use std::collections::BTreeMap;
-            let mut groups: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-            for (ti, &mat_id) in per_tri.iter().enumerate() {
-                let tri = &mesh.triangles[ti];
-                groups
-                    .entry(mat_id)
-                    .or_default()
-                    .extend_from_slice(&tri.v_indices);
-            }
-            for (mat_id, idxs) in groups {
-                // write index data for this group
-                while bin.len() % 4 != 0 {
-                    bin.push(0);
-                }
-                let off = bin.len();
-                if use_u16 {
-                    for idx in &idxs {
-                        bin.extend_from_slice(&(*idx as u16).to_le_bytes());
-                    }
-                } else {
-                    for idx in &idxs {
-                        bin.extend_from_slice(&idx.to_le_bytes());
-                    }
-                }
-                let view = push_view_json_with_target(
-                    &mut root,
-                    buffer_index,
-                    off as u32,
-                    (bin.len() - off) as u32,
-                    34963,
-                );
-                let ind_acc = if use_u16 {
-                    push_accessor_scalar_u16_json(&mut root, view, idxs.len() as u32)
-                } else {
-                    push_accessor_scalar_u32_json(&mut root, view, idxs.len() as u32)
-                };
-                let material_index = gltf_mats
-                    .get(mat_id as usize)
-                    .copied()
-                    .unwrap_or_else(|| push_material_for_mesh(&mut root, mesh));
-                if idxs.is_empty() {
-                    continue;
-                } // skip zero-triangle primitive
-                let mut prim = json!({ "attributes": attributes, "indices": ind_acc, "mode": 4, "material": material_index });
-                if let Some(w) = &morph_weights_for_primitive {
-                    if let Some(obj) = prim.as_object_mut() {
-                        obj.insert("weights".into(), w.clone());
-                    }
-                }
-                if !targets_array.is_empty() {
-                    if let Some(obj) = prim.as_object_mut() {
-                        obj.insert("targets".into(), JsonValue::Array(targets_array.clone()));
-                    }
-                }
-                primitives.push(prim);
-            }
-        } else {
-            // Single primitive path
-            // Write combined indices once
-            let indices_offset = bin.len();
-            if use_u16 {
-                for t in &mesh.triangles {
-                    for idx in t.v_indices {
-                        bin.extend_from_slice((idx as u16).to_le_bytes().as_slice());
-                    }
-                }
-            } else {
-                for t in &mesh.triangles {
-                    for idx in t.v_indices {
-                        bin.extend_from_slice((idx as u32).to_le_bytes().as_slice());
-                    }
-                }
-            }
-            while bin.len() % 4 != 0 {
-                bin.push(0);
-            }
-            let ind_view = push_view_json_with_target(
-                &mut root,
-                buffer_index,
-                indices_offset as u32,
-                (bin.len() - indices_offset) as u32,
-                34963,
-            );
-            let ind_acc = if use_u16 {
-                push_accessor_scalar_u16_json(
-                    &mut root,
-                    ind_view,
-                    (mesh.triangles.len() * 3) as u32,
-                )
-            } else {
-                push_accessor_scalar_u32_json(
-                    &mut root,
-                    ind_view,
-                    (mesh.triangles.len() * 3) as u32,
-                )
-            };
-            let mat_index = push_material_for_mesh(&mut root, mesh);
-            let mut primitive = json!({ "attributes": attributes, "indices": ind_acc, "mode": 4, "material": mat_index });
-            if let Some(w) = &morph_weights_for_primitive {
-                if let Some(obj) = primitive.as_object_mut() {
-                    obj.insert("weights".into(), w.clone());
-                }
-            }
-            if !targets_array.is_empty() {
-                if let Some(obj) = primitive.as_object_mut() {
-                    obj.insert("targets".into(), JsonValue::Array(targets_array));
-                }
-            }
-            primitives.push(primitive);
-        }
-
-        // Build mesh object, including AABTree extras if present
-        let mut mesh_obj = json!({ "primitives": primitives });
-        if let Some(tree) = &mesh.aabtree {
-            let nodes: Vec<JsonValue> = tree
-                .nodes
-                .iter()
-                .map(|n| {
-                    json!({
-                        "min": [n.min.x, n.min.y, n.min.z],
-                        "max": [n.max.x, n.max.y, n.max.z],
-                        "frontOrPoly0": n.front_or_poly0,
-                        "backOrPolyCount": n.back_or_poly_count
-                    })
-                })
-                .collect();
-            let extras = json!({"w3dAABTree": {"polyIndices": tree.poly_indices, "nodes": nodes}});
-            if let Some(obj) = mesh_obj.as_object_mut() {
-                obj.insert("extras".into(), extras);
-            }
-        }
-        let mesh_idx = push_mesh_json(&mut root, mesh_obj)?;
-
-        // attach to a node, link skin if present and mesh has influences
-        let mut node_obj = json!({ "name": mesh.container_name(), "mesh": mesh_idx });
-        if let Some(skin_index) = skin_index_opt {
-            if !mesh.vertex_influences.is_empty() {
-                if let Some(obj) = node_obj.as_object_mut() {
-                    obj.insert("skin".into(), json!(skin_index));
-                }
-            }
-        }
-        let node_idx = push_node_json(&mut root, node_obj)?;
-        scene_nodes.push(node_idx);
-    }
-
-    // scene
-    if let Some(scene0) = root
-        .get_mut("scenes")
-        .and_then(|v| v.as_array_mut())
-        .and_then(|a| a.get_mut(0))
-    {
-        if let Some(obj) = scene0.as_object_mut() {
-            obj.insert(
-                "nodes".to_string(),
-                JsonValue::Array(scene_nodes.into_iter().map(|i| json!(i)).collect()),
-            );
-        }
-    }
-    // Export animations if present
-    export_animations(
-        &file,
+    let hierarchy = file.hierarchies.first();
+    let joints = export_hierarchy(hierarchy, &mut root, &mut scene_nodes)?;
+    let skin = export_skin(
+        file,
         &mut root,
         &mut bin,
-        buffer_index,
-        &joint_node_indices,
-        hierarchy_ref,
+        joints.as_deref(),
+        scene_nodes.first().copied(),
     )?;
-    // Final safety pass: ensure NORMAL accessors are unit-length (repair in-place)
-    ensure_unit_normals(&mut root, &mut bin);
-    // Remove empty animations array if none were added (some validators dislike empty arrays)
-    if let Some(anims) = root.get("animations").and_then(|v| v.as_array()) {
-        if anims.is_empty() {
-            if let Some(obj) = root.as_object_mut() {
-                obj.remove("animations");
-            }
+    export_lights(&file.lights, &mut root, &mut scene_nodes)?;
+    for mesh in &file.meshes {
+        if let Some(node) = export_mesh(mesh, &mut root, &mut bin, skin)? {
+            scene_nodes.push(node);
         }
     }
-    // Remove empty skins array if none were added
-    if let Some(skins) = root.get("skins").and_then(|v| v.as_array()) {
-        if skins.is_empty() {
-            if let Some(obj) = root.as_object_mut() {
-                obj.remove("skins");
+    root["scenes"][0]["nodes"] = json!(scene_nodes);
+    export_animations(file, &mut root, &mut bin, BUFFER_INDEX, &joints, hierarchy)?;
+    ensure_unit_normals(&root, &mut bin);
+    finalize_document(&mut root, bin.len());
+    Ok((root, bin))
+}
+
+// All views in this exporter refer to the same binary buffer.
+const BUFFER_INDEX: usize = 0;
+const ARRAY_BUFFER: u32 = 34962;
+const ELEMENT_ARRAY_BUFFER: u32 = 34963;
+
+fn export_hierarchy(
+    hierarchy: Option<&W3dHierarchy>,
+    root: &mut JsonValue,
+    scene_nodes: &mut Vec<usize>,
+) -> Result<Option<Vec<usize>>> {
+    let Some(h) = hierarchy else { return Ok(None) };
+    let mut node_indices: Vec<usize> = Vec::with_capacity(h.pivots.len());
+    for p in &h.pivots {
+        let node_index = push_node_json(
+            root,
+            json!({
+                "name": p.name(),
+                "translation": [p.translation.x, p.translation.y, p.translation.z],
+                "rotation": [p.rotation.q[0], p.rotation.q[1], p.rotation.q[2], p.rotation.q[3]]
+            }),
+        )?;
+        node_indices.push(node_index);
+    }
+    for (i, p) in h.pivots.iter().enumerate() {
+        if p.parent_idx != 0xFFFF_FFFF {
+            let parent = p.parent_idx as usize;
+            ensure_children_vec_json(root, parent);
+            if let Some(nodes) = root.get_mut("nodes").and_then(|v| v.as_array_mut()) {
+                if let Some(parent_obj) = nodes.get_mut(parent).and_then(|v| v.as_object_mut()) {
+                    let arr = parent_obj
+                        .get_mut("children")
+                        .and_then(|v| v.as_array_mut())
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("glTF parent node missing children array")
+                        })?;
+                    arr.push(json!(node_indices[i]));
+                }
             }
+        } else {
+            scene_nodes.push(node_indices[i]);
         }
     }
-    // Remove empty arrays: accessors, bufferViews, materials, images, textures, samplers, nodes, meshes
+    Ok(Some(node_indices))
+}
+
+fn has_skin_weights(mesh: &W3dMesh) -> bool {
+    !mesh.vertex_influences.is_empty() && mesh.vertex_influences.len() == mesh.vertices.len()
+}
+
+fn export_skin(
+    file: &W3dFile,
+    root: &mut JsonValue,
+    bin: &mut Vec<u8>,
+    joints: Option<&[usize]>,
+    skeleton_root: Option<usize>,
+) -> Result<Option<usize>> {
+    let (Some(h), Some(joints)) = (file.hierarchies.first(), joints) else {
+        return Ok(None);
+    };
+    if !file.meshes.iter().any(has_skin_weights) {
+        return Ok(None);
+    }
+    let globals = compute_global_transforms(h);
+    let start = align_buffer(bin);
+    for matrix in &globals {
+        for value in invert_rt_mat4(matrix) {
+            bin.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+    let view = push_view_json(root, BUFFER_INDEX, start as u32, (bin.len() - start) as u32);
+    let accessor = push_accessor_mat4_f32_json(root, view, globals.len() as u32);
+    let skins = root["skins"]
+        .as_array_mut()
+        .ok_or_else(|| anyhow::anyhow!("glTF root missing skins array"))?;
+    let index = skins.len();
+    skins.push(json!({
+        "inverseBindMatrices": accessor,
+        "joints": joints,
+        "skeleton": skeleton_root.unwrap_or(0)
+    }));
+    Ok(Some(index))
+}
+
+fn export_lights(
+    lights: &[W3dLight],
+    root: &mut JsonValue,
+    scene_nodes: &mut Vec<usize>,
+) -> Result<()> {
+    if lights.is_empty() {
+        return Ok(());
+    }
+    root["extensionsUsed"] = json!(["KHR_lights_punctual"]);
+    let mut entries = Vec::with_capacity(lights.len());
+    for (i, l) in lights.iter().enumerate() {
+        let mut obj = json!({
+            "type": match l.kind { W3dLightKind::Point => "point", W3dLightKind::Directional => "directional", W3dLightKind::Spot => "spot" },
+            "color": [l.color.r as f32 / 255.0, l.color.g as f32 / 255.0, l.color.b as f32 / 255.0],
+            "intensity": l.intensity
+        });
+        if let Some(range) = l.range {
+            obj["range"] = json!(range);
+        }
+        if let W3dLightKind::Spot = l.kind
+            && let Some(angle) = l.spot_angle
+        {
+            obj["spot"] = json!({"outerConeAngle": angle.to_radians()});
+        }
+        entries.push(obj);
+        let mut node = json!({"name": format!("Light_{i}")});
+        if let Some(p) = l.position {
+            node["translation"] = json!([p.x, p.y, p.z]);
+        }
+        if let Some(d) = l.direction {
+            node["rotation"] = json!(quat_from_to([0.0, 0.0, -1.0], [d.x, d.y, d.z]));
+        }
+        node["extensions"] = json!({ "KHR_lights_punctual": { "light": i } });
+        scene_nodes.push(push_node_json(root, node)?);
+    }
+    root["extensions"]["KHR_lights_punctual"]["lights"] = JsonValue::Array(entries);
+    Ok(())
+}
+
+fn align_buffer(bin: &mut Vec<u8>) -> usize {
+    bin.resize(bin.len().next_multiple_of(4), 0);
+    bin.len()
+}
+
+fn write_vertex_view<const N: usize>(
+    root: &mut JsonValue,
+    bin: &mut Vec<u8>,
+    rows: impl IntoIterator<Item = [f32; N]>,
+) -> usize {
+    let start = align_buffer(bin);
+    for row in rows {
+        for value in row {
+            bin.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+    push_view_json_with_target(
+        root,
+        BUFFER_INDEX,
+        start as u32,
+        (bin.len() - start) as u32,
+        ARRAY_BUFFER,
+    )
+}
+
+fn mesh_normals(mesh: &W3dMesh) -> Vec<[f32; 3]> {
+    if mesh.normals.len() == mesh.vertices.len() {
+        let mut normals = Vec::with_capacity(mesh.normals.len());
+        for n in &mesh.normals {
+            let len2 = n.x * n.x + n.y * n.y + n.z * n.z;
+            if !len2.is_finite() || len2 <= 1.0e-10 {
+                return compute_vertex_normals(&mesh.vertices, &mesh.triangles);
+            }
+            let inv = 1.0 / len2.sqrt();
+            normals.push([n.x * inv, n.y * inv, n.z * inv]);
+        }
+        return normals;
+    }
+    compute_vertex_normals(&mesh.vertices, &mesh.triangles)
+}
+
+fn export_attributes(mesh: &W3dMesh, root: &mut JsonValue, bin: &mut Vec<u8>) -> JsonValue {
+    let count = mesh.vertices.len();
+    let start = align_buffer(bin);
+    for v in &mesh.vertices {
+        for value in [v.x, v.y, v.z] {
+            bin.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+    // Binary positions come first, but their view follows NORMAL and TEXCOORD_0.
+    let normals = mesh_normals(mesh);
+    let normal_count = normals.len() as u32;
+    let norm_view = write_vertex_view(root, bin, normals);
+    let stages = mesh
+        .material_passes
+        .first()
+        .map(|p| p.texture_stages.as_slice())
+        .unwrap_or_default();
+    let uv0 = stages
+        .first()
+        .map(|stage| stage.tex_coords.as_slice())
+        .unwrap_or_default();
+    let uv_rows = |uv: &W3dTexCoord| [uv.u, 1.0 - uv.v];
+    let uv_view =
+        (uv0.len() == count).then(|| write_vertex_view(root, bin, uv0.iter().map(uv_rows)));
+    let pos_view = push_view_json_with_target(
+        root,
+        BUFFER_INDEX,
+        start as u32,
+        (count * 12) as u32,
+        ARRAY_BUFFER,
+    );
+    let pos = push_accessor_vec3_json_with_bounds(
+        root,
+        pos_view,
+        count as u32,
+        compute_min_max_vec3(&mesh.vertices),
+    );
+    // Regenerated normals can have a different length from the source array.
+    let normal = push_accessor_vec3_json(root, norm_view, normal_count);
+    let mut attributes = json!({ "POSITION": pos, "NORMAL": normal });
+    if let Some(view) = uv_view {
+        attributes["TEXCOORD_0"] = json!(push_accessor_vec2_json(root, view, count as u32));
+    }
+    for (i, stage) in stages.iter().enumerate().skip(1) {
+        if stage.tex_coords.len() == count {
+            let view = write_vertex_view(root, bin, stage.tex_coords.iter().map(uv_rows));
+            attributes[format!("TEXCOORD_{i}")] =
+                json!(push_accessor_vec2_json(root, view, count as u32));
+        }
+    }
+    if mesh.vertex_colors.len() == count {
+        let rows = mesh
+            .vertex_colors
+            .iter()
+            .map(|c| [c.r as f32 / 255., c.g as f32 / 255., c.b as f32 / 255.]);
+        let view = write_vertex_view(root, bin, rows);
+        attributes["COLOR_0"] = json!(push_accessor_vec3_f32_json(root, view, count as u32));
+    }
+    let has_bump = mesh
+        .textures
+        .iter()
+        .any(|t| t.info.attributes & crate::writer_materials::W3DTEXTURE_TYPE_BUMPMAP != 0);
+    if has_bump && !uv0.is_empty() {
+        let tangents = compute_tangents_basic(&mesh.vertices, uv0, &mesh.triangles, None);
+        if !tangents.is_empty()
+            && tangents.iter().all(|t| {
+                let len2 = t[0] * t[0] + t[1] * t[1] + t[2] * t[2];
+                len2.is_finite() && len2 > 1.0e-10
+            })
+        {
+            let view = write_vertex_view(root, bin, tangents.iter().copied());
+            attributes["TANGENT"] = json!(push_accessor_vec4_f32_json(
+                root,
+                view,
+                tangents.len() as u32
+            ));
+        } else {
+            log::info!(
+                "Omitting TANGENT (not robust) for mesh '{}'",
+                mesh.mesh_name()
+            );
+        }
+    }
+    if has_skin_weights(mesh) {
+        let off = align_buffer(bin);
+        for inf in &mesh.vertex_influences {
+            for j in [inf.bone_idx, 0, 0, 0] {
+                bin.extend_from_slice(&j.to_le_bytes());
+            }
+        }
+        let view = push_view_json_with_target(
+            root,
+            BUFFER_INDEX,
+            off as u32,
+            (bin.len() - off) as u32,
+            ARRAY_BUFFER,
+        );
+        attributes["JOINTS_0"] = json!(push_accessor_vec4_u16_json(root, view, count as u32));
+        let weights = std::iter::repeat_n([1., 0., 0., 0.], count);
+        let view = write_vertex_view(root, bin, weights);
+        attributes["WEIGHTS_0"] = json!(push_accessor_vec4_f32_json(root, view, count as u32));
+    }
+    attributes
+}
+
+fn export_primitives(mesh: &W3dMesh, root: &mut JsonValue, bin: &mut Vec<u8>) -> Vec<JsonValue> {
+    let attributes = export_attributes(mesh, root, bin);
+    let mut primitive = json!({ "attributes": null, "indices": 0, "mode": 4, "material": 0 });
+    primitive["attributes"] = attributes;
+    if !mesh.morph_targets.is_empty() {
+        let mut targets = Vec::with_capacity(mesh.morph_targets.len());
+        let mut weights = Vec::with_capacity(mesh.morph_targets.len());
+        for target in &mesh.morph_targets {
+            let view = write_f32_view(root, bin, BUFFER_INDEX, target.deltas.as_flattened());
+            let acc = push_accessor_vec3_json(root, view, mesh.vertices.len() as u32);
+            targets.push(json!({"POSITION":acc}));
+            weights.push(json!(target.weight));
+        }
+        primitive["weights"] = JsonValue::Array(weights);
+        primitive["targets"] = JsonValue::Array(targets);
+    }
+    let narrow = mesh
+        .triangles
+        .iter()
+        .flat_map(|t| t.v_indices)
+        .all(|i| i <= u16::MAX as u32);
+    if let Some(materials) = &mesh.per_tri_materials {
+        let gltf_mats = build_materials_for_mesh(root, mesh);
+        let mut groups = std::collections::BTreeMap::<u32, Vec<u32>>::new();
+        for (&id, tri) in materials.iter().zip(&mesh.triangles) {
+            groups
+                .entry(id)
+                .or_default()
+                .extend_from_slice(&tri.v_indices);
+        }
+        let mut primitives = Vec::with_capacity(groups.len());
+        for (id, indices) in groups {
+            let accessor = export_indices(root, bin, indices, narrow, false);
+            let material = gltf_mats
+                .get(id as usize)
+                .copied()
+                .unwrap_or_else(|| push_material_for_mesh(root, mesh));
+            primitive["indices"] = json!(accessor);
+            primitive["material"] = json!(material);
+            primitives.push(primitive.clone());
+        }
+        primitives
+    } else {
+        let indices = mesh.triangles.iter().flat_map(|t| t.v_indices);
+        primitive["indices"] = json!(export_indices(root, bin, indices, narrow, true));
+        primitive["material"] = json!(push_material_for_mesh(root, mesh));
+        vec![primitive]
+    }
+}
+
+fn export_indices(
+    root: &mut JsonValue,
+    bin: &mut Vec<u8>,
+    indices: impl IntoIterator<Item = u32>,
+    narrow: bool,
+    pad_view: bool,
+) -> usize {
+    let start = align_buffer(bin);
+    let mut count = 0;
+    for index in indices {
+        if narrow {
+            bin.extend_from_slice(&(index as u16).to_le_bytes());
+        } else {
+            bin.extend_from_slice(&index.to_le_bytes());
+        }
+        count += 1;
+    }
+    // The single-primitive path includes padding in the view. Material
+    // groups align the next start while keeping their own byte length exact.
+    if pad_view {
+        align_buffer(bin);
+    }
+    let view = push_view_json_with_target(
+        root,
+        BUFFER_INDEX,
+        start as u32,
+        (bin.len() - start) as u32,
+        ELEMENT_ARRAY_BUFFER,
+    );
+    if narrow {
+        push_accessor_scalar_u16_json(root, view, count)
+    } else {
+        push_accessor_scalar_u32_json(root, view, count)
+    }
+}
+
+fn export_mesh(
+    mesh: &W3dMesh,
+    root: &mut JsonValue,
+    bin: &mut Vec<u8>,
+    skin_index_opt: Option<usize>,
+) -> Result<Option<usize>> {
+    // Skip meshes without vertices or triangles
+    if mesh.vertices.is_empty() {
+        log::warn!("Skipping mesh '{}' - no vertices", mesh.mesh_name());
+        return Ok(None);
+    }
+    if mesh.triangles.is_empty() {
+        log::warn!("Skipping mesh '{}' - no triangles", mesh.mesh_name());
+        return Ok(None);
+    }
+
+    let primitives = export_primitives(mesh, root, bin);
+    // Build mesh object, including AABTree extras if present
+    let mut mesh_obj = json!({});
+    mesh_obj["primitives"] = JsonValue::Array(primitives);
+    if let Some(tree) = &mesh.aabtree {
+        let nodes: Vec<JsonValue> = tree
+            .nodes
+            .iter()
+            .map(|n| {
+                json!({
+                    "min": [n.min.x, n.min.y, n.min.z],
+                    "max": [n.max.x, n.max.y, n.max.z],
+                    "frontOrPoly0": n.front_or_poly0,
+                    "backOrPolyCount": n.back_or_poly_count
+                })
+            })
+            .collect();
+        let extras = json!({"w3dAABTree": {"polyIndices": tree.poly_indices, "nodes": nodes}});
+        mesh_obj["extras"] = extras;
+    }
+    let mesh_idx = push_mesh_json(root, mesh_obj)?;
+
+    // attach to a node, link skin if present and mesh has influences
+    let mut node_obj = json!({ "name": mesh.container_name(), "mesh": mesh_idx });
+    if let Some(skin_index) = skin_index_opt
+        && !mesh.vertex_influences.is_empty()
+    {
+        node_obj["skin"] = json!(skin_index);
+    }
+    let node_idx = push_node_json(root, node_obj)?;
+    Ok(Some(node_idx))
+}
+
+fn finalize_document(root: &mut JsonValue, byte_length: usize) {
     for key in [
+        "animations",
+        "skins",
         "accessors",
         "bufferViews",
         "materials",
@@ -774,46 +467,33 @@ pub fn convert_to_gltf(file: &W3dFile) -> Result<(JsonValue, Vec<u8>)> {
         "nodes",
         "meshes",
     ] {
-        if let Some(arr) = root.get(key).and_then(|v| v.as_array()) {
-            if arr.is_empty() {
-                if let Some(obj) = root.as_object_mut() {
-                    obj.remove(key);
-                }
-            }
+        if root
+            .get(key)
+            .and_then(JsonValue::as_array)
+            .is_some_and(Vec::is_empty)
+            && let Some(obj) = root.as_object_mut()
+        {
+            obj.remove(key);
         }
     }
-    // If scene has empty nodes array, remove it
-    if let Some(scenes) = root.get_mut("scenes").and_then(|v| v.as_array_mut()) {
-        for sc in scenes.iter_mut() {
-            if let Some(obj) = sc.as_object_mut() {
-                if let Some(nodes) = obj.get("nodes").and_then(|v| v.as_array()) {
-                    if nodes.is_empty() {
-                        obj.remove("nodes");
-                    }
-                }
-            }
-        }
+    if let Some(scene) = root["scenes"][0].as_object_mut()
+        && scene
+            .get("nodes")
+            .and_then(JsonValue::as_array)
+            .is_some_and(Vec::is_empty)
+    {
+        scene.remove("nodes");
     }
-
-    // Finalize buffer length (after animations may append data)
-    if let Some(buffers) = root.get_mut("buffers").and_then(|v| v.as_array_mut()) {
-        if bin.is_empty() {
-            if let Some(obj) = root.as_object_mut() {
-                obj.remove("buffers");
-            }
-        } else if let Some(buf0) = buffers.get_mut(0) {
-            if let Some(obj) = buf0.as_object_mut() {
-                obj.insert("byteLength".into(), json!(bin.len()));
-            }
+    if byte_length == 0 {
+        if let Some(obj) = root.as_object_mut() {
+            obj.remove("buffers");
         }
     } else {
-        // If there is no buffers array and bin is empty, nothing to do
+        root["buffers"][0]["byteLength"] = json!(byte_length);
     }
-
-    Ok((root, bin))
 }
 
-fn ensure_unit_normals(root: &mut JsonValue, bin: &mut [u8]) {
+fn ensure_unit_normals(root: &JsonValue, bin: &mut [u8]) {
     let meshes = match root.get("meshes").and_then(|v| v.as_array()) {
         Some(m) => m,
         None => return,
@@ -1168,26 +848,17 @@ fn invert_rt_mat4(m: &[f32; 16]) -> [f32; 16] {
     ]
 }
 
-fn push_accessor_vec3_json_with_bounds(
+fn write_f32_view(
     root: &mut JsonValue,
-    view: usize,
-    count: u32,
-    minmax: Option<([f32; 3], [f32; 3])>,
-) -> Result<usize> {
-    let accessors = root
-        .get_mut("accessors")
-        .and_then(|v| v.as_array_mut())
-        .ok_or_else(|| anyhow::anyhow!("glTF root missing accessors array"))?;
-    let mut acc =
-        json!({ "bufferView": view, "componentType": 5126, "count": count, "type": "VEC3" });
-    if let Some((min, max)) = minmax {
-        if let Some(obj) = acc.as_object_mut() {
-            obj.insert("min".into(), json!(min));
-            obj.insert("max".into(), json!(max));
-        }
+    bin: &mut Vec<u8>,
+    buffer_index: usize,
+    vals: &[f32],
+) -> usize {
+    let off = align_buffer(bin);
+    for f in vals {
+        bin.extend_from_slice(&f.to_le_bytes());
     }
-    accessors.push(acc);
-    Ok(accessors.len() - 1)
+    push_view_json(root, buffer_index, off as u32, (bin.len() - off) as u32)
 }
 
 fn export_animations(
@@ -1278,23 +949,6 @@ fn export_animations(
                 }
                 _ => {}
             }
-        }
-
-        // Helper to write f32 array and get bufferView index (as a free fn to avoid borrow issues)
-        fn write_f32_view(
-            root: &mut JsonValue,
-            bin: &mut Vec<u8>,
-            buffer_index: usize,
-            vals: &[f32],
-        ) -> usize {
-            while bin.len() % 4 != 0 {
-                bin.push(0);
-            }
-            let off = bin.len();
-            for f in vals {
-                bin.extend_from_slice(&f.to_le_bytes());
-            }
-            push_view_json(root, buffer_index, off as u32, (bin.len() - off) as u32)
         }
 
         // For each pivot with XYZ translation present, create sampler+channel
@@ -1668,3 +1322,97 @@ fn export_animations(
 }
 
 // accessors & views moved to writer_buffers.rs
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn triangle() -> W3dMesh {
+        W3dMesh {
+            vertices: vec![
+                W3dVector::zero(),
+                W3dVector::new(1., 0., 0.),
+                W3dVector::new(0., 1., 0.),
+            ],
+            triangles: vec![W3dTriangle::new(0, 1, 2)],
+            material_passes: vec![W3dMaterialPass {
+                texture_stages: vec![W3dTextureStage {
+                    tex_coords: vec![W3dTexCoord::new(0.25, 0.25); 3],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn regenerated_normals_have_one_entry_per_vertex_and_leave_uvs_intact() {
+        for source_count in [0, 1, 4] {
+            let mut mesh = triangle();
+            mesh.normals = vec![W3dVector::new(0., 1., 0.); source_count];
+            let file = W3dFile {
+                meshes: vec![mesh],
+                lights: vec![W3dLight::default()],
+                ..Default::default()
+            };
+            let (doc, bin) = convert_to_gltf(&file).unwrap();
+            assert_eq!(doc["scenes"][0]["nodes"], json!([0, 1]));
+            assert_eq!(
+                doc["nodes"][0]["extensions"]["KHR_lights_punctual"]["light"],
+                0
+            );
+            assert_eq!(doc["nodes"][1]["mesh"], 0);
+            let prim = &doc["meshes"][0]["primitives"][0];
+            assert_eq!(
+                prim["attributes"],
+                json!({"POSITION":0,"NORMAL":1,"TEXCOORD_0":2})
+            );
+            assert_eq!(doc["accessors"][1]["count"], 3);
+            assert_eq!(doc["accessors"][1]["bufferView"], 0);
+            assert_eq!(doc["bufferViews"][0]["byteOffset"], 36);
+            assert_eq!(doc["bufferViews"][0]["byteLength"], 36);
+            assert_eq!(doc["bufferViews"][1]["byteOffset"], 72);
+            for normal in bin[36..72].chunks_exact(12) {
+                assert_eq!(normal, [0f32, 0., 1.].map(f32::to_le_bytes).as_flattened());
+            }
+            for uv in bin[72..96].chunks_exact(8) {
+                assert_eq!(uv, [0.25f32, 0.75].map(f32::to_le_bytes).as_flattened());
+            }
+            assert_eq!(&bin[96..], &[0, 0, 1, 0, 2, 0, 0, 0]);
+            assert_eq!(doc["bufferViews"][3]["byteLength"], 8);
+            assert_eq!(doc["buffers"][0]["byteLength"], 104);
+        }
+    }
+
+    #[test]
+    fn material_groups_share_morph_targets_and_align_each_index_view() {
+        let mut mesh = triangle();
+        mesh.triangles.push(W3dTriangle::new(1, 2, 0));
+        mesh.per_tri_materials = Some(vec![1, 0]);
+        mesh.materials = vec![W3dMaterial3::default(); 2];
+        mesh.morph_targets.push(W3dMorphTarget {
+            weight: 0.5,
+            deltas: vec![[0., 0., 1.]; 3],
+            ..Default::default()
+        });
+        let (doc, bin) = convert_to_gltf(&W3dFile {
+            meshes: vec![mesh],
+            ..Default::default()
+        })
+        .unwrap();
+        let primitives = doc["meshes"][0]["primitives"].as_array().unwrap();
+        assert_eq!(primitives.len(), 2);
+        for (i, prim) in primitives.iter().enumerate() {
+            assert_eq!(prim["material"], json!(i));
+            assert_eq!(prim["indices"], json!(4 + i));
+            assert_eq!(prim["targets"], json!([{"POSITION":3}]));
+            assert_eq!(prim["weights"], json!([0.5]));
+            assert_eq!(doc["bufferViews"][4 + i]["byteOffset"], json!(132 + i * 8));
+            assert_eq!(doc["bufferViews"][4 + i]["byteLength"], 6);
+        }
+        assert_eq!(&bin[132..], &[1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0]);
+        assert!(doc.get("animations").is_none());
+        assert!(doc.get("skins").is_none());
+    }
+}
