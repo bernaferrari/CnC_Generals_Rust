@@ -100,7 +100,8 @@ impl GameLogic {
         self.show_flashes(&flashes, ui);
         for flash in flashes {
             let (at, energy) = (flash.at + Vec3::Y, flash.energy.min(3.));
-            self.fire_burst(at, 15. + 5. * energy, 14. + 22. * energy, ObjectId(0), ui)?;
+            // A thin haze singes. Only a thick bank goes off like a bomb.
+            self.fire_burst(at, 15. + 5. * energy, (36. * energy).min(14. + 22. * energy), ObjectId(0), ui)?;
             // A pool that keeps giving off vapour burns down with it, so
             // fire is an answer to poison and not a way to make it flicker.
             // Every flash under a bank eats some of it, wherever its middle is.

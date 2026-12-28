@@ -241,6 +241,9 @@ pub struct Grove {
     seen: HashMap<u32, Seen>,
     /// How snowy the ground round each tree is, read once where it stands.
     winter: HashMap<u32, ([f32; 2], f32)>,
+    /// How far fallout or poison has killed each plant, and its healthy colour.
+    blight: HashMap<u32, (f32, [f32; 3])>,
+    looked: f32,
     visit: u32,
     flurries: Vec<Flurry>,
     /// Ash figures that came apart since the last frame: where, which way, how tall.
@@ -292,6 +295,31 @@ impl Grove {
             if stem.ash[2] <= 0. { stem.snow = stem.snow.max(known.1) * (1. - stem.charred.min(1.)); }
         }
         if self.winter.len() > 8192 { self.winter.clear(); }
+    }
+
+    /// Plants in poisoned ground yellow, dry out and drop leaves within a few
+    /// seconds. They do not come back when the poison goes.
+    pub(super) fn wither(&mut self, now: f32, harm: impl Fn(Vec2) -> f32) {
+        let dt = (now - self.looked).clamp(0., 0.5);
+        self.looked = now;
+        for (id, _, stem) in self.stand.iter_mut().chain(&mut self.guests) {
+            let dose = harm(Vec2::new(stem.root[0], stem.root[1]));
+            if dose < 0.06 && !self.blight.contains_key(id) { continue; }
+            let (dead, _) = self.blight.entry(*id).or_insert((0., stem.tint));
+            *dead = (*dead + dt * (0.5 * dose).min(0.3)).min(1.);
+        }
+        if self.blight.len() > 8192 { self.blight.clear(); }
+    }
+
+    /// The stand is read afresh each frame, healthy. Put the blight back on.
+    fn sicken(&mut self) {
+        if self.blight.is_empty() { return; }
+        for (id, _, stem) in self.stand.iter_mut().chain(&mut self.guests) {
+            let Some((dead, healthy)) = self.blight.get(id) else { continue };
+            let straw = Vec3::new(0.62, 0.47, 0.27) * (0.45 + 0.55 * Vec3::from(*healthy).element_sum() / 3.);
+            stem.tint = Vec3::from(*healthy).lerp(straw, 0.92 * *dead).to_array();
+            stem.lost = stem.lost.max(0.42 * *dead * *dead);
+        }
     }
 
     /// Compare every visible tree with how it stood last time. What moved it
@@ -438,6 +466,7 @@ impl super::TerrainVisualImpl {
         }
         let mut grove = std::mem::take(&mut self.grove);
         grove.winter(|x, y| self.impact_surface_at(x, y) == super::scorch_mesh::ImpactSurface::Snow);
+        grove.sicken();
         self.grove = grove;
         if self.tree_buffer.stand.available() { self.grove.shed(self.time); }
         let stems = self.grove.sort();
@@ -686,6 +715,22 @@ mod tests {
         assert_eq!(snow(-500., 0.), 0.);
         assert!((0.2..1.).contains(&snow(0., 0.)), "a dusting where the snow ends");
         assert_eq!(snow(500., 1.), 0., "fire melts it");
+    }
+
+    #[test]
+    fn plants_wither_in_poison_and_do_not_recover() {
+        let oak = species("PTOak01").unwrap();
+        let mut grove = Grove::default();
+        let stem = Stem::new(&oak, Vec3::ZERO, 0., 30., 10.);
+        grove.set_stand(std::iter::once((1, oak, stem)));
+        for i in 0..100 { grove.wither(i as f32 * 0.1, |_| 0.8); }
+        grove.sicken();
+        let sick = grove.stand[0].2;
+        assert!(sick.lost > 0.2 && sick.tint != stem.tint);
+        grove.set_stand(std::iter::once((1, species("PTOak01").unwrap(), stem)));
+        grove.wither(10.1, |_| 0.);
+        grove.sicken();
+        assert_eq!(grove.stand[0].2.tint, sick.tint);
     }
 
     #[test]

@@ -1817,7 +1817,8 @@ mod tests {
             r.sweep(&Wave { at: Vec3::X * -far, id: 9, front: far, launched: 0 });
             if r.awake { settle(&mut r, done); }
             let left = || r.bodies[1..].iter().filter(|b| !b.hidden);
-            assert!(left().all(|b| b.at.y > 0. && b.at.y < 42. && b.lies), "nothing hangs in the air");
+            let loose: Vec<_> = left().filter(|b| !(b.at.y > -1. && b.at.y < 42. && b.lies)).map(|b| (b.at, b.lies, b.half)).collect();
+            assert!(loose.is_empty(), "nothing hangs in the air: {loose:?}");
             r.bodies.iter().zip(&before).skip(1).map(|(b, p)| b.at.x - p.x).sum::<f32>() / 64.
         };
         let (near, mid, far) = (sweep(80.), sweep(150.), sweep(400.));

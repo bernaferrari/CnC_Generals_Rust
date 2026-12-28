@@ -4,9 +4,9 @@
 use super::*;
 
 /// Leaner than this, vapour smoulders away without a bang.
-const LEAN: f32 = 0.4;
-/// Share of a bank that is left hanging, too starved of air to burn.
-const UNBURNT: f32 = 0.35;
+const LEAN: f32 = 0.09;
+/// What one flash leaves hanging: too lean to go off a second time.
+const UNBURNT: f32 = 0.5 * LEAN;
 /// A flame, not ground merely warmed by the shell that spread the vapour.
 const FLAME: f32 = 0.78;
 /// Drop across one cell below which moving ground comes to rest.
@@ -45,8 +45,14 @@ fn hold(material: Material, wet: f32) -> Option<(f32, f32)> {
 }
 
 impl Cell {
+    /// What would burn here: the bank itself and what a flame drives back out
+    /// of the ground under it. Poison thinned by water stays where it is.
+    fn fumes(&self) -> f32 {
+        self.gas + 0.8 * self.concentration().min(self.dissolved)
+    }
+
     pub(super) fn vapour(&self) -> bool {
-        self.gas > LEAN
+        self.fumes() > LEAN
     }
 
     pub(super) fn flashes(&self) -> bool {
@@ -55,13 +61,16 @@ impl Cell {
         self.vapour() && (self.heat > FLAME || self.embers > 0.05 || self.charge > 0.9)
     }
 
-    /// Spend the vapour. What had already dissolved into water stays there.
+    /// Spend the vapour. What water holds stays there.
     pub(super) fn flash(&mut self) -> Option<f32> {
         if !self.flashes() {
             return None;
         }
-        let energy = self.gas * (1. - UNBURNT);
-        self.gas -= energy;
+        let stays = UNBURNT / self.fumes();
+        let energy = self.fumes() - UNBURNT;
+        let driven = self.dissolved * (1. - stays) * (1. - self.saturation());
+        self.gas *= stays;
+        self.dissolved -= driven;
         self.heat = (self.heat + 0.7 * energy.min(1.5)).min(6.);
         self.smoke = (self.smoke + 0.25 * energy).min(8.);
         self.pressure = (self.pressure + 0.5 * energy).min(4.);
@@ -109,6 +118,15 @@ impl Cell {
 }
 
 impl Ground {
+    /// Set light to any vapour near a place. Clean ground is left alone.
+    pub fn light_vapour(&mut self, at: Vec2, radius: f32) {
+        for (k, c) in &mut self.cells {
+            if c.vapour() && center(*k).distance_squared(at) < radius * radius {
+                c.embers += 0.12;
+            }
+        }
+    }
+
     /// Vapour that has gone off since the last call, in a stable order.
     pub fn take_flashes(&mut self) -> Vec<Flash> {
         std::mem::take(&mut self.flashes)
@@ -155,6 +173,16 @@ mod tests {
         assert!((1..6).all(|i| when(i) > when(i - 1)), "a travelling front: {order:?}");
         assert!(when(5) <= when(0) + 7);
         assert!(g.iter().all(|(_, c)| c.gas < LEAN));
+    }
+
+    #[test]
+    fn fresh_fallout_lights_poison_that_was_already_there() {
+        let mut g = Ground::default();
+        g.light_vapour(A, 40.);
+        g.deposit(A, Deposit::Gas, 0.4);
+        assert!(advance(&mut g, Material::Concrete, 0., |_| 0.).is_empty());
+        g.light_vapour(A, 40.);
+        assert!(!advance(&mut g, Material::Concrete, 0., |_| 0.).is_empty());
     }
 
     #[test]

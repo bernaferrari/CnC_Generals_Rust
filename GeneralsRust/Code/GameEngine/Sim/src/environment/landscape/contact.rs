@@ -212,6 +212,9 @@ impl Ground {
             *v = v.min(rest + (*v - rest).max(0.) * stays);
         }
         c.smoke *= stays;
+        // Fallout is dust. The loose part flies, the ground stays hot.
+        let hot = 1.6 * FALLOUT_HARMS;
+        c.fallout = c.fallout.min(hot + (c.fallout - hot).max(0.) * (-0.12 * strength.min(1.)).p_exp());
     }
     pub fn spill(&mut self, p: Vec2, amount: f32) -> f32 {
         let Some(c) = self.touch(p) else { return 0. };
@@ -417,9 +420,11 @@ mod tests {
         let mut g = Ground::default();
         g.deposit(A, Deposit::Gas, 1.);
         g.deposit(A, Deposit::Smoke, 1.);
+        g.deposit(A, Deposit::Fallout, 1.);
         for _ in 0..30 { g.air_out(A, 1.); }
         let c = g.sample(A);
         assert!(c.gas > 0.05 && c.gas < 0.2 && c.smoke < 0.01, "{} {}", c.gas, c.smoke);
+        assert!(c.fallout > FALLOUT_HARMS && c.fallout < 0.6, "{}", c.fallout);
         g.air_out(B, 1.);
         assert_eq!(g.sample(B), Cell::default());
     }

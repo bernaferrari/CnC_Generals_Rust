@@ -1089,6 +1089,14 @@ impl EnvironmentField {
         ([index(0., 0.), index(1., 0.), index(0., 1.), index(1., 1.)], g - base)
     }
 
+    /// How much fallout or poison harms at this place, from 0 to 1.
+    pub fn harm_at(&self, point: Vec2) -> f32 {
+        if self.cell_at(point).is_none() { return 0.; }
+        let (indices, f) = self.sample_cells(point);
+        let near = usize::from(f.x > 0.5) + 2 * usize::from(f.y > 0.5);
+        self.cell(indices[near]).dose.max_element()
+    }
+
     pub fn sample_on(&self, receiver: Receiver, point: Vec2) -> EnvSample {
         let Some((_, material)) = self.cell_at(point) else {
             return EnvSample {

@@ -48,7 +48,7 @@ impl Taint {
             Self::Toxin => c([0.45, 0.51, 0.13], [0.78, 0.80, 0.36]),
             Self::Anthrax => c([0.21, 0.25, 0.47], [0.47, 0.52, 0.74]),
             Self::Gamma => c([0.36, 0.20, 0.47], [0.62, 0.45, 0.74]),
-            Self::Radiation => c([0.44, 0.54, 0.50], [0.66, 0.80, 0.76]),
+            Self::Radiation => c([0.40, 0.42, 0.40], [0.62, 0.68, 0.64]),
             Self::Fuel => c([0.74, 0.70, 0.62], [0.90, 0.88, 0.84]),
         }
     }
@@ -136,7 +136,7 @@ pub struct GasBanks {
     list: Vec<Field>,
     /// What the poisoned ground itself gives off, patch by patch, and the
     /// strength each of them is on its way to.
-    ground: std::collections::BTreeMap<(i32, i32), (Field, f32)>,
+    ground: std::collections::BTreeMap<(bool, i32, i32), (Field, f32)>,
     looked: f32,
     time: f32,
 }
@@ -148,16 +148,16 @@ impl GasBanks {
     pub fn is_empty(&self) -> bool { self.list.is_empty() && self.ground.is_empty() }
 
     /// Gas hangs where the ground harms, follows the poison wherever it runs
-    /// and goes when it does. `foul` gives places, Z up, and their dose.
-    pub fn rise_from<I: Iterator<Item = (Vec3, f32)>>(&mut self, time: f32, foul: impl FnOnce() -> I) {
+    /// and goes when it does. `foul` gives places, Z up, their poison and their fallout.
+    pub fn rise_from<I: Iterator<Item = (Vec3, f32, f32)>>(&mut self, time: f32, foul: impl FnOnce() -> I) {
         if (0. ..0.2).contains(&(time - self.looked)) { return; }
         self.looked = time;
-        let mut patches = std::collections::BTreeMap::<(i32, i32), (Vec3, f32, f32)>::new();
-        for (at, dose) in foul() {
+        let mut patches = std::collections::BTreeMap::<(bool, i32, i32), (Vec3, f32, f32)>::new();
+        for (hot, at, dose) in foul().flat_map(|(at, poison, fallout)| [(false, at, poison), (true, at, fallout)]) {
             if dose < 0.05 { continue; }
             let p = (at.truncate() / PATCH).floor();
             let dose = dose.min(1.5);
-            let patch = patches.entry((p.x as i32, p.y as i32)).or_default();
+            let patch = patches.entry((hot, p.x as i32, p.y as i32)).or_default();
             *patch = (patch.0 + at * dose, patch.1 + dose, patch.2 + 1.);
         }
         for (_, goal) in self.ground.values_mut() { *goal = 0.; }
@@ -166,8 +166,8 @@ impl GasBanks {
             // Few cells are a puddle, a full patch joins its neighbours.
             let radius = PATCH * 0.66 * (cells / 8.).sqrt().clamp(0.4, 1.);
             let goal = 1.6 * smooth(0.04, 0.55, dose / cells);
-            let taint = self.list.iter().find(|f| f.at.distance(at) < f.radius + 20.).map_or(Taint::Toxin, |f| f.taint);
-            let new = Field { taint, at, radius, load: 0., seed: (key.0 as u32).wrapping_mul(0x9e37_79b9) ^ (key.1 as u32).rotate_left(16) };
+            let taint = if key.0 { Taint::Radiation } else { self.list.iter().find(|f| f.at.distance(at) < f.radius + 20.).map_or(Taint::Toxin, |f| f.taint) };
+            let new = Field { taint, at, radius, load: 0., seed: (key.1 as u32).wrapping_mul(0x9e37_79b9) ^ (key.2 as u32).rotate_left(16) };
             let (field, wanted) = self.ground.entry(key).or_insert((new, goal));
             (field.at, field.radius, *wanted) = (field.at.lerp(at, 0.2), field.radius + (radius - field.radius) * 0.2, goal);
         }
@@ -182,13 +182,15 @@ impl GasBanks {
         let dt = dt.clamp(0., 2.);
         let toward = |rate: f32| 1. - (-dt / rate).exp();
         self.ground.retain(|_, (field, goal)| {
-            field.load += (*goal - field.load) * toward(if *goal > field.load { 1.1 } else { 3.5 });
+            // Gas that burns is gone at once. Gas that thins takes its time.
+            let fall = if *goal < 0.5 * field.load { 1.2 } else { 3.5 };
+            field.load += (*goal - field.load) * toward(if *goal > field.load { 1.1 } else { fall });
             field.load > 0.02 || *goal > 0.
         });
         // Where the ground gives off gas, an effect that stood in for it does not.
         let ground = &self.ground;
-        sources.retain(|s| s.taint == Taint::Fuel || s.taint == Taint::Radiation
-            || !ground.values().any(|(g, goal)| *goal > 0.2 && g.at.distance(s.at) < s.radius));
+        sources.retain(|s| s.taint == Taint::Fuel
+            || !ground.values().any(|(g, goal)| *goal > 0.2 && (g.taint == Taint::Radiation) == (s.taint == Taint::Radiation) && g.at.distance(s.at) < s.radius));
         let mut fed = vec![false; self.list.len()];
         sources.retain(|s| {
             // A flame eats sprayed fuel at once.
@@ -231,11 +233,32 @@ pub(super) fn add(
     let smoke = gas.bodies.len();
     for field in fields {
         let strength = field.strength();
-        // Fallout has settled. It lies on the ground and hangs in no bank.
-        if strength < 0.03 || field.taint == Taint::Radiation { continue; }
-        let (dense, thin) = field.taint.colors();
+        if strength < 0.03 { continue; }
+        let (mut dense, mut thin) = field.taint.colors();
         let center = field.at.with_z(pickup(field.at).0);
         let wind = wind.clamp_length_max(10.);
+        if field.taint == Taint::Radiation {
+            // Fallout has settled. Only a breath of fine ash stirs over it.
+            for i in 0..2 {
+                let life = 9. + 5. * field.chance(i, 2);
+                let clock = time / life + field.chance(i, 3);
+                let (turn, u) = (clock.floor() as usize % 512, clock.fract());
+                let pick = |lane| field.chance(i + 97 * turn, lane);
+                let show = smooth(0., 0.3, u) * (1. - smooth(0.5, 1., u));
+                let at = center + (Vec2::from_angle(6.28 * pick(4)) * field.radius * 0.6 * pick(5) + wind * (0.16 * u * life)).extend(0.);
+                let (wide, high) = (field.radius * (0.6 + 0.6 * u), 5. + 7. * u);
+                gas.bodies.push(GasBody {
+                    density: 0.30 * strength * show / (2. * high), tint: dense.lerp(thin, pick(6)).to_array(), torn: 0.95, age: STANDING,
+                    ..GasBody::ball(at.with_z(pickup(at).0 + 0.5 * high), wide, high)
+                });
+            }
+            continue;
+        }
+        // Over live fallout poison takes up its ghostly light.
+        let hot = fields.iter().filter(|f| f.taint == Taint::Radiation)
+            .map(|f| f.strength() * (1. - smooth(0.6, 1.5, f.at.distance(field.at) / f.radius))).fold(0f32, f32::max);
+        dense = dense.lerp(Vec3::new(0.10, 0.52, 0.42), 0.8 * hot);
+        thin = thin.lerp(Vec3::new(0.42, 0.98, 0.82), 0.8 * hot);
         let vapour = |at: Vec3, wide: f32, high: f32, tau: f32, pale: f32| GasBody {
             density: tau / (2. * high),
             tint: dense.lerp(thin, pale).to_array(),

@@ -997,9 +997,9 @@ impl CnCGameEngine {
         if style != 0 && let Some(scene) = self.last_presentation_frame.as_deref() {
             // Poison is only seen where the player can see.
             self.gunfire.banks.rise_from(draw_tick as f32 * generals_sim::time::LOGIC_FRAME_TIMESTEP, || surface_fx.ground_effects.iter()
-                .filter(|(p, c)| c.gas + c.dissolved > 0.05
+                .filter(|(p, c)| c.gas + c.dissolved + c.fallout > 0.05
                     && scene.fow_grid().state_at_world_xy(p.x, p.y) == crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE)
-                .map(|(p, c)| (glam::Vec3::new(p.x, p.y, c.height), c.gas + c.dissolved)));
+                .map(|(p, c)| (glam::Vec3::new(p.x, p.y, c.height), c.gas + c.dissolved, c.fallout)));
         }
         if prepared_particles.is_none()
             && (self.render_pipeline.native_terrain().is_some_and(|map| map.has_rotor_wash())

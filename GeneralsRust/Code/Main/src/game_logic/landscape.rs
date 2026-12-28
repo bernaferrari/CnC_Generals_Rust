@@ -257,6 +257,9 @@ impl GameLogic {
                     return Some(*s);
                 }
                 let s = Spread::new(from, r, gas, by, now);
+                // It arrives in a flash of heat that lights what hangs there.
+                // Poison that drifts over it later only takes up its glow.
+                if !gas { self.landscape.ground.light_vapour(from.xz(), 0.6 * r); }
                 (spreads.len() < Spread::LIMIT).then(|| spreads.push(s)).map(|_| s)
             }).flatten();
             self.lay(from, r, load, by, |d, _| {

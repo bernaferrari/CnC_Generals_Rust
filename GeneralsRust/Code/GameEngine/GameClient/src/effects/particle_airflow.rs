@@ -369,7 +369,9 @@ impl ParticleRenderFrame {
                 let far = |k: usize| rotors[k].0.truncate().distance_squared(at.truncate());
                 far(i).total_cmp(&far(j))
             }) {
-                let load = down * b.density * b.height * (1. - b.heat.min(1.));
+                // Only what is thrown against the ground curls up again.
+                let low = f32::from(at.z < rotors[i].0.z - 1.3 * rotors[i].1);
+                let load = low * down * b.density * b.height * (1. - b.heat.min(1.));
                 let d = &mut driven[i];
                 *d = (d.0 + load, d.1 + Vec3::from(b.tint) * load, d.2 + (at.z - 0.5 * b.height) * load, d.3 + load * f32::from(b.is_vapour()));
             }

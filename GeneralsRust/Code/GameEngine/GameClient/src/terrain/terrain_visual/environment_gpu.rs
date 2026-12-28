@@ -281,6 +281,7 @@ impl TerrainVisualImpl {
             return;
         };
         let layout = self.ground_memory_layout(&device);
+        self.grove.wither(self.time, |at| ground.harm_at(at));
         let (cols, rows) = ground.dimensions();
         let origin = ground.origin();
         let relief = ground.relief();

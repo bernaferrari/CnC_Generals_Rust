@@ -134,6 +134,25 @@ fn froth_rim(inside: f32, p: vec2f) -> f32 {
 // need be worked out.
 const DEAD_DEPTH: f32 = 26.;
 
+// Ground that melted and cracked as it cooled. x: distance to the nearest
+// crack in world units, y: a number of its own for every plate.
+fn crust(p: vec2f) -> vec2f {
+    let q = p / 21.;
+    let cell = floor(q);
+    var near = 9.;
+    var next = 9.;
+    var own = 0.;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let c = cell + vec2f(f32(x), f32(y));
+            let h = taint_hash(c + 57.);
+            let away = length(c + 0.1 + 0.8 * h - q);
+            if away < near { next = near; near = away; own = h.x; } else { next = min(next, away); }
+        }
+    }
+    return vec2f((next - near) * 10.5, own);
+}
+
 // `value` is the brightness of the bare artwork under any char or growth.
 fn contaminate(base: vec3f, value: f32, p: vec2f, danger: vec2f, footprint: f32) -> Contaminated {
     var out = Contaminated(base, vec3f(0.));
@@ -157,8 +176,14 @@ fn contaminate(base: vec3f, value: f32, p: vec2f, danger: vec2f, footprint: f32)
         let drift = mat2x2f(1.05, 0.73, -0.73, 1.05) * p + 1.4 * vec2f(broad, mid);
         let dust = surface_noise(drift) * (1. - smoothstep(0.3, 0.9, footprint));
         let flecks = smoothstep(-0.06, 0.56, 0.48 * fine + 0.62 * dust + 0.42 * mid + 0.30 * broad);
-        let bed = mix(vec3f(0.30, 0.29, 0.28), vec3f(0.115, 0.108, 0.105), live) * (0.45 + 0.55 * value) * (1. + 0.25 * mid)
-            + vec3f(0.068, 0.066, 0.062) * flecks * (0.35 + 0.65 * live);
+        // Stones, ruts and ripples of the old ground still show in the char.
+        let relief = smoothstep(0.10, 0.62, value);
+        var bed = mix(vec3f(0.30, 0.29, 0.28), vec3f(0.150, 0.138, 0.130), live) * mix(0.42, 1.55, relief) * (1. + 0.35 * mid + 0.25 * broad)
+            + vec3f(0.105, 0.102, 0.094) * flecks * (0.35 + 0.65 * live);
+        // Deep inside the ground melted and set again as dull green glass.
+        let deep = smoothstep(8., 30., danger.x);
+        let glass = deep * smoothstep(0.02, 0.30, broad + 0.55 * mid + 0.15 * fine);
+        bed = mix(bed, vec3f(0.115, 0.160, 0.130) * mix(0.7, 1.7, relief), 0.75 * glass);
         out.albedo = mix(base, bed, max(0.62 * ash, live * mix(0.86, 1., smoothstep(12., DEAD_DEPTH, danger.x))));
         let rim = danger_rim(danger.x, p);
         let hot = rim.x;
@@ -166,11 +191,38 @@ fn contaminate(base: vec3f, value: f32, p: vec2f, danger: vec2f, footprint: f32)
         // through orange to nearly white with its heat.
         let warm = out.albedo * vec3f(1.0, 0.42, 0.10) * rim.y;
         out.albedo *= 1. - 0.85 * saturate(hot);
-        out.glow = warm + mix(mix(vec3f(0.62, 0.10, 0.01), vec3f(1.15, 0.46, 0.05), smoothstep(0.12, 0.55, hot)),
+        // It cracked as it cooled. What is left in the cracks still glows, in
+        // slow waves that wander outward, brightest where the dose is highest.
+        if deep > 0.01 {
+            let plate = crust(p + vec2f(5.5 * mid + 0.8 * fine, 0.8 * fine - 4. * mid) + 14. * vec2f(broad, -broad));
+            // Ash has drifted over much of it and hides the cracks there.
+            let bare = smoothstep(-0.20, 0.22, broad + 0.8 * mid + 0.3 * dust);
+            let open = smoothstep(-0.30, 0.30, broad + 0.5 * mid);
+            let width = 0.30 + 0.9 * open + 0.5 * footprint;
+            let crack = (1. - smoothstep(0.3 * width, width, plate.x)) * deep * bare;
+            let beat = 0.5 + 0.5 * sin(camera.time * 1.1 - danger.x * 0.14 + 6. * broad);
+            // Every plate lies a little differently, with a worn, lighter lip.
+            let lip = smoothstep(width, width + 0.8, plate.x) * (1. - smoothstep(width + 0.8, width + 2.6, plate.x));
+            out.albedo *= 1. + deep * bare * (0.30 * (plate.y - 0.5) + 0.22 * lip);
+            out.albedo *= 1. - 0.72 * crack;
+            let ember = open * smoothstep(0.10, 0.45, taint.x) * (0.35 + 0.65 * beat);
+            out.glow = (vec3f(0.12, 0.66, 0.44) * crack + vec3f(0.012, 0.080, 0.054) * exp2(-0.45 * plate.x) * deep * bare) * ember;
+        }
+        // Beads of the glass catch the light.
+        if footprint < 1.2 && glass > 0.05 {
+            let q = p * 0.55;
+            let own = taint_hash(floor(q) + 91.);
+            let bead = smoothstep(0.16, 0.02, length(fract(q) - 0.2 - 0.6 * own)) * step(0.72, own.x);
+            out.glow += vec3f(0.30, 0.52, 0.44) * bead * glass * pow(0.5 + 0.5 * sin(camera.time * (0.7 + own.y) + 40. * own.x), 6.);
+        }
+        out.glow += warm + mix(mix(vec3f(0.62, 0.10, 0.01), vec3f(1.15, 0.46, 0.05), smoothstep(0.12, 0.55, hot)),
             vec3f(1.45, 1.08, 0.46), smoothstep(0.62, 1.25, hot)) * min(hot, 1.5);
     }
     let sour = smoothstep(0., 10., danger.y);
-    if taint.y > 0.004 || danger.y > -12. {
+    // Nothing stays liquid on ground that is still this hot.
+    let wet = 1. - live;
+    if wet > 0.02 && (taint.y > 0.004 || danger.y > -12.) {
+        let dry = out;
         // Liquid pools in the hollows of the noise and beads at its rim.
         let swirl = surface_noise(vec2f(dot(p, vec2f(0.061, 0.044)), dot(p, vec2f(-0.044, 0.061))) + 0.8 * mid);
         let level = taint.y + (0.80 * swirl + 0.42 * broad + 0.16 * mid + 0.06 * fine) * smoothstep(0., 0.2, taint.y);
@@ -201,6 +253,8 @@ fn contaminate(base: vec3f, value: f32, p: vec2f, danger: vec2f, footprint: f32)
         let froth = froth_rim(danger.y, p);
         out.albedo = mix(out.albedo, vec3f(0.30, 0.42, 0.05), saturate(0.7 * froth));
         out.glow += vec3f(0.13, 0.19, 0.03) * froth;
+        out.albedo = mix(dry.albedo, out.albedo, wet);
+        out.glow = mix(dry.glow, out.glow, wet);
     }
     return out;
 }
