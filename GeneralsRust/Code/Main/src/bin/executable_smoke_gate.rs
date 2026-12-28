@@ -4,6 +4,7 @@
 //! Headless `playable_claim` must stay false. Windowed results may be true when
 //! all five retail flags are observed.
 
+use generals_main::executable_smoke::SmokeCommand;
 use generals_main::executable_smoke::{
     format_executable_smoke_report, run_executable_smoke, run_executable_smoke_windowed,
 };
@@ -73,7 +74,7 @@ fn main() {
         }
     }
 
-    if r.executable_host_ok && r.reached_ingame && (!r.construct_cmd_ok || !r.train_cmd_ok) {
+    if r.executable_host_ok && r.reached_ingame && (!r.accepted.contains(SmokeCommand::Construct) || !r.accepted.contains(SmokeCommand::Train)) {
         eprintln!("executable_smoke_gate: FAIL retail Barracks construction or Ranger production was not confirmed");
         std::process::exit(8);
     }

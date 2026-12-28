@@ -63,16 +63,16 @@ pub(super) fn smoke_drive_save_load_chain(
         }
     }
     if snap.last_gameplay_cmd.starts_with("save_ok") {
-        st.saw_save_ok = true;
+        st.accepted.insert(SmokeCommand::Save);
     }
     if snap.last_gameplay_cmd.starts_with("load_ok") {
-        st.saw_load_ok = true;
+        st.accepted.insert(SmokeCommand::Load);
     }
     if snap.last_gameplay_cmd.starts_with("world_snap_ok:") {
         if st.pre_world_snap.is_empty() && st.gameplay_step < 50 {
             st.pre_world_snap = snap.last_gameplay_cmd.clone();
         } else if !st.pre_world_snap.is_empty()
-            && st.saw_load_ok
+            && st.accepted.contains(SmokeCommand::Load)
             && st.gameplay_step >= 60
             && !st.saw_world_restore_ok
         {
@@ -94,8 +94,8 @@ pub(super) fn smoke_drive_save_load_chain(
         snap.last_gameplay_cmd,
         st.saw_select_ok,
         st.saw_move_ok,
-        st.saw_save_ok,
-        st.saw_load_ok,
+        st.accepted.contains(SmokeCommand::Save),
+        st.accepted.contains(SmokeCommand::Load),
         st.saw_world_restore_ok,
         st.saw_post_load_move_ok
     );
@@ -115,14 +115,14 @@ pub(super) fn smoke_drive_save_load_chain(
 
     if st.saw_select_ok
         && st.saw_move_ok
-        && st.saw_save_ok
-        && st.saw_load_ok
+        && st.accepted.contains(SmokeCommand::Save)
+        && st.accepted.contains(SmokeCommand::Load)
         && st.saw_world_restore_ok
         && st.saw_post_load_move_ok
     {
         result.gameplay_cmd_ok = true;
-        result.save_cmd_ok = true;
-        result.load_cmd_ok = true;
+        result.accepted.insert(SmokeCommand::Save);
+        result.accepted.insert(SmokeCommand::Load);
         result.detail.push_str(" save_load_pass;");
         let _ = write_control(control_path, &["exit"]);
         st.commanded_at = Some(Instant::now());
@@ -211,7 +211,7 @@ pub(super) fn smoke_drive_save_load_chain(
         return;
     }
 
-    if !st.saw_save_ok {
+    if !st.accepted.contains(SmokeCommand::Save) {
         if st.gameplay_step < 40 {
             let _ = write_control(control_path, &["quicksave"]);
             st.gameplay_step = 40;
@@ -223,7 +223,7 @@ pub(super) fn smoke_drive_save_load_chain(
         return;
     }
 
-    if !st.saw_load_ok {
+    if !st.accepted.contains(SmokeCommand::Load) {
         if st.gameplay_step < 50 {
             let _ = write_control(control_path, &["quickload"]);
             st.gameplay_step = 50;

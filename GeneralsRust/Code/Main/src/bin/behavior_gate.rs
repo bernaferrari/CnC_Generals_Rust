@@ -7,6 +7,7 @@ use generals_main::ai_skirmish_activity::{
     format_ai_activity_report, run_medium_ai_skirmish_activity,
 };
 use generals_main::breadth_scenarios::{breadth_retail_factions, format_breadth_report, run_all_breadth};
+use generals_main::executable_smoke::SmokeCommand;
 use generals_main::executable_smoke::{format_executable_smoke_report, run_executable_smoke};
 use generals_main::golden_campaign::{format_campaign_report, run_golden_campaign};
 use generals_main::golden_skirmish::{format_golden_report, run_golden_skirmish};
@@ -222,8 +223,8 @@ fn main() -> generals_sim::GameLogicResult<()> {
                         exec.skirmish_slot_config_wnd_ok,
                         exec.skirmish_rules_wnd_ok,
                         exec.skirmish_start_wnd_ok,
-                        exec.construct_cmd_ok,
-                        exec.train_cmd_ok,
+                        exec.accepted.contains(SmokeCommand::Construct),
+                        exec.accepted.contains(SmokeCommand::Train),
                         exec.gameplay_cmd_ok,
                         exec.max_render_alive_objects,
                         exec.max_render_item_count,

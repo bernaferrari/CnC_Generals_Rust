@@ -96,8 +96,8 @@ impl SmokeGate {
                         || r.detail.contains("world_restore_fail:unit count");
                     r.reached_ingame
                         && r.gameplay_cmd_ok
-                        && r.save_cmd_ok
-                        && r.load_cmd_ok
+                        && r.accepted.contains(SmokeCommand::Save)
+                        && r.accepted.contains(SmokeCommand::Load)
                         && !empty_units
                 }
             }

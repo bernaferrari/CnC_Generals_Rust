@@ -88,14 +88,13 @@ fn merge_shutdown(result: &mut ExecutableSmokeResult, st: &SmokeRunState) {
     // Host command residuals observed during polls (even if chain cut short).
     result.gameplay_cmd_ok = result.gameplay_cmd_ok
         || (st.saw_select_ok && st.saw_move_ok && st.saw_attack_ok)
-        || (st.saw_select_ok && st.saw_move_ok && st.saw_construct_ok && st.saw_train_ok)
-        || (st.saw_construct_ok && st.saw_train_ok && st.saw_attack_ok)
-        || (st.saw_construct_ok && (st.saw_attack_ok || st.saw_attack_move_ok || st.saw_combat_damage))
+        || (st.saw_select_ok && st.saw_move_ok && st.accepted.contains(SmokeCommand::Construct) && st.accepted.contains(SmokeCommand::Train))
+        || (st.accepted.contains(SmokeCommand::Construct) && st.accepted.contains(SmokeCommand::Train) && st.saw_attack_ok)
+        || (st.accepted.contains(SmokeCommand::Construct) && (st.saw_attack_ok || st.accepted.contains(SmokeCommand::AttackMove) || st.saw_combat_damage))
         || (st.saw_select_ok
             && st.saw_move_ok
-            && (st.saw_attack_ok || st.saw_attack_move_ok || st.saw_construct_ok));
-    result.construct_cmd_ok = result.construct_cmd_ok || st.saw_construct_ok;
-    result.train_cmd_ok = result.train_cmd_ok || st.saw_train_ok;
+            && (st.saw_attack_ok || st.accepted.contains(SmokeCommand::AttackMove) || st.accepted.contains(SmokeCommand::Construct)));
+    result.accepted |= st.accepted & (SmokeCommand::Construct | SmokeCommand::Train);
     // Presentation boundary + host vertical slice on the result itself.
     result.apply_host_vertical_slice_gate();
 }

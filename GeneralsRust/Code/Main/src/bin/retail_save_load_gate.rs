@@ -1,4 +1,5 @@
 //! Gate: retail Lone Eagle save/load round-trip + post-load orders.
+use generals_main::executable_smoke::SmokeCommand;
 use generals_main::executable_smoke::{
     SmokeOptions, format_executable_smoke_report, run_retail_skirmish_save_load,
 };
@@ -45,14 +46,14 @@ fn main() {
     let pass = r.executable_host_ok
         && r.reached_ingame
         && r.gameplay_cmd_ok
-        && r.save_cmd_ok
-        && r.load_cmd_ok
+        && r.accepted.contains(SmokeCommand::Save)
+        && r.accepted.contains(SmokeCommand::Load)
         && !empty_units
         && (r.status == "success" || r.status == "success_forced_exit");
     if pass {
         println!(
             "retail_save_load_gate: PASS map={} save={} load={} gameplay={} detail={}",
-            r.map_seen, r.save_cmd_ok, r.load_cmd_ok, r.gameplay_cmd_ok, r.detail
+            r.map_seen, r.accepted.contains(SmokeCommand::Save), r.accepted.contains(SmokeCommand::Load), r.gameplay_cmd_ok, r.detail
         );
         std::process::exit(0);
     }
@@ -61,8 +62,8 @@ fn main() {
         r.status,
         r.executable_host_ok,
         r.reached_ingame,
-        r.save_cmd_ok,
-        r.load_cmd_ok,
+        r.accepted.contains(SmokeCommand::Save),
+        r.accepted.contains(SmokeCommand::Load),
         r.gameplay_cmd_ok,
         r.detail
     );

@@ -22,18 +22,18 @@ mod tests {
         advance(&mut state, "sell_ok");
         assert!(!control.exists());
         advance(&mut state, "stop_ok:1");
-        assert!(state.saw_stop_ok);
-        assert_eq!(state.stop_detail, "stop_ok:1");
+        assert!(state.accepted.contains(SmokeCommand::Stop));
+        assert_eq!(state.detail(SmokeCommand::Stop), "stop_ok:1");
         assert_eq!(state.gameplay_step, 9);
         assert_eq!(fs::read_to_string(&control).unwrap().trim(), "sell|auto_target=1");
         advance(&mut state, "sell_fail:blocked");
-        assert!(!state.saw_sell_ok);
-        assert_eq!(state.sell_detail, "sell_fail:blocked");
+        assert!(!state.accepted.contains(SmokeCommand::Sell));
+        assert_eq!(state.detail(SmokeCommand::Sell), "sell_fail:blocked");
         assert_eq!(state.gameplay_step, 10);
         state.commanded_at = Some(Instant::now() - Duration::from_secs(6));
         advance(&mut state, "unrelated");
-        assert!(!state.saw_guard_ok);
-        assert!(state.guard_detail.is_empty());
+        assert!(!state.accepted.contains(SmokeCommand::Guard));
+        assert!(state.detail(SmokeCommand::Guard).is_empty());
         assert_eq!(state.gameplay_step, 11);
         assert_eq!(fs::read_to_string(&control).unwrap().trim(), "attack_move|x=150|y=0|z=150|auto_target=1");
     }
@@ -118,7 +118,7 @@ mod tests {
                 gameplay_step: step,
                 saw_select_ok: true,
                 saw_move_ok: true,
-                saw_save_ok: saved,
+                accepted: if saved { SmokeCommand::Save.into() } else { BitFlags::empty() },
                 pre_world_snap: "world_snap_ok:fixture".into(),
                 commanded_at: Some(Instant::now() - Duration::from_secs(9)),
                 ..Default::default()
@@ -144,7 +144,7 @@ mod tests {
                 gameplay_step: step,
                 saw_select_ok: true,
                 saw_move_ok: true,
-                saw_save_ok: saved,
+                accepted: if saved { SmokeCommand::Save.into() } else { BitFlags::empty() },
                 pre_world_snap: "world_snap_ok:fixture".into(),
                 commanded_at: Some(Instant::now() - Duration::from_secs(9)),
                 ..Default::default()
@@ -698,8 +698,8 @@ mod tests {
         r.skirmish_start_wnd_ok = true;
         r.reached_ingame = true;
         r.gameplay_cmd_ok = true;
-        r.construct_cmd_ok = true;
-        r.train_cmd_ok = true;
+        r.accepted.insert(SmokeCommand::Construct);
+        r.accepted.insert(SmokeCommand::Train);
         r.executable_host_ok = true;
         r.presentation_frame_ok = true;
         r.presentation_live_fallback_ok = true;

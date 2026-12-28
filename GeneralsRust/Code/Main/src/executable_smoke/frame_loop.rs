@@ -14,112 +14,16 @@ struct SmokeRunState {
     saw_select_ok: bool,
     saw_move_ok: bool,
     saw_attack_ok: bool,
-    saw_construct_ok: bool,
-    construct_detail: String,
-    saw_train_ok: bool,
-    train_detail: String,
-    saw_save_ok: bool,
-    save_detail: String,
-    saw_load_ok: bool,
-    load_detail: String,
-    saw_stop_ok: bool,
-    stop_detail: String,
-    saw_sell_ok: bool,
-    sell_detail: String,
-    saw_upgrade_ok: bool,
-    upgrade_detail: String,
-    saw_guard_ok: bool,
-    guard_detail: String,
-    saw_attack_move_ok: bool,
-    attack_move_detail: String,
-    saw_scatter_ok: bool,
-    scatter_detail: String,
-    saw_patrol_ok: bool,
-    patrol_detail: String,
-    saw_deploy_ok: bool,
-    deploy_detail: String,
-    saw_cheer_ok: bool,
-    cheer_detail: String,
-    saw_formation_ok: bool,
+    accepted: BitFlags<SmokeCommand>,
+    replies: std::collections::BTreeMap<SmokeCommand, String>,
     saw_combat_damage: bool,
     saw_early_combat_cmd: bool,
-    formation_detail: String,
-    saw_capture_ok: bool,
-    capture_detail: String,
-    saw_return_supplies_ok: bool,
-    return_supplies_detail: String,
-    saw_evacuate_ok: bool,
-    evacuate_detail: String,
-    saw_repair_ok: bool,
-    repair_detail: String,
-    saw_return_to_base_ok: bool,
-    return_to_base_detail: String,
-    saw_attitude_ok: bool,
-    attitude_detail: String,
-    saw_rally_ok: bool,
-    rally_detail: String,
-    saw_switch_weapons_ok: bool,
-    switch_weapons_detail: String,
-    saw_view_cc_ok: bool,
-    view_cc_detail: String,
-    saw_clear_mines_ok: bool,
-    clear_mines_detail: String,
-    saw_beacon_ok: bool,
-    beacon_detail: String,
-    saw_hack_ok: bool,
-    hack_detail: String,
-    saw_cleanup_ok: bool,
-    cleanup_detail: String,
-    saw_combat_drop_ok: bool,
-    combat_drop_detail: String,
-    saw_overcharge_ok: bool,
-    overcharge_detail: String,
-    saw_special_power_ok: bool,
-    special_power_detail: String,
-    saw_remove_beacon_ok: bool,
-    remove_beacon_detail: String,
-    saw_demo_ok: bool,
-    demo_detail: String,
-    saw_view_radar_ok: bool,
-    view_radar_detail: String,
-    saw_force_attack_ok: bool,
-    force_attack_detail: String,
-    saw_force_attack_object_ok: bool,
-    force_attack_object_detail: String,
-    saw_select_all_ok: bool,
-    select_all_detail: String,
-    saw_control_group_ok: bool,
-    control_group_detail: String,
-    saw_waypoint_ok: bool,
-    waypoint_detail: String,
-    saw_box_select_ok: bool,
-    box_select_detail: String,
     saw_presentation_frame_ok: bool,
     saw_presentation_live_fallback_ok: bool,
     max_shared_presentation_objects: u32,
     presentation_detail: String,
     saw_shell_wnd_ok: bool,
     shell_wnd_detail: String,
-    saw_select_similar_ok: bool,
-    select_similar_detail: String,
-    saw_select_on_screen_ok: bool,
-    select_on_screen_detail: String,
-    saw_select_structures_ok: bool,
-    select_structures_detail: String,
-    saw_select_aircraft_ok: bool,
-    select_aircraft_detail: String,
-    saw_select_idle_ok: bool,
-    select_idle_detail: String,
-    saw_camera_reset_ok: bool,
-    camera_reset_detail: String,
-    saw_camera_zoom_ok: bool,
-    camera_zoom_detail: String,
-    saw_pause_ok: bool,
-    pause_detail: String,
-    saw_cancel_production_ok: bool,
-    cancel_production_detail: String,
-    saw_diplomacy_ok: bool,
-    diplomacy_detail: String,
     saw_live_frame_ok: bool,
     saw_window_visible: bool,
     saw_wnd_widget_tree_nav: bool,
@@ -130,12 +34,6 @@ struct SmokeRunState {
     max_render_item_count: u32,
     max_render_alive_objects: u32,
     render_items_nonzero_polls: u32,
-    saw_auto_attack_ok: bool,
-    auto_attack_detail: String,
-    saw_options_ok: bool,
-    options_detail: String,
-    saw_request_capture_ok: bool,
-    request_capture_detail: String,
     saw_skirmish_start_wnd_ok: bool,
     train_sent: bool,
     construction_target: Option<u32>,
@@ -189,6 +87,15 @@ struct SmokeRunState {
 }
 
 impl SmokeRunState {
+    fn detail(&self, command: SmokeCommand) -> &str {
+        self.replies.get(&command).map(String::as_str).unwrap_or_default()
+    }
+
+    fn detail_mut(&mut self, command: SmokeCommand) -> &mut String {
+        self.replies.entry(command).or_default()
+    }
+
+
     fn host_ok_from_checks(&self, reached_ingame: bool, shell_wnd_ok: bool) -> bool {
         executable_host_ok_from_checks(!self.allow_soft_menu, reached_ingame, shell_wnd_ok)
     }
@@ -385,8 +292,8 @@ fn smoke_wall_budget_exceeded(
         } else if st.save_load_goal
             && !(st.saw_select_ok
                 && st.saw_move_ok
-                && st.saw_save_ok
-                && st.saw_load_ok
+                && st.accepted.contains(SmokeCommand::Save)
+                && st.accepted.contains(SmokeCommand::Load)
                 && st.saw_world_restore_ok
                 && st.saw_post_load_move_ok)
         {
@@ -398,8 +305,8 @@ fn smoke_wall_budget_exceeded(
                 "save_load wall timeout incomplete; select={} move={} save={} load={} restore={} post_move={} step={} last_cmd={} map={} frames={}",
                 st.saw_select_ok,
                 st.saw_move_ok,
-                st.saw_save_ok,
-                st.saw_load_ok,
+                st.accepted.contains(SmokeCommand::Save),
+                st.accepted.contains(SmokeCommand::Load),
                 st.saw_world_restore_ok,
                 st.saw_post_load_move_ok,
                 st.gameplay_step,
@@ -447,15 +354,14 @@ fn smoke_wall_budget_exceeded(
             result.shell_wnd_ok = st.saw_shell_wnd_ok;
             // Honest host control.
             result.gameplay_cmd_ok = (st.saw_select_ok && st.saw_move_ok && st.saw_attack_ok)
-                || (st.saw_select_ok && st.saw_move_ok && st.saw_construct_ok && st.saw_train_ok)
-                || (st.saw_construct_ok && st.saw_train_ok && st.saw_attack_ok)
-                || (st.saw_construct_ok
-                    && (st.saw_attack_ok || st.saw_attack_move_ok || st.saw_combat_damage))
+                || (st.saw_select_ok && st.saw_move_ok && st.accepted.contains(SmokeCommand::Construct) && st.accepted.contains(SmokeCommand::Train))
+                || (st.accepted.contains(SmokeCommand::Construct) && st.accepted.contains(SmokeCommand::Train) && st.saw_attack_ok)
+                || (st.accepted.contains(SmokeCommand::Construct)
+                    && (st.saw_attack_ok || st.accepted.contains(SmokeCommand::AttackMove) || st.saw_combat_damage))
                 || (st.saw_select_ok
                     && st.saw_move_ok
-                    && (st.saw_attack_ok || st.saw_attack_move_ok || st.saw_construct_ok));
-            result.construct_cmd_ok = st.saw_construct_ok;
-            result.train_cmd_ok = st.saw_train_ok;
+                    && (st.saw_attack_ok || st.accepted.contains(SmokeCommand::AttackMove) || st.accepted.contains(SmokeCommand::Construct)));
+            result.accepted |= st.accepted & (SmokeCommand::Construct | SmokeCommand::Train);
             result.executable_host_ok =
                 !stalled && st.host_ok_from_checks(true, result.shell_wnd_ok);
             result.status = if stalled {
@@ -627,16 +533,16 @@ fn smoke_child_exited_early(
             && result.shell_wnd_ok
             && st.saw_select_ok
             && st.saw_move_ok
-            && st.saw_save_ok
-            && st.saw_load_ok
+            && st.accepted.contains(SmokeCommand::Save)
+            && st.accepted.contains(SmokeCommand::Load)
             && st.saw_world_restore_ok
             && st.saw_post_load_move_ok
             && status.success()
         {
             result.executable_host_ok = true;
             result.gameplay_cmd_ok = true;
-            result.save_cmd_ok = true;
-            result.load_cmd_ok = true;
+            result.accepted.insert(SmokeCommand::Save);
+            result.accepted.insert(SmokeCommand::Load);
             result.status = "success".into();
             result.detail = format!(
                 "save_load ok; restore+post-order map={} exit={:?} frames={}",
@@ -720,50 +626,24 @@ fn latch_status(
     if snap.match_damage_applied > 0.0 || snap.match_kills > 0 {
         st.saw_combat_damage = true;
     }
-    // Keep latched if counters ever rose (status may reset on path change).
-    // (saw_combat_damage is sticky once true)
-    if snap.last_gameplay_cmd.starts_with("construct_ok") {
-        st.saw_construct_ok = true;
-        st.construct_detail = snap.last_gameplay_cmd.clone();
-    } else if snap.last_gameplay_cmd.starts_with("construct_")
-        && st.construct_detail.is_empty()
-    {
-        st.construct_detail = snap.last_gameplay_cmd.clone();
-    }
-    if snap.last_gameplay_cmd.starts_with("train_ok") {
-        st.saw_train_ok = true;
-        st.train_detail = snap.last_gameplay_cmd.clone();
-    } else if snap.last_gameplay_cmd.starts_with("train_") && st.train_detail.is_empty() {
-        st.train_detail = snap.last_gameplay_cmd.clone();
-    }
-    if snap.last_gameplay_cmd.starts_with("save_ok") {
-        st.saw_save_ok = true;
-        st.save_detail = snap.last_gameplay_cmd.clone();
-    } else if snap.last_gameplay_cmd.starts_with("save_") && st.save_detail.is_empty() {
-        st.save_detail = snap.last_gameplay_cmd.clone();
-    }
-    if snap.last_gameplay_cmd.starts_with("load_ok") {
-        st.saw_load_ok = true;
-        st.load_detail = snap.last_gameplay_cmd.clone();
-    } else if snap.last_gameplay_cmd.starts_with("load_") && st.load_detail.is_empty() {
-        st.load_detail = snap.last_gameplay_cmd.clone();
-    }
-    if snap.last_gameplay_cmd.starts_with("select_all_ok") {
-        st.saw_select_all_ok = true;
-        st.select_all_detail = snap.last_gameplay_cmd.clone();
-    } else if snap.last_gameplay_cmd.starts_with("select_all_")
-        && !snap.last_gameplay_cmd.starts_with("select_all_combat")
-        && st.select_all_detail.is_empty()
-    {
-        st.select_all_detail = snap.last_gameplay_cmd.clone();
-    }
-    if snap.last_gameplay_cmd.starts_with("formation_ok") {
-        st.saw_formation_ok = true;
-        st.formation_detail = snap.last_gameplay_cmd.clone();
-    } else if snap.last_gameplay_cmd.starts_with("formation_")
-        && st.formation_detail.is_empty()
-    {
-        st.formation_detail = snap.last_gameplay_cmd.clone();
+    let reply = snap.last_gameplay_cmd.as_str();
+    for (prefix, command) in [
+        ("construct_", SmokeCommand::Construct),
+        ("train_", SmokeCommand::Train),
+        ("save_", SmokeCommand::Save),
+        ("load_", SmokeCommand::Load),
+        ("select_all_", SmokeCommand::SelectAll),
+        ("formation_", SmokeCommand::Formation),
+    ] {
+        if let Some(status) = reply.strip_prefix(prefix) {
+            if status.starts_with("ok") {
+                st.accepted.insert(command);
+                reply.clone_into(st.detail_mut(command));
+            } else if !reply.starts_with("select_all_combat") && st.detail(command).is_empty() {
+                reply.clone_into(st.detail_mut(command));
+            }
+            break;
+        }
     }
     observe_skirmish_menu(result, snap);
     if snap.state == "InGame" && st.last_ingame_frame != Some(snap.frame) {
@@ -1362,16 +1242,16 @@ fn smoke_phase_wait_clean_exit(
             && result.reached_ingame
             && st.saw_select_ok
             && st.saw_move_ok
-            && st.saw_save_ok
-            && st.saw_load_ok
+            && st.accepted.contains(SmokeCommand::Save)
+            && st.accepted.contains(SmokeCommand::Load)
             && st.saw_world_restore_ok
             && st.saw_post_load_move_ok
         {
             result.shell_wnd_ok = st.saw_shell_wnd_ok || result.shell_wnd_ok;
             result.executable_host_ok = result.shell_wnd_ok;
             result.gameplay_cmd_ok = true;
-            result.save_cmd_ok = true;
-            result.load_cmd_ok = true;
+            result.accepted.insert(SmokeCommand::Save);
+            result.accepted.insert(SmokeCommand::Load);
             result.status = if result.executable_host_ok {
                 "success_forced_exit".into()
             } else {

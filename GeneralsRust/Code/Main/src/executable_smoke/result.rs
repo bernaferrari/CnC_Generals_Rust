@@ -1,5 +1,64 @@
-// Lifecycle: result type — ExecutableSmokeResult fields, claim gates,
-// and Default (field-for-field copy of the pre-split monolith).
+use enumflags2::{BitFlags, bitflags};
+
+/// A positive command reply is sticky for the duration of a run. Gameplay
+/// and physical-input gates have their own, stricter success criteria.
+#[bitflags]
+#[repr(u64)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum SmokeCommand {
+    Construct,
+    Train,
+    Save,
+    Load,
+    Stop,
+    Sell,
+    Upgrade,
+    Guard,
+    AttackMove,
+    Scatter,
+    Patrol,
+    Deploy,
+    Cheer,
+    Formation,
+    Capture,
+    ReturnSupplies,
+    Evacuate,
+    Repair,
+    ReturnToBase,
+    Attitude,
+    Rally,
+    SwitchWeapons,
+    ViewCc,
+    ClearMines,
+    Beacon,
+    Hack,
+    Cleanup,
+    CombatDrop,
+    Overcharge,
+    SpecialPower,
+    RemoveBeacon,
+    Demo,
+    ViewRadar,
+    ForceAttack,
+    ForceAttackObject,
+    SelectAll,
+    ControlGroup,
+    Waypoint,
+    BoxSelect,
+    SelectSimilar,
+    SelectOnScreen,
+    SelectStructures,
+    SelectAircraft,
+    SelectIdle,
+    CameraReset,
+    CameraZoom,
+    Pause,
+    CancelProduction,
+    Diplomacy,
+    AutoAttack,
+    Options,
+    RequestCapture,
+}
 
 #[derive(Debug, Clone)]
 pub struct ExecutableSmokeResult {
@@ -23,85 +82,33 @@ pub struct ExecutableSmokeResult {
     pub reached_ingame: bool,
     /// Runtime-host select+move command accepted (not WND click; still not full playable_claim).
     pub gameplay_cmd_ok: bool,
-    /// Runtime-host dozer construct command accepted (still not full playable_claim).
-    pub construct_cmd_ok: bool,
-    /// Runtime-host train_unit accepted (still not full playable_claim).
-    pub train_cmd_ok: bool,
+    /// Successful host commands never count as physical input.
+    pub accepted: BitFlags<SmokeCommand>,
     /// Physical ControlBar/UI interaction both began construction and queued a
     /// unit in the same windowed session. This is deliberately separate from
-    /// the runtime-host `construct_cmd_ok` / `train_cmd_ok` diagnostics: a
+    /// the runtime-host construction and training diagnostics. A
     /// control-file command must never satisfy the manual acceptance gate.
     ///
     /// The windowed status protocol does not publish this evidence yet, so it
     /// remains fail-closed until the live input path emits
     /// `physical_build_and_produce=true`.
     pub physical_build_and_produce: bool,
-    pub save_cmd_ok: bool,
-    /// Runtime-host quickload after save accepted (still not full playable_claim).
-    pub load_cmd_ok: bool,
-    /// Runtime-host stop_all accepted (still not full playable_claim).
-    pub stop_cmd_ok: bool,
-    /// Runtime-host sell accepted (still not full playable_claim).
-    pub sell_cmd_ok: bool,
-    pub upgrade_cmd_ok: bool,
-    pub guard_cmd_ok: bool,
-    pub attack_move_cmd_ok: bool,
     /// Host attack applied observable HP damage (combat residual).
     pub combat_damage_ok: bool,
-    pub scatter_cmd_ok: bool,
-    pub patrol_cmd_ok: bool,
-    pub deploy_cmd_ok: bool,
-    pub cheer_cmd_ok: bool,
-    pub formation_cmd_ok: bool,
-    pub capture_cmd_ok: bool,
-    pub return_supplies_cmd_ok: bool,
     /// Physical UI/world input observed a completed gather/return-resources
-    /// workflow. Unlike `return_supplies_cmd_ok`, this cannot be inferred from
+    /// workflow. This cannot be inferred from
     /// a runtime-host command result.
     pub physical_gather_resources: bool,
     /// Physical PopupSaveLoad UI input completed a save, load, and continued
-    /// in the same windowed session. Unlike `save_cmd_ok` / `load_cmd_ok`,
+    /// in the same windowed session. As with the other physical-input gates,
     /// this is not set by runtime-host automation.
     pub physical_save_load_continue: bool,
-    pub evacuate_cmd_ok: bool,
-    pub repair_cmd_ok: bool,
-    pub return_to_base_cmd_ok: bool,
-    pub attitude_cmd_ok: bool,
-    pub rally_cmd_ok: bool,
-    pub switch_weapons_cmd_ok: bool,
-    pub view_cc_cmd_ok: bool,
-    pub clear_mines_cmd_ok: bool,
-    pub beacon_cmd_ok: bool,
-    pub hack_cmd_ok: bool,
-    pub cleanup_cmd_ok: bool,
-    pub combat_drop_cmd_ok: bool,
-    pub overcharge_cmd_ok: bool,
-    pub special_power_cmd_ok: bool,
-    pub remove_beacon_cmd_ok: bool,
-    pub demo_cmd_ok: bool,
-    pub view_radar_cmd_ok: bool,
-    pub force_attack_cmd_ok: bool,
-    pub force_attack_object_cmd_ok: bool,
-    pub select_all_cmd_ok: bool,
-    pub control_group_cmd_ok: bool,
-    pub waypoint_cmd_ok: bool,
-    pub box_select_cmd_ok: bool,
     /// InGame status reported presentation_frame_ok=true at least once.
     pub presentation_frame_ok: bool,
     /// No live GameLogic dual-reads while presentation owned collect (status residual).
     pub presentation_live_fallback_ok: bool,
     /// Peak roster size of an InGame frame shared by the engine and renderer.
     pub max_shared_presentation_objects: u32,
-    pub select_similar_cmd_ok: bool,
-    pub select_on_screen_cmd_ok: bool,
-    pub select_structures_cmd_ok: bool,
-    pub select_aircraft_cmd_ok: bool,
-    pub select_idle_cmd_ok: bool,
-    pub camera_reset_cmd_ok: bool,
-    pub camera_zoom_cmd_ok: bool,
-    pub pause_cmd_ok: bool,
-    pub cancel_production_cmd_ok: bool,
-    pub diplomacy_cmd_ok: bool,
     /// Host published a usable live frame.png (GPU/screenshot residual).
     pub live_frame_ok: bool,
     /// The visible in-game capture passed the PNG and scene checks for this run.
@@ -123,9 +130,6 @@ pub struct ExecutableSmokeResult {
     pub max_render_alive_objects: u32,
     /// True when InGame observed stable non-zero render items (not a one-frame flash).
     pub render_items_stable_ok: bool,
-    pub auto_attack_cmd_ok: bool,
-    pub options_cmd_ok: bool,
-    pub request_capture_cmd_ok: bool,
     /// Runtime-host opened Skirmish UI screen before start_game.
     pub skirmish_menu_ok: bool,
     /// Runtime-host exercised SkirmishMenu Start button click path (not WND widget tree).
@@ -302,8 +306,8 @@ impl ExecutableSmokeResult {
             && self.skirmish_start_wnd_ok
             && self.reached_ingame
             && self.gameplay_cmd_ok
-            && self.construct_cmd_ok
-            && self.train_cmd_ok
+            && self.accepted.contains(SmokeCommand::Construct)
+            && self.accepted.contains(SmokeCommand::Train)
             && self.executable_host_ok
             && presentation_boundary_ok
             && render_mesh_boundary_ok
@@ -324,62 +328,14 @@ impl Default for ExecutableSmokeResult {
             shell_wnd_ok: false,
             reached_ingame: false,
             gameplay_cmd_ok: false,
-            construct_cmd_ok: false,
-            train_cmd_ok: false,
+            accepted: BitFlags::empty(),
             physical_build_and_produce: false,
-            save_cmd_ok: false,
-            load_cmd_ok: false,
-            stop_cmd_ok: false,
-            sell_cmd_ok: false,
-            upgrade_cmd_ok: false,
-            guard_cmd_ok: false,
-            attack_move_cmd_ok: false,
             combat_damage_ok: false,
-            scatter_cmd_ok: false,
-            patrol_cmd_ok: false,
-            deploy_cmd_ok: false,
-            cheer_cmd_ok: false,
-            formation_cmd_ok: false,
-            capture_cmd_ok: false,
-            return_supplies_cmd_ok: false,
             physical_gather_resources: false,
             physical_save_load_continue: false,
-            evacuate_cmd_ok: false,
-            repair_cmd_ok: false,
-            return_to_base_cmd_ok: false,
-            attitude_cmd_ok: false,
-            rally_cmd_ok: false,
-            switch_weapons_cmd_ok: false,
-            view_cc_cmd_ok: false,
-            clear_mines_cmd_ok: false,
-            beacon_cmd_ok: false,
-            hack_cmd_ok: false,
-            cleanup_cmd_ok: false,
-            combat_drop_cmd_ok: false,
-            overcharge_cmd_ok: false,
-            special_power_cmd_ok: false,
-            remove_beacon_cmd_ok: false,
-            demo_cmd_ok: false,
-            view_radar_cmd_ok: false,
-            force_attack_cmd_ok: false,
-            force_attack_object_cmd_ok: false,
-            select_all_cmd_ok: false,
-            control_group_cmd_ok: false,
-            waypoint_cmd_ok: false,
-            box_select_cmd_ok: false,
             presentation_frame_ok: false,
             presentation_live_fallback_ok: false,
             max_shared_presentation_objects: 0,
-            select_similar_cmd_ok: false,
-            select_on_screen_cmd_ok: false,
-            select_structures_cmd_ok: false,
-            select_aircraft_cmd_ok: false,
-            select_idle_cmd_ok: false,
-            camera_reset_cmd_ok: false,
-            camera_zoom_cmd_ok: false,
-            pause_cmd_ok: false,
-            cancel_production_cmd_ok: false,
-            diplomacy_cmd_ok: false,
             live_frame_ok: false,
             present_capture_ok: false,
             window_visible: false,
@@ -391,9 +347,6 @@ impl Default for ExecutableSmokeResult {
             max_render_item_count: 0,
             max_render_alive_objects: 0,
             render_items_stable_ok: false,
-            auto_attack_cmd_ok: false,
-            options_cmd_ok: false,
-            request_capture_cmd_ok: false,
             skirmish_menu_ok: false,
             skirmish_start_click_ok: false,
             skirmish_start_wnd_ok: false,

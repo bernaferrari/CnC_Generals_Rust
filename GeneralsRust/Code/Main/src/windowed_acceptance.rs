@@ -82,6 +82,7 @@
 //! Unit tests in this module are filesystem / GPU free except for optional
 //! injected fake asset roots.
 
+use crate::executable_smoke::SmokeCommand;
 use crate::executable_smoke::{
     ExecutableSmokeResult, LONE_EAGLE_CANDIDATES,
 };
@@ -370,9 +371,9 @@ pub fn evaluate_windowed_acceptance_with_assets(
     // Runtime-host command results are diagnostics only. They have no physical
     // input provenance, so accepting them here would let the smoke driver
     // certify its own scripted activity as a playable session.
-    let host_build_and_produce_diagnostic = r.construct_cmd_ok && r.train_cmd_ok;
-    let host_gather_resources_diagnostic = r.return_supplies_cmd_ok;
-    let host_save_load_continue_diagnostic = r.save_cmd_ok && r.load_cmd_ok;
+    let host_build_and_produce_diagnostic = r.accepted.contains(SmokeCommand::Construct) && r.accepted.contains(SmokeCommand::Train);
+    let host_gather_resources_diagnostic = r.accepted.contains(SmokeCommand::ReturnSupplies);
+    let host_save_load_continue_diagnostic = r.accepted.contains(SmokeCommand::Save) && r.accepted.contains(SmokeCommand::Load);
     let build_and_produce = r.physical_build_and_produce;
     let gather_resources = r.physical_gather_resources;
     let save_load_continue = r.physical_save_load_continue;
@@ -535,13 +536,13 @@ mod tests {
         r.gameplay_cmd_ok = true;
         r.combat_damage_ok = true;
         r.interactive_gameplay = true;
-        r.construct_cmd_ok = true;
-        r.train_cmd_ok = true;
+        r.accepted.insert(SmokeCommand::Construct);
+        r.accepted.insert(SmokeCommand::Train);
         r.physical_build_and_produce = true;
-        r.return_supplies_cmd_ok = true;
+        r.accepted.insert(SmokeCommand::ReturnSupplies);
         r.physical_gather_resources = true;
-        r.save_cmd_ok = true;
-        r.load_cmd_ok = true;
+        r.accepted.insert(SmokeCommand::Save);
+        r.accepted.insert(SmokeCommand::Load);
         r.physical_save_load_continue = true;
         r.executable_host_ok = true;
         r.playable_claim = false;
@@ -682,11 +683,11 @@ mod tests {
         r.physical_save_load_continue = false;
         // Leave all runtime-host command results green to prove they are
         // report-only diagnostics, not a backdoor into the acceptance result.
-        r.construct_cmd_ok = true;
-        r.train_cmd_ok = true;
-        r.return_supplies_cmd_ok = true;
-        r.save_cmd_ok = true;
-        r.load_cmd_ok = true;
+        r.accepted.insert(SmokeCommand::Construct);
+        r.accepted.insert(SmokeCommand::Train);
+        r.accepted.insert(SmokeCommand::ReturnSupplies);
+        r.accepted.insert(SmokeCommand::Save);
+        r.accepted.insert(SmokeCommand::Load);
 
         let report = evaluate_windowed_acceptance_with_assets(&r, true);
         assert!(!report.passed);

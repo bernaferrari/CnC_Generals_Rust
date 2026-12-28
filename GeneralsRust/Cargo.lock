@@ -3537,6 +3537,7 @@ dependencies = [
  "cosmic-text",
  "crc32fast",
  "embed-resource",
+ "enumflags2",
  "env_logger",
  "flate2",
  "futures",
