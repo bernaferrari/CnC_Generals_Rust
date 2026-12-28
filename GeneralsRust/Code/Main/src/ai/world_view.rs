@@ -55,6 +55,7 @@ pub(super) trait AiReadSource {
 
     /// Logic frame observed from this exact simulation owner. Condition
     /// evaluation must receive it as data rather than resolving TheGameLogic.
+    #[cfg(test)]
     fn logic_frame(&self) -> u32 {
         self.ai_view().world.frame
     }

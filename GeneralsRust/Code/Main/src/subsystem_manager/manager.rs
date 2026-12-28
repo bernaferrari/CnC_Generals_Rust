@@ -59,8 +59,6 @@ pub(crate) trait ReceivingClientPhaseDriver {
 
 pub(super) trait SubsystemStorage: Send {
     fn name(&self) -> &'static str;
-    fn interface(&self) -> &dyn SubsystemInterface;
-    fn interface_mut(&mut self) -> &mut dyn SubsystemInterface;
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
     fn init(&mut self) -> Result<()>;
@@ -86,14 +84,6 @@ impl<T: SubsystemInterface + 'static> TypedSubsystemStorage<T> {
 impl<T: SubsystemInterface + 'static> SubsystemStorage for TypedSubsystemStorage<T> {
     fn name(&self) -> &'static str {
         self.subsystem.name()
-    }
-
-    fn interface(&self) -> &dyn SubsystemInterface {
-        &self.subsystem
-    }
-
-    fn interface_mut(&mut self) -> &mut dyn SubsystemInterface {
-        &mut self.subsystem
     }
 
     fn as_any(&self) -> &dyn Any {

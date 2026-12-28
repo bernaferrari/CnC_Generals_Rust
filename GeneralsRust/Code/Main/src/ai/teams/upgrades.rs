@@ -16,6 +16,7 @@ impl AIPlayer {
         })
     }
 
+    #[cfg(test)]
     pub(in super::super) fn do_upgrades_and_skills_with_ai_data(
         &mut self,
         game_logic: &mut GameLogic,
@@ -192,6 +193,7 @@ impl AIPlayer {
         self.try_purchase_skillset_science_with_ai_data(game_logic, &ai_data);
     }
 
+    #[cfg(test)]
     pub(in super::super) fn try_purchase_skillset_science_with_ai_data(
         &mut self,
         game_logic: &mut GameLogic,

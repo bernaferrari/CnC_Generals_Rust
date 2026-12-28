@@ -215,7 +215,11 @@ fn economic_update_does_not_invent_random_supply_or_power_pads() {
     ai.add_building("AmericaBarracks", Vec3::ZERO, 1);
     let before = ai.building_queue.len();
     ai.next_building_time = 0.0;
-    let _ = ai.update_economic_management(&mut logic, 0.0);
+    logic.ai_manager.ai_players.insert(1, ai);
+    logic.frame = 1;
+    let data = AiDataView::from_world(&logic);
+    logic.update_owned_ai_economy(1, 0.0, &data).unwrap();
+    let ai = &logic.ai_manager.ai_players[&1];
     assert_eq!(
         ai.building_queue.len(),
         before,

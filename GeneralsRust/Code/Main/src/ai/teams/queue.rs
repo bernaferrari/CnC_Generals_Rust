@@ -284,6 +284,7 @@ impl AIPlayer {
         })
     }
 
+    #[cfg(test)]
     pub(in super::super) fn check_queued_teams_with_owner(
         &mut self,
         game_logic: &mut GameLogic,
@@ -377,6 +378,7 @@ impl AIPlayer {
             .unwrap_or_default()
     }
 
+    #[cfg(test)]
     pub(in super::super) fn execute_production_condition_actions(
         &mut self,
         game_logic: &mut GameLogic,

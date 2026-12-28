@@ -92,15 +92,14 @@ fn owned_enemy_query_recurses_at_deadline_without_crossing_worlds() {
 fn ai_update_pass_leaves_enemy_stale_until_a_query_site() {
     let mut world = live_peer_world();
     let data = AiDataView::from_world(&world);
-    let mut ai = world.ai_manager.ai_players.remove(&1).unwrap();
-    ai.update_before_queued_teams(&mut world, 1.0, &data);
-    world.ai_manager.ai_players.insert(1, ai);
+    world.frame = 1;
+    world.update_owned_ai_economy(1, 1.0, &data).unwrap();
     // No eager assessment: the deadline and cached enemy are untouched.
     assert_eq!(world.ai_manager.ai_players[&1].enemy_player_id, None);
     assert_eq!(world.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
-    // The first query still performs the frame-0 check immediately.
+    // The first query still checks immediately.
     assert_eq!(world.query_owned_ai_enemy(1), Some(2));
-    assert_eq!(world.ai_manager.ai_players[&1].frame_to_check_enemy, 150);
+    assert_eq!(world.ai_manager.ai_players[&1].frame_to_check_enemy, 151);
 }
 
 #[test]

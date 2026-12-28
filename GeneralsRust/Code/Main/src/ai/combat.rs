@@ -806,6 +806,7 @@ impl AIPlayer {
     }
 
     /// C++ `AIPlayer::updateBridgeRepair` (`AIPlayer.cpp:2296-2384`).
+    #[cfg(test)]
     pub(super) fn update_bridge_repair(&mut self, world: &mut GameLogic, now: f32) {
         if let Some(effect) = self.prepare_bridge_repair(world, now) {
             match effect {

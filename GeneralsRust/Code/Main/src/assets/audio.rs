@@ -297,7 +297,6 @@ pub struct AudioManager {
     // Legacy single-channel support for backward compatibility
     background_music: Option<Player>,
     sound_effects: Vec<Player>,
-    current_music_track: Option<String>,
 
     // Global audio settings (matching C++ member variables)
     master_volume: f32,
@@ -360,7 +359,6 @@ impl AudioManager {
             channel_enabled,
             background_music: None,
             sound_effects: Vec::new(),
-            current_music_track: None,
             master_volume: 1.0,
             music_volume: 0.7,
             sfx_volume: 0.8,
@@ -756,41 +754,9 @@ impl AudioManager {
 
 }
 
-fn faction_music_candidates(faction: &str) -> Option<&'static [&'static str]> {
-    match faction.to_lowercase().as_str() {
-        "usa" => Some(&["usa_10.mp3", "usa_11.mp3", "USA01.mp3"]),
-        "china" => Some(&["chi_10.mp3", "chi_11.mp3", "c_chix01.mp3", "China01.mp3"]),
-        "gla" => Some(&["gla_10.mp3", "gla_11.mp3", "GLA01.mp3"]),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn faction_music_candidates_do_not_cross_fallback_to_other_factions() {
-        let usa = faction_music_candidates("USA").expect("usa candidates");
-        assert!(usa.iter().all(|track| {
-            let lower = track.to_ascii_lowercase();
-            lower.starts_with("usa") || lower.starts_with("c_usa")
-        }));
-
-        let china = faction_music_candidates("china").expect("china candidates");
-        assert!(china.iter().all(|track| {
-            let lower = track.to_ascii_lowercase();
-            lower.starts_with("chi") || lower.starts_with("c_chi") || lower.starts_with("china")
-        }));
-
-        let gla = faction_music_candidates("gla").expect("gla candidates");
-        assert!(
-            gla.iter()
-                .all(|track| track.to_ascii_lowercase().starts_with("gla"))
-        );
-
-        assert!(faction_music_candidates("unknown").is_none());
-    }
 
     fn assert_send<T: Send>() {}
     fn assert_sync<T: Sync>() {}

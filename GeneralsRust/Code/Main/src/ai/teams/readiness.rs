@@ -157,6 +157,7 @@ impl AIPlayer {
         }
     }
 
+    #[cfg(test)]
     pub(in super::super) fn disband_queued_team_with_owner(
         &mut self,
         game_logic: &mut GameLogic,
@@ -355,6 +356,7 @@ impl AIPlayer {
     /// Apply leftover OnCreate script intent to live host members.
     /// C++ `checkReadyTeams` only `setActive`; Hunt/Guard/AttackMove come
     /// from the team's OnCreate script actions.
+    #[cfg(test)]
     pub(in super::super) fn apply_on_create_host_orders(
         &mut self,
         game_logic: &mut GameLogic,
@@ -460,6 +462,7 @@ impl AIPlayer {
     }
 
     /// C++ `AIGroup::groupHunt` (`ScriptActions::doTeamHunt`).
+    #[cfg(test)]
     pub(in super::super) fn hunt_units(&mut self, game_logic: &mut GameLogic, units: &[ObjectId]) {
         // C++ AIGroup::groupHunt: every member with AIUpdateInterface → aiHunt.
         // No can_move / Immobile / Structure gate.
@@ -474,6 +477,7 @@ impl AIPlayer {
     }
 
     /// C++ `ScriptActions::doTeamHuntWithCommandButton` — arm CommandButtonHuntUpdate.
+    #[cfg(test)]
     pub(in super::super) fn hunt_units_with_command_button(
         &mut self,
         game_logic: &mut GameLogic,
@@ -489,6 +493,7 @@ impl AIPlayer {
         }
     }
 
+    #[cfg(test)]
     pub(in super::super) fn on_create_command_button_name(
         on_create: &str,
         engine: Option<&generals_sim::scripting::interpreter::ScriptInterpreter>,
@@ -511,6 +516,7 @@ impl AIPlayer {
     }
 
     /// C++ `ScriptActions::doTeamGuard` — guard at current positions.
+    #[cfg(test)]
     pub(in super::super) fn guard_units(&mut self, game_logic: &mut GameLogic, units: &[ObjectId]) {
         for &unit_id in units {
             let pos = game_logic.host_object(unit_id).and_then(|u| {

@@ -514,19 +514,6 @@ fn public_timer_power_key(
     }
 }
 
-/// Split overlay/HUD power_key into `(owner_player_id, SpecialPowerType Debug)`.
-pub(crate) fn split_superweapon_power_key(power_key: &str, local_player_id: u32) -> (u32, &str) {
-    match power_key.rsplit_once('#') {
-        Some((key, id)) if !key.is_empty() => {
-            if let Ok(pid) = id.parse::<u32>() {
-                return (pid, key);
-            }
-        }
-        _ => {}
-    }
-    (local_player_id, power_key)
-}
-
 fn freeze_superweapon_timers(
     logic: &GameLogic,
     local_player_id: u32,

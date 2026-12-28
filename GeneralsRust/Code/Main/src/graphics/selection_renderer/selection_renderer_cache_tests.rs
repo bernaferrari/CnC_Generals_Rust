@@ -73,7 +73,7 @@ fn gpu_resources_reuse_one_device_and_rebuild_for_another() {
         assert!(Arc::ptr_eq(&first, &reused));
     }
     assert_eq!(cache.creation_count(), 1);
-    assert!(cache.build_time() > Duration::ZERO);
+    assert!(cache.build_time > Duration::ZERO);
 
     let (device_b, queue_b) = make_device();
     let second = cache.get_or_create(Arc::clone(&device_b), Arc::clone(&queue_b));
@@ -84,6 +84,6 @@ fn gpu_resources_reuse_one_device_and_rebuild_for_another() {
     assert!(Arc::ptr_eq(&first.device, &device_a));
     eprintln!(
         "selection renderer: 2 GPU resource builds in {:?}",
-        cache.build_time()
+        cache.build_time
     );
 }

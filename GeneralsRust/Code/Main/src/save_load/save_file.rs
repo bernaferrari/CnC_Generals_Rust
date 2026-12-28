@@ -476,8 +476,6 @@ fn write_encoded_save(path: &Path, encoded: &[u8]) -> SaveLoadResult<()> {
 /// Save file manager
 pub struct SaveFileManager {
     save_directory: PathBuf,
-    auto_save_interval: std::time::Duration,
-    last_auto_save: SystemTime,
     rejected_logical_worlds: Vec<Box<GameLogic>>,
 }
 
@@ -519,8 +517,6 @@ impl SaveFileManager {
 
         Self {
             save_directory: save_dir,
-            auto_save_interval: std::time::Duration::from_secs(300), // 5 minutes
-            last_auto_save: save_wall_time(),
             rejected_logical_worlds: Vec::new(),
         }
     }

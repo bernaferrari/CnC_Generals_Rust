@@ -10,10 +10,12 @@ use generals_sim::team_destruction::{
 
 use crate::{lock_factory, read_or_recover, write_or_recover};
 
+#[cfg(test)]
 pub(super) type TeamDestroyObserver<'a> = dyn FnMut(&mut AIPlayer, &mut GameLogic, u32, &str) + 'a;
 
 /// Direct AIPlayer callers notify the installed peers and the borrowed actor.
 /// The frame manager supplies its actual borrowed peers instead.
+#[cfg(test)]
 pub(super) fn notify_installed_team_destroy(
     current: &mut AIPlayer,
     world: &mut GameLogic,
@@ -149,6 +151,7 @@ where
 impl GameLogic {
     /// Keep the team visible until every synchronous destruction callback has
     /// completed. No Core player/controller/object lookup is permitted here.
+    #[cfg(test)]
     pub(super) fn delete_ai_team_owned(
         &mut self,
         actor: &mut AIPlayer,

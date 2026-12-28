@@ -127,6 +127,7 @@ impl GameLogic {
 }
 
 impl GameLogic {
+    #[cfg(test)]
     pub(in crate::game_logic) fn script_context(&self) -> ScriptContext {
         ScriptContext::at_frame(self.frame)
     }

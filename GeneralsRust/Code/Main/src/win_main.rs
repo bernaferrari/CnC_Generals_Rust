@@ -22,7 +22,9 @@ use winit::{
 };
 
 // Constants from C++.
+#[cfg(test)]
 const DEFAULT_XRESOLUTION: i32 = 800;
+#[cfg(test)]
 const DEFAULT_YRESOLUTION: i32 = 600;
 const STARTUP_WINDOW_TITLE: &str = "Command and Conquer Generals";
 

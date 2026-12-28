@@ -368,22 +368,6 @@ impl HostObjectStore {
     }
 
     #[inline]
-    pub(in crate::game_logic) fn for_each_registered_mut(
-        &mut self,
-        visit: impl FnMut(&mut Object),
-    ) {
-        self.0.for_each_registered_mut(visit)
-    }
-
-    #[inline]
-    pub(in crate::game_logic) fn for_each_registered_entry_mut(
-        &mut self,
-        visit: impl FnMut(ObjectId, &mut Object),
-    ) {
-        self.0.for_each_registered_entry_mut(visit)
-    }
-
-    #[inline]
     pub(crate) fn is_resting(&self, id: &ObjectId) -> bool {
         self.0.is_resting(id)
     }
@@ -970,7 +954,7 @@ mod lookup_registration_tests {
         }
         assert_eq!(seen, [ObjectId(1), ObjectId(3)]);
         seen.clear();
-        store.for_each_registered_mut(|actor| {
+        store.0.for_each_registered_mut(|actor| {
             seen.push(actor.id);
             actor.health.current = 3.0;
         });

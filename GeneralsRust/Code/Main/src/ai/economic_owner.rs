@@ -19,6 +19,7 @@ pub(super) struct ScaffoldAttempt {
     pub cost: Resources,
 }
 impl ScaffoldAttempt {
+    #[cfg(test)]
     pub(super) fn execute(
         &self,
         world: &mut GameLogic,

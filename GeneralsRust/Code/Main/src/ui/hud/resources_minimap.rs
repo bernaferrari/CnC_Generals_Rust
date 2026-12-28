@@ -37,7 +37,6 @@ pub struct MiniMap {
     pub(super) size: (u32, u32),
     map_data: Vec<u8>,                     // Simplified map representation
     pub(super) unit_positions: Vec<(i32, i32, u8)>, // x, y, team_color
-    beacon_positions: Vec<(i32, i32, u8)>, // x, y, player/team color
     viewport_rect: (f32, f32, f32, f32),   // Normalized coordinates
     pub(super) hovered: bool,
 }
@@ -49,7 +48,6 @@ impl MiniMap {
             size: (width, height),
             map_data: vec![0; (width * height) as usize],
             unit_positions: Vec::new(),
-            beacon_positions: Vec::new(),
             viewport_rect: (0.0, 0.0, 1.0, 1.0),
             hovered: false,
         }

@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 /// Local file system for accessing files on disk
 pub struct LocalFileSystem {
     base_path: PathBuf,
-    case_sensitive: bool,
 }
 
 impl LocalFileSystem {
@@ -17,7 +16,6 @@ impl LocalFileSystem {
 
         Self {
             base_path,
-            case_sensitive: cfg!(unix), // Unix systems are typically case-sensitive
         }
     }
 
@@ -166,35 +164,6 @@ impl LocalFileSystem {
         }
     }
 
-    /// Check if filename matches pattern (basic wildcard support)
-    fn matches_pattern(&self, filename: &str, pattern: &str) -> bool {
-        if pattern == "*" {
-            return true;
-        }
-
-        // Handle simple wildcard patterns like "*.txt"
-        if let Some(extension) = pattern.strip_prefix("*.") {
-            let filename_lower = if self.case_sensitive {
-                filename.to_string()
-            } else {
-                filename.to_lowercase()
-            };
-            let extension_lower = if self.case_sensitive {
-                extension.to_string()
-            } else {
-                extension.to_lowercase()
-            };
-
-            return filename_lower.ends_with(&format!(".{}", extension_lower));
-        }
-
-        // Exact match (case-sensitive on Unix, case-insensitive on Windows)
-        if self.case_sensitive {
-            filename == pattern
-        } else {
-            filename.to_lowercase() == pattern.to_lowercase()
-        }
-    }
 }
 
 /// File information structure
@@ -274,17 +243,4 @@ mod tests {
         assert!(dirs.iter().any(|d| d.file_name().unwrap() == test_dir));
     }
 
-    #[test]
-    fn test_pattern_matching() {
-        let local_fs = LocalFileSystem::new();
-
-        // Test wildcard patterns
-        assert!(local_fs.matches_pattern("test.txt", "*.txt"));
-        assert!(local_fs.matches_pattern("document.doc", "*.doc"));
-        assert!(!local_fs.matches_pattern("image.png", "*.txt"));
-
-        // Test exact match
-        assert!(local_fs.matches_pattern("exact.txt", "exact.txt"));
-        assert!(!local_fs.matches_pattern("other.txt", "exact.txt"));
-    }
 }

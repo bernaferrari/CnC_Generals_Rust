@@ -451,9 +451,6 @@ impl SelectionRendererCache {
         self.creations
     }
 
-    pub(crate) fn build_time(&self) -> Duration {
-        self.build_time
-    }
 }
 
 impl SelectionRenderer {

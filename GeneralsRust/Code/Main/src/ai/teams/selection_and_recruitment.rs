@@ -44,6 +44,7 @@ impl AIPlayer {
         self.select_team_to_build_with_ai_data(game_logic, current_time, &ai_data)
     }
 
+    #[cfg(test)]
     pub(in super::super) fn select_team_to_build_with_ai_data(
         &mut self,
         game_logic: &mut GameLogic,
@@ -69,6 +70,7 @@ impl AIPlayer {
     }
 
     /// The chosen new-team effect runs only after the controller borrow ends.
+    #[cfg(test)]
     pub(in super::super) fn prepare_team_selection(
         &mut self,
         game_logic: &mut GameLogic,

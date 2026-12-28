@@ -19,6 +19,7 @@ impl PathfindingGrid {
     }
 
     /// Passing needs clearance from terrain as well as objects.
+    #[cfg(test)]
     pub(crate) fn passing_lane_end(
         &self,
         from: Vec3,

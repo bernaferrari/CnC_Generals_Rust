@@ -67,6 +67,7 @@ fn evaluate_team_condition(
 impl AIPlayer {
     /// Whether the team's production condition holds now, for a controller
     /// borrowed out of the world.
+    #[cfg(test)]
     pub(super) fn team_production_condition_allowed(
         &mut self,
         world: &mut GameLogic,

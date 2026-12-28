@@ -522,6 +522,7 @@ impl GameLogic {
     }
 
     /// Replays can carry a position-only beacon event without a game object.
+    #[cfg(test)]
     pub(crate) fn note_replay_beacon(&mut self, position: Vec3) {
         const MATCH: f32 = 3.0;
         self.replay_beacons

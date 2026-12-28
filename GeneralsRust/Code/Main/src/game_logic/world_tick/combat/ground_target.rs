@@ -317,63 +317,7 @@ impl GameLogic {
                 && attacker.movement.path.is_empty()
                 && !attacker.waiting_for_path
         }) {
-            let planned = self.objects.get(&attacker_id).map(|attacker| {
-                let slot = ground_slot.unwrap_or(0);
-                let (min_range, max_range) = attacker
-                    .weapon_slot(slot)
-                    .map(|w| {
-                        (
-                            generals_sim::weapon::minimum_attack_range(w.min_range),
-                            attacker.attack_range_for_slot_with_solo_set(slot, w.range, &self.solo_weapon_bonus_set),
-                        )
-                    })
-                    .unwrap_or((0.0, 0.0));
-                let dist = attacker.distance_to_pos(target_location);
-                let wname = attacker
-                    .selected_weapon_slot()
-                    .and_then(|s| attacker.weapon_name_for_slot(s).map(|n| n.to_owned()));
-                let backup = if generals_sim::weapon::minimum_range_backup_required(dist, min_range) {
-                    // Backup admission, direction, and standoff are the exact
-                    // C++ computeApproachTarget arithmetic owned by sim.
-                    Some(
-                        crate::game_logic::weapon_bootstrap::world_pos_from_weapon_approach(
-                            generals_sim::weapon::minimum_range_backup_position(
-                                crate::game_logic::weapon_bootstrap::main_weapon_approach_point(
-                                    attacker.get_position(),
-                                ),
-                                (*attacker.geometry_info()).bounding_circle_radius(),
-                                attacker.get_orientation(),
-                                attacker.is_above_terrain(),
-                                generals_sim::weapon::WeaponApproachTarget::Position(
-                                    crate::game_logic::weapon_bootstrap::main_weapon_approach_point(
-                                        target_location,
-                                    ),
-                                ),
-                                max_range,
-                                min_range,
-                                0.0,
-                            ),
-                        ),
-                    )
-                } else {
-                    None
-                };
-                (backup, max_range, wname)
-            });
-            let goal = if let Some((Some(backup), _, _)) = &planned {
-                *backup
-            } else {
-                let (max_range, wname) = planned
-                    .map(|(_, max_range, wname)| (max_range, wname))
-                    .unwrap_or((0.0, None));
-                self.approach_pos_for_attack(
-                    attacker_id,
-                    target_location,
-                    max_range,
-                    wname.as_deref(),
-                    None,
-                )
-            };
+            let goal = self.ground_attack_post(attacker_id, target_location, ground_slot.unwrap_or(0));
             if self.assign_unit_path(attacker_id, goal, &[]) {
                 if let Some(attacker) = self.objects.get_mut(&attacker_id) {
                     attacker.set_ai_state(
@@ -391,84 +335,56 @@ impl GameLogic {
                 && attacker.is_above_terrain()
                 && (attacker.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR) != 0
         }) {
-            let planned = self.objects.get(&attacker_id).map(|attacker| {
-                let slot = ground_slot.unwrap_or(0);
-                let (min_range, max_range) = attacker
-                    .weapon_slot(slot)
-                    .map(|w| {
-                        (
-                            generals_sim::weapon::minimum_attack_range(w.min_range),
-                            attacker.attack_range_for_slot_with_solo_set(slot, w.range, &self.solo_weapon_bonus_set),
-                        )
-                    })
-                    .unwrap_or((0.0, 0.0));
-                let dist = attacker.distance_to_pos(target_location);
-                let flight_y = attacker.get_position().y;
-                let wname = attacker
-                    .selected_weapon_slot()
-                    .and_then(|s| attacker.weapon_name_for_slot(s).map(|n| n.to_owned()));
-                let backup = if generals_sim::weapon::minimum_range_backup_required(dist, min_range) {
-                    // Backup admission, direction, and standoff are the exact
-                    // C++ computeApproachTarget arithmetic owned by sim.
-                    Some(
-                        crate::game_logic::weapon_bootstrap::world_pos_from_weapon_approach(
-                            generals_sim::weapon::minimum_range_backup_position(
-                                crate::game_logic::weapon_bootstrap::main_weapon_approach_point(
-                                    attacker.get_position(),
-                                ),
-                                (*attacker.geometry_info()).bounding_circle_radius(),
-                                attacker.get_orientation(),
-                                attacker.is_above_terrain(),
-                                generals_sim::weapon::WeaponApproachTarget::Position(
-                                    crate::game_logic::weapon_bootstrap::main_weapon_approach_point(
-                                        target_location,
-                                    ),
-                                ),
-                                max_range,
-                                min_range,
-                                0.0,
-                            ),
-                        ),
-                    )
-                } else {
-                    None
-                };
-                (backup, flight_y, max_range, wname)
-            });
-            if let Some((backup, flight_y, max_range, wname)) = planned {
-                let mut goal = if let Some(backup) = backup {
-                    backup
-                } else {
-                    self.approach_pos_for_attack(
-                        attacker_id,
-                        target_location,
-                        max_range,
-                        wname.as_deref(),
-                        None,
-                    )
-                };
-                goal.y = flight_y;
-                if let Some(attacker) = self.objects.get_mut(&attacker_id) {
-                    attacker.requested_destination = Some(goal);
-                    let stale = attacker.movement.path.last().is_some_and(|point| {
-                        let dx = point.x - goal.x;
-                        let dz = point.z - goal.z;
-                        dx * dx + dz * dz > 0.25
-                    });
-                    if stale {
-                        attacker.movement.clear_path();
-                        attacker.movement.target_position = None;
-                    }
-                    attacker.set_status_moving(true);
-                    attacker.set_ai_state(
-                        AIState::AttackingGround,
-                        self.frame,
-                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    );
+            let mut goal = self.ground_attack_post(attacker_id, target_location, ground_slot.unwrap_or(0));
+            goal.y = self.objects[&attacker_id].get_position().y;
+            if let Some(attacker) = self.objects.get_mut(&attacker_id) {
+                attacker.requested_destination = Some(goal);
+                let stale = attacker.movement.path.last().is_some_and(|point| {
+                    let dx = point.x - goal.x;
+                    let dz = point.z - goal.z;
+                    dx * dx + dz * dz > 0.25
+                });
+                if stale {
+                    attacker.movement.clear_path();
+                    attacker.movement.target_position = None;
                 }
+                attacker.set_status_moving(true);
+                attacker.set_ai_state(
+                    AIState::AttackingGround,
+                    self.frame,
+                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+                );
             }
         }
         shot
+    }
+
+    /// Where to stand to hit a spot on the ground: back off if it is inside
+    /// the weapon's minimum range, else close in.
+    fn ground_attack_post(&self, attacker_id: ObjectId, target: Vec3, slot: u8) -> Vec3 {
+        use crate::game_logic::weapon_bootstrap::{main_weapon_approach_point, world_pos_from_weapon_approach};
+        use generals_sim::weapon::{
+            WeaponApproachTarget, minimum_attack_range, minimum_range_backup_position, minimum_range_backup_required,
+        };
+        let attacker = &self.objects[&attacker_id];
+        let (min_range, max_range) = attacker.weapon_slot(slot).map_or((0., 0.), |w| (
+            minimum_attack_range(w.min_range),
+            attacker.attack_range_for_slot_with_solo_set(slot, w.range, &self.solo_weapon_bonus_set),
+        ));
+        if minimum_range_backup_required(attacker.distance_to_pos(target), min_range) {
+            return world_pos_from_weapon_approach(minimum_range_backup_position(
+                main_weapon_approach_point(attacker.get_position()),
+                attacker.geometry_info().bounding_circle_radius(),
+                attacker.get_orientation(),
+                attacker.is_above_terrain(),
+                WeaponApproachTarget::Position(main_weapon_approach_point(target)),
+                max_range,
+                min_range,
+                0.,
+            ));
+        }
+        let weapon = attacker.selected_weapon_slot().and_then(|s| attacker.weapon_name_for_slot(s));
+        self.approach_pos_for_attack(attacker_id, target, max_range, weapon, None)
     }
 
     pub(in super::super::super) fn find_ground_attack_victim(

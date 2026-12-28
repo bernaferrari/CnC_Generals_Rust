@@ -374,59 +374,6 @@ impl AIPlayer {
         self.setup_base_layout();
     }
 
-    pub(super) fn update_before_queued_teams(
-        &mut self,
-        game_logic: &mut GameLogic,
-        current_time: f32,
-        ai_data: &AiDataView,
-    ) -> bool {
-        if !self.is_active {
-            return false;
-        }
-
-        // C++ AISkirmishPlayer::newMap — AIData SideBuildList replaces invented pads.
-        self.ensure_skirmish_new_map(game_logic, ai_data);
-
-        self.last_update_time = current_time;
-        // C++ Player::preTeamDestroy / AIPlayer::aiPreTeamDestroy — drop wiped
-        // TeamInQueue entries before checkReadyTeams / checkQueuedTeams.
-        self.purge_destroyed_or_wiped_queued_teams(game_logic);
-
-        // doBaseBuilding
-        let _ = self.update_economic_management_with_ai_data(game_logic, current_time, ai_data);
-        // checkReadyTeams — activate ready-queue teams (AIPlayer.cpp:2729-2803)
-        // Production manager resumes checkReadyTeams with canonical owners.
-        true
-    }
-
-    pub(super) fn update_after_queued_teams(
-        &mut self,
-        game_logic: &mut GameLogic,
-        current_time: f32,
-        ai_data: &AiDataView,
-    ) {
-        // doTeamBuilding
-        self.update_military_management_with_ai_data(game_logic, current_time, ai_data);
-        self.update_after_military_management(game_logic, current_time, ai_data);
-    }
-
-    pub(super) fn update_after_military_management(
-        &mut self,
-        game_logic: &mut GameLogic,
-        current_time: f32,
-        ai_data: &AiDataView,
-    ) {
-        self.do_upgrades_and_skills_with_ai_data(game_logic, ai_data);
-        // updateBridgeRepair — C++ AIPlayer::update never calls checkBridges
-        // (scripts do, via leftover findBrokenBridge + clientSafeQuickDoesPathExist).
-        self.update_bridge_repair(game_logic, current_time);
-
-        self.update_strategic_decisions(game_logic, current_time);
-        // C++ AIPlayer::update never auto-fires specials. Named
-        // SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST goes through
-        // fire_named_special_power after leftover script dispatch.
-    }
-
     /// Set up initial base building layout.
     ///
     /// Core pads plus the C++ `AIData.ini` `SkirmishBuildList` tech/air
@@ -598,27 +545,6 @@ impl AIPlayer {
 
     pub(crate) fn restore_map_initialization(&mut self, initialized: bool) {
         self.skirmish_new_map_applied = initialized;
-    }
-
-    /// C++ `AISkirmishPlayer::newMap` — replace invented pads with AIData list.
-    pub(super) fn ensure_skirmish_new_map(
-        &mut self,
-        game_logic: &mut GameLogic,
-        ai_data: &AiDataView,
-    ) {
-        if self.skirmish_new_map_applied {
-            return;
-        }
-        self.skirmish_new_map_applied = true;
-        if game_logic
-            .get_player(self.player_id)
-            .is_some_and(|p| !p.map_side.build_list.is_empty())
-        {
-            // Campaign/map SidesList already supplied its build queue.
-            self.compute_center_and_radius_of_base_in_view(game_logic);
-            return;
-        }
-        let _ = self.apply_skirmish_new_map_with_ai_data(game_logic, ai_data);
     }
 
     /// C++ `AISkirmishPlayer::newMap` + `adjustBuildList`.

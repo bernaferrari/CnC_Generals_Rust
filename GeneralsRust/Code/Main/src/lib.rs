@@ -1,5 +1,5 @@
 #![allow(unused_attributes)]
-#![allow(dead_code)]
+#![warn(dead_code)]
 #![allow(unused_imports)]
 #![allow(unused_variables)]
 #![allow(unused_mut)]

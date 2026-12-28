@@ -14,136 +14,6 @@ struct BaseBuildingPlans {
 }
 
 impl AIPlayer {
-    /// Update economic management (base building, resource optimization)
-    #[cfg(test)]
-    pub(super) fn update_economic_management(
-        &mut self,
-        game_logic: &mut GameLogic,
-        current_time: f32,
-    ) -> generals_sim::GameLogicResult<()> {
-        let ai_data = AiDataView::from_world(game_logic);
-        self.update_economic_management_with_ai_data(game_logic, current_time, &ai_data)?;
-        Ok(())
-    }
-
-    pub(super) fn update_economic_management_with_ai_data(
-        &mut self,
-        game_logic: &mut GameLogic,
-        current_time: f32,
-        ai_data: &AiDataView,
-    ) -> generals_sim::GameLogicResult<()> {
-        if current_time < self.next_building_time {
-            return Ok(());
-        }
-
-        // Check if we need more resources
-        // Check resources first
-        let should_build_supply = if let Some(player) = game_logic.get_player(self.player_id) {
-            let resource_threshold = match self.difficulty {
-                AIDifficulty::Easy => 500,
-                AIDifficulty::Medium => 800,
-                AIDifficulty::Hard => 1200,
-            };
-            player.resources.supplies < resource_threshold
-        } else {
-            false
-        };
-
-        let should_build_power = if let Some(player) = game_logic.get_player(self.player_id) {
-            !player.has_sufficient_energy_at(game_logic.get_frame())
-        } else {
-            false
-        };
-
-        // C++ processBaseBuilding never invents extra supply/power pads.
-        // Scripts stamp priority; emergency power picks an existing FS_POWER
-        // list entry. Extra-pad invention is leftover of try_build_*.
-        let _ = (should_build_supply, should_build_power);
-
-        // `AISkirmishPlayer::processBaseBuilding` selects and starts one
-        // structure per economic pass.  Starting every eligible entry here
-        // spends the AI's money in a burst and leaves most scaffolds without a
-        // dozer, which is not a viable skirmish base build lifecycle.
-        self.process_building_queue_with_ai_data(game_logic, current_time, ai_data)?;
-
-        // StructureSeconds residual + wealth/poor rate (AIData Structures*Rate).
-        let interval = self.scaled_interval_seconds(game_logic, Self::STRUCTURE_SECONDS, true);
-        self.next_building_time = current_time + interval;
-        Ok(())
-    }
-
-    /// Update military management (unit production, attack coordination).
-    ///
-    /// Retail `AISkirmishPlayer::doTeamBuilding` calls `queueUnits` every
-    /// `m_teamDelay` (2 seconds), but only selects a *new* team after its
-    /// `m_teamTimer` (`TeamSeconds`) expires.  Coupling both to TeamSeconds
-    /// leaves a just-selected skirmish team idle for ten seconds.
-    #[cfg(test)]
-    pub(super) fn update_military_management(
-        &mut self,
-        game_logic: &mut GameLogic,
-        current_time: f32,
-    ) {
-        let ai_data = AiDataView::from_world(game_logic);
-        self.update_military_management_with_ai_data(game_logic, current_time, &ai_data);
-    }
-
-    pub(super) fn update_military_management_with_ai_data(
-        &mut self,
-        game_logic: &mut GameLogic,
-        current_time: f32,
-        ai_data: &AiDataView,
-    ) {
-        let queue_due = current_time >= self.next_team_queue_time;
-        // Factory callbacks synchronously clear this timer at delivery.
-        if queue_due {
-            // C++ queueUnits runs before selection, so established orders get
-            // first use of an idle factory.
-            self.process_team_queue_with_ai_data(game_logic, current_time, ai_data)
-                .expect("AI team queue failed");
-
-            let selected_team = if current_time >= self.next_team_time
-                && self.can_attempt_team_selection(game_logic)
-            {
-                self.select_team_to_build_with_ai_data(game_logic, current_time, ai_data)
-            } else {
-                false
-            };
-
-            if selected_team {
-                // C++ processTeamBuilding invokes queueUnits immediately after
-                // a successful selectTeamToBuild. Timer is armed only on a new
-                // pick inside selectTeamToBuild; reinforce returns with ready set.
-                self.process_team_queue_with_ai_data(game_logic, current_time, ai_data)
-                    .expect("AI team queue failed");
-            } else if current_time >= self.next_team_time {
-                // A failed selection leaves m_readyToBuildTeam set.  Retry on
-                // the short m_teamDelay cadence rather than sleeping 10 sec.
-                self.next_team_time = current_time + Self::TEAM_QUEUE_RETRY_SECONDS;
-            }
-
-            self.next_team_queue_time = current_time + Self::TEAM_QUEUE_RETRY_SECONDS;
-        }
-
-        // The host attack policy has its own 60-second guard.  Evaluate it on
-        // manager cadence so a newly produced force is not held behind the
-        // new-team selection timer.
-        self.evaluate_attack_opportunities(game_logic, current_time);
-    }
-
-    /// Update strategic decisions and long-term planning
-    pub(super) fn update_strategic_decisions(
-        &mut self,
-        game_logic: &mut GameLogic,
-        current_time: f32,
-    ) {
-        // Update strategy based on game state
-        self.update_strategy_phase(game_logic, current_time);
-
-        // Update build phase
-        self.update_build_phase(game_logic, current_time);
-    }
-
     /// Pick a real, available construction unit as C++ `AIPlayer::findDozer`
     /// does before `AISkirmishPlayer::processBaseBuilding` starts a structure.
     /// Prefer the closest dozer with no derived task, then the first eligible
@@ -276,6 +146,7 @@ impl AIPlayer {
 
     /// C++ `AIPlayer::queueDozer` (AIPlayer.cpp:3128–3171): start a priority
     /// Dozer work order once the caller has requested a builder.
+    #[cfg(test)]
     pub(super) fn queue_dozer(&mut self, game_logic: &mut GameLogic, current_time: f32) {
         use super::economic_owner::DozerQueueAttempt;
         if self.dozer_already_queued(game_logic) {
@@ -409,6 +280,7 @@ impl AIPlayer {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn process_building_queue_with_ai_data(
         &mut self,
         game_logic: &mut GameLogic,

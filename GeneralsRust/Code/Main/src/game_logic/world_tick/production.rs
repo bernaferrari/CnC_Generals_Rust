@@ -213,6 +213,7 @@ impl GameLogic {
         !player.allowed_to_build(is_structure) && !self.production_template_is_dozer(name)
     }
 
+    #[cfg(test)]
     pub(crate) fn update_production(&mut self, dt: f32) {
         self.update_production_with_effects(dt, &mut Default::default())
             .expect("production update failed");

@@ -378,7 +378,6 @@ pub struct ConstructionPanel {
     current_tab: ConstructionTab,
     items: Vec<BuildableItem>,
     build_queue: Vec<BuildQueueEntry>,
-    tab_order: Vec<ConstructionTab>,
     /// Superweapon timers keyed by template name.
     superweapon_timers: Vec<SuperweaponTimer>,
     /// Active building placement preview.
@@ -397,12 +396,6 @@ impl ConstructionPanel {
             current_tab: ConstructionTab::Buildings,
             items: Vec::new(),
             build_queue: Vec::new(),
-            tab_order: vec![
-                ConstructionTab::Buildings,
-                ConstructionTab::Infantry,
-                ConstructionTab::Vehicles,
-                ConstructionTab::Aircraft,
-            ],
             superweapon_timers: Vec::new(),
             placement: PlacementPreview::default(),
             radius_overlay: None,
@@ -592,18 +585,6 @@ impl ConstructionPanel {
 // ---------------------------------------------------------------------------
 // Helper: determine which tab a command button belongs to
 // ---------------------------------------------------------------------------
-
-fn classify_button_tab(command: &str, _object: &str, _faction: &str) -> ConstructionTab {
-    match command {
-        "OBJECT_BUILD" | "DOZER_BUILD" => ConstructionTab::Buildings,
-        "UNIT_BUILD" => ConstructionTab::Vehicles, // default for unit-producing buttons
-        c if c.contains("Infantry") || c.contains("INFANTRY") => ConstructionTab::Infantry,
-        c if c.contains("Aircraft") || c.contains("AIRCRAFT") || c.contains("AIR") => {
-            ConstructionTab::Aircraft
-        }
-        _ => ConstructionTab::Buildings,
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Helper: find command set for an object by template name
@@ -867,22 +848,6 @@ mod tests {
 
         let (x2, _y2, _, _) = panel.button_rect(1);
         assert_eq!(x2, 20 + (64 + 8) as i32); // second column
-    }
-
-    #[test]
-    fn test_classify_button_tab() {
-        assert_eq!(
-            classify_button_tab("OBJECT_BUILD", "AmericaBarracks", ""),
-            ConstructionTab::Buildings
-        );
-        assert_eq!(
-            classify_button_tab("UNIT_BUILD", "AmericaInfantryRanger", ""),
-            ConstructionTab::Vehicles
-        );
-        assert_eq!(
-            classify_button_tab("SOME Infantry CMD", "obj", ""),
-            ConstructionTab::Infantry
-        );
     }
 
     #[test]

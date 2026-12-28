@@ -190,6 +190,7 @@ impl PlacementShape {
     /// C++ `testRotatedPointsAgainstRect` point core (PartitionManager.cpp
     /// :741-769): inverse-rotate the point into the box frame and compare
     /// against (major, minor); spheres use major for both extents.
+    #[cfg(test)]
     fn contains_rotated_point(&self, x: f32, z: f32) -> bool {
         let minor = if self.geom_type == crate::game_logic::HostGeometryType::Sphere {
             self.major

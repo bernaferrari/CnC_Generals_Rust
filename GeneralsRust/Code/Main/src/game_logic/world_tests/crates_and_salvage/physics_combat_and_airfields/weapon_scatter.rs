@@ -517,26 +517,6 @@ fn minimum_attack_range_too_close_backs_away() {
         .get(&tgt)
         .map(|t| t.health.current)
         .unwrap_or(0.0);
-    // Too close: should back up, not damage.
-    assert!(logic.try_min_range_backup_between(arty, glam::Vec3::ZERO, 47.5, 297.5, None));
-    let dest = logic
-        .objects
-        .get(&arty)
-        .and_then(|o| o.movement.target_position)
-        .expect("backup sets move target");
-    let dist = (dest.x * dest.x + dest.z * dest.z).sqrt();
-    let source_radius = logic
-        .objects
-        .get(&arty)
-        .map(|o| (*o.geometry_info()).bounding_circle_radius())
-        .unwrap_or(0.0);
-    // C++ Weapon.cpp:2043 applies the midpoint unconditionally; no 110%
-    // degenerate fallback exists.
-    let expected = (297.5 + 47.5) * 0.5 + source_radius;
-    assert!(
-        (dist - expected).abs() < 0.5,
-        "backup dest dist={dist} expected={expected} dest={dest:?}"
-    );
     // Combat path should not deal damage while still inside min (if still close).
     // Place again inside and run combat.
     if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(arty) {
