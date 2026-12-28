@@ -1,12 +1,14 @@
 //! Formation orders and their saved per-world state under enhanced motion.
 //! Parking, berth exchanges and route retries each plan against a snapshot
 //! before issuing orders. Their order in the fieldcraft tick is significant.
+mod neighbors;
 mod parking;
 mod recovery;
 mod trades;
 
 use super::{AIState, GameLogic, KindOf, Object, ObjectId};
 use glam::{Vec2, Vec3, Vec3Swizzles};
+use neighbors::NeighborGrid;
 use std::collections::BTreeMap;
 
 /// A pending parking move, or its cooldown when the target has cleared.
@@ -367,7 +369,9 @@ impl GameLogic {
         room.held_up = self
             .objects
             .registered()
-            .filter(|(_, o)| o.standstill.1 > 0)
+            // Even at zero ticks the reference point determines the next
+            // six units of progress and the frame a driver starts yielding.
+            .filter(|(_, o)| o.standstill != (Vec3::ZERO, 0))
             .map(|(&id, o)| (id, o.standstill.0, o.standstill.1))
             .collect();
         room.held_up.sort_unstable_by_key(|h| h.0);

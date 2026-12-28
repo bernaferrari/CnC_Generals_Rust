@@ -36,6 +36,10 @@ fn repeated_courtesy_steps_keep_the_assigned_origin_until_a_new_order() {
 }
 
 fn parked_tanks(xs: &[f32]) -> (GameLogic, Vec<ObjectId>) {
+    parked_tanks_at(xs.iter().map(|&x| Vec3::new(x, 0., 400.)))
+}
+
+fn parked_tanks_at(positions: impl Iterator<Item = Vec3>) -> (GameLogic, Vec<ObjectId>) {
     let mut logic = GameLogic::new();
     logic.motion_rules = MotionRules::Enhanced;
     logic.pathfinding_system.grid = crate::game_logic::PathfindingGrid::new(640., 640., 10.);
@@ -44,13 +48,8 @@ fn parked_tanks(xs: &[f32]) -> (GameLogic, Vec<ObjectId>) {
         .add_kind_of(KindOf::Selectable)
         .set_health(400.);
     logic.templates.insert("RoomTank".into(), tank);
-    let ids: Vec<_> = xs
-        .iter()
-        .map(|&x| {
-            logic
-                .create_object("RoomTank", Team::USA, Vec3::new(x, 0., 400.))
-                .unwrap()
-        })
+    let ids: Vec<_> = positions
+        .map(|at| logic.create_object("RoomTank", Team::USA, at).unwrap())
         .collect();
     for id in &ids {
         let tank = logic.objects.get_mut(id).unwrap();
@@ -124,6 +123,61 @@ fn crossing_berths_trade_only_within_a_shared_order() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn large_orders_can_exchange_crossed_posts_across_a_cell_boundary() {
+    use generals_sim::object::group_movement::MASS_ORDER;
+
+    let pair = [Vec3::new(380., 0., 400.), Vec3::new(408., 0., 400.)];
+    let parked = (0..MASS_ORDER - 2)
+        .map(|i| Vec3::new(25. + 30. * (i % 18) as f32, 0., 25. + 30. * (i / 18) as f32));
+    let (mut world, ids) = parked_tanks_at(pair.into_iter().chain(parked));
+    let posts = [Vec3::new(435., 0., 400.), Vec3::new(350., 0., 400.)];
+    for (&id, post) in ids.iter().zip(posts) {
+        world.set_ai_state_decision_aware_for_test(id, AIState::Moving);
+        world.host_object_mut(id).unwrap().requested_destination = Some(post);
+    }
+    let places = ids.iter().map(|&id| {
+        let tank = &world.objects[&id];
+        (
+            id,
+            tank.requested_destination
+                .unwrap_or_else(|| tank.get_position())
+                .xz(),
+        )
+    });
+    world.fieldcraft.room.assign(places);
+    // An immobilized partner must keep its post without redirecting the
+    // other driver. Once the EMP wears off the same order can trade.
+    world.host_object_mut(ids[1]).unwrap().status.disabled_emp = true;
+    world.trade_places();
+    for (&id, post) in ids.iter().zip(posts) {
+        assert!(world.fieldcraft.room.bound_for(id, post.xz()));
+        assert_eq!(world.objects[&id].requested_destination, Some(post));
+        assert!(world.objects[&id].movement.path.is_empty());
+    }
+    world.host_object_mut(ids[1]).unwrap().status.disabled_emp = false;
+    world.trade_places();
+    for (&id, post) in ids.iter().zip(posts.into_iter().rev()) {
+        let berth = world.fieldcraft.room.berths[&id];
+        assert!(berth.mass);
+        assert_eq!(berth.at, post.xz());
+        assert_eq!(
+            world.objects[&id].requested_destination.map(|p| p.xz()),
+            Some(berth.at)
+        );
+    }
+    for &id in &ids[2..] {
+        let tank = &world.objects[&id];
+        assert!(
+            world
+                .fieldcraft
+                .room
+                .bound_for(id, tank.get_position().xz())
+        );
+        assert!(tank.movement.path.is_empty());
     }
 }
 

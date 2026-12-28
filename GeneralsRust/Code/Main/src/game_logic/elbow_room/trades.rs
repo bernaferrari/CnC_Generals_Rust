@@ -3,6 +3,9 @@
 use super::*;
 
 const MAX_EXCHANGES: usize = 12;
+// Coincident spawns may have no profitable trades. Bound the search even
+// when the exchange budget is never spent.
+const CANDIDATES_PER_CELL: usize = 64;
 
 struct Member {
     id: ObjectId,
@@ -50,9 +53,9 @@ impl Berth {
             _ => return Participation::Release,
         };
 
-        // Large formations keep their original assignments. Pairwise
-        // exchanges would repeatedly invalidate the shared routes.
-        if self.mass {
+        // Both partners must be able to accept a move. A temporarily
+        // disabled or deployed member still owns its current post.
+        if !o.can_move() {
             return Participation::KeepPost;
         }
         let slow = o.physical_velocity().xz().length() < 0.35 * o.effective_max_speed();
@@ -74,13 +77,17 @@ impl Berth {
 }
 
 impl Member {
-    fn compatible(&self, other: &Self, world: &GameLogic, reach: f32) -> bool {
+    fn reach(&self) -> f32 {
+        3.2 * self.size
+    }
+
+    fn compatible(&self, other: &Self, world: &GameLogic) -> bool {
         // A common footprint does not imply a common role. Keep different
         // vehicle types in their original lines, even after a capture.
         other.infantry == self.infantry
             && other.layer == self.layer
             && (other.size - self.size).abs() < 0.05 * self.size
-            && other.at.distance(self.at) < reach
+            && other.at.distance(self.at) < self.reach()
             && world.objects[&self.id].owner_player_id == world.objects[&other.id].owner_player_id
             && world.objects[&self.id].template_name == world.objects[&other.id].template_name
     }
@@ -113,33 +120,51 @@ impl Member {
         (gain > minimum).then_some(gain)
     }
 
-    fn partner(&self, members: &[Self], world: &GameLogic) -> Option<usize> {
+    fn candidates<'a>(&self, grid: &'a NeighborGrid<u32>) -> impl Iterator<Item = usize> + 'a {
+        grid.nearby(self.at, self.berth.order, CANDIDATES_PER_CELL)
+    }
+
+    fn partner(
+        &self,
+        members: &[Self],
+        world: &GameLogic,
+        grid: &NeighborGrid<u32>,
+    ) -> Option<usize> {
         let remaining = self.at.distance(self.berth.at);
-        let reach = 3.2 * self.size;
-        let start = members.partition_point(|m| {
-            m.berth.order < self.berth.order
-                || (m.berth.order == self.berth.order && m.at.x < self.at.x - reach)
-        });
-        (start..members.len())
-            .take_while(|&i| {
-                members[i].berth.order == self.berth.order && members[i].at.x <= self.at.x + reach
-            })
+        self.candidates(grid)
             .filter_map(|i| {
                 let other = &members[i];
-                if self.id == other.id || !self.compatible(other, world, reach) {
+                if self.id == other.id || !self.compatible(other, world) {
                     return None;
                 }
                 Some((self.gain(other, remaining)?, i))
             })
-            // Equal gains go to the first member in the sorted search window.
+            // Ties follow the stable order of the members, independent of cell order.
             .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
             .map(|(_, i)| i)
     }
 }
 
-/// The sorted order bounds the search by order and X, including when
-/// unrelated groups queue along the same vertical strip of ground.
+/// Only destinations change during the pass. Rotate the insertion order
+/// so a dense cell does not keep offering the same subset of partners.
+fn trade_grid(members: &[Member], frame: u32) -> NeighborGrid<u32> {
+    let mut grid = NeighborGrid::default();
+    grid.reset(
+        members.len(),
+        members.iter().map(Member::reach).fold(1., f32::max),
+    );
+    let start = frame as usize % members.len().max(1);
+    for i in (start..members.len()).chain(0..start) {
+        let member = &members[i];
+        grid.insert(i, member.at, member.berth.order);
+    }
+    grid
+}
+
 fn plan_exchanges(world: &GameLogic, members: &mut [Member]) -> Vec<usize> {
+    if members.iter().all(|m| m.parked) {
+        return Vec::new();
+    }
     members.sort_unstable_by(|a, b| {
         a.berth
             .order
@@ -147,6 +172,7 @@ fn plan_exchanges(world: &GameLogic, members: &mut [Member]) -> Vec<usize> {
             .then_with(|| a.at.x.total_cmp(&b.at.x))
             .then(a.id.0.cmp(&b.id.0))
     });
+    let grid = trade_grid(members, world.frame);
     let mut changed = Vec::new();
     for i in 0..members.len() {
         if changed.len() >= 2 * MAX_EXCHANGES {
@@ -155,7 +181,7 @@ fn plan_exchanges(world: &GameLogic, members: &mut [Member]) -> Vec<usize> {
         if members[i].parked {
             continue;
         }
-        let Some(k) = members[i].partner(members, world) else {
+        let Some(k) = members[i].partner(members, world, &grid) else {
             continue;
         };
         let (a, b) = (members[i].berth.at, members[k].berth.at);
@@ -216,4 +242,33 @@ impl GameLogic {
         }
         self.fieldcraft.room.berths = berths;
     }
+}
+
+#[test]
+fn coincident_movers_have_a_bounded_rotating_partner_window() {
+    let members: Vec<_> = (1..=2000)
+        .map(|i| Member {
+            id: ObjectId(i),
+            at: Vec2::ZERO,
+            size: 12.,
+            berth: Berth {
+                order: 1,
+                at: Vec2::X,
+                mass: true,
+                slow: 0,
+            },
+            parked: false,
+            infantry: false,
+            layer: 0,
+        })
+        .collect();
+    let window = |frame| {
+        let grid = trade_grid(&members, frame);
+        members[0].candidates(&grid).collect::<Vec<_>>()
+    };
+    let first = window(6);
+    let next = window(14);
+    assert_eq!(first.len(), CANDIDATES_PER_CELL);
+    assert_eq!(next.len(), CANDIDATES_PER_CELL);
+    assert!(next.iter().any(|i| !first.contains(i)));
 }

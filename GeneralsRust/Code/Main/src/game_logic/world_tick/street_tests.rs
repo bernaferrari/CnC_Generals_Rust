@@ -285,6 +285,15 @@ fn drive<const N: usize>(
             saves
                 .restore_game_snapshot(&save.snapshot, &mut loaded)
                 .unwrap();
+            // Saving just as the timer resets must preserve the point from
+            // which the next progress and steering decisions are measured.
+            for id in ids {
+                assert_eq!(
+                    loaded.host_object(id).unwrap().standstill,
+                    world.host_object(id).unwrap().standstill,
+                    "lost progress reference for {id:?} at frame {tick}"
+                );
+            }
             // A terrain edge must not become a building collider on reload.
             let grid = &loaded.pathfinding_system.grid;
             let wall = grid.world_to_grid(Vec3::new(125., 0., 225.));

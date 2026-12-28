@@ -114,10 +114,16 @@ impl Gap {
         (spacing + lead - lengths - 3.).max(0.)
     }
 
+    fn alignment_distance(&self, half_length: f32) -> f32 {
+        self.half + 2. * half_length
+    }
+
     /// Line up before the entrance. A vehicle that has already passed the
     /// usual approach point must keep aiming ahead while it centers itself.
     fn entry_lead(&self, side: f32, out: f32, half_length: f32) -> Vec2 {
-        let approach = self.half + 1.3 * half_length;
+        // Finish the approach before entering the alignment zone. Leave
+        // another half-length for the rear to swing onto the centerline.
+        let approach = self.alignment_distance(half_length) + 0.5 * half_length;
         self.before(side, approach.min(out - 0.65 * half_length), 0.)
     }
 }
@@ -365,7 +371,7 @@ impl Gap {
         let outside = -self.flow * self.along(at);
         room >= 0. && room < radius * 0.5
             && self.aside(at).abs() <= self.width * 0.5 + radius
-            && outside <= self.half + (body.disc_offset + radius) * 2.
+            && outside <= self.alignment_distance(body.disc_offset + radius)
     }
 
     pub(super) fn forward(&self) -> Vec3 {
@@ -1004,6 +1010,8 @@ mod tests {
             seen: 0,
         };
         for side in [-1., 1.] {
+            let early = gap.entry_lead(side, 100., 12.);
+            assert!(-side * gap.along(early) > gap.alignment_distance(12.));
             let mut last = f32::NEG_INFINITY;
             for out in [100., 34., 21., 15., 10.5] {
                 let tank = gap.before(side, out, -5.);

@@ -105,49 +105,29 @@ impl ParkedHull {
 // Limit work even if thousands spawn at precisely the same position.
 #[derive(Default)]
 struct ParkingGrid {
-    // A busy bridge must not consume the ground lane's neighbour window.
-    heads: game_engine::common::fast_hash::FxHashMap<(i32, i32, u8), usize>,
-    previous: Vec<usize>,
+    neighbors: NeighborGrid<u8>,
 }
 
 impl ParkingGrid {
     const WINDOW: usize = 16;
 
-    fn reset(&mut self, n: usize) {
-        self.heads.clear();
-        self.previous.resize(n, usize::MAX);
-    }
-
-    fn visit(&mut self, i: usize, scaled: Vec2, layer: u8, mut pair: impl FnMut(usize)) {
-        let (x, y) = (scaled.x.floor() as i32, scaled.y.floor() as i32);
-        for row in y.saturating_sub(1)..=y.saturating_add(1) {
-            for col in x.saturating_sub(1)..=x.saturating_add(1) {
-                let Some(&head) = self.heads.get(&(col, row, layer)) else {
-                    continue;
-                };
-                let mut j = head;
-                for _ in 0..Self::WINDOW {
-                    pair(j);
-                    j = self.previous[j];
-                    if j == usize::MAX {
-                        break;
-                    }
-                }
-            }
-        }
-        self.previous[i] = self.heads.insert((x, y, layer), i).unwrap_or(usize::MAX);
+    fn visit(&mut self, i: usize, at: Vec2, layer: u8, pair: impl FnMut(usize)) {
+        self.neighbors
+            .nearby(at, layer, Self::WINDOW)
+            .for_each(pair);
+        self.neighbors.insert(i, at, layer);
     }
 
     /// A quiet first pass leaves nothing to sort or dispatch.
     fn solve(&mut self, hulls: &mut [ParkedHull]) -> bool {
         let reach = 2. * hulls.iter().map(|h| h.radius).fold(0., f32::max) + 6.;
         for round in 0..MAX_ROUNDS {
-            self.reset(hulls.len());
+            self.neighbors.reset(hulls.len(), reach);
             let mut again = false;
             for n in 0..hulls.len() {
                 // Rotate the window to expose new neighbors in dense cells.
                 let i = (n + round * Self::WINDOW) % hulls.len();
-                self.visit(i, hulls[i].at / reach, hulls[i].layer, |j| {
+                self.visit(i, hulls[i].at, hulls[i].layer, |j| {
                     again |= ParkedHull::separate(hulls, i, j);
                 });
             }
@@ -243,14 +223,14 @@ mod tests {
     #[test]
     fn parking_looks_across_cell_edges_and_bounds_work_in_a_pileup() {
         let mut grid = ParkingGrid::default();
-        grid.reset(3);
+        grid.neighbors.reset(3, 1.);
         let mut seen = Vec::new();
         for (i, x) in [-0.1, 0.1, 1.01].into_iter().enumerate() {
             grid.visit(i, Vec2::splat(x), 0, |j| seen.push((i, j)));
         }
         assert_eq!(seen, [(1, 0), (2, 1)]);
         for n in [1000, 1200, 2000] {
-            grid.reset(n);
+            grid.neighbors.reset(n, 1.);
             let mut work = 0;
             for i in 0..n {
                 grid.visit(i, Vec2::ZERO, 0, |j| {
