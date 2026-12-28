@@ -473,6 +473,7 @@ impl Object {
     }
 
     /// C++ PhysicsBehavior::getMass: hull + contained riders.
+    #[inline]
     pub fn physics_get_mass(&self) -> f32 {
         (self.physics_mass + self.contained_items_mass).max(1.0e-4)
     }

@@ -277,9 +277,11 @@ incremental = false
 
 # Interactive profiling uses release code paths (including Metal bindings)
 # while keeping symbols for sampling and avoiding whole-program relinks.
+# `lto = false` still inlines small helpers across the units of one crate.
+# "off" would cost the simulation about a tenth of its speed.
 [profile.play]
 inherits = "release"
-lto = "off"
+lto = false
 codegen-units = 16
 strip = "none"
 

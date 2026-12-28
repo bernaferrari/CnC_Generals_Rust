@@ -1630,3 +1630,23 @@ fn occupied_goal_near_elevated_layer_still_searches() {
         "layer adjacent to the goal must disable the zero-work rejection"
     );
 }
+
+#[test]
+fn a_boxed_in_goal_is_refused_without_searching_the_map() {
+    let finder = AStarPathfinder::new(120, 120);
+    let (start, goal) = (GridCoord::new(10, 60), GridCoord::new(100, 60));
+    let search = |gap: bool| {
+        // Parked tanks all round the goal, perhaps with one place left free.
+        let parked = move |c: GridCoord, _: PathfindLayerEnum| {
+            let ring = (c.x - goal.x).abs().max((c.y - goal.y).abs()) == 5;
+            if ring && !(gap && c == GridCoord::new(105, 62)) { OCCUPANCY_REJECT_COST } else { 0 }
+        };
+        finder.find_path_with_start_layer_and_layers_counted(
+            start, goal, PathfindLayerEnum::Ground, PathfindLayerEnum::Ground, SURFACE_GROUND, false,
+            100_000, false, None, Some(&parked), false, None, None,
+            Some(&|c, layer| parked(c, layer) == 0), true, false, None, None, None,
+        )
+    };
+    assert_eq!(search(false).unwrap_err(), 0);
+    assert!(search(true).is_ok(), "the gap on the far side is still found");
+}

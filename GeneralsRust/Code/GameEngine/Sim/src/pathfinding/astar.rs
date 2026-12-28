@@ -842,6 +842,44 @@ impl AStarPathfinder {
         )
     }
 
+    /// Whether nothing on the ground leads from `start` to `goal`, found by
+    /// feeling the way back from the goal. Claims it only when certain: a
+    /// larger enclosure, or one near a bridge, is left to the full search.
+    fn sealed_off(&self, start: GridCoord, goal: GridCoord, enterable: impl Fn(GridCoord) -> bool) -> bool {
+        const WINDOW: i32 = 24;
+        const SIDE: usize = 2 * WINDOW as usize + 1;
+        let away = |c: GridCoord| (c.x - start.x).abs().max((c.y - start.y).abs());
+        if away(goal) <= WINDOW {
+            return false;
+        }
+        let mut seen = [0u64; SIDE];
+        let mut edge = std::collections::BinaryHeap::from([(std::cmp::Reverse(away(goal)), goal.x, goal.y)]);
+        seen[WINDOW as usize] = 1 << WINDOW;
+        while let Some((_, x, y)) = edge.pop() {
+            let at = GridCoord::new(x, y);
+            if !enterable(at) {
+                continue;
+            }
+            // From an open cell the way goes on through all its neighbours.
+            if self.has_elevated_layer_near(at) {
+                return false;
+            }
+            for (dx, dy) in [(1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1)] {
+                let (across, down) = (x + dx - goal.x, y + dy - goal.y);
+                if across.abs() > WINDOW || down.abs() > WINDOW {
+                    return false;
+                }
+                let (row, bit) = (&mut seen[(down + WINDOW) as usize], 1u64 << (across + WINDOW));
+                if *row & bit == 0 {
+                    *row |= bit;
+                    let next = GridCoord::new(x + dx, y + dy);
+                    edge.push((std::cmp::Reverse(away(next)), next.x, next.y));
+                }
+            }
+        }
+        true
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn find_path_with_start_layer_and_layers_policy(
         &self,
@@ -990,6 +1028,22 @@ impl AStarPathfinder {
                 || line_cell_ok.is_some_and(|ok| !ok(goal, dest_layer)))
         {
             return Err(0);
+        }
+
+        // A destination boxed in by parked vehicles or walls has no route. The
+        // search below learns that only after visiting every other cell.
+        if ordinary_ground && !allow_partial && dozer_obstacle_ok.is_none() {
+            let enterable = |c: GridCoord| {
+                cell_allowed.is_none_or(|ok| ok(c))
+                    && pass_resolved(c, self.get_ground_cell(c))
+                    && (extra_cost.is_none_or(|cost| cost(c, start_layer) < OCCUPANCY_REJECT_COST)
+                        || (seed_line_to_goal
+                            && !downhill_only
+                            && line_cell_ok.is_none_or(|ok| ok(c, start_layer))))
+            };
+            if self.sealed_off(start, goal, enterable) {
+                return Err(0);
+            }
         }
 
         // The heap alone orders work (C++ putOnSortedOpenList). Membership,

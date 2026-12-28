@@ -85,6 +85,10 @@ pub(super) struct Hull {
     round: bool,
 }
 
+/// How far from its nearest registered point a gun's owner may stand, after
+/// this tick's steps.
+pub(super) const GUN_OWNER_DRIFT: f32 = 20.;
+
 // Only traffic reserves turret space. A narrow, oriented gun proxy lets
 // adjacent chassis pass without reserving the entire turret turning circle.
 #[derive(Clone, Copy)]

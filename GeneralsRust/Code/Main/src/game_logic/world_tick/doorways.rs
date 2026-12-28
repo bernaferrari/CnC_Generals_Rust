@@ -61,7 +61,7 @@ struct Crossing {
 /// earlier drivers report discoveries, so its path only needs one scan.
 enum RouteCheck {
     Known(Crossing),
-    Probe(Vec<Vec2>),
+    Probe,
 }
 
 struct DriverLook<'a> {
@@ -546,7 +546,7 @@ impl Passage {
         // An earlier driver may already have reported this passage.
         let crossing = match driver.route {
             RouteCheck::Known(known) => Some(known),
-            RouteCheck::Probe(_) => Self::known_crossing(doors, unit, body),
+            RouteCheck::Probe => Self::known_crossing(doors, unit, body),
         };
         if let Some(crossing) = crossing {
             doors[crossing.passage].arrivals.push(crossing.approach);
@@ -690,53 +690,45 @@ impl GameLogic {
         headings: &[Option<Vec2>],
         doors: &mut Vec<Passage>,
     ) {
-        let drivers: Vec<_> = crowd
-            .bodies
-            .iter()
-            .zip(headings)
-            .filter_map(|(body, heading)| {
-                let way = (*heading)?;
-                let unit = self.objects.get(&body.id)?;
-                // Keep guiding the tail of a column after the other drivers
-                // leave. A lone stalled hull can also need a centerline.
-                if let Some(crossing) = Passage::known_crossing(doors, unit, body) {
-                    return Some(DriverLook { body, route: RouteCheck::Known(crossing) });
-                }
-                let met = crowd.rank_near(body, 2. * SIGHT).any(|peer| {
-                    peer.id != body.id
-                        && peer.owner == body.owner
-                        && !peer.is_walker
-                        && peer.moving
-                        && crowd
-                            .places
-                            .get(&peer.id)
-                            .and_then(|&k| headings[k as usize])
-                            .is_some_and(|theirs| {
-                                theirs.dot(way) < -0.3
-                                    || peer.at.distance_squared(body.at) < 80. * 80.
-                            })
-                });
-                (met || unit.needs_turning_room()).then(|| DriverLook {
-                    body,
-                    route: RouteCheck::Probe(route_ahead(unit, body.at)),
-                })
-            })
-            .collect();
-        // Only terrain probes run in parallel. Commit discoveries in
-        // survey order so worker scheduling cannot change right of way.
-        let grid = &self.pathfinding_system.grid;
-        let now = self.frame;
-        let scan = |driver: &DriverLook<'_>| match &driver.route {
-            RouteCheck::Known(_) => None,
-            RouteCheck::Probe(route) => door_ahead(grid, route, driver.body, now),
+        // Only looking runs in parallel. Commit discoveries in survey order
+        // so worker scheduling cannot change right of way.
+        let (known, objects) = (&*doors, &self.objects);
+        let (grid, now) = (&self.pathfinding_system.grid, self.frame);
+        let look = |slot: usize| {
+            let body = &crowd.bodies[slot];
+            let way = (*headings.get(slot)?)?;
+            let unit = objects.get(&body.id)?;
+            // Keep guiding the tail of a column after the other drivers
+            // leave. A lone stalled hull can also need a centerline.
+            if let Some(crossing) = Passage::known_crossing(known, unit, body) {
+                return Some((DriverLook { body, route: RouteCheck::Known(crossing) }, None));
+            }
+            let met = crowd.rank_near(body, 2. * SIGHT).any(|peer| {
+                peer.id != body.id
+                    && peer.owner == body.owner
+                    && !peer.is_walker
+                    && peer.moving
+                    && crowd
+                        .places
+                        .get(&peer.id)
+                        .and_then(|&k| headings[k as usize])
+                        .is_some_and(|theirs| {
+                            theirs.dot(way) < -0.3
+                                || peer.at.distance_squared(body.at) < 80. * 80.
+                        })
+            });
+            if !met && !unit.needs_turning_room() { return None; }
+            let door = door_ahead(grid, &route_ahead(unit, body.at), body, now);
+            Some((DriverLook { body, route: RouteCheck::Probe }, door))
         };
-        let found: Vec<_> = if drivers.len() >= PARALLEL_SEARCH_THRESHOLD {
+        let slots = 0..crowd.bodies.len();
+        let found: Vec<_> = if slots.len() >= PARALLEL_SEARCH_THRESHOLD {
             use rayon::prelude::*;
-            drivers.par_iter().map(scan).collect()
+            slots.into_par_iter().with_min_len(24).map(look).collect()
         } else {
-            drivers.iter().map(scan).collect()
+            slots.map(look).collect()
         };
-        for (driver, discovery) in drivers.into_iter().zip(found) {
+        for (driver, discovery) in found.into_iter().flatten() {
             if let Some(unit) = self.objects.get(&driver.body.id) {
                 Passage::register(doors, unit, driver, discovery);
             }

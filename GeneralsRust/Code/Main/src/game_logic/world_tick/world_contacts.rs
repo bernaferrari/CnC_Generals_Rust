@@ -2,7 +2,7 @@
 //! Accumulate before committing so crowded objects never move once per neighbor.
 use super::super::*;
 use super::motion_sweep::WalkerCells;
-use super::contact_geometry::{Hull, TrafficShape};
+use super::contact_geometry::{GUN_OWNER_DRIFT, Hull, TrafficShape};
 use super::contact_policy::{GroundRole, collidable, pair_allowed, separate_traffic};
 use super::movement_support::valid_movement_terrain_at;
 use generals_sim::pathfinding::PathfindLayerEnum;
@@ -369,7 +369,7 @@ impl WorldContacts {
         world.max_gun_reach = max_reach;
         let world: &GameLogic = world;
         let margin = world.partition_manager.sweep_cell_margin()
-            + max_reach.max(TrafficShape::EXTRA_REACH);
+            .max(max_reach.max(TrafficShape::EXTRA_REACH) + GUN_OWNER_DRIFT);
         let mut patches = crate::game_logic::partition_manager::ContactPatches::new(world.frame);
         let mut nearby = Vec::new();
         let mut correction_cells = WalkerCells::default();

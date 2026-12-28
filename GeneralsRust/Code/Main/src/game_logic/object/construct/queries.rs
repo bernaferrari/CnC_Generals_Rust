@@ -1,6 +1,7 @@
 use super::*;
 
 impl Object {
+    #[inline]
     pub fn is_alive(&self) -> bool {
         if self.status.destroyed || self.status.effectively_dead || self.status.keep_as_rubble {
             return false;

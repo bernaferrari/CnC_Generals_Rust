@@ -1558,6 +1558,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
 impl<T: RosterEntry> std::ops::Index<&ObjectId> for ObjectRoster<T> {
     type Output = T;
+    #[inline]
     fn index(&self, id: &ObjectId) -> &Self::Output {
         match self.get(id) {
             Some(object) => object,
@@ -1567,6 +1568,7 @@ impl<T: RosterEntry> std::ops::Index<&ObjectId> for ObjectRoster<T> {
 }
 
 impl<T: RosterEntry> std::ops::IndexMut<&ObjectId> for ObjectRoster<T> {
+    #[inline]
     fn index_mut(&mut self, id: &ObjectId) -> &mut T {
         match self.get_mut(id) {
             Some(object) => object,

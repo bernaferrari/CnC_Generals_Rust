@@ -238,6 +238,7 @@ impl Thing {
     }
 
     #[inline]
+    #[inline]
     pub fn is_kind_of(&self, kind: KindOf) -> bool {
         self.template.is_kind_of(kind)
     }

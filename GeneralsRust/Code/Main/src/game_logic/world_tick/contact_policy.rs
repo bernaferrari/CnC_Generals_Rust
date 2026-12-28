@@ -85,6 +85,7 @@ pub(super) fn walker_radius(o: &Object) -> f32 {
 }
 
 impl GroundRole {
+    #[inline]
     pub(super) fn of(o: &Object) -> Option<Self> {
         if o.is_kind_of(KindOf::Immobile) || o.is_kind_of(KindOf::Aircraft) {
             return None;

@@ -8,7 +8,7 @@ use super::contact_policy::{
 use generals_sim::pathfinding::PathfindLayerEnum;
 use generals_sim::time::{LOGIC_FRAMES_PER_SECOND, LOGIC_FRAME_TIMESTEP};
 
-use super::contact_geometry::{Hull, TrafficShape};
+use super::contact_geometry::{GUN_OWNER_DRIFT, Hull, TrafficShape};
 
 // A heightfield is linear between grid and triangle-edge crossings.
 // Visit both possible diagonals so even a ridge between clear endpoints
@@ -930,8 +930,10 @@ impl GameLogic {
         // A collision in this tiny table simply repeats the narrow test.
         let mut seen = [None; 64];
         // Walk the capsule around the path so diagonal sweeps scale with
-        // length. The margin covers partially registered hull tips.
-        let capsule_radius = size + margin;
+        // length. A hull tip may stick out of its registered cells by one
+        // cell. A gun's owner is registered around its own centre, so the
+        // longest barrel needs no such margin, only room for this tick's steps.
+        let capsule_radius = own + margin.max(size - own + GUN_OWNER_DRIFT);
         let partition = &self.partition_manager;
         let exclusion = if shoved {
             o.owner_player_id.map(Exclusion::Shove)

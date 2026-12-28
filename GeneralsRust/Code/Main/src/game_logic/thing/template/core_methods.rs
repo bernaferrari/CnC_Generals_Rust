@@ -589,6 +589,7 @@ impl ThingTemplate {
     }
 
     #[inline]
+    #[inline]
     pub fn is_kind_of(&self, kind: KindOf) -> bool {
         self.kind_of.contains(&kind)
     }

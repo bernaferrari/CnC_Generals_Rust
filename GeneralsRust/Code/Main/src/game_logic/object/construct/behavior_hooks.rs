@@ -14,6 +14,7 @@ impl Object {
         self.safe_occlusion_frame = current_frame.saturating_add(30_000);
     }
 
+    #[inline]
     pub fn is_kind_of(&self, kind: KindOf) -> bool {
         self.thing.is_kind_of(kind)
     }
