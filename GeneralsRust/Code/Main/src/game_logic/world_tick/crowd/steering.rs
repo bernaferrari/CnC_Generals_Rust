@@ -180,7 +180,9 @@ impl Sight<'_> {
         mut want: Vec2,
         mut left: f32,
     ) -> Option<SteeringGoal> {
-        let bay = crowd.bays.get(&me.id);
+        // A turn that never comes is no longer worth waiting for.
+        let patient = !o.fed_up();
+        let bay = crowd.bays.get(&me.id).filter(|_| patient);
         if let Some(bay) = bay {
             let to = *bay - me.at;
             left = to.length();
@@ -192,11 +194,12 @@ impl Sight<'_> {
         let lead = crowd
             .leads
             .get(&me.id)
+            .filter(|_| patient)
             .and_then(|p| (*p - me.at).try_normalize());
         // Scripted movers also need clearance recovery, even without
         // a player order eligible for a route retry.
         let stalled = o.standstill.1 >= Object::IMPATIENT || self.room.stalled(me.id, self.frame);
-        let queue = crowd.queue.get(&me.id).copied();
+        let queue = crowd.queue.get(&me.id).copied().filter(|_| patient);
         // A stopped driver can look for a tighter turn while lining up
         // for an entrance. A probe still requires an unreserved route.
         let close_pass = !me.is_walker
@@ -275,7 +278,9 @@ impl Sight<'_> {
                     && self
                         .objects
                         .get(&peer.id)
-                        .is_some_and(|other| o.works_beside(other))
+                        .is_some_and(|other| {
+                            o.works_beside(other) || goal.stalled && o.slips_past(other)
+                        })
                 {
                     continue;
                 }

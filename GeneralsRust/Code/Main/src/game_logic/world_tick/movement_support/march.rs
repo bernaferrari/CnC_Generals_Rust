@@ -597,6 +597,10 @@ impl GameLogic {
             aim.redirect(course.heading);
             speed = speed.min(course.speed_limit);
         }
+        // Lining up exactly is a courtesy to the walls. Do not insist on it.
+        if obj.wedged() {
+            travel_pass.crowd.channels.remove(&id);
+        }
         let channel = travel_pass.crowd.channels.get(&id).copied();
         if let Some(gap) = channel {
             aim.redirect(gap.forward());

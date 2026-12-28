@@ -150,7 +150,7 @@ pub(super) fn wreck_response(driver: &Object, wreck: &Object) -> Option<Response
     {
         return None;
     }
-    if wreck.front_crushed && wreck.back_crushed && wreck.status.no_collisions {
+    if driver.fed_up() || wreck.front_crushed && wreck.back_crushed && wreck.status.no_collisions {
         return Some(Response::Pass);
     }
     let heavy = driver.loco_appearance == LocomotorAppearance::Treads

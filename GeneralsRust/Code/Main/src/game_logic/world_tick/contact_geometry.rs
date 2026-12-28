@@ -499,12 +499,20 @@ impl super::super::GameLogic {
         if safe == steps {
             return true;
         }
-        let t = safe as f32 / steps as f32;
         let Some(object) = self.objects.get_mut(&id) else {
             return false;
         };
         let ai = &mut object.turret_ai;
-        ai.turret_rotating = safe > 0 && dy != 0.;
+        // Two parked neighbors can each bar the other's gun for good. With a
+        // target to shoot at, the crew works the barrel past, slowly.
+        let engaged = ai.turret_target_id.is_some()
+            && ai.turret_substate == crate::game_logic::object::TurretSubState::Aim;
+        if engaged && dy.abs() + dp.abs() < 0.1 {
+            return true;
+        }
+        let forced = if engaged { 0.25 } else { 0. };
+        let t = (safe as f32 / steps as f32).max(forced);
+        ai.turret_rotating = t > 0. && dy != 0.;
         ai.turret_angle_deg = from.0 + t * dy;
         ai.turret_pitch_deg = from.1 + t * dp;
         false

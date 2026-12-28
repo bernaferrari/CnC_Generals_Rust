@@ -288,8 +288,12 @@ impl Object {
     pub(crate) const IMPATIENT: u16 = 40;
     /// And here: look for another way round, now and every so often after.
     const REROUTE: u16 = 70;
+    /// A hull caught by its corners lets them scrape past, see [`Self::wedged`].
+    const WEDGED: u16 = 60;
     /// Men on foot then turn sideways and squeeze between their friends.
     const SQUEEZE: u16 = 130;
+    /// Friendly hulls take far longer to run out of patience with each other.
+    const SHOULDER: u16 = 200;
 
     /// Watch real progress along a route. Every other jam counter resets as
     /// soon as a driver politely stops, so a ring of them could wait forever.
@@ -300,11 +304,55 @@ impl Object {
             && self.movement.path.len() >= 2
             && self.locomotor_goal_type == super::LocoGoalType::PositionOnPath
             && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(self);
-        if !going || (here - self.standstill.0).with_y(0.).length_squared() > 36. {
+        // Only a chase matches the speed of its target. Whatever ended it, a
+        // tank with new orders must not keep the pace of a parked victim.
+        if self.attack_substate() != crate::game_logic::AttackSubState::ChaseTarget {
+            self.desired_speed = 999_999.;
+        }
+        if !going {
             self.standstill = (here, 0);
             return;
         }
+        if (here - self.standstill.0).with_y(0.).length_squared() > 36. {
+            // Past one corner there is often the next. Do not start over.
+            let patience = if self.fed_up() {
+                self.patience() - 10
+            } else if self.wedged() {
+                Self::WEDGED - 10
+            } else {
+                0
+            };
+            self.standstill = (here, patience);
+            return;
+        }
         self.standstill.1 = self.standstill.1.saturating_add(1);
+    }
+
+    /// Held up for so long that the route itself may be wrong: something was
+    /// built across it, or a corner pins him. Asks at growing intervals, and
+    /// whatever the order was. Plain moves have their own patience, see
+    /// `GameLogic::think_again`.
+    pub(crate) fn wants_another_way(&self) -> bool {
+        let (tries, rest) = (self.standstill.1 / Self::REROUTE, self.standstill.1 % Self::REROUTE);
+        rest == 0 && tries > 0 && (tries.is_power_of_two() || tries.is_multiple_of(8))
+            && (self.ai_state() != AIState::Moving || crate::game_logic::elbow_room::reserved_leg(self))
+    }
+
+    /// Routes are planned for the middle of a vehicle and leave some of its
+    /// corners little room. One that can neither drive on nor turn for them
+    /// brushes past the wall. Its middle still never enters one.
+    pub(in crate::game_logic) fn wedged(&self) -> bool {
+        self.standstill.1 > Self::WEDGED && self.road_chassis()
+    }
+
+    fn patience(&self) -> u16 {
+        if self.is_kind_of(KindOf::Infantry) { Self::SQUEEZE } else { Self::SHOULDER }
+    }
+
+    /// Courtesy and caution have led nowhere: he no longer waits for his
+    /// turn, pushes past his friends and climbs over wrecks.
+    pub(in crate::game_logic) fn fed_up(&self) -> bool {
+        self.standstill.1 > self.patience()
     }
 
     /// Two of the same side who build or gather, one of them on a supply run.
@@ -320,13 +368,21 @@ impl Object {
                 || other.on_supply_run && other.standstill.1 > Self::SQUEEZE)
     }
 
-    /// One of two friends on foot is running for his life, or both are at work.
-    /// Neither stops the other.
+    /// One of two friends on foot is running for his life, or both are at
+    /// work, or one has waited for the other all too long. Neither stops the other.
     pub(in crate::game_logic) fn slips_past(&self, other: &Object) -> bool {
-        self.works_beside(other) || (self.slipping || other.slipping
-            || self.standstill.1 > Self::SQUEEZE || other.standstill.1 > Self::SQUEEZE)
-            && self.owner_player_id == other.owner_player_id
-            && self.is_kind_of(KindOf::Infantry) && other.is_kind_of(KindOf::Infantry)
+        if self.works_beside(other) {
+            return true;
+        }
+        let afoot = |o: &Object| o.is_kind_of(KindOf::Infantry);
+        let on_foot = afoot(self) && afoot(other);
+        if !(self.fed_up() || other.fed_up() || on_foot && (self.slipping || other.slipping))
+            || self.owner_player_id != other.owner_player_id
+        {
+            return false;
+        }
+        let on_wheels = |o: &Object| afoot(o) || o.road_chassis() && o.is_alive() && !o.is_kind_of(KindOf::Structure);
+        on_foot || self.owner_player_id.is_some() && on_wheels(self) && on_wheels(other)
     }
 
     /// C++ AIUpdateInterface::calculateMaxBlockedSpeed.

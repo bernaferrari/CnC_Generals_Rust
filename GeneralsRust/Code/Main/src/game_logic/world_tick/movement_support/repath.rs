@@ -366,7 +366,9 @@ impl RouteRepairs {
         let path = &unit.movement.path;
         let goal = if path.is_empty() && unit.status.moving {
             unit.requested_destination
-        } else if path.len() >= 2 && (unit.is_blocked_and_stuck || unit.num_frames_blocked > 60) {
+        } else if path.len() >= 2
+            && (unit.is_blocked_and_stuck || unit.num_frames_blocked > 60 || unit.wants_another_way())
+        {
             unit.requested_destination.or_else(|| path.last().copied())
         } else {
             None

@@ -1490,6 +1490,14 @@ impl PathfindingGrid {
             && self.first_blocked_crossing(from, to, blocked).is_none()
     }
 
+    /// Whether the ground bears this walker all the way. A cell line can step
+    /// past a cliff or water cell that the real course clips.
+    pub(super) fn footing_along(&self, from: Vec3, to: Vec3, surfaces: u32) -> bool {
+        self.first_blocked_crossing(from, to, |cell| {
+            !self.is_static_blocked(cell) && !Self::type_passable_for(self.cell_type(cell), surfaces)
+        }).is_none()
+    }
+
     fn first_blocked_crossing(
         &self, from: Vec3, to: Vec3, solid: impl Fn(GridPos) -> bool,
     ) -> Option<(Vec3, Vec3)> {

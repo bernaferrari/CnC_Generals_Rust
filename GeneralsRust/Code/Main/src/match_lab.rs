@@ -5,7 +5,8 @@
 //! money, meet and finish, and what does a tick of a real match cost.
 //! `match_lab [minutes] [seeds] [map]` plays every pairing, a few at once, and
 //! ends with a tally. Every other seed swaps the two starting places.
-//! `LAB_PAIR=AG` plays only one pairing.
+//! `LAB_PAIR=AG` plays only one pairing. `LAB_STALLS=1` tells of every unit that
+//! stops short of its order and stays there.
 
 use crate::game_logic::{GameLogic, KindOf};
 use crate::parallel_harness::{HARNESS_THREAD_STACK, RetailWorldDefinitions, panic_message};
@@ -13,6 +14,8 @@ use crate::skirmish_config::{MatchExtras, SkirmishPlayerTemplateSelection, apply
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::time::Instant;
+
+pub(crate) mod stalls;
 
 const PAIRS: &[(&str, &str)] =
     &[("America", "GLA"), ("China", "America"), ("GLA", "China")];
@@ -110,6 +113,8 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, kind: (&'static str, &'
     let (mut drop_seen, mut cornered) = ((None, None), Vec::new());
     let mut raised = [Raised::default(), Raised::default()];
     let mut outcome = Outcome { pair: kind, winner: None, minutes: f64::from(minutes), report: String::new() };
+    let mut stalls = stalls::Stalls::default();
+    let tell_stalls = std::env::var("LAB_STALLS").is_ok();
     for tick in 1..=minutes * TICKS_PER_MINUTE {
         let before = Instant::now();
         world.with_own_services_mut(GameLogic::update);
@@ -131,6 +136,10 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, kind: (&'static str, &'
         }
         if tick % 15 == 0 {
             for ((id, _), raised) in players.iter().zip(&mut raised) { raised.look(&world, *id, if plans { &tag } else { "" }, if plans { &mut report } else { &mut quiet }); quiet.clear(); }
+        }
+        if tick % 30 == 0 {
+            stalls.look(&world, &tag, if tell_stalls { &mut report } else { &mut quiet });
+            quiet.clear();
         }
         let drops = &world.air_drops;
         let now = (drops.live.as_ref().map(|d| (std::mem::discriminant(&d.stage), d.holder, d.contested)), drops.last.as_ref().map(|t| t.frame));
@@ -163,6 +172,8 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, kind: (&'static str, &'
         print!("{}", std::mem::take(&mut report));
         if over.match_over { break; }
     }
+    stalls.finish(&world, &tag, if tell_stalls { &mut outcome.report } else { &mut quiet });
+    let _ = writeln!(outcome.report, "{tag} stalls: {}, {}s in all", stalls.count, stalls.seconds);
     for ((_, name), raised) in players.iter().zip(raised) {
         let mut units: Vec<_> = raised.units.into_iter().collect();
         units.sort_by_key(|(name, (count, price))| (std::cmp::Reverse(count * price), name.clone()));

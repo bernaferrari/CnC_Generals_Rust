@@ -811,15 +811,23 @@ impl GameLogic {
                 })(&mut u.turret_runtime);
             }
 
+            // TurretAI.cpp:1149. The hull stops once the edge of the target is
+            // in reach. Measured to the middle, a big building would still be
+            // too far for the gun, and both would wait for each other.
             let range_ok = {
                 let Some(slot) = u.selected_weapon_slot() else {
                     return Ok(AttackAimResult::Failure);
                 };
-                u.is_within_attack_range_pos_for_slot_with_solo_set(
-                    slot,
-                    victim_pos,
-                    &self.solo_weapon_bonus_set,
-                )
+                let owner = self.objects.get(&unit_id);
+                match (owner, target_id.and_then(|id| self.objects.get(&id))) {
+                    (Some(owner), Some(target)) => owner.is_within_attack_range_for_slot_with_solo_set(
+                        slot, target, &self.solo_weapon_bonus_set,
+                    ),
+                    (Some(owner), None) => owner.is_within_attack_range_pos_for_slot_with_solo_set(
+                        slot, victim_pos, &self.solo_weapon_bonus_set,
+                    ),
+                    _ => return Ok(AttackAimResult::Failure),
+                }
             };
 
             if self.admit_turret_turn(unit_id, from) && turn_aligned && pitch_aligned && range_ok && !preventing && !target_preventing {

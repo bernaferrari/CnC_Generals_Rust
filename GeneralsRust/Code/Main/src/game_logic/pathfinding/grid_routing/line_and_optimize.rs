@@ -583,6 +583,9 @@ impl PathfindingGrid {
                 {
                     return true;
                 }
+                // Path::optimize (AIPathfind.cpp:507) only excuses a node that
+                // stands on a cliff itself. A line over a cliff between two
+                // clear nodes would lead a walker into a face he cannot climb.
                 self.line_passable_on_layer(
                     self.world_to_grid(waypoints[anchor]),
                     self.world_to_grid(waypoints[far]),
@@ -591,9 +594,10 @@ impl PathfindingGrid {
                     false,
                     seeker_player,
                     crusher_level,
-                    true,
+                    false,
                     layer,
-                )
+                ) && (layer != PathfindLayerEnum::Ground
+                    || self.footing_along(waypoints[anchor], waypoints[far], surfaces))
             },
         )
     }

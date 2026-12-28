@@ -307,6 +307,10 @@ impl<'a> SweepBody<'a> {
         }
         let peer_role = self.role.and_then(|_| GroundRole::of(other));
         let other_vehicle = self.traffic.is_some() && peer_role == Some(GroundRole::Vehicle);
+        // The grid still keeps the middle of a wedged hull out of the building.
+        if self.traffic.is_some() && wreck.is_none() && o.wedged() && other.is_kind_of(KindOf::Structure) {
+            return None;
+        }
         if self.traffic.is_some() && !own_bounds.may_touch(other)
             && !(other_vehicle && TrafficShape::has_gun(other))
         {

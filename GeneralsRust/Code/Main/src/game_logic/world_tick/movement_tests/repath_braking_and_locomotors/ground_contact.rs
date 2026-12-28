@@ -520,24 +520,29 @@ fn a_builder_can_leave_its_assigned_pad_without_ignoring_the_next_wall() {
     builder.set_orientation(0.);
     builder.loco_appearance = LocomotorAppearance::Treads;
     builder.movement.velocity = Vec3::X * 30.;
-    assert!(!grid.ground_step_clear(&builder, at(45.), at(80.)));
+    assert!(grid.ground_step_clear(&builder, at(45.), at(80.)), "whoever stands inside may always leave");
+    builder.set_position(at(25.));
+    assert!(!grid.ground_step_clear(&builder, at(25.), at(80.)));
     builder.set_dozer_task_build_target(Some(site));
     builder.ignored_obstacle_id = Some(site);
-    assert!(grid.ground_step_clear(&builder, at(45.), at(80.)));
+    assert!(grid.ground_step_clear(&builder, at(25.), at(80.)));
+    builder.set_position(at(45.));
     let (stop, velocity) = grid.ground_contact(&builder, at(45.), at(120.)).unwrap();
     assert!((stop.x - 86.99).abs() < 0.02, "{stop:?}");
     assert_eq!(velocity, Vec3::ZERO);
     builder.ignored_obstacle_id = None;
     builder.set_dozer_task_build_target(None);
+    builder.set_position(at(80.));
     assert!(!grid.ground_step_clear(&builder, at(80.), at(45.)));
 
     // A factory admits its own unit only for the exit leg. The producer
     // ID survives that leg, so it cannot grant permanent access on its own.
+    builder.set_position(at(25.));
     builder.producer_id = Some(site);
     builder.ignored_obstacle_id = Some(next_wall);
-    assert!(!grid.ground_step_clear(&builder, at(45.), at(80.)));
+    assert!(!grid.ground_step_clear(&builder, at(25.), at(80.)));
     builder.ignored_obstacle_id = Some(site);
-    assert!(grid.ground_step_clear(&builder, at(45.), at(80.)));
+    assert!(grid.ground_step_clear(&builder, at(25.), at(80.)));
     assert!(!grid.ground_step_clear(&builder, at(45.), at(120.)));
     builder.ignored_obstacle_id = None;
     assert!(!grid.ground_step_clear(&builder, at(80.), at(45.)));

@@ -74,3 +74,17 @@ fn searched_layer_conversion_reads_only_its_receiving_grid() {
         expected
     );
 }
+
+#[test]
+fn a_straightened_route_still_goes_round_a_cliff() {
+    let mut grid = PathfindingGrid::new(200., 200., 10.);
+    let at = |x: f32, z: f32| Vec3::new(x, 0., z);
+    for y in 4..=6 {
+        grid.set_cell_type(GridPos { x: 8, y }, PathfindCellType::Cliff);
+    }
+    let ground = generals_sim::pathfinding::SURFACE_GROUND;
+    assert!(!grid.footing_along(at(45., 55.), at(125., 55.), ground));
+    assert!(grid.footing_along(at(45., 95.), at(125., 95.), ground));
+    // Clips the corner of the cliff without its middle.
+    assert!(!grid.footing_along(at(72., 65.), at(95., 78.), ground));
+}

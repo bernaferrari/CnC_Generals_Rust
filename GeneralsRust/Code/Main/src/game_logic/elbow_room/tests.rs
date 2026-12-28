@@ -461,6 +461,24 @@ fn a_lorry_passes_a_tank_only_after_waiting() {
 }
 
 #[test]
+fn friendly_tanks_push_past_only_when_fed_up() {
+    let (mut logic, [first, second]) = hands([KindOf::Selectable, KindOf::Selectable]);
+    for id in [first, second] {
+        logic.objects.get_mut(&id).unwrap().loco_appearance = crate::game_logic::LocomotorAppearance::Treads;
+    }
+    let passes = |logic: &GameLogic| {
+        let get = |id| logic.objects.get(id).unwrap();
+        get(&first).slips_past(get(&second))
+    };
+    logic.objects.get_mut(&second).unwrap().standstill.1 = 100;
+    assert!(!passes(&logic), "he can still wait");
+    logic.objects.get_mut(&second).unwrap().standstill.1 = 300;
+    assert!(passes(&logic));
+    logic.objects.get_mut(&second).unwrap().owner_player_id = Some(2);
+    assert!(!passes(&logic), "an enemy is always in the way");
+}
+
+#[test]
 fn a_detour_counts_as_progress_and_a_dead_end_does_not() {
     let (logic, [lorry, _]) = hands([KindOf::Harvester, KindOf::Dozer]);
     let bound = Vec2::new(400., 600.);

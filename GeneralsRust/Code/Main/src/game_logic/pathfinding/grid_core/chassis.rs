@@ -14,7 +14,7 @@ impl PathfindingGrid {
         crush: bool,
     ) -> Option<(Vec3, glam::Vec2)> {
         self.sweep_chassis(from, to, forward, radii, true, |cell| {
-            self.blocks_body(cell, crush, None)
+            self.blocks_body(cell, crush, [None; 2])
         })
     }
 
@@ -28,7 +28,7 @@ impl PathfindingGrid {
         crush: bool,
     ) -> Option<Vec3> {
         self.sweep_chassis(from, to, forward, radii, false, |cell| {
-            self.blocks_body(cell, crush, None)
+            self.blocks_body(cell, crush, [None; 2])
         })
         .map(|(point, _)| point)
     }
@@ -159,24 +159,31 @@ impl PathfindingGrid {
 
     /// Production exits and construction routes can start inside a
     /// footprint. Limit that permission to the assigned building while
-    /// its leg is active. An attack target or neighboring wall stays solid.
-    fn route_access(obj: &Object) -> Option<u32> {
-        let target = obj.ignored_obstacle_id?;
-        (obj.producer_id == Some(target)
-            || obj.dozer_task_build_target() == Some(target)
-            || obj.dozer_task_repair_target() == Some(target))
-        .then_some(target.0)
+    /// its leg is active, and to the one he still stands in: a new order
+    /// halfway out of the factory must not shut its door on him. An attack
+    /// target or neighboring wall stays solid.
+    fn route_access(&self, obj: &Object) -> [Option<u32>; 2] {
+        let assigned = obj.ignored_obstacle_id.filter(|&target| {
+            obj.producer_id == Some(target)
+                || obj.dozer_task_build_target() == Some(target)
+                || obj.dozer_task_repair_target() == Some(target)
+        });
+        let here = self.world_to_grid(obj.get_position());
+        let around = (obj.pathfind_layer == PathfindLayerEnum::Ground as u8
+            && self.cell_type(here) == PathfindCellType::Obstacle)
+            .then(|| self.obstacle_owner(here))
+            .flatten();
+        [assigned.map(|id| id.0), around.map(|(owner, _, _)| owner)]
     }
 
-    fn blocks_body(&self, cell: GridPos, crush: bool, site: Option<u32>) -> bool {
+    fn blocks_body(&self, cell: GridPos, crush: bool, sites: [Option<u32>; 2]) -> bool {
         self.is_static_blocked(cell)
             && !(crush && self.is_obstacle_fence(cell))
-            && !site.is_some_and(|id| {
-                self.cell_type(cell) == PathfindCellType::Obstacle
-                    && self
-                        .obstacle_owner(cell)
-                        .is_some_and(|(owner, _, _)| owner == id)
-            })
+            && !(sites != [None; 2]
+                && self.cell_type(cell) == PathfindCellType::Obstacle
+                && self
+                    .obstacle_owner(cell)
+                    .is_some_and(|(owner, _, _)| sites.contains(&Some(owner))))
     }
 
     /// A long chassis reaches a low deck before its center can change layers.
@@ -250,7 +257,7 @@ impl PathfindingGrid {
             return None;
         }
         let crush = obj.crusher_level > 0;
-        let site = Self::route_access(obj);
+        let site = self.route_access(obj);
         let center = self.first_blocked_crossing(from, to, |cell| {
             if self.is_static_blocked(cell) {
                 return self.blocks_body(cell, crush, site);
@@ -275,7 +282,8 @@ impl PathfindingGrid {
             self.blocks_ground(cell, obj.ground_surfaces(), crush)
         });
         let geom = obj.geometry_info();
-        if !geom.authored
+        if obj.wedged()
+            || !geom.authored
             || geom.geom_type != crate::game_logic::HostGeometryType::Box
             || geom.major_radius <= 0.
             || geom.minor_radius <= 0.
@@ -320,6 +328,9 @@ impl PathfindingGrid {
         middle: f32,
         half_turn: f32,
     ) -> Option<glam::Vec2> {
+        if obj.wedged() {
+            return None;
+        }
         let from = obj.get_position();
         let (sin, cos) = (obj.get_orientation() + middle).p_sin_cos();
         let heading = glam::Vec2::new(cos, -sin);
@@ -332,7 +343,7 @@ impl PathfindingGrid {
             long + wide * s + arm.abs() * (1. - c),
             wide + (long + arm.abs()) * s,
         );
-        let site = Self::route_access(obj);
+        let site = self.route_access(obj);
         self.sweep_chassis(at, at, heading, radii, false, |cell| {
             self.blocks_body(cell, obj.crusher_level > 0, site)
                 && !self.overhangs_bridge_entry(obj, obj.get_position(), at, cell)

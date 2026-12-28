@@ -896,6 +896,7 @@ fn desired_speed_caps_the_march() {
         &["Surfaces = GROUND", "Speed = 40", "Acceleration = 1000000", "Braking = 1000000", "TurnRate = 360", "Appearance = FOUR_WHEELS"],
     );
     unit.desired_speed = 5.0;
+    unit.set_attack_substate(crate::game_logic::AttackSubState::ChaseTarget);
     unit.ground_height = 0.0;
     unit.set_position(Vec3::ZERO);
     unit.movement.target_position = Some(Vec3::new(80.0, 0.0, 0.0));
