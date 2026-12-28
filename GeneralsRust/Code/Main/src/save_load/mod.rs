@@ -1,4 +1,5 @@
 pub mod campaign;
+pub(crate) mod load_profile;
 mod map_paths;
 pub mod save_file;
 pub mod snapshot;

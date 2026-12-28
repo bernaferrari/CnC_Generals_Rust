@@ -63,7 +63,7 @@ struct StagedRestoreWorld {
     terrain_visual: Option<crate::save_load::snapshot::PreparedTerrainVisual>,
     /// Immutable successful source map configuration receipt; not a second owner.
     map_water_configuration: Option<generals_sim::terrain::WaterGridState>,
-    client_persist: crate::save_load::snapshot::WorldRuntimeSnapshot,
+    client_persist: restore_stage::StagedView,
     camera_continuation: Option<NativeCameraContinuation>,
     owns_session_camera: bool,
     /// Driving-instance C++ ADC RNG state words captured at save time.

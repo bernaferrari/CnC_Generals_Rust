@@ -85,6 +85,7 @@ struct GeneralsGpuiHostView {
     last_surface_size: (u32, u32),
     runtime_bridge: Option<super::RuntimeHostBridge>,
     last_frame_start: Option<Instant>,
+    pending_quickload: Option<frame_loop::QuickloadPresentation>,
     last_modifiers: gpui::Modifiers,
     held_buttons: Vec<winit::event::MouseButton>,
     /// Last place the test channel put the pointer.
@@ -260,6 +261,7 @@ impl GeneralsGpuiHostView {
             last_surface_size: (phys_w, phys_h),
             runtime_bridge: super::RuntimeHostBridge::from_command_line(&cmd_args),
             last_frame_start: None,
+            pending_quickload: None,
             last_modifiers: gpui::Modifiers::default(),
             held_buttons: Vec::new(),
             scripted: None,
@@ -386,6 +388,7 @@ pub fn run_cnc_game_in_gpui(
                                     last_surface_size: (width, height),
                                     runtime_bridge: None,
                                     last_frame_start: None,
+                                    pending_quickload: None,
                                     last_modifiers: gpui::Modifiers::default(),
                                     held_buttons: Vec::new(),
                                     scripted: None,

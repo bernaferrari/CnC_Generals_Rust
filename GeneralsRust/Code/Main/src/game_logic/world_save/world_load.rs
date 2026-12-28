@@ -539,22 +539,10 @@ impl GameLogic {
         ) -> Result<(), String>,
     {
         let preloaded_chunky = self.take_owned_chunky_map_preload(map_name);
-        if !self.objects.registered_is_empty() || self.has_pending_object_removals() {
-            log::error!("Map contents require completed outgoing Object retirement");
+        if !self.begin_map_admission() {
             return Ok(false);
         }
-        if self.receiving_module_content.is_some() && self.receiving_template_baseline.is_none() {
-            log::error!("Receiving map admission has no accepted host template baseline");
-            return Ok(false);
-        }
-        // The interpreter belongs to the session even when map decoding fails.
-        // A loan must be returned before destructive map admission can begin.
-        let Some(interpreter) = self.script_interpreter_mut() else {
-            log::error!("Map admission requires the receiving script interpreter to be returned");
-            return Ok(false);
-        };
-        // ScriptEngine.cpp:5252–5405 resets map state and retains debug controls.
-        interpreter.reset_for_map();
+        let mut profile = crate::save_load::load_profile::LoadProfile::start();
         report_progress(
             &mut self.session_view.audio_random,
             self.queued_audio_events.policy(),
@@ -569,6 +557,7 @@ impl GameLogic {
             return Ok(false);
         }
 
+        profile.mark("map_reset");
         // Try to locate the real map file so scripts and future terrain loaders have a source.
         report_progress(
             &mut self.session_view.audio_random,
@@ -592,6 +581,7 @@ impl GameLogic {
                 return Ok(false);
             }
         };
+        profile.mark("map_decode");
         let decoded_map = if let Some(chunky) = chunky {
             log::info!(
                 "Resolved map '{}' to '{}'",
@@ -608,58 +598,16 @@ impl GameLogic {
             else {
                 return Ok(false);
             };
-            let metadata = Some(&settings.metadata);
-            self.admit_map_starting_cash(settings.metadata.default_starting_cash);
-            report_progress(
-                &mut self.session_view.audio_random,
-                self.queued_audio_events.policy(),
-                0.40,
-                if self.game_mode == GameMode::Shell {
-                    "Syncing shell runtime"
-                } else {
-                    "Syncing runtime objects"
-                },
-            )?;
-            let sync_started = Instant::now();
-            let Some(authored_terrain) = self
-                .sync_legacy_runtime_from_fast_chunky_with_water_delivery(
-                    &chunky.source,
-                    &chunky,
-                    map_script_difficulty,
-                    water_delivery,
-                    native.as_mut().map(|native| {
-                        &mut **native as &mut dyn crate::game_logic::NativeMapAdmission
-                    }),
-                    metadata,
-                    &mut report_progress,
-                )?
-            else {
-                return Ok(false);
-            };
-            log::info!(
-                "Map '{}' legacy runtime sync finished in {:.2}s (fast path)",
+            profile.mark("map_settings");
+            if !self.build_authored_map(
                 map_name,
-                sync_started.elapsed().as_secs_f32()
-            );
-
-            report_progress(
-                &mut self.session_view.audio_random,
-                self.queued_audio_events.policy(),
-                0.46,
-                "Preparing terrain heightmap",
-            )?;
-            if !self.prepare_authored_map_grid(&settings.metadata, authored_terrain) {
-                return Ok(false);
-            }
-            if !self.spawn_authored_placements(
-                map_name,
+                &chunky,
                 &settings,
+                map_script_difficulty,
+                water_delivery,
                 &mut native,
                 &mut report_progress,
             )? {
-                return Ok(false);
-            }
-            if !self.finish_authored_map_bounds(map_name, &mut native, &mut report_progress)? {
                 return Ok(false);
             }
             Some(chunky)
@@ -678,9 +626,116 @@ impl GameLogic {
             None
         };
 
+        profile.mark("map_construction");
+        if !self.activate_loaded_map(
+            map_name,
+            decoded_map.as_ref(),
+            map_script_difficulty,
+            &mut native,
+            &mut report_progress,
+        )? {
+            return Ok(false);
+        }
+        profile.mark("map_activation");
+        log::info!(
+            "Map loaded successfully in {:.2}s",
+            load_started.elapsed().as_secs_f32()
+        );
+        Ok(true)
+    }
+
+    /// The one-shot preload has been consumed, even for a rejected attempt.
+    /// Do not reset the interpreter while the old world still owns callbacks.
+    fn begin_map_admission(&mut self) -> bool {
+        if !self.objects.registered_is_empty() || self.has_pending_object_removals() {
+            log::error!("Map contents require completed outgoing Object retirement");
+            return false;
+        }
+        if self.receiving_module_content.is_some() && self.receiving_template_baseline.is_none() {
+            log::error!("Receiving map admission has no accepted host template baseline");
+            return false;
+        }
+        // The interpreter belongs to the session even when map decoding fails.
+        // A loan must be returned before destructive map admission can begin.
+        let Some(interpreter) = self.script_interpreter_mut() else {
+            log::error!("Map admission requires the receiving script interpreter to be returned");
+            return false;
+        };
+        // ScriptEngine.cpp:5252–5405 resets map state and retains debug controls.
+        interpreter.reset_for_map();
+        true
+    }
+
+    fn build_authored_map(
+        &mut self,
+        map_name: &str,
+        chunky: &ChunkyMap,
+        settings: &Arc<InstalledMapSettings>,
+        map_script_difficulty: Option<generals_game_domain::AIDifficulty>,
+        water_delivery: Option<&mut dyn FnMut(&generals_sim::terrain::WaterGridState)>,
+        native: &mut Option<&mut dyn crate::game_logic::NativeMapAdmission>,
+        report_progress: &mut MapProgress<'_>,
+    ) -> Result<bool, String> {
+        self.admit_map_starting_cash(settings.metadata.default_starting_cash);
+        report_progress(
+            &mut self.session_view.audio_random,
+            self.queued_audio_events.policy(),
+            0.40,
+            if self.game_mode == GameMode::Shell {
+                "Syncing shell runtime"
+            } else {
+                "Syncing runtime objects"
+            },
+        )?;
+        let sync_started = Instant::now();
+        let Some(authored_terrain) = self
+            .sync_legacy_runtime_from_fast_chunky_with_water_delivery(
+                &chunky.source,
+                chunky,
+                map_script_difficulty,
+                water_delivery,
+                native.as_mut().map(|native| {
+                    &mut **native as &mut dyn crate::game_logic::NativeMapAdmission
+                }),
+                Some(&settings.metadata),
+                &mut *report_progress,
+            )?
+        else {
+            return Ok(false);
+        };
+        log::info!(
+            "Map '{}' legacy runtime sync finished in {:.2}s (fast path)",
+            map_name,
+            sync_started.elapsed().as_secs_f32()
+        );
+
+        report_progress(
+            &mut self.session_view.audio_random,
+            self.queued_audio_events.policy(),
+            0.46,
+            "Preparing terrain heightmap",
+        )?;
+        if !self.prepare_authored_map_grid(&settings.metadata, authored_terrain) {
+            return Ok(false);
+        }
+        if !self.spawn_authored_placements(map_name, settings, native, report_progress)? {
+            return Ok(false);
+        }
+        self.finish_authored_map_bounds(map_name, native, report_progress)
+    }
+
+    /// Both authored and development maps start scripts before initial vision.
+    fn activate_loaded_map(
+        &mut self,
+        map_name: &str,
+        decoded_map: Option<&ChunkyMap>,
+        map_script_difficulty: Option<generals_game_domain::AIDifficulty>,
+        native: &mut Option<&mut dyn crate::game_logic::NativeMapAdmission>,
+        report_progress: &mut MapProgress<'_>,
+    ) -> Result<bool, String> {
         #[cfg(feature = "game_client")]
         if self.terrain.is_none()
-            && let Err(error) = self.load_external_heightmap(&mut native)
+            && let Err(error) = self.load_external_heightmap(native)
         {
             log::error!("Map native child construction rejected: {error}");
             return Ok(false);
@@ -688,11 +743,11 @@ impl GameLogic {
 
         self.start_map_scripts(
             map_name,
-            decoded_map.as_ref(),
+            decoded_map,
             map_script_difficulty,
-            &mut report_progress,
+            report_progress,
         )?;
-        if !self.start_map_players_and_vision(&mut native)? {
+        if !self.start_map_players_and_vision(native)? {
             return Ok(false);
         }
         report_progress(
@@ -701,10 +756,6 @@ impl GameLogic {
             0.96,
             "Map load complete",
         )?;
-        log::info!(
-            "Map loaded successfully in {:.2}s",
-            load_started.elapsed().as_secs_f32()
-        );
         Ok(true)
     }
 
@@ -1008,13 +1059,15 @@ impl GameLogic {
         if objects.is_empty() {
             return Ok(true);
         }
-        let named_count = objects.iter().filter(|obj| obj.name.is_some()).count();
-        if named_count > 0 {
-            log::info!(
-                "Map '{}' contains {} named object placements",
-                map_name,
-                named_count
-            );
+        if log::log_enabled!(log::Level::Info) {
+            let named_count = objects.iter().filter(|obj| obj.name.is_some()).count();
+            if named_count > 0 {
+                log::info!(
+                    "Map '{}' contains {} named object placements",
+                    map_name,
+                    named_count
+                );
+            }
         }
         let object_spawn_started = Instant::now();
         report_progress(
@@ -1035,7 +1088,7 @@ impl GameLogic {
                 && self.replay_pending.recorder_owned().is_multiplayer());
         let map_player_to_team = self.resolve_map_placement_owners(meta, native)?;
 
-        let mut spawned_object_ids: Vec<(ObjectId, usize)> = Vec::new();
+        let mut spawned_object_ids = Vec::with_capacity(objects.len());
         let total_objects = objects.len().max(1) as f32;
         let saved_foundation = self.is_loading_saved_snapshot();
         for (index, obj) in objects.iter().enumerate() {

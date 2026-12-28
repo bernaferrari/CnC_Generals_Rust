@@ -1,6 +1,30 @@
 use super::*;
 
 use crate::lock_or_recover;
+use crate::save_load::load_profile::LoadProfile;
+use crate::save_load::snapshot::world_runtime_persist::{
+    CameraPersist, TacticalViewPersist, WorldRuntimeSnapshot,
+};
+
+/// Only client data still needed after the logical restore. The script engine,
+/// pending commands and physical world already belong to the candidate.
+pub(super) struct StagedView {
+    camera: Option<CameraPersist>,
+    tactical_view_camera: Option<TacticalViewPersist>,
+    #[cfg(feature = "game_client")]
+    drawable_xfer: Vec<crate::save_load::snapshot::world_runtime_persist::DrawableXferPersist>,
+}
+
+impl From<&WorldRuntimeSnapshot> for StagedView {
+    fn from(runtime: &WorldRuntimeSnapshot) -> Self {
+        Self {
+            camera: runtime.camera,
+            tactical_view_camera: runtime.tactical_view_camera,
+            #[cfg(feature = "game_client")]
+            drawable_xfer: runtime.drawable_xfer.clone(),
+        }
+    }
+}
 
 #[cfg(feature = "game_client")]
 use crate::read_or_recover;
@@ -196,6 +220,7 @@ impl CnCGameEngine {
         staged: StagedRestoreWorld,
         entry: SaveLoadEntry,
     ) -> Result<(), HostLoadFailure> {
+        let mut profile = LoadProfile::start();
         // Reject unexplained Core callbacks before invalidating the old UI,
         // replacing its world, or admitting the candidate camera continuation.
         if let Err(reason) = self.acquire_host_world("install restored world")
@@ -267,28 +292,14 @@ impl CnCGameEngine {
         recorder_inputs.map = logic.get_current_map_name().to_owned();
         recorder_inputs.seed = logic.logic_base_seed;
         logic.replay_pending.reset_recorder_owned(recorder_inputs);
-        // Failed staging/preflight leaves the current Engine untouched. An
-        // admitted candidate starts a new game, then its saved Native state
-        // (when present) restores the replay flag below, in source order.
-        self.reset_replay_pacing_for_new_game();
-        #[cfg(feature = "game_client")]
-        self.host_invalidate_active_popup_for_world_boundary();
-
-        let retire_outgoing = (|| {
-            if entry == SaveLoadEntry::UserInterface {
-                self.enter_loading_without_screen("Restoring saved game")
-                    .map_err(generals_sim::GameLogicError::Configuration)?;
-            }
-            self.with_native_camera_input_effects(|world, effects, _| {
-                world.destroy_all_objects_immediate_with_effects_checked(effects)
-            })
-        })();
-        if let Err(error) = retire_outgoing {
+        profile.mark("host_preflight");
+        if let Err(error) = self.retire_world_for_restore(entry) {
             let cleanup = self.reject_receiving_world_candidate(logic, native_map);
             return Err(HostLoadFailure::Committed(format!(
                 "outgoing saved-world retirement failed: {error}; candidate cleanup={cleanup:?}"
             )));
         }
+        profile.mark("outgoing_retirement");
         // Destroy the previous client's Drawables while its own world and the
         // C++-style ambient module callbacks still refer to that old world.
         // Some DrawModule destructors consult TheGameClient during teardown.
@@ -369,6 +380,55 @@ impl CnCGameEngine {
             self.game_logic.bind_application_assets(assets);
         }
         self.commit_native_world_epoch(epoch);
+        profile.mark("world_handoff");
+        self.activate_restored_world(entry, saved_local)?;
+        self.restore_client_and_audio(&client_persist, game_client_archive.as_ref(), pending_map_audio)?;
+        profile.mark("client_and_audio");
+        let has_camera_continuation = camera_continuation.is_some() || owns_session_camera;
+        self.restore_saved_view(&client_persist, camera_continuation, owns_session_camera);
+        #[cfg(feature = "game_client")]
+        self.restore_terrain_presentation(terrain_visual, map_water_configuration);
+        // Movement receipts belong to runtime output, not the save wire. Map
+        // admission must not replay movement
+        // cues when the newly installed world first publishes presentation.
+        self.game_logic.movement_events.clear();
+        drop(old_logic);
+        self.reset_receiving_recorder_at_engine_boundary();
+        // C++ RandomValue is process-static and no load path reseeds it
+        // (GameState.cpp:628-741); only mission saves InitRandom(0) in their
+        // message-loop follow-up.  Reseed after all staged map work, including
+        // deferred team actions, so the first post-load draw continues the
+        // save-point stream.
+        Self::host_restore_staged_logic_rng(&mut self.game_logic, logic_rng_seed_words);
+        self.invalidate_presentation_terrain_cache();
+        self.prepare_restored_presentation(&client_persist, has_camera_continuation, owns_session_camera)?;
+        self.resume_saved_controls(client_drawables, campaign_state);
+        profile.mark("presentation_and_controls");
+        Ok(())
+    }
+
+    fn retire_world_for_restore(&mut self, entry: SaveLoadEntry) -> generals_sim::GameLogicResult<()> {
+        // Failed staging/preflight leaves the current Engine untouched. An
+        // admitted candidate starts a new game, then its saved Native state
+        // (when present) restores the replay flag below, in source order.
+        self.reset_replay_pacing_for_new_game();
+        #[cfg(feature = "game_client")]
+        self.host_invalidate_active_popup_for_world_boundary();
+
+        if entry == SaveLoadEntry::UserInterface {
+            self.enter_loading_without_screen("Restoring saved game")
+                .map_err(generals_sim::GameLogicError::Configuration)?;
+        }
+        self.with_native_camera_input_effects(|world, effects, _| {
+            world.destroy_all_objects_immediate_with_effects_checked(effects)
+        })
+    }
+
+    fn activate_restored_world(
+        &mut self,
+        entry: SaveLoadEntry,
+        saved_local: Option<u32>,
+    ) -> Result<(), HostLoadFailure> {
         // GameState::loadGame resets Miles before restored post-process
         // submissions. Detached staging keeps that reset behind acceptance.
         #[cfg(feature = "game_client")]
@@ -398,8 +458,17 @@ impl CnCGameEngine {
             .bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
                 &self.game_logic.world_services,
             )));
+        Ok(())
+    }
+
+    fn restore_client_and_audio(
+        &mut self,
+        client_persist: &StagedView,
+        game_client_archive: Option<&crate::save_load::snapshot::GameClientArchive>,
+        pending_map_audio: super::super::native_audio_effects::PendingNativeAudio,
+    ) -> Result<(), HostLoadFailure> {
         #[cfg(feature = "game_client")]
-        if let Some(archive) = game_client_archive.as_ref() {
+        if let Some(archive) = game_client_archive {
             let policy =
                 super::super::native_view_effects::receiving_native_drawable_policy_for(&self.game_logic);
             let is_night = matches!(
@@ -421,7 +490,7 @@ impl CnCGameEngine {
         }
         #[cfg(feature = "game_client")]
         crate::save_load::snapshot::world_runtime_persist::apply_drawable_xfer_to_client(
-            &client_persist,
+            &client_persist.drawable_xfer,
             &self.game_logic,
             &mut self.game_client,
         );
@@ -488,11 +557,19 @@ impl CnCGameEngine {
                     format!("failed Drawable loadPostProcess audio after restore: {err}")
                 }).map_err(HostLoadFailure::Committed)?;
         }
+        Ok(())
+    }
+
+    fn restore_saved_view(
+        &mut self,
+        client_persist: &StagedView,
+        camera_continuation: Option<NativeCameraContinuation>,
+        owns_session_camera: bool,
+    ) {
         // Restore GameClient/View before exposing the candidate world. No
         // Core callback is replayed: native map admission already executed its
         // owned actions before saved continuation replaced runtime state.
-        let has_camera_continuation = camera_continuation.is_some() || owns_session_camera;
-        let owned_camera = owns_session_camera.then(|| {
+        let owned_camera = (owns_session_camera && camera_continuation.is_some()).then(|| {
             (
                 crate::presentation_frame::camera::continuation::SessionCameraState::capture(
                     &self.game_logic.session_view.camera,
@@ -525,20 +602,26 @@ impl CnCGameEngine {
                         registers,
                     );
             }
-        } else if !owns_session_camera && let Some(camera) = client_persist.camera() {
+        } else if !owns_session_camera && let Some(camera) = client_persist.camera {
             self.game_logic.session_view.target = glam::Vec3::from_array(camera.target);
         } else if !owns_session_camera && let Some(camera) = client_persist.tactical_view_camera {
             self.game_logic.session_view.target =
                 glam::Vec3::new(camera.position[0], camera.position[2], camera.position[1]);
         }
+    }
+
+    #[cfg(feature = "game_client")]
+    fn restore_terrain_presentation(
+        &mut self,
+        terrain_visual: Option<crate::save_load::snapshot::PreparedTerrainVisual>,
+        map_water_configuration: Option<generals_sim::terrain::WaterGridState>,
+    ) {
         // Native map actions already ran at definition admission and saved team
         // state replaced their runtime state. No Core script is replayed here.
         // Native effects follow client/view admission, on this renderer only.
-        #[cfg(feature = "game_client")]
         if terrain_visual.is_some() {
             self.admit_pending_native_terrain_trees();
         }
-        #[cfg(feature = "game_client")]
         if let Some(visual) = self.render_pipeline.native_terrain_mut() {
             if let Some(terrain_visual) = terrain_visual {
                 // C++ GameState restores TerrainVisual after GameClient.
@@ -551,19 +634,14 @@ impl CnCGameEngine {
                 visual.admit_map_water_configuration(&configured);
             }
         }
-        // Movement receipts belong to runtime output, not the save wire. Map
-        // admission must not replay movement
-        // cues when the newly installed world first publishes presentation.
-        self.game_logic.movement_events.clear();
-        drop(old_logic);
-        self.reset_receiving_recorder_at_engine_boundary();
-        // C++ RandomValue is process-static and no load path reseeds it
-        // (GameState.cpp:628-741); only mission saves InitRandom(0) in their
-        // message-loop follow-up.  Reseed after all staged map work, including
-        // deferred team actions, so the first post-load draw continues the
-        // save-point stream.
-        Self::host_restore_staged_logic_rng(&mut self.game_logic, logic_rng_seed_words);
-        self.invalidate_presentation_terrain_cache();
+    }
+
+    fn prepare_restored_presentation(
+        &mut self,
+        client_persist: &StagedView,
+        has_camera_continuation: bool,
+        owns_session_camera: bool,
+    ) -> Result<(), HostLoadFailure> {
         // Recreate map defaults only for older pose-only saves. Full native
         // continuation already admitted its fixed basis, HAG goal, pending
         // movements and impulses; rebuilding them here would discard callback FX.
@@ -591,7 +669,7 @@ impl CnCGameEngine {
                 .session_view
                 .camera
                 .cancel_scalar_movements();
-            if let Some(camera) = client_persist.camera() {
+            if let Some(camera) = client_persist.camera {
                 self.game_logic.session_view.camera.camera_position =
                     glam::Vec3::from_array(camera.position);
                 self.game_logic.session_view.target = glam::Vec3::from_array(camera.target);
@@ -634,6 +712,14 @@ impl CnCGameEngine {
             // current viewport. Loading must not restore another window's aspect.
             self.rebuild_tactical_projection();
         }
+        Ok(())
+    }
+
+    fn resume_saved_controls(
+        &mut self,
+        client_drawables: crate::save_load::snapshot::ClientDrawableWorldSnapshot,
+        campaign_state: Option<game_engine::System::CampaignManagerXferState>,
+    ) {
         #[cfg(feature = "game_client")]
         if matches!(
             self.game_logic.game_mode(),
@@ -667,25 +753,19 @@ impl CnCGameEngine {
         // Application definitions remain owned by the existing admitted snapshot.
         #[cfg(feature = "game_client")]
         self.configure_receiving_replay_menu();
+        let needs_owner = campaign_state
+            .as_ref()
+            .is_some_and(crate::save_load::campaign_state_requires_owner);
+        let challenge = campaign_state.as_ref().is_some_and(|state| state.is_challenge);
         #[cfg(feature = "game_client")]
-        if let Some(state) = campaign_state.as_ref() {
-            self.game_client
-                .campaign_manager_mut()
-                .apply_logic_chunk_state(state.clone());
+        if let Some(state) = campaign_state {
+            self.game_client.campaign_manager_mut().apply_logic_chunk_state(state);
         } else {
             let manager = self.game_client.campaign_manager_mut();
             manager.set_campaign("");
             manager.clear_challenge_game_info();
         }
-        self.game_logic.admit_campaign_session(
-            campaign_state
-                .as_ref()
-                .is_some_and(crate::save_load::campaign_state_requires_owner),
-            campaign_state
-                .as_ref()
-                .is_some_and(|state| state.is_challenge),
-        );
-        Ok(())
+        self.game_logic.admit_campaign_session(needs_owner, challenge);
     }
 
     /// Select the only offline modes supported by the staged save restore.
@@ -1066,7 +1146,9 @@ impl CnCGameEngine {
             candidate.multiplayer_definitions = live.multiplayer_definitions.clone();
             candidate.locomotor_definition_base = live.locomotor_definition_base.clone();
             candidate.locomotor_definitions = live.locomotor_definitions.clone();
-            candidate.templates.extend(live.templates.clone());
+            candidate.templates.extend(
+                live.templates.iter().map(|(name, template)| (name.clone(), template.clone())),
+            );
             candidate.weapon_definition_base = live.weapon_definition_base.clone();
             candidate.weapon_definitions = live.weapon_definition_base.clone();
             candidate.projectile_definitions = live.projectile_definitions.clone();
@@ -1246,6 +1328,34 @@ impl CnCGameEngine {
         )
     }
 
+    fn validate_staged_client(
+        snapshot: &crate::save_load::WorldSnapshot,
+        game_client_archive: Option<&crate::save_load::snapshot::GameClientArchive>,
+    ) -> Result<Option<NativeCameraContinuation>, String> {
+        // Decode all camera owner state before map staging can touch shared services.
+        let camera_continuation =
+            crate::save_load::snapshot::read_native_camera_continuation(snapshot)
+                .map_err(|err| format!("{err}"))?;
+        // Validate detached view data before map staging can touch shared services.
+        if let Some(camera) = snapshot.world_runtime.camera() {
+            camera.validate().map_err(|err| format!("{err}"))?;
+        }
+        if let Some(camera) = snapshot.world_runtime.tactical_view_camera {
+            camera.validate().map_err(|err| format!("{err}"))?;
+        }
+        if let Some(archive) = game_client_archive {
+            crate::save_load::snapshot::validate_game_client_archive(archive)
+                .map_err(|err| format!("{err}"))?;
+        }
+        // Validate schema-61 HSQD before staging. The generic Player restore
+        // imports it once only when CHUNK_Players predates v9.
+        let _ = crate::save_load::snapshot::read_typed_control_groups(
+            &snapshot.lifecycle_records,
+        )
+        .map_err(|err| format!("{err}"))?;
+        Ok(camera_continuation)
+    }
+
     pub(super) fn stage_decoded_saved_world_for_restore_with_native<F>(
         snapshot: &crate::save_load::WorldSnapshot,
         save_info: SaveGameInfo,
@@ -1282,6 +1392,7 @@ impl CnCGameEngine {
             &mut crate::game_logic::GameLogic,
         ) -> Result<(), String>,
     {
+        let mut profile = LoadProfile::start();
         let mode = Self::offline_restore_mode_for_save(active_mode, &save_info, saved_game_mode)?;
         if mode != crate::game_logic::GameMode::Skirmish
             && (crate::save_load::snapshot::initial_skirmish::read(snapshot)
@@ -1309,30 +1420,9 @@ impl CnCGameEngine {
         } else if initial_skirmish.is_some() {
             return Err("initial Skirmish admission supplied for another game mode".into());
         }
-        // Decode all camera owner state before map staging can touch shared services.
-        let camera_continuation =
-            crate::save_load::snapshot::read_native_camera_continuation(&snapshot)
-                .map_err(|err| format!("{err}"))?;
-        let owns_session_camera =
-            crate::save_load::snapshot::read_owned_session_camera(&snapshot)
-                .map_err(|err| format!("{err}"))?;
-        // Validate detached view data before map staging can touch shared services.
-        if let Some(camera) = snapshot.world_runtime.camera() {
-            camera.validate().map_err(|err| format!("{err}"))?;
-        }
-        if let Some(camera) = snapshot.world_runtime.tactical_view_camera {
-            camera.validate().map_err(|err| format!("{err}"))?;
-        }
-        if let Some(archive) = game_client_archive.as_ref() {
-            crate::save_load::snapshot::validate_game_client_archive(archive)
-                .map_err(|err| format!("{err}"))?;
-        }
-        // Validate schema-61 HSQD before staging. The generic Player restore
-        // imports it once only when CHUNK_Players predates v9.
-        let _ = crate::save_load::snapshot::read_typed_control_groups(
-            &snapshot.lifecycle_records,
-        )
-        .map_err(|err| format!("{err}"))?;
+        let camera_continuation = Self::validate_staged_client(snapshot, game_client_archive.as_ref())?;
+        // Validation above checks both halves, even for a camera with no native input.
+        let owns_session_camera = snapshot.camera_continuation.is_some();
         let saved_map = save_info.map_name.trim();
         if saved_map.is_empty() || saved_map == "-" || saved_map.eq_ignore_ascii_case("unknown") {
             return Err(format!(
@@ -1367,6 +1457,7 @@ impl CnCGameEngine {
             .ok_or_else(|| format!("saved map '{saved_map}' has a non-UTF-8 path"))?
             .to_string();
 
+        profile.mark("saved_map_resolution");
         // The candidate owns map and snapshot state. Hold legacy Core team
         // callbacks on that candidate for the native commit preflight.
         let mut staged = Self::new_restore_world(live_services);
@@ -1461,11 +1552,14 @@ impl CnCGameEngine {
         // Map object restoration needs the live INI/template catalog.  Keep
         // custom/mod templates from the source match while retaining the fresh
         // world's standard startup catalog.
-        staged.templates.extend(template_catalog.templates.clone());
+        staged.templates.extend(
+            template_catalog.templates.iter().map(|(name, template)| (name.clone(), template.clone())),
+        );
         staged.weapon_definition_base = weapon_catalog.clone();
         staged.weapon_definitions = weapon_catalog.clone();
         staged.projectile_definitions = projectile_definitions.clone();
 
+        profile.mark("candidate_definitions");
         // Preserve the saved logical identity in `GameLogic::map_name`; the
         // prior resolution above only proves that this exact identity maps to
         // a real on-disk retail file rather than to a development fallback.
@@ -1494,6 +1588,7 @@ impl CnCGameEngine {
                 ));
             }
 
+            profile.mark("saved_map_foundation");
             // Validate the companion against actual map water layout before the
             // logical snapshot can replace it. No native state is touched here.
             let terrain_visual = crate::save_load::snapshot::prepare_receiving_terrain_visual(
@@ -1513,7 +1608,13 @@ impl CnCGameEngine {
                     .destroy_all_objects_immediate_with_effects_checked(&mut Default::default())
                     .map_err(|error| format!("saved-map foundation retirement: {error}"))?;
             }
+            profile.mark("foundation_retirement");
             restore_snapshot(snapshot, &mut staged)?;
+            profile.mark("snapshot_restore");
+            log::debug!(target: "quickload",
+                "saved_frame={} restored_frame={} saved_objects={} restored_objects={}",
+                snapshot.frame_number, staged.get_frame(), snapshot.objects.len(),
+                staged.host_objects().registered_len());
             if let Some(native) = native.as_mut() {
                 native.admit_restored_object_drawables(&mut staged, game_client_archive.as_ref())?;
                 #[cfg(feature = "game_client")]
@@ -1554,6 +1655,7 @@ impl CnCGameEngine {
                 native.admit_restored_heights(&staged)?;
             }
 
+            profile.mark("restored_native_objects");
             // Snapshot restoration must not turn a successful map load into a
             // false in-game claim.  It currently restores terrain/objects but not
             // GameMode/map identity, so these checks also guard future changes.
@@ -1600,7 +1702,7 @@ impl CnCGameEngine {
             game_client_archive,
             terrain_visual,
             map_water_configuration,
-            client_persist: snapshot.world_runtime.clone(),
+            client_persist: StagedView::from(&snapshot.world_runtime),
             camera_continuation,
             owns_session_camera,
             logic_rng_seed_words: snapshot.logic_rng_seed_words,

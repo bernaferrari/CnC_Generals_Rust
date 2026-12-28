@@ -13,7 +13,7 @@ struct PreparedRestore<'a> {
     ai_team: Option<records::ai_team_persist::PreparedAiTeam>,
     object_ids: HashSet<ObjectId>,
     continuations: PreparedContinuations<'a>,
-    camera: Option<records::camera_continuation::Decoded>,
+    camera: Option<crate::game_logic::LogicCameraContinuation>,
     partition: crate::game_logic::partition_manager::PartitionContinuation,
 }
 
@@ -102,13 +102,7 @@ impl SnapshotBuilder {
         Self {}
     }
 
-    /// Admit only the checked saved logical grid into a detached receiver.
-    /// This supplies no authored map or water-render configuration.
-    pub(crate) fn prepare_logical_terrain_for_restore(
-        &self,
-        snapshot: &WorldSnapshot,
-        candidate: &mut GameLogic,
-    ) -> SaveLoadResult<()> {
+    fn validate_spatial_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
         validate_world_path_links(snapshot)?;
         snapshot.airfield_parking.validate()?;
         snapshot
@@ -119,6 +113,37 @@ impl SnapshotBuilder {
             .pending_combat
             .validate()
             .map_err(SaveLoadError::Corrupted)?;
+        Ok(())
+    }
+
+    fn validate_continuations(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
+        super::super::world_codec::validate_entity_records(snapshot)?;
+        snapshot.lifecycle_records.validate()?;
+        super::super::world_codec::validate_session_records(snapshot)?;
+        Ok(())
+    }
+
+    fn validate_idle_receiver(candidate: &GameLogic) -> SaveLoadResult<()> {
+        if candidate.object_lifecycle_callback_depth != 0
+            || candidate.host_objects().registered_values().any(|object| {
+                object.kill_score_phase == crate::game_logic::kill_credit::KillScorePhase::Running
+            })
+        {
+            return Err(SaveLoadError::Corrupted(
+                "restore cannot replace an active Object lifecycle callback phase".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Admit only the checked saved logical grid into a detached receiver.
+    /// This supplies no authored map or water-render configuration.
+    pub(crate) fn prepare_logical_terrain_for_restore(
+        &self,
+        snapshot: &WorldSnapshot,
+        candidate: &mut GameLogic,
+    ) -> SaveLoadResult<()> {
+        Self::validate_spatial_records(snapshot)?;
         snapshot.audio_policy.validate()?;
         validate_cave_tracker(snapshot)?;
         validate_flight_decks(snapshot, candidate)?;
@@ -130,22 +155,12 @@ impl SnapshotBuilder {
         }
         // Validate detached lifecycle state before changing receiving terrain.
         super::super::player_team_chunks::validate_world_capsule(snapshot)?;
-        super::super::world_codec::validate_entity_records(snapshot)?;
-        snapshot.lifecycle_records.validate()?;
-        super::super::world_codec::validate_session_records(snapshot)?;
+        Self::validate_continuations(snapshot)?;
         // Native input owns squads; validate its typed wire before world mutation.
         let _ = super::super::hotkey_squad_persist::read_typed_control_groups(
             &snapshot.lifecycle_records,
         )?;
-        if candidate.object_lifecycle_callback_depth != 0
-            || candidate.host_objects().registered_values().any(|object| {
-                object.kill_score_phase == crate::game_logic::kill_credit::KillScorePhase::Running
-            })
-        {
-            return Err(SaveLoadError::Corrupted(
-                "restore cannot replace an active Object lifecycle callback phase".into(),
-            ));
-        }
+        Self::validate_idle_receiver(candidate)?;
         self.restore_terrain(&snapshot.terrain, candidate)
     }
 
@@ -410,7 +425,9 @@ impl SnapshotBuilder {
         snapshot: &WorldSnapshot,
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
+        let mut profile = crate::save_load::load_profile::LoadProfile::start();
         let prepared = self.prepare_world_restore(snapshot, game_logic)?;
+        profile.mark("snapshot_preflight");
         Self::retire_outgoing_objects(game_logic)?;
 
         let pathfinder_ready = self.admit_saved_roster(
@@ -419,6 +436,7 @@ impl SnapshotBuilder {
             prepared.admission,
             &prepared.a10_delivery,
         )?;
+        profile.mark("snapshot_roster");
         self.restore_world_systems(snapshot, game_logic, prepared.ghosts)?;
         Self::restore_partition_and_reveals(snapshot, game_logic)?;
         Self::restore_power_deliveries(
@@ -438,9 +456,11 @@ impl SnapshotBuilder {
         self.restore_runtime_and_projectiles(snapshot, game_logic, prepared.continuations)?;
         Self::restore_ai_orders_and_teams(snapshot, game_logic)?;
         Self::finish_actor_admission(snapshot, game_logic)?;
+        profile.mark("snapshot_objects");
         Self::restore_camera_and_spatial_links(game_logic, prepared.camera, prepared.partition)?;
         Self::restore_path_claims(snapshot, game_logic, pathfinder_ready);
         Self::finish_world_postload(snapshot, game_logic)?;
+        profile.mark("snapshot_postload");
 
         log::info!("World restoration complete");
         Ok(())
@@ -488,7 +508,7 @@ impl SnapshotBuilder {
                 .map_err(crate::save_load::SaveLoadError::Corrupted)?;
         }
         let camera_continuation =
-            super::super::camera_continuation::decode(snapshot.camera_continuation.as_ref())?;
+            records::camera_continuation::decode_logic(snapshot.camera_continuation.as_ref())?;
         if !game_logic.combat_particles().can_clear() {
             return Err(SaveLoadError::Corrupted(
                 "snapshot replacement requires the actual live receiving particle manager".into(),
@@ -582,16 +602,7 @@ impl SnapshotBuilder {
 
     fn validate_world_records(snapshot: &WorldSnapshot, game_logic: &GameLogic) -> SaveLoadResult<()> {
         snapshot.validate_pending_countermeasure_flares()?;
-        validate_world_path_links(snapshot)?;
-        snapshot.airfield_parking.validate()?;
-        snapshot
-            .object_sightings
-            .validate(snapshot.shroud.grid.is_some())
-            .map_err(|error| SaveLoadError::Corrupted(error.into()))?;
-        snapshot
-            .pending_combat
-            .validate()
-            .map_err(SaveLoadError::Corrupted)?;
+        Self::validate_spatial_records(snapshot)?;
         snapshot
             .session_clock
             .validate()
@@ -607,9 +618,7 @@ impl SnapshotBuilder {
                 &object.template_name,
             )?;
         }
-        super::super::world_codec::validate_entity_records(snapshot)?;
-        snapshot.lifecycle_records.validate()?;
-        super::super::world_codec::validate_session_records(snapshot)?;
+        Self::validate_continuations(snapshot)?;
         Ok(())
     }
 
@@ -713,15 +722,7 @@ impl SnapshotBuilder {
         game_logic: &GameLogic,
     ) -> SaveLoadResult<()> {
         self.validate_object_restore_admission(&snapshot.objects, game_logic)?;
-        if game_logic.object_lifecycle_callback_depth != 0
-            || game_logic.host_objects().registered_values().any(|object| {
-                object.kill_score_phase == crate::game_logic::kill_credit::KillScorePhase::Running
-            })
-        {
-            return Err(SaveLoadError::Corrupted(
-                "restore cannot replace an active Object lifecycle callback phase".into(),
-            ));
-        }
+        Self::validate_idle_receiver(game_logic)?;
         game_logic
             .validate_saved_partition_geometry(
                 &snapshot.shroud,
@@ -1323,12 +1324,12 @@ impl SnapshotBuilder {
 
     fn restore_camera_and_spatial_links(
         game_logic: &mut GameLogic,
-        camera_continuation: Option<records::camera_continuation::Decoded>,
+        camera_continuation: Option<crate::game_logic::LogicCameraContinuation>,
         partition_continuation: crate::game_logic::partition_manager::PartitionContinuation,
     ) -> SaveLoadResult<()> {
         if let Some(camera) = camera_continuation {
             game_logic
-                .admit_camera_continuation(camera.logic)
+                .admit_camera_continuation(camera)
                 .map_err(SaveLoadError::Corrupted)?;
         }
         // Restore exact stale COI/first-dirty history only after the receiving

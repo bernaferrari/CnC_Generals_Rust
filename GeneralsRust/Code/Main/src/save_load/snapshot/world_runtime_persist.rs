@@ -915,11 +915,11 @@ pub(super) fn apply_world_runtime(
 /// still-playable client's drawable map.
 #[cfg(feature = "game_client")]
 pub fn apply_drawable_xfer_to_client(
-    persist: &WorldRuntimeSnapshot,
+    drawables: &[DrawableXferPersist],
     game_logic: &GameLogic,
     client: &mut game_client::core::game_client::GameClient,
 ) {
-    for entry in &persist.drawable_xfer {
+    for entry in drawables {
         let Some(object) = game_logic.host_object(ObjectId(entry.object_id)) else {
             continue;
         };
@@ -1113,7 +1113,7 @@ mod tests {
             Some(0.625)
         );
         let mut restored_client = client(id, 0.0);
-        apply_drawable_xfer_to_client(&decoded, &candidate, &mut restored_client);
+        apply_drawable_xfer_to_client(&decoded.drawable_xfer, &candidate, &mut restored_client);
         assert_eq!(
             restored_client
                 .capture_drawable_xfer_visuals(id.0)

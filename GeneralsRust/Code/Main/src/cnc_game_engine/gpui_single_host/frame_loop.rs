@@ -2,6 +2,92 @@
 use super::*;
 use ww3d_renderer_3d::rendering::wgpu_main_renderer::WindowFrameOutput;
 
+/// A command can be acknowledged before the window has its first new frame.
+/// Never attribute a later match's surface or a stale portable copy to this load.
+pub(super) struct QuickloadPresentation {
+    epoch: u64,
+    received: Instant,
+    acknowledged: Instant,
+}
+
+impl QuickloadPresentation {
+    fn take_visible(pending: &mut Option<Self>, epoch: u64, visible: bool) -> Option<Self> {
+        if pending.as_ref()?.epoch != epoch {
+            *pending = None;
+            return None;
+        }
+        if visible { pending.take() } else { None }
+    }
+
+    fn record_visible(pending: &mut Option<Self>, epoch: u64, visible: bool) {
+        if let Some(load) = Self::take_visible(pending, epoch, visible) {
+            let now = Instant::now();
+            log::debug!(target: "quickload",
+                "phase=first_visible_frame epoch={} us={} after_ack_us={}",
+                load.epoch, (now - load.received).as_micros(), (now - load.acknowledged).as_micros());
+        }
+    }
+}
+
+struct FrameCommands {
+    commands: Vec<String>,
+    quickload_received: Option<Instant>,
+}
+
+enum CommandDispatch {
+    Update { collecting: bool },
+    MatchChanged,
+}
+
+fn requires_command_world(command: &str) -> bool {
+    !command.starts_with("gpui_pointer|") && !command.starts_with("gpui_key|")
+}
+
+fn quickload_command(command: &str) -> bool {
+    command
+        .split('|')
+        .next()
+        .is_some_and(|name| name.trim().eq_ignore_ascii_case("quickload"))
+}
+
+/// Publish every command result. Only successful loads that replaced the
+/// current world may start the timer for a new visible frame.
+fn apply_and_publish_command(
+    engine: &mut CnCGameEngine,
+    bridge: &mut super::super::RuntimeHostBridge,
+    command: &str,
+    quickload_received: Option<Instant>,
+    pending: &mut Option<QuickloadPresentation>,
+) {
+    let previous_epoch = engine.host_direct_visual_world_epoch;
+    let applied = engine.apply_runtime_host_command(command);
+    if let Err(error) = &applied {
+        warn!("GPUI runtime command failed: {error}");
+    }
+    let ack_start = quickload_received
+        .filter(|_| quickload_command(command))
+        .map(|received| (received, Instant::now()));
+    let snapshot = engine.runtime_host_status_snapshot();
+    bridge.publish_status(&snapshot);
+    if let Some((received, publish)) = ack_start
+        && applied.is_ok()
+        && snapshot.last_gameplay_cmd == "load_ok:quicksave"
+        && engine.host_direct_visual_world_epoch != previous_epoch
+    {
+        let acknowledged = Instant::now();
+        let epoch = engine.host_direct_visual_world_epoch;
+        log::debug!(target: "quickload",
+            "phase=command_to_ack epoch={epoch} frame={} us={} publish_us={}",
+            snapshot.logic_frame, (acknowledged - received).as_micros(),
+            (acknowledged - publish).as_micros());
+        *pending = Some(QuickloadPresentation {
+            epoch,
+            received,
+            acknowledged,
+        });
+    }
+}
+
 fn restore_frame_visible(
     portable_frame: Option<bool>,
     rendered: bool,
@@ -67,6 +153,169 @@ impl GeneralsGpuiHostView {
             }
         }
         Ok(())
+    }
+
+    /// The entire batch crosses one worker barrier before build plans run.
+    fn drain_frame_commands(&mut self) -> Option<FrameCommands> {
+        let commands = self
+            .runtime_bridge
+            .as_mut()
+            .map(|bridge| bridge.drain_commands())
+            .unwrap_or_default();
+        // Measure from command receipt, including any in-flight worker tick.
+        let quickload_received = (!commands.is_empty()
+            && crate::save_load::load_profile::enabled()
+            && commands.iter().any(|command| quickload_command(command)))
+        .then(Instant::now);
+        // All explicit commands share one barrier, including crowd probes.
+        // Synthetic pointer events enter the regular input queue instead.
+        if commands.iter().any(|command| requires_command_world(command))
+            && !self.acquire_command_world()
+        {
+            return None;
+        }
+        if let Some(received) = quickload_received {
+            log::debug!(target: "quickload", "phase=worker_handoff us={}", received.elapsed().as_micros());
+        }
+
+        Some(FrameCommands {
+            commands,
+            quickload_received,
+        })
+    }
+
+    fn dispatch_frame_commands(
+        &mut self,
+        batch: FrameCommands,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> CommandDispatch {
+        let Some(engine) = self.engine.as_mut() else {
+            return CommandDispatch::Update { collecting: false };
+        };
+        let FrameCommands {
+            commands,
+            quickload_received,
+        } = batch;
+        let collecting = engine.game_logic.is_simulating();
+        if !collecting {
+            engine.with_build_plans(|plans, engine| plans.run_schedule(engine));
+        }
+        // The same opt-in, per-process test channel as the Winit host.
+        // A normal GPUI session neither polls files nor builds snapshots.
+        if let Some(bridge) = self.runtime_bridge.as_mut() {
+            for command in commands {
+                // Opt-in crowd benchmarks and deterministic state digests
+                // are active in both debug and release builds only when
+                // GENERALS_CROWD_PROBE is set for a local skirmish.
+                if let Some(probe) = self.crowd_probe.as_mut() {
+                    if let Some(request) = command.strip_prefix("probe_next|") {
+                        probe.next_match(engine, request);
+                        self.last_frame_start = None;
+                        self.budget_monitor.reset();
+                        self.crowd_probe_4k = false;
+                        self.deployment_paint = None;
+                        self.radar = Default::default();
+                        self.dock = Default::default();
+                        self.housing = Default::default();
+                        self.factory_tools = Default::default();
+                        self.economy = Default::default();
+                        self.hovered_order = None;
+                        self.cancelled_site = None;
+                        bridge.publish_status(&engine.runtime_host_status_snapshot());
+                        probe.append_status(None);
+                        cx.notify();
+                        return CommandDispatch::MatchChanged;
+                    }
+                    if matches!(
+                        command.as_str(),
+                        "probe_skirmish_crowd" | "probe_nuclear_crowd" | "probe_extreme_crowd"
+                    ) {
+                        engine.runtime_host_last_gameplay_cmd =
+                            crowd_probe::crowd_probe(engine, &command, probe);
+                        if engine
+                            .runtime_host_last_gameplay_cmd
+                            .starts_with("crowd_ready:")
+                        {
+                            let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
+                            probe.activate(digest);
+                            self.budget_monitor.reset();
+                            self.crowd_probe_4k = std::env::var_os("GENERALS_CROWD_4K").is_some();
+                        } else {
+                            self.crowd_probe_4k = false;
+                        }
+                        continue;
+                    }
+                    if command == "probe_crowd_digest" {
+                        if crowd_probe::crowd_probe_allowed(engine) {
+                            let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
+                            probe.record_digest(digest, false);
+                            engine.runtime_host_last_gameplay_cmd = format!(
+                                "crowd_digest:{}:{}:{:016x}",
+                                digest.logic_frame, digest.unit_count, digest.hash
+                            );
+                        } else {
+                            engine.runtime_host_last_gameplay_cmd =
+                                "crowd_requires_local_skirmish".into();
+                        }
+                        bridge.publish_status(&engine.runtime_host_status_snapshot());
+                        let report = probe.active.then(|| self.budget_monitor.report());
+                        probe.append_status(report.as_ref());
+                        continue;
+                    }
+                }
+                #[cfg(debug_assertions)]
+                if let Some(code) = command.strip_prefix("gpui_blueprint|") {
+                    let (anchor, code) = code
+                        .split_once('|')
+                        .and_then(|(coords, code)| {
+                            let (x, z) = coords.split_once(',')?;
+                            let point = glam::Vec3::new(x.parse().ok()?, 0., z.parse().ok()?);
+                            point.is_finite().then_some((Some(point), code))
+                        })
+                        .unwrap_or((None, code));
+                    engine
+                        .with_build_plans(|plans, engine| plans.import_code(engine, code, anchor));
+                    continue;
+                }
+                #[cfg(debug_assertions)]
+                if command == "gpui_queue_blueprint" {
+                    engine.with_build_plans(|plans, engine| plans.probe_queue(engine));
+                    continue;
+                }
+                if let Some(args) = command.strip_prefix("gpui_pointer|") {
+                    if let Some(pointer) = host_input::probe_pointer(args, window.viewport_size()) {
+                        self.scripted = Some((std::time::Instant::now(), pointer.position));
+                        window.defer(cx, move |window, cx| pointer.dispatch(window, cx));
+                    }
+                    continue;
+                }
+                if let Some(key) = command.strip_prefix("gpui_key|") {
+                    let key = host_input::probe_key(key);
+                    window.defer(cx, move |window, cx| {
+                        window.dispatch_keystroke(key, cx);
+                    });
+                    continue;
+                }
+
+                apply_and_publish_command(
+                    engine,
+                    bridge,
+                    &command,
+                    quickload_received,
+                    &mut self.pending_quickload,
+                );
+                if let Some(probe) = self.crowd_probe.as_ref() {
+                    let report = probe.active.then(|| self.budget_monitor.report());
+                    probe.append_status(report.as_ref());
+                }
+            }
+            if engine.take_runtime_host_pending_capture() {
+                bridge.force_capture_request(&engine.ww3d);
+            }
+        }
+
+        CommandDispatch::Update { collecting }
     }
 
     pub(super) fn step_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -296,122 +545,16 @@ impl GeneralsGpuiHostView {
         // drive_frame_update can submit as well as collect. Run all earlier
         // input before either a submission or an explicit host command.
         self.drain_input();
-        let commands = self.runtime_bridge.as_mut().map(|bridge| bridge.drain_commands())
-            .unwrap_or_default();
-        // All explicit commands share one barrier, including crowd probes.
-        // Synthetic pointer events enter the regular input queue instead.
-        if commands.iter().any(|command| {
-            !command.starts_with("gpui_pointer|") && !command.starts_with("gpui_key|")
-        }) && !self.acquire_command_world()
-        {
+        let Some(batch) = self.drain_frame_commands() else {
             cx.notify();
             return self.init_error.is_none();
-        }
+        };
+        let collecting = match self.dispatch_frame_commands(batch, window, cx) {
+            CommandDispatch::Update { collecting } => collecting,
+            CommandDispatch::MatchChanged => return true,
+        };
         let mut update_ms = 0.;
         let projection = if let Some(engine) = self.engine.as_mut() {
-            let collecting = engine.game_logic.is_simulating();
-            if !collecting {
-                engine.with_build_plans(|plans, engine| plans.run_schedule(engine));
-            }
-            // The same opt-in, per-process test channel as the Winit host.
-            // A normal GPUI session neither polls files nor builds snapshots.
-            if let Some(bridge) = self.runtime_bridge.as_mut() {
-                for command in commands {
-                    // Opt-in crowd benchmarks and deterministic state digests
-                    // are active in both debug and release builds only when
-                    // GENERALS_CROWD_PROBE is set for a local skirmish.
-                    if let Some(probe) = self.crowd_probe.as_mut() {
-                        if let Some(request) = command.strip_prefix("probe_next|") {
-                            probe.next_match(engine, request);
-                            self.last_frame_start = None;
-                            self.budget_monitor.reset();
-                            self.crowd_probe_4k = false;
-                            self.deployment_paint = None;
-                            self.radar = Default::default();
-                            self.dock = Default::default();
-                            self.housing = Default::default();
-                            self.factory_tools = Default::default();
-                            self.economy = Default::default();
-                            self.hovered_order = None;
-                            self.cancelled_site = None;
-                            bridge.publish_status(&engine.runtime_host_status_snapshot());
-                            probe.append_status(None);
-                            cx.notify();
-                            return true;
-                        }
-                        if matches!(
-                            command.as_str(),
-                            "probe_skirmish_crowd" | "probe_nuclear_crowd" | "probe_extreme_crowd"
-                        ) {
-                            engine.runtime_host_last_gameplay_cmd = crowd_probe::crowd_probe(engine, &command, probe);
-                            if engine.runtime_host_last_gameplay_cmd.starts_with("crowd_ready:") {
-                                let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
-                                probe.activate(digest);
-                                self.budget_monitor.reset();
-                                self.crowd_probe_4k = std::env::var_os("GENERALS_CROWD_4K").is_some();
-                            } else {
-                                self.crowd_probe_4k = false;
-                            }
-                            continue;
-                        }
-                        if command == "probe_crowd_digest" {
-                            if crowd_probe::crowd_probe_allowed(engine) {
-                                let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
-                                probe.record_digest(digest, false);
-                                engine.runtime_host_last_gameplay_cmd = format!(
-                                    "crowd_digest:{}:{}:{:016x}",
-                                    digest.logic_frame, digest.unit_count, digest.hash
-                                );
-                            } else {
-                                engine.runtime_host_last_gameplay_cmd =
-                                    "crowd_requires_local_skirmish".into();
-                            }
-                            bridge.publish_status(&engine.runtime_host_status_snapshot());
-                            let report = probe.active.then(|| self.budget_monitor.report());
-                            probe.append_status(report.as_ref());
-                            continue;
-                        }
-                    }
-                    #[cfg(debug_assertions)]
-                    if let Some(code) = command.strip_prefix("gpui_blueprint|") {
-                        let (anchor, code) = code.split_once('|').and_then(|(coords, code)| {
-                            let (x, z) = coords.split_once(',')?;
-                            let point = glam::Vec3::new(x.parse().ok()?, 0., z.parse().ok()?);
-                            point.is_finite().then_some((Some(point), code))
-                        }).unwrap_or((None, code));
-                        engine.with_build_plans(|plans, engine| plans.import_code(engine, code, anchor));
-                        continue;
-                    }
-                    #[cfg(debug_assertions)]
-                    if command == "gpui_queue_blueprint" {
-                        engine.with_build_plans(|plans, engine| plans.probe_queue(engine));
-                        continue;
-                    }
-                    if let Some(args) = command.strip_prefix("gpui_pointer|") {
-                        if let Some(pointer) = host_input::probe_pointer(args, window.viewport_size()) {
-                            self.scripted = Some((std::time::Instant::now(), pointer.position));
-                            window.defer(cx, move |window, cx| pointer.dispatch(window, cx));
-                        }
-                        continue;
-                    }
-                    if let Some(key) = command.strip_prefix("gpui_key|") {
-                        let key = host_input::probe_key(key);
-                        window.defer(cx, move |window, cx| { window.dispatch_keystroke(key, cx); });
-                        continue;
-                    }
-                    if let Err(error) = engine.apply_runtime_host_command(&command) {
-                        warn!("GPUI runtime command failed: {error}");
-                    }
-                    bridge.publish_status(&engine.runtime_host_status_snapshot());
-                    if let Some(probe) = self.crowd_probe.as_ref() {
-                        let report = probe.active.then(|| self.budget_monitor.report());
-                        probe.append_status(report.as_ref());
-                    }
-                }
-                if engine.take_runtime_host_pending_capture() {
-                    bridge.force_capture_request(&engine.ww3d);
-                }
-            }
             if let Some(host) = engine.gpui_menu.as_mut()
                 && host.session_epoch != Some(engine.host_direct_visual_world_epoch)
             {
@@ -729,11 +872,18 @@ impl GeneralsGpuiHostView {
             }
             // Keep the restore preview until this world's first frame has
             // actually reached the compositor, including asynchronous copies.
-            if restoring && restore_frame_visible(
-                self.portable.as_ref().map(|frames| frames.has_frame()),
-                presented,
-                engine.render_pipeline.last_window_frame_output(),
-            )
+            let frame_visible = (restoring || self.pending_quickload.is_some())
+                && restore_frame_visible(
+                    self.portable.as_ref().map(|frames| frames.has_frame()),
+                    presented,
+                    engine.render_pipeline.last_window_frame_output(),
+                );
+            QuickloadPresentation::record_visible(
+                &mut self.pending_quickload,
+                engine.host_direct_visual_world_epoch,
+                frame_visible,
+            );
+            if restoring && frame_visible
                 && let Some(restore) = engine.gpui_menu.as_mut().and_then(|host| host.restore.take())
             {
                 restore.retire(window);
@@ -781,6 +931,33 @@ impl GeneralsGpuiHostView {
 #[cfg(test)]
 mod tests {
     use super::{WindowFrameOutput::*, restore_frame_visible};
+
+    #[test]
+    fn synthetic_input_defers_to_gpui_but_commands_require_the_world() {
+        use super::{quickload_command, requires_command_world};
+
+        assert!(!requires_command_world("gpui_pointer|move"));
+        assert!(!requires_command_world("gpui_key|escape"));
+        assert!(requires_command_world("probe_crowd_digest"));
+        assert!(requires_command_world("quickload"));
+        assert!(quickload_command(" QuickLoad |slot=quicksave"));
+        assert!(!quickload_command("gpui_key|quickload"));
+        assert!(!quickload_command("quicksave"));
+    }
+
+    #[test]
+    fn quickload_ack_waits_for_its_own_first_visible_frame() {
+        use super::QuickloadPresentation;
+
+        let now = std::time::Instant::now();
+        let mut pending = Some(QuickloadPresentation { epoch: 7, received: now, acknowledged: now });
+        assert!(QuickloadPresentation::take_visible(&mut pending, 7, false).is_none());
+        let frame = QuickloadPresentation::take_visible(&mut pending, 7, true).unwrap();
+        assert!(QuickloadPresentation::take_visible(&mut pending, 7, true).is_none());
+        pending = Some(frame);
+        assert!(QuickloadPresentation::take_visible(&mut pending, 8, true).is_none());
+        assert!(pending.is_none());
+    }
 
     #[test]
     fn restore_waits_for_a_current_native_drawable_or_completed_portable_copy() {

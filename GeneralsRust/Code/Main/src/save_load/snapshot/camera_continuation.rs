@@ -11,31 +11,31 @@ pub struct CameraContinuationSnapshot {
     pub(crate) native: Option<NativeCameraContinuation>,
 }
 
-pub(super) struct Decoded {
-    pub logic: LogicCameraContinuation,
-    pub native: Option<NativeCameraContinuation>,
-}
 fn invalid(message: impl Into<String>) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("camera continuation: {}", message.into()))
 }
-pub(super) fn decode(
+impl CameraContinuationSnapshot {
+    fn validate(&self) -> SaveLoadResult<()> {
+        self.logic.validate_archive().map_err(invalid)?;
+        if let Some(native) = &self.native {
+            native.validate().map_err(invalid)?;
+            native.validate_logic_continuation(&self.logic).map_err(invalid)?;
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn decode_logic(
     snapshot: Option<&CameraContinuationSnapshot>,
-) -> SaveLoadResult<Option<Decoded>> {
+) -> SaveLoadResult<Option<LogicCameraContinuation>> {
     snapshot
         .map(|record| {
-            let logic = &record.logic;
-            logic.validate_archive().map_err(invalid)?;
-            if let Some(native) = &record.native {
-                native.validate().map_err(invalid)?;
-                native.validate_logic_continuation(logic).map_err(invalid)?;
-            }
-            Ok(Decoded {
-                logic: logic.clone(),
-                native: record.native.clone(),
-            })
+            record.validate()?;
+            Ok(record.logic.clone())
         })
         .transpose()
 }
+
 pub(super) fn capture(world: &GameLogic) -> SaveLoadResult<CameraContinuationSnapshot> {
     Ok(CameraContinuationSnapshot {
         logic: world.capture_logic_camera_continuation().map_err(invalid)?,
@@ -60,14 +60,21 @@ pub(crate) fn write_native_camera_continuation(
 }
 /// No persisted flag is needed: the decoded versioned owner record is canonical.
 pub(crate) fn read_owned_session_camera(snapshot: &super::WorldSnapshot) -> SaveLoadResult<bool> {
-    Ok(decode(snapshot.camera_continuation.as_ref())?
-        .is_some())
+    if let Some(record) = &snapshot.camera_continuation {
+        record.validate()?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 pub(crate) fn read_native_camera_continuation(
     snapshot: &super::WorldSnapshot,
 ) -> SaveLoadResult<Option<NativeCameraContinuation>> {
-    Ok(decode(snapshot.camera_continuation.as_ref())?.and_then(|decoded| decoded.native))
+    let Some(record) = &snapshot.camera_continuation else {
+        return Ok(None);
+    };
+    record.validate()?;
+    Ok(record.native.clone())
 }
 
 #[cfg(test)]
@@ -84,6 +91,10 @@ mod tests {
         let mut invalid = serde_json::to_value(&record.logic).unwrap();
         invalid["owned_extras"]["camera_settings"]["effective_max"] = serde_json::json!(-1.0);
         record.logic = serde_json::from_value(invalid).unwrap();
+        // Both native and logical-only staging must reject an invalid logic
+        // camera, including when the optional native sidecar is absent.
+        assert!(read_native_camera_continuation(&snapshot).is_err());
+        assert!(read_owned_session_camera(&snapshot).is_err());
         let mut receiver = GameLogic::new();
         receiver.queue_pending_camera_zoom(1.5, 7.0);
         let before = receiver.capture_camera_continuation().unwrap();

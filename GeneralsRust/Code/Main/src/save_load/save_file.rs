@@ -347,7 +347,11 @@ fn decode_versioned_save_archive(data: &[u8]) -> SaveLoadResult<SaveArchive> {
 }
 
 fn read_versioned_save_archive(file: impl Read) -> SaveLoadResult<SaveArchive> {
-    validate_decoded_archive(generals_save::decode_reader(file)?)
+    let archive = super::load_profile::decode_archive(file)?;
+    let mut profile = super::load_profile::LoadProfile::start();
+    let validated = validate_decoded_archive(archive)?;
+    profile.mark("archive_validate");
+    Ok(validated)
 }
 
 fn validate_decoded_archive(archive: SaveArchive) -> SaveLoadResult<SaveArchive> {
@@ -1139,6 +1143,7 @@ impl SaveFileManager {
     /// Load the current versioned serde `.sav` container.
     fn load_from_file(&self, path: &Path) -> SaveLoadResult<DecodedGameSave> {
         let archive = Self::read_archive(path)?;
+        let mut profile = super::load_profile::LoadProfile::start();
         let mut save_info = archive.save_info;
         if let Some(campaign) = archive.campaign_state.as_ref() {
             save_info.difficulty = campaign_difficulty(campaign);
@@ -1177,6 +1182,7 @@ impl SaveFileManager {
             None
         };
 
+        profile.mark("archive_map_admission");
         #[cfg(not(target_arch = "wasm32"))]
         if let Some((map, user_data)) = map_to_extract
             && let Some((extracted, pristine)) =
@@ -1193,6 +1199,7 @@ impl SaveFileManager {
             ));
         }
 
+        profile.mark("archive_map_extraction");
         Ok(DecodedGameSave {
             snapshot: *world_snapshot,
             campaign_state: archive.campaign_state,
@@ -1240,10 +1247,12 @@ impl SaveFileManager {
     }
 
     fn read_archive(path: &Path) -> SaveLoadResult<SaveArchive> {
+        let mut profile = super::load_profile::LoadProfile::start();
         #[cfg(not(target_arch = "wasm32"))]
         let file = File::open(path)?;
         #[cfg(target_arch = "wasm32")]
         let file = browser_slots::read(path)?;
+        profile.mark("archive_open");
         read_versioned_save_archive(file)
     }
 
