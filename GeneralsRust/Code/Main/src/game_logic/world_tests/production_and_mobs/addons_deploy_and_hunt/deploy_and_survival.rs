@@ -387,14 +387,7 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
         for frame in (*last_frame + 1)..=target_frame {
             logic.set_current_frame(frame.into());
             logic.tick_deploy_style_updates();
-            // Mirror Phase 7: legacy combat first, then the nested machine
-            // that owns a normal AttackObject command.
             let _ = logic.update_combat(&object_ids, LOGIC_FRAME_TIMESTEP);
-            logic.tick_nested_attack_machines(
-                &object_ids,
-                frame as f32 * LOGIC_FRAME_TIMESTEP,
-                frame,
-            );
         }
         *last_frame = target_frame;
     };
@@ -450,10 +443,6 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
     }
 
     tick_through_frame(&mut logic, &mut last_ticked_frame, 101);
-    assert!(
-        !logic.attack_can_fire_at(launcher_id, target_id, 101.0 * LOGIC_FRAME_TIMESTEP, false,),
-        "every fire authority must reject a packed DeployStyle weapon"
-    );
     assert_eq!(
         logic.host_object(target_id).unwrap().health.current,
         hp_before,

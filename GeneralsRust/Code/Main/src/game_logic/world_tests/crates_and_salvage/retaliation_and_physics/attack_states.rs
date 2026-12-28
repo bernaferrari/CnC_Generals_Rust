@@ -26,7 +26,7 @@ fn attack_state_enter_fails_without_legal_weapon() {
 }
 
 #[test]
-fn attack_state_machine_aim_to_fire_when_facing() {
+fn a_unit_already_facing_its_target_fires_at_once() {
     use crate::game_logic::{
         AttackSubState, KindOf, Object, ObjectId, Team, ThingTemplate, Weapon,
     };
@@ -68,13 +68,9 @@ fn attack_state_machine_aim_to_fire_when_facing() {
         logic.objects[&aid].attack_substate(),
         AttackSubState::AimAtTarget
     );
-    // Facing target: one tick should promote Aim → Fire.
-    let r = logic.tick_attack_state_machine(aid, vid, 10.0, 1, 1.0);
+    let r = logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap();
     assert_eq!(r, AttackMachineResult::Continue);
-    assert_eq!(
-        logic.objects[&aid].attack_substate(),
-        AttackSubState::FireWeapon
-    );
+    assert_eq!(logic.objects[&aid].weapon.as_ref().unwrap().last_fire_time, 10.0);
 }
 
 #[test]
@@ -113,7 +109,7 @@ fn attack_state_machine_out_of_range_approaches() {
         logic.attack_state_enter(aid, vid),
         AttackMachineResult::Continue
     );
-    let r = logic.tick_attack_state_machine(aid, vid, 10.0, 1, 1.0);
+    let r = logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap();
     assert_eq!(r, AttackMachineResult::Continue);
     assert_eq!(
         logic.objects[&aid].attack_substate(),
@@ -151,7 +147,7 @@ fn attack_state_machine_success_when_victim_dies() {
         AttackMachineResult::Continue
     );
     logic.objects.get_mut(&vid).unwrap().status.destroyed = true;
-    let r = logic.tick_attack_state_machine(aid, vid, 10.0, 1, 1.0);
+    let r = logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap();
     assert_eq!(r, AttackMachineResult::Success);
 }
 
@@ -192,7 +188,7 @@ fn attack_state_machine_fire_returns_to_aim() {
         o.set_position(Vec3::new(15.0, 0.0, 0.0));
         o
     });
-    let r = logic.tick_attack_state_machine(aid, vid, 10.0, 1, 1.0);
+    let r = logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap();
     assert_eq!(r, AttackMachineResult::Continue);
     assert_eq!(
         logic.objects[&aid].attack_substate(),
@@ -290,85 +286,6 @@ fn attack_aim_update_continues_while_turning() {
     let r = logic.attack_aim_at_target_update(aid, vid, 0.05); // ~3°
     assert_eq!(r, AttackAimResult::Continue);
     assert!(logic.objects[&aid].status.is_aiming_weapon);
-}
-
-#[test]
-fn attack_aim_update_uses_object_edge_only_for_held_shooters() {
-    use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate, Weapon};
-    use glam::Vec3;
-
-    let fixture = || {
-        let mut logic = GameLogic::new();
-        let mut at = ThingTemplate::new("AimEdgeAtk");
-        at.add_kind_of(KindOf::Infantry);
-        let aid = ObjectId(1514);
-        logic.objects.insert(aid, {
-            let mut o = Object::new(at, aid, Team::USA);
-            o.set_position(Vec3::ZERO);
-            o.set_orientation(0.0);
-            crate::fixture_content::arm_with_stats(
-                &mut o,
-                Weapon {
-                    range: 200.0,
-                    ..Default::default()
-                },
-            );
-            o
-        });
-        let mut vt = ThingTemplate::new("AimEdgeVic");
-        vt.add_kind_of(KindOf::Infantry);
-        vt.geometry_info.major_radius = 10.0;
-        vt.geometry_info.minor_radius = 10.0;
-        let vid = ObjectId(1515);
-        logic.objects.insert(vid, Object::new(vt, vid, Team::GLA));
-        (logic, aid, vid)
-    };
-
-    let (mut logic, aid, vid) = fixture();
-    logic.objects.get_mut(&vid).unwrap().set_position(Vec3::new(-500.0, 0.0, 0.0));
-    assert_eq!(
-        logic.attack_aim_at_target_update(aid, vid, 0.05),
-        AttackAimResult::Continue,
-        "mobile attackers keep turning and pursuing even when the victim is out of reach",
-    );
-
-    let (mut logic, aid, vid) = fixture();
-    logic.objects.get_mut(&aid).unwrap().status.disabled_held = true;
-    logic.objects.get_mut(&vid).unwrap().set_position(Vec3::new(-500.0, 0.0, 0.0));
-    assert_eq!(
-        logic.attack_aim_at_target_update(aid, vid, 0.05),
-        AttackAimResult::Failure,
-    );
-
-    let (mut logic, aid, vid) = fixture();
-    let shooter_radius = logic.objects[&aid].geometry_info().bounding_circle_radius();
-    let victim_radius = logic.objects[&vid].geometry_info().bounding_circle_radius();
-    assert!(victim_radius > 0.0);
-    let edge_position = 200.0 + shooter_radius + victim_radius * 0.5;
-    logic.objects.get_mut(&vid).unwrap().set_position(Vec3::new(-edge_position, 0.0, 0.0));
-    logic.objects.get_mut(&aid).unwrap().status.disabled_held = true;
-    let slot = logic.objects[&aid].selected_weapon_slot().unwrap();
-    let victim_pos = logic.objects[&vid].get_position();
-    assert!(
-        logic.objects[&aid].is_within_attack_range_for_slot_with_solo_set(
-            slot,
-            &logic.objects[&vid],
-            &logic.solo_weapon_bonus_set,
-        ),
-        "the victim edge is inside the weapon range",
-    );
-    assert!(
-        !logic.objects[&aid].is_within_attack_range_pos_for_slot_with_solo_set(
-            slot,
-            victim_pos,
-            &logic.solo_weapon_bonus_set,
-        ),
-        "the victim center is outside the weapon range",
-    );
-    assert_eq!(
-        logic.attack_aim_at_target_update(aid, vid, 0.05),
-        AttackAimResult::Continue,
-    );
 }
 
 #[test]

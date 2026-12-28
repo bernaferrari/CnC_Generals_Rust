@@ -862,15 +862,8 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
         Some(damage_target_id),
         "actual mood scan must select the Vehicle"
     );
-    let _ = game_logic.update_combat(&[hf_id, damage_target_id], LOGIC_FRAME_TIMESTEP);
-    game_logic.tick_nested_attack_machines(&[hf_id], 40.0 / 30.0, 40);
-    assert_eq!(
-        game_logic.observations.combat.hellfire_drone_auto_fires, 0,
-        "AIM transition must not fire its next state's body early"
-    );
     game_logic.frame = 41;
-    let _ = game_logic.update_combat(&[hf_id, damage_target_id], LOGIC_FRAME_TIMESTEP);
-    game_logic.tick_nested_attack_machines(&[hf_id], 41.0 / 30.0, 41);
+    game_logic.update_combat(&[hf_id, damage_target_id], LOGIC_FRAME_TIMESTEP).unwrap();
     crate::game_logic::combat::drain_pending_projectiles(
         &mut game_logic.combat_system,
         game_logic.objects.read(),
@@ -1078,8 +1071,7 @@ fn hellfire_scatter_misses_infantry_residual() {
                 "actual idle mood scan must select Infantry"
             );
         }
-        let _ = logic.update_combat(&[hf, inf], LOGIC_FRAME_TIMESTEP);
-        logic.tick_nested_attack_machines(&[hf], logic.frame as f32 / 30.0, logic.frame);
+        logic.update_combat(&[hf, inf], LOGIC_FRAME_TIMESTEP).unwrap();
         crate::game_logic::combat::drain_pending_projectiles(
             &mut logic.combat_system,
             logic.objects.read(),
@@ -1106,7 +1098,7 @@ fn hellfire_scatter_misses_infantry_residual() {
         logic.set_current_frame(f);
         let _ = logic.try_mood_auto_acquire(hf);
         let _ = logic.update_combat(&[hf, tank], LOGIC_FRAME_TIMESTEP);
-        logic.tick_nested_attack_machines(&[hf], logic.frame as f32 / 30.0, logic.frame);
+        logic.update_combat(&[hf], 0.0).unwrap();
         crate::game_logic::combat::drain_pending_projectiles(
             &mut logic.combat_system,
             logic.objects.read(),

@@ -64,8 +64,8 @@ impl AIPlayer {
     /// script issues the AttackMove.  This workspace ships no skirmish
     /// script set, so activation alone issues no orders at all.  The
     /// fallback here stands in for the missing script: a ready team plus a
-    /// known enemy is attack-moved toward that enemy — exactly what
-    /// `apply_on_create_host_orders` runs for a scripted AttackMove team —
+    /// known enemy is attack-moved toward that enemy — as a
+    /// scripted AttackMove team would be —
     /// re-evaluated on the `ATTACK_RECHECK_SECONDS` cadence (the
     /// checkReadyTeams 60s force-start numeric residual).  No strength
     /// thresholds or difficulty tuning beyond that.
@@ -284,28 +284,6 @@ impl AIPlayer {
         self.attack_in_progress = true;
         self.last_attack_time = current_time;
         self.activity_count = self.activity_count.saturating_add(1);
-    }
-
-    /// Launch coordinated attack
-    #[cfg(test)]
-    pub(crate) fn launch_attack(&mut self, game_logic: &mut GameLogic, current_time: f32) {
-        log::debug!(
-            "AI Player {} ({}) launching attack!",
-            self.player_id,
-            self.team.get_name()
-        );
-
-        let mut attack_units = Vec::new();
-        for (object_id, object) in game_logic.host_objects().registered() {
-            if game_logic.object_owned_by_player(object, self.player_id)
-                && object.is_alive()
-                && object.can_attack()
-                && object.is_mobile()
-            {
-                attack_units.push(*object_id);
-            }
-        }
-        self.attack_move_units(game_logic, &attack_units, current_time);
     }
 
     /// Clear the host raid latch once launched attackers are idle or gone.
@@ -803,25 +781,6 @@ impl AIPlayer {
             }
         }
         false
-    }
-
-    /// C++ `AIPlayer::updateBridgeRepair` (`AIPlayer.cpp:2296-2384`).
-    #[cfg(test)]
-    pub(super) fn update_bridge_repair(&mut self, world: &mut GameLogic, now: f32) {
-        if let Some(effect) = self.prepare_bridge_repair(world, now) {
-            match effect {
-                super::postmilitary_owner::BridgeRepairEffect::QueueDozer => {
-                    self.queue_dozer(world, now);
-                    self.dozer_queued_for_repair = true;
-                }
-                effect => {
-                    let repairing = effect.execute(world, self.player_id);
-                    if repairing {
-                        self.dozer_is_repairing = true;
-                    }
-                }
-            }
-        }
     }
 
     pub(super) fn prepare_bridge_repair(

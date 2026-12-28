@@ -260,7 +260,8 @@ fn nested_attack_acceptance_delivers_fire_effects_before_body_and_never_requeues
         owner.frame = frame;
         // Normal combat must yield to this actual installed nested machine.
         owner.update_combat(&[source, target], 1.0 / 30.0).unwrap();
-        owner.tick_nested_attack_machines(&[source], frame as f32 / 30.0, frame);
+        owner.frame = frame;
+    owner.update_combat(&[source], 0.0).unwrap();
         if owner.weapon_discharge_log.len() != 0 {
             accepted_frame = Some(frame);
             break;
@@ -312,7 +313,7 @@ fn nested_attack_acceptance_delivers_fire_effects_before_body_and_never_requeues
         &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
     );
     owner.apply_owned_projectileless_delayed_damage().unwrap();
-    owner.tick_nested_attack_machines(&[source], owner.frame as f32 / 30.0, owner.frame);
+    owner.update_combat(&[source], 0.0).unwrap();
     assert_eq!(child(&owner, FIRE_CHILD), fire);
     assert_eq!(child(&owner, DEATH_CHILD), death);
     assert_eq!(

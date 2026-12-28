@@ -460,6 +460,18 @@ impl Object {
         self.ai_state() == AIState::Moving && self.weapon_slot_has_turning_turret(self.active_weapon_slot)
     }
 
+    /// In the air on its own wings, not merely thrown there.
+    pub(crate) fn airborne_flier(&self) -> bool {
+        self.is_above_terrain() && self.locomotor_surfaces & super::super::LOCO_SURFACE_AIR != 0
+    }
+
+    /// Held, fixed and locomotor-less hulls cannot swing round to aim.
+    pub(crate) fn hull_can_turn(&self) -> bool {
+        let no_authored_locomotor = self.selected_locomotor_definition.is_none()
+            && self.thing().template.authored_locomotor_sets.is_some();
+        !(self.status.disabled_held || self.is_kind_of(KindOf::Immobile) || no_authored_locomotor)
+    }
+
     /// True when `slot` is controlled by a turret that can rotate to aim
     /// (C++ `AIStates.cpp:4998-5023`: `tur != TURRET_INVALID && getTurretTurnRate(tur) != 0`).
     /// The turret owns aiming; the hull must not snap-rotate toward the target.

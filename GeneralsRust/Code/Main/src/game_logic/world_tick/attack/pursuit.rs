@@ -18,15 +18,6 @@ impl GameLogic {
         )
     }
 
-    pub(crate) fn out_of_weapon_range_object_with_solo_set(
-        &self,
-        unit_id: ObjectId,
-        victim_id: ObjectId,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-    ) -> bool {
-        self.out_of_weapon_range_object_with_optional_solo_set(unit_id, victim_id, Some(solo_set))
-    }
-
     fn out_of_weapon_range_object_with_optional_solo_set(
         &self,
         unit_id: ObjectId,

@@ -146,7 +146,6 @@ impl GameLogic {
         let hp_gained = (victim.health.current - before_hp).max(0.0);
         let victim_identity = self.live_draw_playback_identity(victim);
         let victim_position = victim.get_position();
-        let victim_team = victim.team;
         let subdued_producer = can_subdue_active_producer && victim.status.disabled_subdued;
         // Record the actual loss before reactive weapons or onDie can
         // re-enter this body and before an instant collapse releases debris.
@@ -348,8 +347,6 @@ impl GameLogic {
             destroyed,
             hp_lost,
             actual_damage_dealt,
-            victim_position,
-            victim_team,
         }))
     }
 }

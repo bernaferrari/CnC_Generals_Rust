@@ -2,14 +2,6 @@
 
 use super::*;
 
-/// One military turn, run the way a match runs it.
-fn after_military_turn(world: &mut GameLogic, ai: AIPlayer, now: f32) -> AIPlayer {
-    let (player, data) = (ai.player_id, AiDataView::from_world(world));
-    world.ai_manager.ai_players.insert(player, ai);
-    world.update_owned_ai_military(player, now, &data);
-    world.ai_manager.ai_players.remove(&player).unwrap()
-}
-
 #[test]
 fn skirmish_queues_a_selected_team_without_waiting_for_team_seconds() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
@@ -91,7 +83,7 @@ fn skirmish_queues_a_selected_team_without_waiting_for_team_seconds() {
             );
 
             let mut ai = ai_for_world(&logic, 1, Team::USA, AIDifficulty::Medium);
-            ai = after_military_turn(&mut logic, ai, 0.0);
+            ai.military_turn(&mut logic, 0.0);
 
             assert_eq!(ai.team_queue.len(), 1, "the selected team is retained");
             assert_eq!(
@@ -154,7 +146,7 @@ fn skirmish_queues_a_selected_team_without_waiting_for_team_seconds() {
                 "the host production path created a producer-linked Ranger"
             );
             let output_time = 1.0 / LOGIC_FRAMES_PER_SECOND;
-            ai = after_military_turn(&mut logic, ai, output_time);
+            ai.military_turn(&mut logic, output_time);
             let ranger_order = ai
                 .team_queue
                 .front()
@@ -177,7 +169,7 @@ fn skirmish_queues_a_selected_team_without_waiting_for_team_seconds() {
             );
 
             // No second team and no duplicate order before m_teamDelay expires.
-            ai = after_military_turn(&mut logic, ai, 1.9);
+            ai.military_turn(&mut logic, 1.9);
             assert_eq!(ai.team_queue.len(), 1);
             assert_eq!(
                 logic

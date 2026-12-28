@@ -92,7 +92,7 @@ impl AIManager {
     /// C++ `AISkirmishPlayer` ctor `p->setCanBuildUnits(true)`
     /// (AISkirmishPlayer.cpp:59-62): the skirmish subclass re-enables unit
     /// production that the base `AIPlayer` ctor disabled.  Without it the
-    /// skirmish team path (`should_build_new_team`) never runs.
+    /// skirmish team path never runs.
     pub fn apply_skirmish_can_build_units(game_logic: &mut GameLogic, player_id: u32) {
         if let Some(player) = game_logic.get_player_mut(player_id) {
             player.set_can_build_units(true);
@@ -611,6 +611,12 @@ impl AIManager {
             1 => AIDifficulty::Medium,
             _ => AIDifficulty::Hard,
         })
+    }
+
+    /// A computer player that has been told to hold still. Players without a
+    /// controller, people above all, are never paused.
+    pub fn is_ai_paused(&self, player_id: u32) -> bool {
+        self.ai_players.get(&player_id).is_some_and(|ai| !ai.is_active)
     }
 
     /// True when a host AI player is registered and marked active.

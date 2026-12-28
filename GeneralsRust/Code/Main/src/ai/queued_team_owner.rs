@@ -65,25 +65,6 @@ fn evaluate_team_condition(
 }
 
 impl AIPlayer {
-    /// Whether the team's production condition holds now, for a controller
-    /// borrowed out of the world.
-    #[cfg(test)]
-    pub(super) fn team_production_condition_allowed(
-        &mut self,
-        world: &mut GameLogic,
-        team: &str,
-    ) -> bool {
-        let condition = self.prototype_production_condition(team);
-        let mut state = self
-            .production_condition_states
-            .remove(team)
-            .unwrap_or_default();
-        let allowed =
-            evaluate_team_condition(world, self.player_id, self.difficulty, condition, &mut state);
-        self.production_condition_states
-            .insert(team.to_owned(), state);
-        allowed
-    }
 }
 
 impl GameLogic {
@@ -149,30 +130,6 @@ impl GameLogic {
             }
         }
         Ok(())
-    }
-
-    /// AIPlayer.cpp:3010–3027 and Player.cpp:653–663. Admit the
-    /// preplaced producers for each installed ordinary campaign controller.
-    /// Two prepends in C++ leave oldest Object birth first in the BuildList.
-    #[cfg(test)]
-    pub(crate) fn admit_preplaced_campaign_factories(&mut self) {
-        if !self.is_single_player_scenario()
-            || self.ai_definitions.data().force_skirmish_ai
-        {
-            return;
-        }
-        let owners: Vec<_> = self
-            .ai_manager
-            .ai_players
-            .keys()
-            .copied()
-            .filter(|&id| self.get_player(id).is_some_and(|player| {
-                !player.is_human && !player.is_reserved_neutral() && !player.map_side.is_skirmish_ai
-            }))
-            .collect();
-        for owner in owners {
-            self.prepend_owned_campaign_factories(owner);
-        }
     }
 
     pub(super) fn prepend_owned_campaign_factories(&mut self, owner: u32) {

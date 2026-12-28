@@ -1191,13 +1191,8 @@ impl GameLogic {
             self.carry_on("flush_pending_garrison_really_damaged_ejects_with_effects", done)?;
             let done = self.flush_subdual_passenger_orders_with_effects(ui);
             self.carry_on("flush_subdual_passenger_orders_with_effects", done)?;
-            // Nested AttackStateMachine (privateAttackObject enter path).
             let frame = self.frame;
             let t = frame as f32 * LOGIC_FRAME_TIMESTEP;
-            if !armed_ids.is_empty() {
-                let done = self.tick_nested_attack_machines_with_effects(&armed_ids, t, frame, ui);
-                self.carry_on("tick_nested_attack_machines_with_effects", done)?;
-            }
             if sentries && self.objects.ordered_ids() == object_ids {
                 // A resting turret looks for enemies on the same schedule.
                 // Its look wakes the hull, which settles again if all is quiet.

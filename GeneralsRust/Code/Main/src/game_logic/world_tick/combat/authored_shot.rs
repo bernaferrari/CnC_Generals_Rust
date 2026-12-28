@@ -14,109 +14,20 @@
 //!
 //! No unit, template or weapon name selects behavior here: everything comes
 //! from the receiving session's WeaponTemplate selected for the slot. This is
-//! the same shot operation the nested AttackStateMachine and passive weapons
-//! use, so every attacker shares one authored delivery path.
+//! the same shot operation passive weapons use, so every attacker shares one authored delivery path.
 use super::*;
 
 impl GameLogic {
-    /// True when `slot` of `attacker_id` fires an admitted WeaponTemplate.
-    pub(super) fn slot_fires_authored_weapon(&self, attacker_id: ObjectId, slot: u8) -> bool {
-        self.objects
-            .get(&attacker_id)
-            .is_some_and(|attacker| attacker.selected_native_weapon_rule(slot).is_some())
-    }
-
-    /// Fire `slot`'s authored weapon at `target_id` through the shared shot
-    /// operation. Returns `NoShot` when the weapon declines to fire (not
-    /// ready, pre-attack wind-up, jammed); otherwise the shot is fully
-    /// delivered and committed, so the caller must not commit it again.
-    pub(super) fn fire_authored_object_shot_with_effects(
-        &mut self,
-        input: CombatAttackInput,
-        target_id: ObjectId,
-        slot: u8,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> CombatShotResult {
-        let attacker_id = input.attacker_id;
-        let victim_infantry = self
-            .objects
-            .get(&target_id)
-            .is_some_and(|victim| victim.is_kind_of(KindOf::Infantry));
-        let projectile_team_id = self
-            .objects
-            .get(&attacker_id)
-            .and_then(|object| object.owner_player_id)
-            .and_then(|player_id| self.host_default_team_id(player_id));
-        let Some((rates, bonus, origin)) = self.objects.get(&attacker_id).map(|attacker| {
-            let rates = self.receiving_weapon_rates_of_fire(attacker);
-            let bonus = self.receiving_weapon_bonus_fields_for_slot(attacker, slot);
-            (rates, bonus, attacker.get_position())
-        }) else {
-            return CombatShotResult::NoShot;
-        };
-        let prepared = {
-            let Some(attacker) = self.objects.get_mut(&attacker_id) else {
-                return CombatShotResult::NoShot;
-            };
-            attacker.prepare_passive_weapon_shot_with_operation_and_solo_set(
-                slot,
-                target_id,
-                input.current_time,
-                victim_infantry,
-                self.frame,
-                origin,
-                &mut self.combat_system.fire_sound_loop_events,
-                &mut self.attack_events,
-                self.weapon_definitions
-                    .as_ref()
-                    .map(|_| &self.projectile_definitions),
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
-                &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                &self.solo_weapon_bonus_set,
-                bonus.0,
-                bonus.3,
-                rates,
-                &self.logic_random,
-                projectile_team_id,
-                false,
-            )
-        };
-        let Some((fired_slot, shot)) = prepared else {
-            return CombatShotResult::NoShot;
-        };
-        if let Err(error) = self.deliver_and_commit_authored_shot(attacker_id, fired_slot, shot, effects) {
-            return CombatShotResult::Failed(error);
-        }
-        self.queue_authored_shot_sound(attacker_id, fired_slot);
-        // C++ AssaultTransportAIUpdate (AssaultTransportAIUpdate.cpp:150-260)
-        // sends the transport's passengers at the victim while it attacks.
-        // Keyed on the authored module, never the transport's name.
-        if self.objects.get(&attacker_id).is_some_and(|attacker| {
-            attacker
-                .thing()
-                .template
-                .authors_behavior_module("AssaultTransportAIUpdate")
-        }) {
-            let _ = self.apply_troop_crawler_assault_deploy_with_effects(
-                attacker_id,
-                target_id,
-                effects,
-            );
-        }
-        CombatShotResult::Delivered
-    }
-
     /// Fire `slot`'s authored weapon at a ground position (force-attack ground,
     /// C++ `Weapon::fireWeapon(source, pos)`) through the shared operation.
     pub(super) fn fire_authored_ground_shot_with_effects(
         &mut self,
-        input: CombatAttackInput,
+        attacker_id: ObjectId,
         target_location: Vec3,
         slot: u8,
+        now: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> CombatShotResult {
-        let attacker_id = input.attacker_id;
+    ) -> generals_sim::GameLogicResult<bool> {
         let projectile_team_id = self
             .objects
             .get(&attacker_id)
@@ -127,16 +38,16 @@ impl GameLogic {
             let bonus = self.receiving_weapon_bonus_fields_for_slot(attacker, slot);
             (rates, bonus, attacker.get_position())
         }) else {
-            return CombatShotResult::NoShot;
+            return Ok(false);
         };
         let prepared = {
             let Some(attacker) = self.objects.get_mut(&attacker_id) else {
-                return CombatShotResult::NoShot;
+                return Ok(false);
             };
             attacker.prepare_passive_position_shot_with_operation_and_solo_set(
                 slot,
                 target_location,
-                input.current_time,
+                now,
                 false,
                 self.frame,
                 origin,
@@ -157,11 +68,9 @@ impl GameLogic {
             )
         };
         let Some((fired_slot, shot)) = prepared else {
-            return CombatShotResult::NoShot;
+            return Ok(false);
         };
-        if let Err(error) = self.deliver_and_commit_authored_shot(attacker_id, fired_slot, shot, effects) {
-            return CombatShotResult::Failed(error);
-        }
+        self.deliver_and_commit_authored_shot(attacker_id, fired_slot, shot, effects)?;
         self.queue_authored_shot_sound(attacker_id, fired_slot);
         // AIAttackState: a ground command whose MaxShotsToFire are spent ends.
         let spent = if let Some(attacker) = self.objects.get_mut(&attacker_id) {
@@ -182,7 +91,7 @@ impl GameLogic {
         if spent {
             self.set_turret_target_position(attacker_id, None);
         }
-        CombatShotResult::Delivered
+        Ok(true)
     }
 
     /// FireFX -> FireOCL -> delivery, then the post-fire ammo/timer commit
@@ -365,7 +274,7 @@ impl GameLogic {
     /// FiringTracker::shotFired FireSound for a shot already delivered and
     /// committed (FiringTracker.cpp:144-155). The WeaponTemplate LaserName
     /// beam is emitted by the materializer before Body damage instead.
-    fn queue_authored_shot_sound(&mut self, attacker_id: ObjectId, slot: u8) {
+    pub(in super::super) fn queue_authored_shot_sound(&mut self, attacker_id: ObjectId, slot: u8) {
         let Some(rule) = self
             .objects
             .get(&attacker_id)

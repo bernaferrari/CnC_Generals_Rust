@@ -802,6 +802,7 @@ impl Object {
         self.can_fire_with_optional_solo_set(current_time, None)
     }
 
+    #[cfg(test)]
     pub(crate) fn can_fire_with_solo_set(
         &self,
         current_time: f32,
@@ -1452,20 +1453,6 @@ impl Object {
             frame,
             Some(solo_set),
             None,
-        )
-    }
-
-    pub(crate) fn possible_next_shot_frame_for_slot_with_owned_rof(
-        &self,
-        slot: u8,
-        frame: u32,
-        rates: &[f32; 3],
-    ) -> u32 {
-        self.possible_next_shot_frame_for_slot_with_optional_solo_set(
-            slot,
-            frame,
-            None,
-            Some(rates),
         )
     }
 

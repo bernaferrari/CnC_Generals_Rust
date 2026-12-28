@@ -70,7 +70,6 @@ pub use super::host_comanche_rocket_pods::{
     COMANCHE_PRIMARY_WEAPON, COMANCHE_ROCKET_POD_WEAPON, ROCKET_POD_SECONDARY_RADIUS,
     UPGRADE_COMANCHE_ROCKET_PODS, comanche_antitank_weapon, comanche_cannon_weapon,
     comanche_rocket_pod_weapon, is_comanche_template, rocket_pod_damage_at_distance,
-    rocket_pod_ground_fire_active,
 };
 pub use super::host_combat_chinook::{
     COMBAT_CHINOOK_TRANSPORT_SLOTS, HostCombatChinookRegistry,

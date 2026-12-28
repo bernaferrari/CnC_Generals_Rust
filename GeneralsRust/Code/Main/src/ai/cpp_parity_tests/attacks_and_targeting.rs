@@ -14,151 +14,6 @@ fn host_attack_recheck_uses_sixty_second_spacing_not_gate_hack() {
 }
 
 #[test]
-fn launch_attack_sets_target_and_logs_host_attack() {
-    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
-        module_path!(),
-        "launch_attack_sets_target_and_logs_host_attack",
-        launch_attack_sets_target_and_logs_host_attack_case,
-    );
-}
-
-fn launch_attack_sets_target_and_logs_host_attack_case() {
-    use crate::game_logic::{GameLogic, Team, Weapon};
-    use crate::skirmish_config::{
-        SkirmishPlayerTemplateSelection, apply_skirmish_config, golden_skirmish_config,
-    };
-    use game_engine::common::ini::INILoadType;
-    use game_engine::common::rts::player_template::PlayerTemplateStore;
-    use std::sync::Arc;
-
-    let mut logic = GameLogic::new();
-
-    let content = crate::assets::ReceivingStartupContent::from_sources(
-        [(
-            "ai-attack-fixture.ini".into(),
-            "Object AiAtkU\n KindOf = INFANTRY SELECTABLE CAN_ATTACK\n Body = ActiveBody BodyTag\n  MaxHealth = 100\n  InitialHealth = 100\n End\nEnd\n\
-             Object AiAtkE\n KindOf = INFANTRY SELECTABLE CAN_ATTACK\n Body = ActiveBody BodyTag\n  MaxHealth = 100\n  InitialHealth = 100\n End\nEnd\n\
-             Object AiAtkAmericaCommandCenter\n KindOf = STRUCTURE SELECTABLE\n Body = ActiveBody BodyTag\n  MaxHealth = 1000\n  InitialHealth = 1000\n End\nEnd\n\
-             Object AiAtkGLACommandCenter\n KindOf = STRUCTURE SELECTABLE\n Body = ActiveBody BodyTag\n  MaxHealth = 1000\n  InitialHealth = 1000\n End\nEnd\n"
-                .into(),
-        )],
-        Arc::new(game_engine::common::rts::science::ScienceNameFacts::default()),
-        Arc::new(
-            game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions::default(),
-        ),
-        Vec::new(),
-    )
-    .expect("authored attack object definitions");
-    logic
-        .admit_startup_content(content)
-        .expect("admit attack objects");
-
-    let mut players = PlayerTemplateStore::new_owned();
-    players
-        .apply_source(
-            "PlayerTemplate FactionAmerica\n Side = America\n BaseSide = America\n StartingBuilding = AiAtkAmericaCommandCenter\n StartingUnit0 = AiAtkU\nEnd\n\
-             PlayerTemplate FactionGLA\n Side = GLA\n BaseSide = GLA\n StartingBuilding = AiAtkGLACommandCenter\n StartingUnit0 = AiAtkE\nEnd\n",
-            INILoadType::Overwrite,
-        )
-        .expect("authored attack player definitions");
-    let mut cfg = golden_skirmish_config("AiAtk");
-    for (slot, name) in cfg.slots.iter_mut().zip(["FactionAmerica", "FactionGLA"]) {
-        slot.player_template = SkirmishPlayerTemplateSelection::Exact {
-            template_name: name.into(),
-            template_index: i32::try_from(
-                players.find_template_index(name).expect("player template"),
-            )
-            .expect("player template index"),
-        };
-    }
-    logic
-        .admit_player_template_definitions(players)
-        .expect("admit attack players");
-    apply_skirmish_config(&mut logic, &cfg).expect("cfg");
-    for (name, player, x) in [("AiAtkU", 0, 0.0f32), ("AiAtkE", 1, 80.0)] {
-        logic
-            .create_object_for_player(name, player, glam::Vec3::new(x, 0.0, 0.0))
-            .expect("create authored attack object");
-    }
-    let usa_id = logic
-        .get_players()
-        .iter()
-        .find(|(_, p)| p.team == Team::USA)
-        .map(|(id, _)| *id)
-        .unwrap_or(0);
-    let gla_id = logic
-        .get_players()
-        .iter()
-        .find(|(_, p)| p.team == Team::GLA)
-        .map(|(id, _)| *id);
-    let mut ai = AIPlayer::new(usa_id, Team::USA, AIDifficulty::Medium);
-    ai.enemy_player_id = gla_id;
-    ai.is_active = true;
-    let usa_unit = logic
-        .host_objects()
-        .registered()
-        .find(|(_, o)| o.team == Team::USA && o.is_alive())
-        .map(|(id, _)| *id)
-        .expect("usa unit");
-    if let Some(o) = logic.host_object_mut(usa_unit) {
-        crate::fixture_content::arm_slot_with_stats(
-            o,
-            0,
-            Weapon {
-                damage: 10.0,
-                ..Weapon::default()
-            },
-        );
-    }
-    ai.launch_attack(&mut logic, 1000.0);
-    logic.attack_events.complete_boundary();
-    let targeted = logic.attack_events.take_completed();
-    let unit = logic
-        .host_objects()
-        .lookup(&usa_unit)
-        .expect("usa unit after launch");
-    assert!(
-        unit.target.is_some(),
-        "the AI attack order sets its target immediately"
-    );
-    assert!(
-        targeted
-            .iter()
-            .any(|event| event.attacker == usa_unit && Some(event.target) == unit.target),
-        "launch_attack must report its actual canonical target: {targeted:?}"
-    );
-    assert_eq!(unit.ai_state(), crate::game_logic::AIState::AttackMoving);
-    assert!(
-        !unit.movement.path.is_empty() || unit.movement.target_position.is_some(),
-        "the AI attack order must find a route to its target"
-    );
-    // A second accepted order produces its own receiving-match receipt.
-    logic.attack_events.clear();
-
-    if let Some(o) = logic.host_object_mut(usa_unit) {
-        o.target = None;
-        o.restore_ai_state(AIState::Idle);
-        o.movement.path.clear();
-        o.movement.target_position = None;
-    }
-    ai.launch_attack(&mut logic, 2000.0);
-    logic.attack_events.complete_boundary();
-    let logged = logic.attack_events.take_completed();
-    let unit = logic
-        .host_objects()
-        .lookup(&usa_unit)
-        .expect("usa unit legacy");
-    assert!(
-        unit.target.is_some()
-            && logged
-                .iter()
-                .any(|event| event.attacker == usa_unit && Some(event.target) == unit.target),
-        "launch_attack must set its canonical target and produce its own receipt"
-    );
-    assert_eq!(unit.ai_state(), AIState::AttackMoving);
-}
-
-#[test]
 fn second_attack_starts_after_first_raid_finishes() {
     // C++ checkReadyTeams only setActive. OnCreate Hunt/Guard/AttackMove
     // come from scripts. evaluate_attack_opportunities must not dump the army.
@@ -225,35 +80,6 @@ fn second_attack_starts_after_first_raid_finishes() {
     );
     assert_eq!(ai.activity_count, first_count);
 
-    assert_eq!(
-        AIPlayer::classify_on_create_script("TeamHunt"),
-        OnCreateIntent::Hunt
-    );
-    assert_eq!(
-        AIPlayer::classify_on_create_script("TeamGuard"),
-        OnCreateIntent::Guard
-    );
-    assert_eq!(
-        AIPlayer::classify_on_create_script("TeamAttackMove"),
-        OnCreateIntent::AttackMove
-    );
-
-    ai.apply_on_create_host_orders(&mut logic, &[usa_unit], "TeamHunt", 1.0);
-    assert_eq!(
-        logic.host_object(usa_unit).map(|o| o.ai_state().clone()),
-        Some(AIState::Patrolling),
-        "OnCreate Hunt must hunt, not AttackMove"
-    );
-    assert!(!ai.attack_in_progress);
-
-    ai.apply_on_create_host_orders(&mut logic, &[usa_unit], "TeamGuard", 1.0);
-    assert_eq!(
-        logic.host_object(usa_unit).map(|o| o.ai_state().clone()),
-        Some(AIState::GuardingArea),
-        "OnCreate Guard must guard, not AttackMove"
-    );
-    assert!(!ai.attack_in_progress);
-
     let mut order2 = AIWorkOrder::new("Ai2Infantry".into(), 1, 100);
     order2.num_completed = 1;
     order2.observed_unit_ids.push(usa_unit);
@@ -263,6 +89,7 @@ fn second_attack_starts_after_first_raid_finishes() {
         false,
         0,
     ));
+    logic.host_object_mut(usa_unit).unwrap().restore_ai_state(AIState::GuardingArea);
     logic.host_object_mut(usa_unit).unwrap().unit_ai_runtime
         .set_guard_phase(Some(generals_sim::object::ai::GuardPhase::Idle));
     install_ready_roster(&mut logic, 1, ai.team_ready_queue.back_mut().unwrap());

@@ -392,12 +392,12 @@ fn direct_shot_admission_uses_the_horde_callback_integer_deadline() {
         55,
     );
     world.set_current_frame(54);
-    assert!(world.prepare_combat_attack(shooter).is_none());
+    assert!(!world.trigger_ready(shooter));
     step(&mut world, &[shooter, victim]);
     assert_eq!(hp(&world, victim), 475.0);
 
     world.set_current_frame(55);
-    assert!(world.prepare_combat_attack(shooter).is_some());
+    assert!(world.trigger_ready(shooter));
     step(&mut world, &[shooter, victim]);
     assert_eq!(hp(&world, victim), 450.0);
     let weapon = world.host_object(shooter).unwrap().weapon.as_ref().unwrap();

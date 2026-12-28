@@ -144,25 +144,6 @@ impl AIPlayer {
         names.into_iter().find_map(find)
     }
 
-    /// C++ `AIPlayer::queueDozer` (AIPlayer.cpp:3128–3171): start a priority
-    /// Dozer work order once the caller has requested a builder.
-    #[cfg(test)]
-    pub(super) fn queue_dozer(&mut self, game_logic: &mut GameLogic, current_time: f32) {
-        use super::economic_owner::DozerQueueAttempt;
-        if self.dozer_already_queued(game_logic) {
-            return;
-        }
-        let started = DozerQueueAttempt::start(game_logic, self.player_id, |world| {
-            let mut captured = Vec::new();
-            let attempt = self.prepare_dozer_queue(world, |index| captured.push(index));
-            self.clear_factory_captures(captured);
-            attempt
-        });
-        if let Some((attempt, queued)) = started {
-            self.finish_dozer_queue(attempt, queued, current_time);
-        }
-    }
-
     pub(super) fn prepare_dozer_queue(
         &self,
         world: &GameLogic,
@@ -260,49 +241,6 @@ impl AIPlayer {
             ring += 2.0 * cell;
         }
         None
-    }
-
-    /// Process one building construction start, matching
-    /// `AISkirmishPlayer::processBaseBuilding`.
-    ///
-    /// C++ does not mass-place scaffolds and later invent construction work:
-    /// it chooses one legal plan, finds a dozer, and gives that dozer the live
-    /// build task immediately.  Keep an unstartable plan in the queue instead
-    /// of fabricating a builder or charging the player.
-    #[cfg(test)]
-    pub(super) fn process_building_queue(
-        &mut self,
-        game_logic: &mut GameLogic,
-        current_time: f32,
-    ) -> generals_sim::GameLogicResult<()> {
-        let ai_data = AiDataView::from_world(game_logic);
-        self.process_building_queue_with_ai_data(game_logic, current_time, &ai_data)?;
-        Ok(())
-    }
-
-    #[cfg(test)]
-    pub(super) fn process_building_queue_with_ai_data(
-        &mut self,
-        game_logic: &mut GameLogic,
-        current_time: f32,
-        ai_data: &AiDataView,
-    ) -> generals_sim::GameLogicResult<()> {
-        let sites = self.building_queue.iter().filter_map(|pad| pad.object_id).collect();
-        game_logic.resume_owned_ai_construction(self.player_id, self.repair_dozer, sites, |world| {
-            self.queue_dozer(world, current_time);
-        })?;
-        use super::economic_owner::BaseBuildingAction;
-        match self.prepare_base_building_action(game_logic, current_time, ai_data) {
-            BaseBuildingAction::Wait => {}
-            BaseBuildingAction::QueueDozer => self.queue_dozer(game_logic, current_time),
-            BaseBuildingAction::Scaffold(attempt) => {
-                if let Some(object) = attempt.execute(game_logic)? {
-                    self.finish_scaffold_attempt(&attempt, object);
-                }
-            }
-        }
-        self.sync_build_list_object_status(game_logic, current_time);
-        Ok(())
     }
 
     pub(super) fn prepare_base_building_action(

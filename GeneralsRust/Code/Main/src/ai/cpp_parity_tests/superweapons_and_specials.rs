@@ -523,6 +523,7 @@ fn superweapon_value_uses_owner_modified_build_cost() {
 #[test]
 fn skillset_selector_uses_chosen_ai_side_info_set() {
     let mut logic = crate::game_logic::GameLogic::new();
+    logic.frame = 2;
     let mut player = crate::game_logic::Player::new(1, Team::China, "China AI", false);
     player.science_purchase_points = 1;
     logic.add_player(player);
@@ -531,7 +532,7 @@ fn skillset_selector_uses_chosen_ai_side_info_set() {
     assert_eq!(ai.side_skillsets()[0][0], "SCIENCE_NukeLauncher");
     assert_eq!(ai.side_skillsets()[1][0], "SCIENCE_RedGuardTraining");
     ai.select_skillset(1);
-    ai.try_purchase_skillset_science(&mut logic);
+    ai.spending_turn(&mut logic, 0.0);
     assert_eq!(ai.skillset_selector, 1);
     assert_ne!(
         ai.side_skillsets()[ai.skillset_selector as usize][0],
@@ -540,7 +541,7 @@ fn skillset_selector_uses_chosen_ai_side_info_set() {
 }
 
 #[test]
-fn do_upgrades_and_skills_skips_first_two_frames_like_cpp() {
+fn spending_points_skips_first_two_frames_like_cpp() {
     // C++ AIPlayer.cpp:2910-2912 — if (TheGameLogic->getFrame() < 2) return;
     // PlayerList is per-world; a fresh GameLogic starts empty — no process clear.
     let mut logic = crate::game_logic::GameLogic::new();
@@ -549,7 +550,7 @@ fn do_upgrades_and_skills_skips_first_two_frames_like_cpp() {
     player.science_purchase_points = 1;
     logic.add_player(player);
     let mut ai = AIPlayer::new(1, Team::China, AIDifficulty::Medium);
-    ai.do_upgrades_and_skills(&mut logic);
+    ai.spending_turn(&mut logic, 0.0);
     assert_eq!(ai.skillset_selector, INVALID_SKILLSET_SELECTION);
     assert!(
         !logic
@@ -560,11 +561,11 @@ fn do_upgrades_and_skills_skips_first_two_frames_like_cpp() {
     );
 
     logic.frame = 1;
-    ai.do_upgrades_and_skills(&mut logic);
+    ai.spending_turn(&mut logic, 0.0);
     assert_eq!(ai.skillset_selector, INVALID_SKILLSET_SELECTION);
 
     logic.frame = 2;
-    ai.do_upgrades_and_skills(&mut logic);
+    ai.spending_turn(&mut logic, 0.0);
     assert_eq!(
         ai.skillset_selector, 0,
         "non-skirmish AI must pick SkillSet1 after the frame gate"
@@ -586,7 +587,7 @@ fn non_skirmish_ai_skillset_defaults_to_skillset1() {
             let mut ai = AIPlayer::new(1, Team::China, AIDifficulty::Medium);
             admit_receiving_computer_class(&mut logic, 1, false);
             assert!(!ai.receiving_is_skirmish_ai(&logic));
-            ai.try_purchase_skillset_science(&mut logic);
+            ai.spending_turn(&mut logic, 0.0);
             assert_eq!(ai.skillset_selector, 0);
             assert_eq!(ai.side_skillsets()[0][0], "SCIENCE_NukeLauncher");
             clear_player_team_prototypes(&logic);
@@ -627,7 +628,7 @@ fn skirmish_ai_skillset_randomizes_like_cpp() {
                 1u32.wrapping_add(0xA17A_0001),
             );
             let expected = probe.next_int(0, limit);
-            ai.try_purchase_skillset_science(&mut logic);
+            ai.spending_turn(&mut logic, 0.0);
             assert_eq!(ai.skillset_selector, expected);
             assert!((0..=limit).contains(&ai.skillset_selector));
             clear_player_team_prototypes(&logic);
@@ -668,6 +669,7 @@ fn air_force_side_info_skillset_is_a10_not_paladin() {
 fn skillset_purchase_does_not_wake_a_power_without_an_owned_module() {
     use crate::command_system::SpecialPowerType;
     let mut logic = crate::game_logic::GameLogic::new();
+    logic.frame = 2;
     let mut player = crate::game_logic::Player::new(1, Team::USA, "USA AI", false);
     player.science_purchase_points = 10;
     assert!(player.unlock_science("SCIENCE_AMERICA"));
@@ -678,7 +680,7 @@ fn skillset_purchase_does_not_wake_a_power_without_an_owned_module() {
 
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
     ai.select_skillset(0);
-    ai.try_purchase_skillset_science(&mut logic);
+    ai.spending_turn(&mut logic, 0.0);
     let player = logic.get_player(1).expect("player");
     assert!(
         player.has_unlocked_science("SCIENCE_DaisyCutter"),

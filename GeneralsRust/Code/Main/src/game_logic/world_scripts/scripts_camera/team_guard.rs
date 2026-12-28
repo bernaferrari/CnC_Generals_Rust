@@ -318,6 +318,7 @@ impl GameLogic {
         Ok(true)
     }
 
+    #[cfg(test)]
     pub(crate) fn execute_script_team_actions(
         &mut self,
         engine: crate::game_logic::ScriptExecution<'_>,
@@ -332,6 +333,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn execute_script_team_actions_with_effects(
         &mut self,
         engine: crate::game_logic::ScriptExecution<'_>,

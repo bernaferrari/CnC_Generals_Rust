@@ -188,6 +188,7 @@ fn world(name: &str) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     let gun = Weapon {
         damage: 1.0,
         range: 1000.0,
+        reload_time: 0.0,
         clip_size: 6,
         ..Default::default()
     };
@@ -232,18 +233,11 @@ fn world(name: &str) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
 
 fn commit(world: &mut GameLogic, source: ObjectId, target: ObjectId, frame: u32) {
     world.frame = frame;
-    world.host_object_mut(source).unwrap().target = Some(target);
-    world.commit_combat_shot(
-        CombatAttackInput {
-            attacker_id: source,
-            current_time: frame as f32 / 30.0,
-            attacker_team: Team::USA,
-            target_id: Some(target),
-            target_location: None,
-        },
-        0,
-        None,
-    );
+    let shooter = world.host_object_mut(source).unwrap();
+    shooter.target = Some(target);
+    let wind_up = std::mem::take(&mut shooter.pre_attack_ready_at);
+    assert!(world.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));
+    world.host_object_mut(source).unwrap().pre_attack_ready_at = wind_up;
 }
 
 #[test]

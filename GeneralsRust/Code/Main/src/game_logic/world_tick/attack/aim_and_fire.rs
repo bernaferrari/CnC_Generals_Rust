@@ -57,7 +57,8 @@ impl GameLogic {
                 )? {
                     return Ok(false);
                 }
-                self.set_turret_target_object(unit_id, Some(vid), false);
+                let force = self.objects.get(&unit_id).is_some_and(|unit| unit.force_attack);
+                self.set_turret_target_object(unit_id, Some(vid), force);
             }
             true
         })
@@ -107,11 +108,12 @@ impl GameLogic {
                 if !v.is_alive() || v.status.destroyed {
                     return Ok(AttackAimResult::Failure);
                 }
-                v.get_position()
+                v.apply_sneaky_targeting_offset(v.get_position(), self.frame)
             };
 
             // Ensure turret tracks the same victim (C++ setTurretTargetObject).
-            self.set_turret_target_object(unit_id, Some(victim_id), false);
+            let force = self.objects.get(&unit_id).is_some_and(|unit| unit.force_attack);
+            self.set_turret_target_object(unit_id, Some(victim_id), force);
 
             // AIStates.cpp:4998-5020: a weapon on a turning turret never succeeds
             // through body AIM. Its ordinary turret update owns rotation and FIRE.
@@ -149,7 +151,8 @@ impl GameLogic {
                 let Some(slot) = u.selected_weapon_slot() else {
                     return Ok(AttackAimResult::Failure);
                 };
-                let body_aimed = u.turn_toward_position_with_operation(
+                // A gun crew that cannot turn its mount fires from where it stands.
+                let body_aimed = !u.hull_can_turn() || u.turn_toward_position_with_operation(
                     victim_pos,
                     slot,
                     max_turn_rad.max(0.05),
@@ -186,22 +189,6 @@ impl GameLogic {
                     return Ok(AttackAimResult::Continue);
                 }
                 return Ok(AttackAimResult::Success);
-            }
-            // AIStates.cpp:5076-5105: mobile attackers pursue; held shooters
-            // must reacquire if even the target edge is out of reach.
-            if let Some(source) = self.objects.get(&unit_id)
-                && source.status.disabled_held
-                && !source.selected_weapon_slot().is_some_and(|slot| {
-                    self.objects.get(&victim_id).is_some_and(|victim| {
-                        source.is_within_attack_range_for_slot_with_solo_set(
-                            slot,
-                            victim,
-                            &self.solo_weapon_bonus_set,
-                        )
-                    })
-                })
-            {
-                return Ok(AttackAimResult::Failure);
             }
             // Still turning body or turret.
             if matches!(turret_res, AttackAimResult::Failure) && !body_aimed {
@@ -287,7 +274,7 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<AttackFireResult> {
         // Snapshot checks without holding mut.
-        let (alive, can_fire_now, pre_continue, in_range) = {
+        let (pre_continue, in_range) = {
             let Some(atk) = self.objects.get(&unit_id) else {
                 return Ok(AttackFireResult::Failure);
             };
@@ -302,7 +289,6 @@ impl GameLogic {
             }
             let pre_continue = atk.pre_attack_target == Some(victim_id)
                 && atk.pre_attack_ready_at > current_time + 1e-6;
-            let can = atk.can_fire_with_solo_set(current_time, &self.solo_weapon_bonus_set);
             let Some(slot) = atk.selected_weapon_slot() else {
                 return Ok(AttackFireResult::Failure);
             };
@@ -314,14 +300,10 @@ impl GameLogic {
             if range_ok && self.screened(atk, vic) {
                 return Ok(AttackFireResult::Continue);
             }
-            (true, can, pre_continue, range_ok)
+            (pre_continue, range_ok)
         };
-        let _ = alive;
         if pre_continue {
             return Ok(AttackFireResult::Continue);
-        }
-        if !can_fire_now {
-            // Try fire_at anyway — it may arm pre-attack.
         }
         if !in_range && !pre_continue {
             // Still allow fire_at to arm pre-attack if can_fire and target set.
@@ -334,11 +316,7 @@ impl GameLogic {
             }
         }
 
-        // The nested AttackStateMachine is an active weapon path separate
-        // from update_combat.  Gate the actual discharge here as well so a
-        // DeployStyle unit that reached FIRE before unpacking cannot bypass
-        // the parsed DeployStyleAIUpdate state machine.  Do not start an
-        // unpack merely for an out-of-range approach.
+        // A unit that has to unpack does so once it is in range, not on the way.
         if in_range && !self.ensure_deploy_style_ready_to_fire(unit_id) {
             return Ok(AttackFireResult::Continue);
         }
@@ -419,6 +397,13 @@ impl GameLogic {
 
         if let Some((slot, shot)) = prepared {
             self.deliver_and_commit_authored_shot(unit_id, slot, shot, presentation_effects)?;
+            self.queue_authored_shot_sound(unit_id, slot);
+            // AssaultTransportAIUpdate.cpp:150-260: the troops get out at the victim.
+            if self.objects.get(&unit_id).is_some_and(|unit| {
+                unit.thing().template.authors_behavior_module("AssaultTransportAIUpdate")
+            }) {
+                self.apply_troop_crawler_assault_deploy_with_effects(unit_id, victim_id, presentation_effects);
+            }
             // max_shots_to_fire is decremented inside the accepted Object
             // shot (C++ Weapon::m_maxShotCount).
             Ok(AttackFireResult::Success)
@@ -435,56 +420,4 @@ impl GameLogic {
         }
     }
 
-    pub fn attack_can_fire_at(
-        &self,
-        attacker_id: ObjectId,
-        victim_id: ObjectId,
-        current_time: f32,
-        require_los: bool,
-    ) -> bool {
-        let Some(atk) = self.objects.get(&attacker_id) else {
-            return false;
-        };
-        let Some(vic) = self.objects.get(&victim_id) else {
-            return false;
-        };
-        if !atk.is_alive() || !vic.is_alive() {
-            return false;
-        }
-        if !atk.can_fire_with_solo_set(current_time, &self.solo_weapon_bonus_set) {
-            return false;
-        }
-        if !atk.has_max_shots_remaining() {
-            return false;
-        }
-        // This read-only query cannot begin an unpack transition, but it must
-        // still reject a weapon whose exact parsed DeployStyleAIUpdate module
-        // is not ReadyToAttack. The mutating fire paths start that transition
-        // only after their target/range checks.
-        let source_has_deploy_style = atk.get_template().deploy_style_metadata.is_some();
-        let runtime_deploy_ready = atk
-            .deploy_style
-            .as_ref()
-            .is_some_and(|deploy| deploy.is_ready_to_attack());
-        if (source_has_deploy_style && !runtime_deploy_ready)
-            || (!source_has_deploy_style && atk.deploy_style.is_some())
-        {
-            return false;
-        }
-        let Some(slot) = atk.selected_weapon_slot() else {
-            return false;
-        };
-        if !atk.is_within_attack_range_for_slot_with_solo_set(
-            slot,
-            vic,
-            &self.solo_weapon_bonus_set,
-        ) {
-            return false;
-        }
-        let to = vic.get_position();
-        if require_los && self.attack_view_blocked(attacker_id, Some(victim_id), to) {
-            return false;
-        }
-        true
-    }
 }

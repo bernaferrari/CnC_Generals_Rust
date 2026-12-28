@@ -22,80 +22,6 @@ impl AIPlayer {
             .is_none_or(|player| player.can_build_units)
     }
 
-    #[cfg(test)]
-    pub(in super::super) fn should_build_new_team(&mut self, game_logic: &mut GameLogic) -> bool {
-        self.can_attempt_team_selection(game_logic)
-            && self
-                .player_team_prototype_candidates()
-                .iter()
-                .any(|(name, _)| self.is_a_good_idea_to_build_team(game_logic, name))
-    }
-
-    /// C++ `AIPlayer::selectTeamToBuild` — player TeamPrototypes only.
-    /// Reinforce returns before the TeamSeconds arm. A new pick then sets
-    /// `next_team_time` from TeamSeconds*FPS / wealth rate (no difficulty).
-    #[cfg(test)]
-    pub(in super::super) fn select_team_to_build(
-        &mut self,
-        game_logic: &mut GameLogic,
-        current_time: f32,
-    ) -> bool {
-        let ai_data = AiDataView::from_world(game_logic);
-        self.select_team_to_build_with_ai_data(game_logic, current_time, &ai_data)
-    }
-
-    #[cfg(test)]
-    pub(in super::super) fn select_team_to_build_with_ai_data(
-        &mut self,
-        game_logic: &mut GameLogic,
-        current_time: f32,
-        ai_data: &AiDataView,
-    ) -> bool {
-        let name = match self.prepare_team_selection(game_logic, current_time, ai_data) {
-            OwnedTeamSelection::None => return false,
-            OwnedTeamSelection::Reinforced => return true,
-            OwnedTeamSelection::New(name) => name,
-        };
-        // C++ `buildSpecificAITeam(teamProto, false)` — auto pick is low
-        // priority. Work orders come from TeamPrototype min/max split
-        // (optional max-min, then required min including 0), not invented
-        // max-as-required compositions.
-        if !self.build_specific_ai_team(game_logic, &name, false) {
-            return false;
-        }
-        log::debug!("AI Player {} queued team: {}", self.player_id, name);
-        // C++ arms m_teamTimer only after a new-team pick, never after reinforce.
-        self.arm_team_timer_after_build_with_ai_data(game_logic, current_time, ai_data);
-        true
-    }
-
-    /// The chosen new-team effect runs only after the controller borrow ends.
-    #[cfg(test)]
-    pub(in super::super) fn prepare_team_selection(
-        &mut self,
-        game_logic: &mut GameLogic,
-        current_time: f32,
-        ai_data: &AiDataView,
-    ) -> OwnedTeamSelection {
-        let candidates = self.player_team_prototype_candidates();
-        let conditions = candidates
-            .iter()
-            .map(|(name, _)| {
-                (
-                    name.clone(),
-                    self.team_production_condition_allowed(game_logic, name),
-                )
-            })
-            .collect();
-        self.prepare_team_selection_with_conditions(
-            game_logic,
-            current_time,
-            ai_data,
-            &conditions,
-            candidates,
-        )
-    }
-
     pub(in super::super) fn prepare_team_selection_with_conditions(
         &mut self,
         game_logic: &mut GameLogic,
@@ -185,18 +111,7 @@ impl AIPlayer {
     }
 
     /// C++ `AIPlayer::isAGoodIdeaToBuildTeam`.
-    #[cfg(test)]
-    pub(in super::super) fn is_a_good_idea_to_build_team(
-        &mut self,
-        game_logic: &mut GameLogic,
-        team_name: &str,
-    ) -> bool {
-        let ai_data = AiDataView::from_world(game_logic);
-        let allowed = self.team_production_condition_allowed(game_logic, team_name);
-        self.is_a_good_idea_with_condition(game_logic, team_name, &ai_data, allowed, |_| {})
-    }
-
-    fn is_a_good_idea_with_condition(
+    pub(in super::super) fn is_a_good_idea_with_condition(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
         team_name: &str,

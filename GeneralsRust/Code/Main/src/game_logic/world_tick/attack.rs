@@ -5,7 +5,8 @@ use super::super::*;
 mod aim_and_fire;
 mod paths;
 mod pursuit;
-mod state_machine;
+mod engage;
+pub(super) use engage::HULL_TURN_PER_TICK;
 mod turret_state;
 mod turret_target;
 

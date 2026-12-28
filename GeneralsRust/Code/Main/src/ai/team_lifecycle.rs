@@ -10,30 +10,6 @@ use generals_sim::team_destruction::{
 
 use crate::{lock_factory, read_or_recover, write_or_recover};
 
-#[cfg(test)]
-pub(super) type TeamDestroyObserver<'a> = dyn FnMut(&mut AIPlayer, &mut GameLogic, u32, &str) + 'a;
-
-/// Direct AIPlayer callers notify the installed peers and the borrowed actor.
-/// The frame manager supplies its actual borrowed peers instead.
-#[cfg(test)]
-pub(super) fn notify_installed_team_destroy(
-    current: &mut AIPlayer,
-    world: &mut GameLogic,
-    id: u32,
-    name: &str,
-) {
-    for (_, peer) in world.ai_manager.ai_players.range_mut(..current.player_id) {
-        peer.ai_pre_team_destroy(Some(id), name);
-    }
-    current.ai_pre_team_destroy(Some(id), name);
-    for (_, peer) in world.ai_manager.ai_players.range_mut((
-        std::ops::Bound::Excluded(current.player_id),
-        std::ops::Bound::Unbounded,
-    )) {
-        peer.ai_pre_team_destroy(Some(id), name);
-    }
-}
-
 /// Synchronous owning-world adapter for sim-owned Team destruction order.
 /// `notify` is the already borrowed observer walk: direct AI callers interleave
 /// their borrowed actor with preceding/following installed peers, while the
@@ -149,18 +125,6 @@ where
 }
 
 impl GameLogic {
-    /// Keep the team visible until every synchronous destruction callback has
-    /// completed. No Core player/controller/object lookup is permitted here.
-    #[cfg(test)]
-    pub(super) fn delete_ai_team_owned(
-        &mut self,
-        actor: &mut AIPlayer,
-        id: u32,
-        notify: &mut TeamDestroyObserver<'_>,
-    ) -> bool {
-        self.delete_ai_team_with_observer(id, None, |world, name| notify(actor, world, id, name))
-    }
-
     pub(crate) fn delete_canonical_ai_team(&mut self, id: u32) -> bool {
         self.delete_canonical_ai_team_with_scripts(id, None)
     }

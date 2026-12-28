@@ -1,29 +1,16 @@
-//! Combat admission, specialty auto-fire delegation and reload readiness.
+//! Who may attack this tick, and which units have a firing lane of their own.
 use super::*;
 
 enum AdmissionOutcome {
     Skip,
     BaseDefense,
     SentryDrone,
-    Input(CombatAttackInput),
+    Attack(AttackGoal),
 }
 
 impl GameLogic {
-    #[cfg(test)]
-    pub(super) fn prepare_combat_attack(
-        &mut self,
-        attacker_id: ObjectId,
-    ) -> Option<CombatAttackInput> {
-        self.prepare_combat_attack_with_effects(
-            attacker_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-        .expect("valid explicit standalone combat fixture")
-    }
-
     fn classify_combat_attack(
         &self,
-        attacker_id: ObjectId,
         attacker: &Object,
         auto_engage_paused: bool,
     ) -> AdmissionOutcome {
@@ -42,7 +29,10 @@ impl GameLogic {
                     attacker.is_kind_of(KindOf::Structure),
                     attacker.is_kind_of(KindOf::FSBaseDefense),
                 );
-                if is_defense {
+                // One that has been given a target engages it like anybody else.
+                let engaged = attacker.target.is_some()
+                    && attacker.status.is_aiming_weapon | attacker.status.is_firing_weapon;
+                if is_defense && !engaged {
                     return AdmissionOutcome::BaseDefense;
                 }
                 // Strategy Center Bombardment turret: StrategyCenterGun auto-fire
@@ -83,71 +73,21 @@ impl GameLogic {
                 }
             }
         }
-        // Neither object nor ground target: `update_combat_with_effects` maps
-        // this combination to `CombatShotResult::NoShot` unconditionally, so
-        // admission can skip without computing any rate of fire.
-        if attacker.target.is_none() && attacker.target_location.is_none() {
-            return AdmissionOutcome::Skip;
+        match (attacker.target, attacker.target_location) {
+            (Some(target), _) => AdmissionOutcome::Attack(AttackGoal::Unit(target)),
+            (None, Some(spot)) => AdmissionOutcome::Attack(AttackGoal::Ground(spot)),
+            (None, None) => AdmissionOutcome::Skip,
         }
-        let current_time = self.frame as f32 * LOGIC_FRAME_TIMESTEP;
-
-        // TARGET_FAERIE_FIRE is an attacker WeaponBonusCondition set by
-        // FiringTracker after the first shot at a painted victim
-        // (FiringTracker.cpp:66-81); the owned rates already carry it.
-        // Rates are pure reads of the current bonuses; compute each slot lazily
-        // the first time it is tested so single-slot units skip slots 1/2.
-        let mut rate_cache: [Option<f32>; 3] = [None; 3];
-        let mut ready = |slot: u8| {
-            let index = usize::from(slot);
-            let rate = rate_cache[index].get_or_insert_with(|| {
-                self.receiving_weapon_bonus_fields_for_slot(attacker, slot).2
-            });
-            attacker.weapon_ready_vs_target_with_owned_rof(slot, self.frame, *rate)
-        };
-        let any_ready = if let Some(policy) = attacker.selected_weapon_choice() {
-            if attacker.is_weapon_locked() {
-                attacker.selected_weapon_slot().is_some_and(ready)
-            } else if attacker.target_location.is_some() && attacker.target.is_none() {
-                // WeaponSet.cpp:785-790 picks PRIMARY for an unlocked position shot.
-                ready(0)
-            } else {
-                use game_engine::common::rts::action_manager::WeaponSlotType;
-                (WeaponSlotType::Primary as u8..=WeaponSlotType::Tertiary as u8).any(|slot| {
-                    policy.allows_automatic_choice(slot, attacker.last_command_source)
-                        && ready(slot)
-                })
-            }
-        } else {
-            let secondary_explicit = attacker.active_weapon_slot == 1
-                || (attacker.is_weapon_locked() && attacker.weapon_lock_slot == 1);
-            let tertiary_explicit = attacker.active_weapon_slot == 2
-                || (attacker.is_weapon_locked() && attacker.weapon_lock_slot == 2);
-            ready(0)
-                || ((secondary_explicit || attacker.thing().template.slot_allows_auto_choose(1))
-                    && ready(1))
-                || (tertiary_explicit && ready(2))
-        };
-        if !any_ready {
-            return AdmissionOutcome::Skip;
-        }
-        let _ = attacker_id;
-        AdmissionOutcome::Input(CombatAttackInput {
-            attacker_id,
-            current_time,
-            attacker_team: attacker.team,
-            target_id: attacker.target,
-            target_location: attacker.target_location,
-        })
     }
 
     pub(super) fn prepare_combat_attack_with_effects(
         &mut self,
         attacker_id: ObjectId,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<Option<CombatAttackInput>> {
+    ) -> generals_sim::GameLogicResult<Option<AttackGoal>> {
         enum GateOutcome {
             Skip,
-            Ready(CombatAttackInput),
+            Ready(AttackGoal),
             BaseDefense,
             SentryDrone,
             DockedSortie(std::sync::Weak<()>),
@@ -173,9 +113,6 @@ impl GameLogic {
             {
                 return Ok(None);
             }
-            if attacker.attack_machine_drives() {
-                return Ok(None);
-            }
             // Interaction orders set `target` without being attacks.
             let ai_state = attacker.ai_state();
             if matches!(
@@ -195,22 +132,7 @@ impl GameLogic {
             ) {
                 return Ok(None);
             }
-            // Combat can run before an inactive host AI has cleared its attack
-            // state. Apply the same controller-scoped pause at admission so an
-            // already-targeted object cannot discharge during that interval.
-            let owner_paused = match attacker.owner_player_id {
-                None => false,
-                Some(player_id) => {
-                    if self.local_player_id == Some(player_id)
-                        || self.is_host_ai_active(player_id)
-                    {
-                        false
-                    } else {
-                        self.players.contains_key(&player_id)
-                    }
-                }
-            };
-            if owner_paused {
+            if self.skirmish_ai_auto_engage_paused(attacker_id) {
                 return Ok(None);
             }
             let is_ac = attacker.is_kind_of(KindOf::Aircraft)
@@ -238,18 +160,18 @@ impl GameLogic {
                 } else if ai_state == AIState::Garrisoned {
                     GateOutcome::Garrisoned
                 } else {
-                    match self.classify_combat_attack(attacker_id, attacker, false) {
+                    match self.classify_combat_attack(attacker, false) {
                         AdmissionOutcome::Skip => GateOutcome::Skip,
                         AdmissionOutcome::BaseDefense => GateOutcome::BaseDefense,
                         AdmissionOutcome::SentryDrone => GateOutcome::SentryDrone,
-                        AdmissionOutcome::Input(input) => GateOutcome::Ready(input),
+                        AdmissionOutcome::Attack(goal) => GateOutcome::Ready(goal),
                     }
                 }
             }
         };
         let outcome = match gate {
             GateOutcome::Skip => return Ok(None),
-            GateOutcome::Ready(input) => return Ok(Some(input)),
+            GateOutcome::Ready(goal) => return Ok(Some(goal)),
             GateOutcome::BaseDefense => AdmissionOutcome::BaseDefense,
             GateOutcome::SentryDrone => AdmissionOutcome::SentryDrone,
             GateOutcome::DockedPassenger => {
@@ -281,7 +203,7 @@ impl GameLogic {
                 let Some(attacker) = self.objects.get(&attacker_id) else {
                     return Ok(None);
                 };
-                self.classify_combat_attack(attacker_id, attacker, paused)
+                self.classify_combat_attack(attacker, paused)
             }
         };
         match outcome {
@@ -302,7 +224,7 @@ impl GameLogic {
                 )?;
                 Ok(None)
             }
-            AdmissionOutcome::Input(input) => Ok(Some(input)),
+            AdmissionOutcome::Attack(goal) => Ok(Some(goal)),
         }
     }
 }
