@@ -51,6 +51,11 @@ fn stone_grain(p: vec2f) -> f32 {
     return mix(rows.x, rows.y, t.y) - 0.5;
 }
 
+// The top byte of a heap's finish says how black it was left.
+fn burnt_ground(finish: u32) -> vec3f {
+    return mix(vec3f(1.), vec3f(0.17, 0.18, 0.21), smoothstep(0.72, 0.84, f32(finish >> 24u) / 255.));
+}
+
 fn stone_finish(p: vec3f, n: vec3f, source: vec3f) -> vec3f {
     let uv = p.xz + p.y * vec2f(0.63, -1.17);
     let chips = stone_grain(uv * 0.73);
@@ -173,7 +178,12 @@ fn wall_marks(position: vec3f, normal: vec3f, uv: vec2f, soot: f32, source: vec3
 }
 
 fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
-                 layers: MaterialLayers, shadow: f32, emissive_scale: f32) -> vec3f {
+                 surface: MaterialLayers, shadow: f32, emissive_scale: f32) -> vec3f {
+    var layers = surface;
+    // Gravel is keyed by a colour nothing is painted in (ruins/shatter.rs).
+    let filling = !FIELD_SKIN && (model.texture_stage_uv_map.z & 255u) == 3u
+        && layers.diffuse.g < 0.2 * layers.diffuse.r && layers.diffuse.b > 0.9 * layers.diffuse.r;
+    if filling { layers.diffuse = vec3f(0.455, 0.435, 0.408); }
     let enhanced = enhanced_surface();
     let damage = select(0.0, f32((model.texture_stage_mask.w >> 11u) & 3u) / 3.0, enhanced);
     let specular_tint = model.material_specular.xyz * (1.0 - 0.72 * damage);
@@ -323,7 +333,8 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         let whole = paint;
         // Rubble: plaster dust on what faces up, soot in patches, and embers
         // in the deepest of them that cool as the walls settle.
-        let heat = select(bitcast<f32>(model.texture_stage_uv_map.y), 0., marked);
+        let own_ground = unpack4x8unorm(model.texture_stage_uv_map.y);
+        let heat = select(own_ground.a, 0., marked);
         // Lay the pattern flat on each face, never dragged down its side.
         let facing = abs(normal);
         var uv = position.xz;
@@ -342,15 +353,52 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         let specks = stone_grain(uv * 11.) + stone_grain(uv * 19.);
         let bare = vec3f(0.47, 0.42, 0.355) * (0.70 + 0.46 * own) * (0.94 + 0.22 * fine + 0.34 * grit + 0.26 * specks);
         paint = mix(paint * (0.80 + 0.3 * fine + 0.3 * grit), bare, 0.22 + 0.44 * dust);
-        paint *= 1. - 0.52 * soot * (0.6 + 0.4 * own);
+        // Rifles leave it pale and dusty. A warhead leaves it black.
+        let seared = select(f32(model.texture_stage_uv_map.z >> 24u) / 255., 0.4, marked);
+        paint *= 1. - (0.25 + 0.65 * seared) * soot * (0.6 + 0.4 * own);
+        paint = mix(paint, vec3f(0.10, 0.092, 0.085) * (0.8 + 0.5 * grit), 0.75 * smoothstep(0.45, 1., seared + 0.25 * broad));
+        // Gravel is stone by stone. It has no faces to crack.
+        if filling { paint *= 0.88 + 0.75 * stone_grain(position.xz * 0.93 + 11.) + 0.4 * stone_grain(position.xz * 2.1); }
         // Hairline cracks run across the larger faces.
-        paint *= 1. - 0.55 * (1. - smoothstep(0.0, 0.035, abs(stone_grain(uv * 0.34 + 7.) + 0.35 * fine)));
+        paint *= 1. - select(0.55, 0., filling) * (1. - smoothstep(0.0, 0.035, abs(stone_grain(uv * 0.34 + 7.) + 0.35 * fine)));
         // Little light gets in between the slabs or down to the ground.
         let high = saturate((position.y - model.model[3].y) * 0.09);
         paint *= mix(0.62, 1., high) * mix(0.50, 1., smoothstep(-0.7, 0.3, normal.y));
-        // Soil thrown up by the fall lies over the foot of the heap.
-        let foot = 1. - smoothstep(0.6, 5.5, position.y - model.model[3].y + 2.4 * fine);
-        paint = mix(paint, vec3f(0.215, 0.175, 0.115) * (0.9 + 0.5 * grit), 0.72 * foot * smoothstep(-0.2, 0.6, normal.y + 0.5 * grit));
+        if !marked {
+            // The ground it fell on runs in over its foot in long tongues
+            // and dusts whatever faces the sky, most of all low down.
+            // Moonlight reaches flat ground better than walls, and is less blue there.
+            let sky = lighting.ambient_color.xyz;
+            let moonlit = select(0., smoothstep(1.15, 1.9, sky.b / max(sky.r, 0.01)), camera.eye_position.w > 2.5);
+            paint *= mix(vec3f(1.), vec3f(1.12, 1., 0.78), moonlit);
+            // Snow turns to slush in patches against the warm stone.
+            let slush = smoothstep(0.42, 0.58, own_ground.b) * smoothstep(-0.12, 0.30, broad + 0.6 * fine);
+            // Where a warhead went off, the ground round the heap is burnt as well.
+            let soil = own_ground.rgb * burnt_ground(model.texture_stage_uv_map.z) * mix(vec3f(1.), vec3f(1.32, 1.21, 1.05), moonlit)
+                * mix(vec3f(1.), vec3f(0.56, 0.54, 0.52), slush) * (1. + 0.16 * fine + 0.20 * grit);
+            let above = position.y - model.model[3].y;
+            let tongue = 2.4 * stone_grain(position.xz * 0.052 + 3.) + 2.2 * stone_grain(position.xz * 0.17) + 0.9 * fine;
+            let lies = smoothstep(0.05, 0.60, normal.y + 0.35 * grit);
+            let sifted = (0.16 + 0.42 * exp(-0.22 * max(above, 0.))) * lies * smoothstep(-0.45, 0.35, broad + 0.6 * fine + 0.3 * grit);
+            // Slabs only lie in it. The filling between them is half earth.
+            let depth = select(0.3 + 0.35 * tongue, 1.5 + tongue, filling);
+            let drift = (1. - smoothstep(0., select(0.9, 2.6, filling), above - depth)) * select(0.72, 0.97, filling);
+            paint = mix(paint, soil * mix(0.62, 1., lies), max(drift * mix(0.45, 1., lies), sifted));
+            // What is left of the floor is under it altogether.
+            paint = mix(paint, soil, 1. - smoothstep(0.2, 1.1, above - 0.25 * tongue));
+            if filling && above > -1.2 {
+                // It thins out to pebbles of concrete, never to an edge.
+                let pebble = stone_grain(position.xz * 0.93 + 11.) + 0.5 * stone_grain(position.xz * 2.1);
+                let left = 0.62 * above + 0.34 * tongue + 0.18;
+                if left < 0.75 * (0.5 - pebble) { discard; }
+                let bared = smoothstep(0.12, 0.34, pebble) * (1. - smoothstep(0.3, 1.6, above));
+                paint = mix(paint, bare * mix(0.80, 1.1, moonlit), 0.6 * bared);
+                // Every stone has a bright side and a shadow behind it.
+                let behind = position.xz + vec2f(0.34, 0.26);
+                let relief = mix(0.45, 1.5, smoothstep(0.4, 3., above));
+                paint *= clamp(1. + relief * (pebble - stone_grain(behind * 0.93 + 11.) - 0.5 * stone_grain(behind * 2.1)), 0.45, 1.35);
+            }
+        }
         let ember = smoothstep(0.26, 0.48, broad + 0.3 * fine) * smoothstep(-0.1, 0.4, fine);
         if marked {
             // It still stands: its own paint, as far as the hits have left it.
@@ -364,19 +412,28 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
     // patches, high edges first. Anchor the grain to the model so the
     // boundary is stable when the camera pans or a wreck is pushed.
     let finish = model.texture_stage_uv_map.z & 255u;
-    if !FIELD_SKIN && (finish == 6u || (finish == 3u && model.texture_stage_uv_map.z > 255u)) {
+    if !FIELD_SKIN && (finish == 6u || (finish == 3u && ((model.texture_stage_uv_map.z >> 8u) & 65535u) > 0u)) {
         let age = select(bitcast<f32>(model.texture_stage_uv_map.y),
-                         f32(model.texture_stage_uv_map.z >> 8u) / 65535., finish == 3u);
+                         f32((model.texture_stage_uv_map.z >> 8u) & 65535u) / 65535., finish == 3u);
         let offset = position - model.model[3].xyz;
         let local = offset * mat3x3f(model.model[0].xyz, model.model[1].xyz, model.model[2].xyz);
         let q = (local.xz + local.y * vec2f(0.63, -1.17)) * select(0.45, 0.19, finish == 3u);
         let grain = stone_grain(q) + 0.36 * stone_grain(3.1 * q);
         let height = saturate(offset.y * select(0.18, 0.06, finish == 3u));
         let edge = 0.71 + 0.43 * grain - 0.24 * height - 1.04 * age;
-        // Heaps settle into the ground whole. They only turn grey.
+        // Heaps settle into the ground whole. They only lose their colours.
         if edge <= 0. && finish != 3u { discard; }
-        let ash = vec3f(0.17, 0.155, 0.138) * (1. + 0.48 * grain + 0.25 * saturate(normal.y));
-        paint = mix(paint, ash, smoothstep(0., 0.46, age) * (1. - smoothstep(0., 0.62, edge)));
+        var ash = vec3f(0.17, 0.155, 0.138) * (1. + 0.48 * grain + 0.25 * saturate(normal.y));
+        var cover = smoothstep(0., 0.46, age) * (1. - smoothstep(0., 0.62, edge));
+        if finish == 3u {
+            // Heaps crumble into the ground they lie on, stone by stone:
+            // its colour, and still the light and dark of every piece.
+            let ground = unpack4x8unorm(model.texture_stage_uv_map.y).rgb * burnt_ground(model.texture_stage_uv_map.z);
+            let shade = dot(paint, vec3f(0.30, 0.59, 0.11)) / max(dot(ground, vec3f(0.30, 0.59, 0.11)), 0.03);
+            ash = mix(ash * 1.7, ground * 0.9, 0.72) * clamp(0.45 + 0.6 * shade, 0.5, 1.25);
+            cover *= 0.85;
+        }
+        paint = mix(paint, ash, cover);
         emissive *= 1. - age;
     }
     if !FIELD_SKIN && (model.texture_stage_uv_map.z & 255u) == 4u {

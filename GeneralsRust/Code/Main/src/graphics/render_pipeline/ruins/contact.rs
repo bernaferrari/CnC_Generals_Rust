@@ -174,22 +174,24 @@ impl Bed {
 
 const CELLS: usize = 64;
 /// How steep a man can climb. The slope starts before the edge he steps onto.
-const STEEP: f32 = 3.;
+const STEEP: f32 = 1.3;
 
 /// The real top of everything lying in one heap.
 pub(super) struct Surface {
     from: Vec2,
     step: f32,
     top: Vec<f32>,
-    /// The same with slopes instead of edges, never below `top`.
+    /// The same for people: no piece counts for more than a step, with slopes
+    /// instead of edges.
     walk: Vec<f32>,
 }
 
 impl Surface {
-    pub(super) fn new(root: Vec3, reach: f32, boxes: impl Iterator<Item = (Vec3, Quat, Vec3)>) -> Self {
+    pub(super) fn new(root: Vec3, reach: f32, boxes: impl Iterator<Item = (Vec3, Quat, Vec3)>, fill: impl Fn(Vec2) -> f32) -> Self {
         let step = 2. * reach / CELLS as f32;
         let from = root.xz() - Vec2::splat(reach) + Vec2::splat(0.5 * step);
-        let mut top = vec![0_f32; CELLS * CELLS];
+        let gravel: Vec<f32> = (0..CELLS * CELLS).map(|c| fill(from + Vec2::new((c % CELLS) as f32, (c / CELLS) as f32) * step).max(0.)).collect();
+        let mut top = gravel.clone();
         for (at, turn, half) in boxes {
             let [ax, ay, az] = Vec3::AXES.map(|a| (turn * a).abs());
             let wide = ax * half.x + ay * half.y + az * half.z;
@@ -206,7 +208,7 @@ impl Surface {
                 }
             }
         }
-        let mut walk = top.clone();
+        let mut walk: Vec<f32> = top.iter().zip(&gravel).map(|(t, g)| t.min(g + super::WADES)).collect();
         let (near, far) = (STEEP * step, STEEP * step * std::f32::consts::SQRT_2);
         let mut ease = |i: usize, k: usize, sign: isize| {
             let mut h = walk[k * CELLS + i];
@@ -246,9 +248,9 @@ mod tests {
         let (at, half) = (Vec3::new(3., 2., -4.), Vec3::new(6., 1., 3.));
         assert!((over(at, Quat::IDENTITY, half, 3., -4.).unwrap() - 3.).abs() < 1e-4);
         assert!(over(at, turn, half, 30., 0.).is_none());
-        let s = Surface::new(Vec3::ZERO, 40., [(at, turn, half)].into_iter());
+        let s = Surface::new(Vec3::ZERO, 40., [(at, turn, half)].into_iter(), |_| 0.);
         assert!((s.top(3., -4.) - over(at, turn, half, 3., -4.).unwrap()).abs() < 0.4);
-        for i in 0..s.top.len() { assert!(s.walk[i] >= s.top[i]); }
+        for i in 0..s.top.len() { assert!(s.walk[i] >= s.top[i].min(super::super::WADES)); }
         for w in s.walk.windows(2).take(CELLS - 1) { assert!((w[0] - w[1]).abs() <= STEEP * s.step + 1e-4); }
     }
 

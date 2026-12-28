@@ -14,10 +14,12 @@ const MOST: usize = 260;
 const CRUMBS: usize = 96;
 /// Colours of the insides: three of concrete with steel, then boards, tiles,
 /// plaster in three rooms' worth of paint, linen, red cloth, blue cloth, dark wood.
-const COLORS: [[u8; 4]; 12] = [
+/// The last is no paint: the surface shader knows gravel by it.
+const COLORS: [[u8; 4]; 13] = [
     [150, 144, 134, 255], [116, 111, 104, 255], [92, 58, 42, 255], [178, 170, 156, 255],
     [138, 98, 62, 255], [156, 150, 142, 255], [214, 196, 160, 255], [164, 186, 176, 255],
     [206, 160, 132, 255], [226, 220, 206, 255], [156, 52, 44, 255], [70, 96, 132, 255],
+    [255, 0, 255, 255],
 ];
 /// Floor to floor, a man and a half tall, and the most rooms one model gets.
 const STOREY: f32 = 13.;
@@ -40,11 +42,37 @@ pub(super) struct Piece {
     pub room: bool,
 }
 
+/// The mound of gravel under the slabs, in the model's own space.
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::graphics) struct Filling { high: f32, half: Vec2, mid: Vec2 }
+
+impl Filling {
+    fn new(span: Vec3, mid: Vec3) -> Self {
+        Self { high: (span.y * 0.16).clamp(1.5, 7.).min(span.x.min(span.z) * 0.12), half: span.xz() * 0.5, mid: mid.xz() }
+    }
+
+    /// Height at a share of the way out, 1 below the walls.
+    fn swell(&self, r: f32, rough: f32) -> f32 {
+        let past = ((r - 0.55) / (REACH - 0.55)).clamp(0., 1.);
+        self.high * (1. - r * r).max(0.) * (0.62 + 0.76 * rough) + 0.9 * (1. - past) + 0.35 * (rough - 0.5) * (1. - past) - 0.6 * past * past
+    }
+
+    pub fn at(&self, x: f32, z: f32) -> f32 {
+        if self.high <= 0. { return 0.; }
+        let q = ((Vec2::new(x, z) - self.mid) / self.half).abs();
+        self.swell((q.x.powi(4) + q.y.powi(4)).powf(0.25), 0.5).max(0.)
+    }
+}
+
+/// How far the gravel reaches, in half widths of the building.
+const REACH: f32 = 1.75;
+
 #[derive(Debug)]
 pub(in crate::graphics) struct Shape {
     /// Index of the mesh it came from, and its pieces.
     pub skins: Vec<(usize, W3DMesh)>,
     pub core: W3DMesh,
+    pub filling: Filling,
     pub(super) pieces: Vec<Piece>,
     pub(super) radius: f32,
 }
@@ -319,29 +347,34 @@ fn lump(mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, piece: &Piece, bo
 }
 
 /// Broken plaster and gravel under the slabs. It swells up as they come down
-/// and closes the gaps between them.
+/// and closes the gaps between them, then runs out thin over the ground.
 fn mound(mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, bone: u16, span: Vec3, mid: Vec3, seed: u32) {
-    const ROUND: u32 = 26;
-    const RINGS: u32 = 7;
-    let high = (span.y * 0.16).clamp(1.5, 7.).min(span.x.min(span.z) * 0.12);
+    const ROUND: u32 = 40;
+    const RINGS: u32 = 12;
+    let filling = Filling::new(span, mid);
     let bump = |i: u32, k: u32, lane| noise(seed ^ (i % ROUND * 131 + k * 977), lane);
     let base = mesh.vertices.len() as u32;
-    let at = |i: u32, k: u32| {
-        let t = k as f32 / RINGS as f32;
-        let turn = Vec2::from_angle((i % ROUND) as f32 / ROUND as f32 * std::f32::consts::TAU);
+    // Tongues of it lie farther out on some sides than on others.
+    let lobes = |angle: f32| (2..7).map(|n| {
+        (angle * n as f32 + noise(seed, 90 + n) * std::f32::consts::TAU).sin() * (0.4 + noise(seed, 80 + n)) / (n as f32 + 1.)
+    }).sum::<f32>() * 0.17;
+    let on = |angle: f32, r: f32, rough: f32| {
+        let turn = Vec2::from_angle(angle);
         // A footprint between a circle and the rectangle of the walls.
         let edge = turn / (turn.x.abs().powi(4) + turn.y.abs().powi(4)).powf(0.25);
-        let out = edge * t * (1.04 + 0.22 * (bump(i, 0, 61) - 0.5));
-        let y = high * (1. - t * t) * (0.62 + 0.76 * bump(i, k, 62)) - 0.7 * t;
-        Vec3::new(mid.x + out.x * span.x * 0.5, y, mid.z + out.y * span.z * 0.5)
+        let out = edge * r * (1. + lobes(angle) * r);
+        // All rays meet in the middle, so they have to agree there.
+        let rough = 0.5 + (rough - 0.5) * (r / 0.5).min(1.);
+        Vec3::new(mid.x + out.x * span.x * 0.5, filling.swell(r, rough), mid.z + out.y * span.z * 0.5)
     };
+    let at = |i: u32, k: u32| on((i % ROUND) as f32 / ROUND as f32 * std::f32::consts::TAU, k as f32 / RINGS as f32 * REACH, bump(i, k, 62));
     for k in 0..=RINGS {
         for i in 0..ROUND {
             let (a, b) = (at(i + 1, k) - at(i + ROUND - 1, k), at(i, (k + 1).min(RINGS)) - at(i, k.saturating_sub(1)));
             let n = a.cross(b).normalize_or(Vec3::Y);
             mesh.vertices.push(W3DVertex {
                 position: at(i, k).to_array(), normal: if k == 0 { Vec3::Y } else { n * n.y.signum() }.to_array(),
-                uv: [1.5 / COLORS.len() as f32, 0.5], color: [1.; 4],
+                uv: [1. - 0.5 / COLORS.len() as f32, 0.5], color: [1.; 4],
             });
             bones.push(W3dVertInfStruct { bone_idx: bone, pad: [0; 6] });
         }
@@ -352,12 +385,14 @@ fn mound(mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, bone: u16, span:
     }
     // Chunks stick out of it all over, so it never looks like a blanket when
     // a blast has swept the slabs away.
-    let stones = (span.x * span.z / 26.).clamp(50., 230.) as u32;
+    let stones = (span.x * span.z / 14.).clamp(90., 420.) as u32;
     for i in 0..stones {
         let r = |lane| noise(seed ^ i.wrapping_mul(0x9E37_79B9), lane);
-        let (ring, turn) = (r(70).sqrt() * RINGS as f32 * 1.02, r(71) * ROUND as f32);
-        let spot = at(turn as u32, ring as u32).lerp(at(turn as u32 + 1, ring as u32 + 1), turn.fract() * 0.5 + ring.fract() * 0.5);
-        let size = 0.8 + 3.4 * r(72).powi(2);
+        // Thick on the heap, with fewer and smaller ones strewn beyond it.
+        let far = if i % 5 < 2 { 0.85 + 1.15 * r(70).powi(2) } else { r(70).sqrt() };
+        let spot = on(r(71) * std::f32::consts::TAU, far, 0.5);
+        let spot = spot.with_y(spot.y.max(0.));
+        let size = (0.8 + 3.4 * r(72).powi(2)) * (1.75 - far).clamp(0.30, 1.);
         let half = Vec3::new(size * (0.7 + 0.9 * r(73)), size * (0.3 + 0.5 * r(74)), size * (0.6 + 0.6 * r(75)));
         let first = mesh.vertices.len();
         block(mesh, bones, &Piece { at: Vec3::ZERO, half, frame: Quat::IDENTITY, solid: false, crumb: true, floor: false, room: false }, 1., bone, seed ^ i.wrapping_mul(0x85EB_CA6B));
@@ -591,7 +626,7 @@ pub(super) fn shatter(name: &str, meshes: &[&W3DMesh], axis: Mat4, pose: impl Fn
     core.vertex_influences = Some(bones);
     let skins = skins.into_iter().enumerate()
         .filter_map(|(i, s)| s.filter(|s| !s.mesh.indices.is_empty()).map(|s| (i, s.finish()))).collect();
-    Some(Shape { skins, core, pieces, radius: Vec2::new(span.x, span.z).max_element() * 0.5 })
+    Some(Shape { skins, core, filling: Filling::new(span, (low + high) * 0.5), pieces, radius: Vec2::new(span.x, span.z).max_element() * 0.5 })
 }
 
 #[cfg(test)]

@@ -1162,7 +1162,7 @@ impl CnCGameEngine {
                             frame.apply_ground_memory(
                                 &sample,
                                 rain,
-                                &self.collapse_dust.sources(draw_tick),
+                                &self.collapse_dust.sources(draw_tick).into_iter().chain(self.render_pipeline.crumbling(draw_tick)).collect::<Vec<_>>(),
                                 &surfaces.spray,
                             );
                             let lag = interpolation_alpha.map_or(0., |a| 1. - a);

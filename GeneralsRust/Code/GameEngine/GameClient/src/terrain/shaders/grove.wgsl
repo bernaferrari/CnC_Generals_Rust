@@ -190,12 +190,20 @@ fn vs_tree(leaf: Leaf, stem: Stem) -> Shown {
     out.light += max(vec3f(0.), 1.15 - out.light) * (0.85 * flash / (1. + flash));
     let tone = 0.90 + 0.20 * leaf.look.w;
     out.tint = select(stem.tint_charred.rgb * vec3f(tone * (0.92 + 0.16 * leaf.look.z), tone, tone), stem.bark_lost.rgb, wood);
+    if (!wood) {
+        // Frost takes the yellow out of the green. Cut boughs dry and go dull.
+        let level = dot(out.tint, vec3f(0.30, 0.55, 0.15));
+        out.tint = mix(out.tint, mix(vec3f(level), out.tint, 0.62) * vec3f(0.76, 0.84, 0.84), 0.85 * stem.state.x);
+        out.tint = mix(out.tint, vec3f(1.12, 0.92, 0.62) * level, 0.62 * contact * (1. - 0.5 * stem.state.x));
+    }
     out.clip = camera.view_proj * vec4f(at, 1.);
     out.uv = leaf.corner_uv.zw;
     out.layer = i32(leaf.look.x);
     out.ground = at.xz;
     out.state = vec4f(leaf.hold, loss, charred, stem.state.y);
-    out.look = vec4f(leaf.flex, along, stem.state.x * smoothstep(-0.15, 0.55, normal.y) * (1. - loss), leaf.look.w);
+    // What lies in the snow is half buried in it.
+    let dusted = mix(smoothstep(-0.15, 0.55, normal.y), 0.55 + 0.45 * leaf.look.z, contact);
+    out.look = vec4f(leaf.flex + 1.6 * contact * f32(!wood), along, stem.state.x * dusted * (1. - loss), leaf.look.w);
     out.ash = vec3f(ashen, adrift, glowing);
     return out;
 }

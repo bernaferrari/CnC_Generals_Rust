@@ -239,6 +239,8 @@ pub struct Grove {
     stand: Vec<(u32, Species, Stem)>,
     batches: [(u32, u32); KINDS],
     seen: HashMap<u32, Seen>,
+    /// How snowy the ground round each tree is, read once where it stands.
+    winter: HashMap<u32, ([f32; 2], f32)>,
     visit: u32,
     flurries: Vec<Flurry>,
     /// Ash figures that came apart since the last frame: where, which way, how tall.
@@ -271,6 +273,25 @@ impl Grove {
     pub(super) fn set_stand(&mut self, trees: impl Iterator<Item = (u32, Species, Stem)>) {
         self.stand.clear();
         self.stand.extend(trees);
+    }
+
+    /// A tree belongs to the ground it grows in, whatever its model is called:
+    /// deep in snow it carries snow, at the edge of it a dusting.
+    fn winter(&mut self, snowy: impl Fn(f32, f32) -> bool) {
+        for (id, _, stem) in self.stand.iter_mut().chain(&mut self.guests) {
+            let at = [stem.root[0], stem.root[1]];
+            let known = self.winter.entry(*id).or_insert(([f32::NAN; 2], 0.));
+            if known.0 != at {
+                let around = (0..12).filter(|&i| {
+                    let p = Vec2::from(at) + Vec2::from_angle(i as f32 * 2.4) * (10. + 9. * i as f32);
+                    snowy(p.x, p.y)
+                }).count();
+                *known = (at, (around as f32 / 8.).min(1.));
+            }
+            // Fire melts it, and ash never held any.
+            if stem.ash[2] <= 0. { stem.snow = stem.snow.max(known.1) * (1. - stem.charred.min(1.)); }
+        }
+        if self.winter.len() > 8192 { self.winter.clear(); }
     }
 
     /// Compare every visible tree with how it stood last time. What moved it
@@ -414,8 +435,11 @@ impl super::TerrainVisualImpl {
         if self.tree_buffer.stand.available() {
             self.tree_buffer.set_grown(true);
             self.grove.set_stand(self.tree_buffer.grown_trees());
-            self.grove.shed(self.time);
         }
+        let mut grove = std::mem::take(&mut self.grove);
+        grove.winter(|x, y| self.impact_surface_at(x, y) == super::scorch_mesh::ImpactSurface::Snow);
+        self.grove = grove;
+        if self.tree_buffer.stand.available() { self.grove.shed(self.time); }
         let stems = self.grove.sort();
         let [light, ..] = self.current_tree_object_lights();
         let sun = Vec3::from_array(light.light_pos).normalize_or(Vec3::Z);
@@ -646,6 +670,22 @@ mod tests {
         assert_eq!(species("PTPine01").unwrap().snow, 0.);
         assert_eq!(species("PTXWILOW02").unwrap().habit, Habit::Weeping);
         assert!(species("PTStumpOak").is_none() && species("ABPwrPlant").is_none());
+    }
+
+    #[test]
+    fn a_tree_takes_its_snow_from_the_ground_it_stands_in() {
+        let pine = species("PTPine01").unwrap();
+        let mut grove = Grove::default();
+        let mut snow = |x: f32, charred: f32| {
+            let stem = Stem { charred, ..Stem::new(&pine, Vec3::new(x, 0., 0.), 0., 30., 10.) };
+            grove.set_stand(std::iter::once((1, pine, stem)));
+            grove.winter(|x, _| x > 0.);
+            grove.stand[0].2.snow
+        };
+        assert_eq!(snow(500., 0.), 1.);
+        assert_eq!(snow(-500., 0.), 0.);
+        assert!((0.2..1.).contains(&snow(0., 0.)), "a dusting where the snow ends");
+        assert_eq!(snow(500., 1.), 0., "fire melts it");
     }
 
     #[test]

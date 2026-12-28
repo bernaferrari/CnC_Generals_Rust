@@ -19,12 +19,15 @@ use game_engine::common::fast_hash::FxHashMap;
 use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles};
 use std::sync::Arc;
 mod contact;
+mod footing;
+mod grind;
 mod marks;
 pub(in crate::graphics) mod shatter;
 pub(super) mod remains;
 use contact::{Bed, Block, Surface};
+use footing::WADES;
 use marks::Marks;
-use shatter::{Piece, Shape};
+use shatter::{Filling, Piece, Shape};
 
 const STEP: f32 = 1. / 60.;
 const GRAVITY: f32 = 74.;
@@ -37,6 +40,19 @@ const PACKS: f32 = 0.7;
 const AGES: [f32; 4] = [16., 30., 75., 95.];
 /// Heaps kept. Beyond that the oldest goes, out of sight if there is one.
 const MOST: usize = 44;
+/// Bare earth, where the map has no art for its ground.
+const SOIL: [f32; 3] = [0.27, 0.20, 0.12];
+
+/// The paint for loose earth that looks like ground of this colour. Models take
+/// more light than the terrain does, turf hides brown earth, and snow is lit up
+/// by the sky.
+fn loose_earth(ground: Vec3) -> [f32; 3] {
+    let level = ground.dot(Vec3::new(0.30, 0.55, 0.15));
+    let turf = ((ground.y - ground.x + 0.05) / 0.06).clamp(0., 1.) * ((ground.y - ground.z - 0.06) / 0.08).clamp(0., 1.);
+    let ground = ground.lerp(Vec3::new(0.62, 0.49, 0.35) * (0.45 + 1.1 * level), 0.85 * turf);
+    let snow = ((ground.min_element() - 0.5) / 0.25).clamp(0., 1.);
+    (0.726 * ground.powf(1.41)).lerp(Vec3::new(0.62, 0.65, 0.65), 0.6 * snow).to_array()
+}
 
 /// Stencil volumes see whole triangles, never the surface shader's discard.
 /// Retire each silhouette as the high edges crumble. The cutoff is stable
@@ -46,7 +62,7 @@ pub(super) fn casts_volume_shadow(item: &RenderItem) -> bool {
     if !item.casts_volume_shadow { return false; }
     let Some((amount, mode)) = item.construction_front else { return true };
     let erosion = match mode & 255 {
-        2 => (mode >> 8) as f32 / 65535., // rubble, low byte selects the finish
+        2 => (mode >> 8 & 65535) as f32 / 65535., // rubble, low byte selects the finish
         3 => (amount - 0.25) / 0.6,       // ash, as in surface_lighting.wgsl
         5 => amount,                       // weathered metal and bodies
         _ => return true,
@@ -174,6 +190,10 @@ struct Body {
     /// The box in its own turn, and how far it reached while it stood.
     half: Vec3,
     wide: Vec3,
+    /// Share of its first size, and what blasts will have left of it.
+    size: f32,
+    cut: f32,
+    borne: f32,
     frame: Quat,
     rest: Vec3,
     /// Seconds after the death at which it loses its footing.
@@ -240,6 +260,11 @@ pub(super) struct Ruin {
     tall: f32,
     /// Standing pose. Pieces are drawn relative to it.
     pub world: Mat4,
+    /// Colour of the ground around it, which drifts in over its foot.
+    soil: [f32; 3],
+    /// How black the fire and the blasts have left it.
+    seared: f32,
+    filling: Filling,
     scale: f32,
     reach: f32,
     born: f64,
@@ -339,20 +364,22 @@ impl Ruin {
             let force = blow.map_or(0., |b| fling(b.damage, half));
             let out = (away.with_y(0.).normalize_or_zero() + Vec3::Y * lift) * force * near * (0.55 + 0.7 * r(6));
             let still = if *floor { 0.1 } else { 1. };
-            Body {
+            let mut body = Body {
                 previous: (place, stood), at: place, turn: stood, v: (slump + out) * still,
                 spin: (tips + (Vec3::Y.cross(out) * 0.06 + Vec3::new(r(7) - 0.5, r(8) - 0.5, r(9) - 0.5) * 3. * near) * (5. / half.max_element().max(1.)).min(1.3)) * still,
-                half, wide: reaches, frame: *frame, rest: *at,
+                half, wide: reaches, size: 1., cut: 1., borne: 0., frame: *frame, rest: *at,
                 // Floors stay where they are unless something digs them up.
                 lets_go: if *floor && near < 0.5 || !crumb && !room && near < 0.4 && stump(place, reaches) { f32::INFINITY }
                     else { 0.03 + (away.xz().length() / pace).min(2.4) + 0.3 * b(10) * (1. - near) },
                 landed: 0., lies: false, lain: false, bears: f32::MAX, hidden: built.is_some_and(|top| place.y - reaches.y > top && !floor),
                 solid: *solid, crumb: *crumb, floor: *floor, room: *room, mend: None,
-            }
+            };
+            body.grind(blow.map_or(0., |b| b.damage) * near, r(41));
+            body
         }).collect();
         bodies[0].lets_go = f32::INFINITY;
         let mut ruin = Self {
-            id, items, shade: Vec::new(), tall: 1., world, scale: size, reach, born: f64::from(tick), shown: f64::from(tick), owed: 0., bodies,
+            id, items, shade: Vec::new(), tall: 1., world, soil: SOIL, seared: grind::sear(end.cause, blow.map_or(0., |b| b.damage * (1. - root.distance(from) / spread).max(0.))), filling: shape.filling, scale: size, reach, born: f64::from(tick), shown: f64::from(tick), owed: 0., bodies,
             joints: Vec::new(), built: Vec::new(), upright: false, bed: None, shaken: false, rounds: 0, broken: 0., left: 1., sagged: blow.is_none(), embers: match end.cause { Cause::Bullet | Cause::Weight => 0.12, _ => 1. }, marks: Marks::default(),
             surface: None, pressed: false, awake: true, cleared_at: None, felt: tick, swept: Vec::new(), kept: false, seen: false, sunk: 0., shows: true,
             palette: Arc::default(), inside: Arc::default(),
@@ -552,11 +579,12 @@ impl Ruin {
     fn fell(&mut self, how: &End, shape: &Shape, blows: &[Blow]) {
         let tick = how.tick;
         let end = Self::new(self.id, Vec::new(), shape, self.world, how, blows, None);
-        (self.sagged, self.embers) = (end.sagged, end.embers);
+        (self.sagged, self.embers, self.seared) = (end.sagged, end.embers, end.seared);
         let age = self.age() - self.owed;
         for (b, e) in self.bodies.iter_mut().zip(end.bodies).skip(1) {
             if b.mend.is_none() && !b.lets_go.is_infinite() { continue; }
             (b.mend, b.v, b.spin, b.landed) = (None, e.v, e.spin, 0.);
+            (b.cut, b.borne) = (b.cut.min(e.cut), b.borne.max(e.borne));
             b.lets_go = age + e.lets_go;
         }
         (self.upright, self.awake, self.felt, self.rounds) = (false, true, tick, 0);
@@ -587,7 +615,8 @@ impl Ruin {
     fn shape_up(&mut self) {
         if self.surface.is_some() || self.upright { return; }
         let root = self.world.w_axis.truncate();
-        self.surface = Some(Surface::new(root, self.reach, self.bodies.iter().skip(1).filter(|b| b.lies && !b.crumb && !b.hidden).map(|b| (b.at, b.turn, b.half))));
+        let boxes = self.bodies.iter().skip(1).filter(|b| b.lies && !b.crumb && !b.hidden).map(|b| (b.at, b.turn, b.half));
+        self.surface = Some(Surface::new(root, self.reach, boxes, |p| self.fill(p.x, p.y)));
     }
 
     /// Height of the heap at a point: the slabs themselves, or a walkable slope over them.
@@ -602,7 +631,7 @@ impl Ruin {
     /// A hull that drives over the heap presses down what it stands on, and
     /// shoves aside or topples what it cannot get over. People are far too
     /// light to move concrete, however many of them walk past.
-    fn press(&mut self, c: &Climb, push: Vec3) {
+    fn press(&mut self, c: &Climb, push: Vec3, ticks: f32) {
         // One that is parked leaves the heap alone.
         if c.half.x < 3. || push.length() < 1. { return; }
         let root = self.world.w_axis.truncate();
@@ -610,6 +639,7 @@ impl Ruin {
         let (ahead, side, up) = (c.turn * Vec3::X, c.turn * Vec3::Z, c.turn * Vec3::Y);
         let floor = |p: Vec3| c.at.y - (up.x * (p.x - c.at.x) + up.z * (p.z - c.at.z)) / up.y.max(0.4);
         let room = 5.5;
+        let (home, filling, scale) = (self.world.inverse(), self.filling, self.scale);
         let mut thrown = Vec::new();
         for i in 1..self.bodies.len() {
             let b = &mut self.bodies[i];
@@ -617,7 +647,7 @@ impl Ruin {
             let gap = (b.at - c.at).with_y(0.);
             if b.hidden || !b.lies && !b.lets_go.is_infinite() || b.floor && b.stands() || gap.length() > wide + c.half.length() || b.at.y - wide > c.at.y + 12. { continue; }
             let look = |b: &Body| {
-                let mut deep = 0_f32;
+                let mut deep = -1_f32;
                 let count = 4;
                 for u in -count..=count {
                     for w in -count..=count {
@@ -634,7 +664,18 @@ impl Ruin {
                 deep
             };
             let deep = look(b);
-            if deep <= 0.05 { continue; }
+            if deep <= 0.05 {
+                // What carries the hull gives way under its weight, down to
+                // about the height of the gravel, and the hull sinks with it.
+                let foot = home.transform_point3(b.at);
+                let tall = b.at.y + contact::rise(b.turn, b.half) - root.y - filling.at(foot.x, foot.z) * scale - WADES;
+                if b.lies && deep > -0.8 && tall > 0. {
+                    b.at.y -= tall.min(0.35 * ticks.clamp(0., 3.));
+                    b.previous.0 = b.at;
+                    self.surface = None;
+                }
+                continue;
+            }
             if b.lies && deep > room && b.half.max_element() > 6. {
                 // Too heavy to shove. It crumbles away under the tracks.
                 b.at.y -= deep.min(0.5);
@@ -679,6 +720,7 @@ impl Ruin {
             // Whatever still goes off inside a house that sagged is smothered.
             let within = self.sagged && f64::from(blow.tick) < self.born + 90. && blow.at.distance(root) < 0.5 * self.reach;
             let force = blow.damage * if within { 0.12 } else { 1. };
+            self.ground_down(|at| force * (1. - at.distance(blow.at) / reach).max(0.));
             self.kick(|i, at, half| {
                 let away = at - blow.at.with_y(blow.at.y.min(at.y) - 2.);
                 let near = 1. - away.length() / reach;
@@ -711,6 +753,7 @@ impl Ruin {
 
     /// Nothing that lies loose stays put under a nuclear shockwave.
     fn sweep(&mut self, w: &Wave) {
+        self.ground_down(|at| 9000. * (1. - at.distance(w.at) / WAVE_REACH).max(0.).powi(2));
         self.kick(|i, at, half| {
             let away = at - w.at;
             let near = (1. - away.length() / WAVE_REACH).max(0.);
@@ -802,7 +845,9 @@ impl Ruin {
             b.previous = (b.at, b.turn);
             if b.hidden || b.lies || b.stands() { continue; }
             awake = true;
+            b.crumble();
             if let Some((from, turn, t)) = b.mend {
+                (b.cut, b.borne) = (1., 0.);
                 let home = self.world.transform_point3(b.rest);
                 let t = (t + STEP / MENDS).min(1.);
                 let k = t * t * (3. - 2. * t);
@@ -888,7 +933,9 @@ impl Ruin {
         // The low byte selects the rubble material. Use the spare upper
         // bits for erosion so sleeping heaps keep their cached skin.
         let erosion = (self.erosion() * 65535.).round() as u32;
-        item.construction_front = Some((self.heat(), 2 | (erosion << 8)));
+        let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
+        let [r, g, b] = self.soil.map(byte);
+        item.construction_front = Some((f32::from_bits(u32::from_le_bytes([r, g, b, byte(self.heat())])), 2 | erosion << 8 | u32::from(byte(self.seared)) << 24));
     }
 
     fn skin(&mut self) {
@@ -900,19 +947,23 @@ impl Ruin {
         palette.push(Mat4::IDENTITY);
         let age = self.age();
         let fraction = (self.owed / STEP).clamp(0., 1.);
-        palette.extend(self.bodies[1..].iter().map(|b| {
+        // Gravel swells up under the slabs once most of them are down.
+        let up = if self.upright { 0. } else if self.awake { ((age - 0.3) / 1.6).clamp(0., 1.) } else { 1. };
+        let up = (up * up * (3. - 2. * up)).max(1e-4);
+        palette.extend(self.bodies[1..].iter().enumerate().map(|(n, b)| {
             if b.hidden || b.crumb && age < b.lets_go { return back * Mat4::from_translation(b.at) * Mat4::from_scale(Vec3::splat(1e-6)); }
             let (at, turn) = if self.awake && !b.lies && !b.stands() {
                 (b.previous.0.lerp(b.at, fraction), b.previous.1.slerp(b.turn, fraction))
             } else { (b.at, b.turn) };
             // High pieces come down the most, so the heap flattens as it goes.
             let deep = b.wide.min_element().max(b.half.min_element()) + 0.6;
-            let at = at - Vec3::Y * (sunk * ((at.y - floor).max(0.) + deep));
-            back * Mat4::from_scale_rotation_translation(size, turn * b.frame.conjugate(), at) * Mat4::from_translation(-b.rest)
+            // The floor and the kerb round it break up under the rest, so no
+            // straight line of the plan is left.
+            let kerb = b.floor && b.stands() || !b.crumb && !b.room && b.rest.y * self.scale < 2.;
+            let under = if kerb { up * (0.3 + 2. * b.wide.y.min(1.6) * (0.55 + 0.6 * noise(self.id.0 as u32 ^ n as u32, 33))) } else { 0. };
+            let at = at - Vec3::Y * (sunk * ((at.y - floor).max(0.) + deep) + under);
+            back * Mat4::from_scale_rotation_translation(size * b.size, turn * b.frame.conjugate(), at) * Mat4::from_translation(-b.rest)
         }));
-        // Gravel swells up under the slabs once most of them are down.
-        let up = if self.upright { 0. } else if self.awake { ((age - 0.3) / 1.6).clamp(0., 1.) } else { 1. };
-        let up = (up * up * (3. - 2. * up)).max(1e-4);
         palette.push(back * Mat4::from_translation(-Vec3::Y * (1. - up + 10. * sunk)) * self.world * Mat4::from_scale(Vec3::new(0.7 + 0.3 * up, up, 0.7 + 0.3 * up)));
         self.palette = Arc::new(palette);
         self.inside = if self.bodies[1..].iter().any(Body::stands) {
@@ -943,12 +994,13 @@ pub(super) struct Ruins {
     sites: Vec<(Vec3, f32)>,
     /// Who is on top of a heap right now, and how high it carries them.
     climbers: FxHashMap<ObjectId, Climb>,
+    dust: Vec<footing::Crumbled>,
 }
 
-/// How far rubble lifts somebody on foot. Higher pieces he wades past.
-const WADES: f32 = 5.;
-/// How much of that he climbs in one tick.
-const STRIDE: f32 = 0.35;
+/// Share worn away after which a heap is only dust to drive through.
+const WORN: f32 = 0.9;
+/// How much somebody on foot climbs in one tick.
+const STRIDE: f32 = 1.1;
 
 /// How a heap lifts and tilts whoever crosses it.
 #[derive(Clone, Copy, Default)]
@@ -979,7 +1031,7 @@ impl Ruins {
         let half = if size == 0. { Vec2::splat(1.3) } else { Vec2::new(0.85, 0.54) * size };
         let was = self.climbers.get(&id).copied().unwrap_or(Climb { tick, ..Default::default() });
         let goal = if size == 0. {
-            Climb { lift: self.lying(at.x, at.z, true).map_or(0., |r| r.1).max(extra).min(WADES), ..Default::default() }
+            Climb { lift: self.lying(at.x, at.z, true).map_or(0., |r| r.1).max(extra.min(WADES)), ..Default::default() }
         } else {
             // Tracks bridge the dips: each quarter of the hull bears on what is below it.
             let quarter = |u: f32, w: f32| {
@@ -1000,7 +1052,7 @@ impl Ruins {
             Climb { lift: mean.max(if mean > 0.02 { pitch.abs().tan() * half.x + roll.abs().tan() * half.y - 0.4 } else { 0. }), pitch, roll, ..Default::default() }
         };
         // It works its way up and settles down, it does not jump.
-        let k = 1. - (-((tick - was.tick).clamp(0., 30.) as f32) / if size == 0. { 4. } else { 3. }).exp();
+        let k = 1. - (-((tick - was.tick).clamp(0., 30.) as f32) / if size == 0. { 1.4 } else { 3. }).exp();
         let mix = |a: f32, b: f32| a + (b - a) * k;
         let mut now = Climb { lift: mix(was.lift, goal.lift), pitch: mix(was.pitch, goal.pitch), roll: mix(was.roll, goal.roll), tick, half, ..Default::default() };
         if size == 0. {
@@ -1120,10 +1172,19 @@ impl Ruins {
                     r.cleared_at = Some(tick);
                 }
             }
-            if r.erosion() == 0. {
+            // It answers to whatever happens to it until next to nothing is left.
+            let worn = r.erosion();
+            if worn < WORN {
                 r.receive_waves(waves);
                 r.stir(&blows, rotors);
-                for (climb, push) in loads { r.press(climb, *push); }
+                for (climb, push) in loads {
+                    // Pieces are kept at the height they fell to, and drawn lower as they wear.
+                    let floor = r.world.w_axis.y;
+                    let mut climb = *climb;
+                    climb.at.y = floor + (climb.at.y - floor) / (1. - worn);
+                    let climb = &climb;
+                    if climb.half.x < 3. { r.tread(climb, *push, (tick - r.shown) as f32, &mut self.dust); } else { r.press(climb, *push, (tick - r.shown) as f32); }
+                }
             }
             r.advance(tick, ground, blocks);
             r.erosion() < 1.
@@ -1149,6 +1210,7 @@ impl Ruins {
             }
         }
         self.blows = blows;
+        self.settle_dust(tick);
     }
 }
 
@@ -1156,6 +1218,14 @@ impl super::RenderPipeline {
     /// Top of the rubble at a point on the ground, where any lies.
     pub(crate) fn rubble_at(&self, x: f32, z: f32) -> Option<f32> {
         self.ruins.lying(x, z, false).map(|(base, high)| base + high)
+    }
+
+    /// Dust of the slabs that gave way under somebody's feet.
+    #[cfg(feature = "game_client")]
+    pub(crate) fn crumbling(&self, tick: u32) -> impl Iterator<Item = game_client::effects::particle_renderer::CollapseDust> + '_ {
+        self.ruins.crumbling(f64::from(tick)).map(|(d, age)| game_client::effects::particle_renderer::CollapseDust {
+            center: d.at.xz(), ground: d.at.y, radius: d.radius, age, seed: d.seed, height: 0., depth: 0., opening: Vec2::ZERO,
+        })
     }
 
     /// Rubble carries what drives or walks over it. `matrix` is lifted onto the
@@ -1224,7 +1294,7 @@ impl super::RenderPipeline {
         let mut changed = false;
         for r in &mut self.ruins.heaps {
             if tick <= r.shown { continue; }
-            if r.erosion() == 0. { r.receive_waves(&waves); }
+            if r.erosion() < WORN { r.receive_waves(&waves); }
             changed |= r.awake || r.pressed;
             r.advance(tick, &ground, &self.ruins.blocks);
             changed |= r.shows && r.erosion() > 0. && r.erosion() < 1. && (r.age() < AGES[1] || r.age() > AGES[2] || r.cleared_at.is_some());
@@ -1343,7 +1413,19 @@ impl super::RenderPipeline {
             };
             if dead { self.ruins.raise(items, &shape, was.world, &end, was.built); }
             else { self.ruins.heaps.push(Ruin::cracked(id, items, &shape, was.world, end.tick.saturating_sub(1))); }
-            if let Some(ruin) = self.ruins.heaps.iter_mut().find(|r| r.id == id) { ruin.shade = shade; }
+            #[cfg(feature = "game_client")]
+            let soil = self.native_terrain.as_ref().and_then(|terrain| {
+                // Beyond the walls: what is under them is often paved.
+                let out = shape.radius * was.world.x_axis.length() * 1.25;
+                let around: Vec<Vec3> = (0..12).filter_map(|i| {
+                    let p = at.xz() + Vec2::from_angle(i as f32 * std::f32::consts::TAU / 12.) * out;
+                    terrain.radar_terrain_color_at(p.x, p.y).map(Vec3::from)
+                }).collect();
+                (!around.is_empty()).then(|| loose_earth(around.iter().sum::<Vec3>() / around.len() as f32))
+            });
+            #[cfg(not(feature = "game_client"))]
+            let soil: Option<[f32; 3]> = None;
+            if let Some(ruin) = self.ruins.heaps.iter_mut().find(|r| r.id == id) { (ruin.shade, ruin.soil) = (shade, soil.unwrap_or(SOIL)); }
         }
         if self.ruins.idle() && self.remains.idle() {
             self.remains.prune(now, |id| frame.objects.by_id(id).is_some());
@@ -1413,7 +1495,7 @@ mod tests {
             let p = Vec3::new((i % 4) as f32, (i / 16) as f32 + 0.5, (i / 4 % 4) as f32);
             pieces.push(Piece { at: (p - Vec3::new(1.5, 0., 1.5)) * 10., half: Vec3::new(5., 5., 1.5), frame: Quat::IDENTITY, solid: true, crumb: false, floor: false, room: false });
         }
-        Shape { skins: Vec::new(), core: crate::assets::models::W3DMesh::new("t".into()), pieces, radius: 20. }
+        Shape { skins: Vec::new(), core: crate::assets::models::W3DMesh::new("t".into()), pieces, radius: 20., filling: Filling::default() }
     }
 
     fn end(tick: u32, cause: Cause) -> End { End { id: ObjectId(7), tick, cause, from: Vec3::new(-18., 4., 0.) } }
@@ -1596,7 +1678,7 @@ mod tests {
         let mut heap = Ruin::cracked(ObjectId(7), Vec::new(), &tower(), Mat4::IDENTITY, 100);
         heap.upright = false;
         let slab = (Vec3::Y, Quat::IDENTITY, Vec3::new(18., 1., 12.));
-        heap.surface = Some(Surface::new(Vec3::ZERO, heap.reach, std::iter::once(slab)));
+        heap.surface = Some(Surface::new(Vec3::ZERO, heap.reach, std::iter::once(slab), |_| 0.));
         let mut all = Ruins { heaps: vec![heap], ..Default::default() };
         for i in 0..=100 {
             let x = i as f32 - 50.;
@@ -1617,35 +1699,42 @@ mod tests {
         let mut heap = Ruin::cracked(ObjectId(7), Vec::new(), &tower(), Mat4::IDENTITY, 100);
         heap.upright = false;
         let slab = (Vec3::Y * 9., Quat::IDENTITY, Vec3::new(18., 9., 12.));
-        heap.surface = Some(Surface::new(Vec3::ZERO, heap.reach, std::iter::once(slab)));
+        heap.surface = Some(Surface::new(Vec3::ZERO, heap.reach, std::iter::once(slab), |_| 0.));
         let mut all = Ruins { heaps: vec![heap], ..Default::default() };
         let (mut last, mut most) = (0_f32, 0_f32);
         for i in 0..200 {
             let high = all.climb(ObjectId(9), Mat4::from_translation(Vec3::X * (i as f32 * 0.5 - 50.)), 0., f64::from(i), 0.).w_axis.y;
-            assert!((high - last).abs() < 0.6, "jumps from {last} to {high}");
+            assert!((high - last).abs() < STRIDE, "jumps from {last} to {high}");
             (last, most) = (high, most.max(high));
         }
-        assert!(most > 1. && most <= WADES && last < 0.05, "{most} {last}");
+        assert!(most > 1. && most <= WADES + 0.01 && last < 0.05, "{most} {last}");
     }
 
     #[test]
-    fn people_walking_over_a_heap_never_move_the_concrete() {
+    fn slabs_only_go_down_for_whoever_crosses_and_never_close_over_people() {
         let mut r = down(110);
         let mut tick = settle(&mut r, 110.);
         // Whatever still had to find its place has done so.
         for _ in 0..200 { tick += 1.; r.advance(tick, &|_, _| Some(0.), &[]); }
         assert!(!r.awake);
+        let mut dust = Vec::new();
         let rest: Vec<_> = r.bodies.iter().map(|b| (b.at, b.turn)).collect();
         for i in 0..400 {
             let at = Vec3::new((i % 40) as f32 * 1.5 - 30., 1., (i / 40) as f32 * 6. - 30.);
-            r.press(&Climb { at, turn: Quat::IDENTITY, half: Vec2::splat(1.5), ..Default::default() }, Vec3::X * 20.);
+            r.tread(&Climb { at, turn: Quat::IDENTITY, half: Vec2::splat(1.5), ..Default::default() }, Vec3::X * 20., 1., &mut dust);
             tick += 1.;
             r.advance(tick, &|_, _| Some(0.), &[]);
+            for (b, was) in r.bodies.iter().zip(&rest).skip(1) { assert!(b.at.y < was.0.y + 0.6, "lifted from {} to {}", was.0.y, b.at.y); }
+            if i % 40 > 12 {
+                r.shape_up();
+                let high = r.high(at.x, at.z, false).map_or(0., |h| h.1);
+                assert!(high < WADES + 1.6, "{high} of concrete over his boots at {at}");
+            }
         }
-        assert!(!r.awake && r.bodies.iter().zip(&rest).all(|(b, was)| (b.at, b.turn) == *was));
+        assert!(!dust.is_empty(), "what gives way turns to dust");
         for i in 0..160 {
             let at = Vec3::new(i as f32 * 0.6 - 48., 0., 0.);
-            r.press(&Climb { at, turn: Quat::IDENTITY, half: Vec2::new(10., 6.), ..Default::default() }, Vec3::X * 18.);
+            r.press(&Climb { at, turn: Quat::IDENTITY, half: Vec2::new(10., 6.), ..Default::default() }, Vec3::X * 18., 1.);
             tick += 1.;
             r.advance(tick, &|_, _| Some(0.), &[]);
             for (b, was) in r.bodies.iter().zip(&rest).skip(1) { assert!(b.at.y < was.0.y + 2.5, "lifted from {} to {}", was.0.y, b.at.y); }
@@ -1671,7 +1760,7 @@ mod tests {
             let m = all.climb(ObjectId(9), Mat4::from_translation(Vec3::X * x), 12., f64::from(i), 0.);
             // What is below the hull is below it, whatever it was before.
             if let Some(c) = all.climbers.get(&ObjectId(9)).copied() {
-                all.heaps[0].press(&c, Vec3::X * 20.);
+                all.heaps[0].press(&c, Vec3::X * 20., 1.);
                 let up = c.turn * Vec3::Y;
                 for b in all.heaps[0].bodies.iter().skip(1).filter(|b| b.lies && !b.crumb) {
                     if let Some(h) = contact::over(b.at, b.turn, b.half, c.at.x, c.at.z) { assert!(h < c.at.y + 0.3, "cuts at {x}: {h} over {}", c.at.y); }
@@ -1727,7 +1816,8 @@ mod tests {
             let before: Vec<Vec3> = r.bodies.iter().map(|b| b.at).collect();
             r.sweep(&Wave { at: Vec3::X * -far, id: 9, front: far, launched: 0 });
             if r.awake { settle(&mut r, done); }
-            assert!(r.bodies[1..].iter().all(|b| b.at.y > 0.2 && b.at.y < 42. && b.lies), "nothing hangs in the air: {:?}", r.bodies[1..].iter().filter(|b| b.at.y >= 42. || !b.lies).map(|b| (b.at, b.lies, b.landed, b.half)).collect::<Vec<_>>());
+            let left = || r.bodies[1..].iter().filter(|b| !b.hidden);
+            assert!(left().all(|b| b.at.y > 0.2 && b.at.y < 42. && b.lies), "nothing hangs in the air");
             r.bodies.iter().zip(&before).skip(1).map(|(b, p)| b.at.x - p.x).sum::<f32>() / 64.
         };
         let (near, mid, far) = (sweep(80.), sweep(150.), sweep(400.));
@@ -1740,7 +1830,7 @@ mod tests {
         let mut r = Ruin::new(ObjectId(7), Vec::new(), &tower(), Mat4::IDENTITY, &end(100, Cause::Blast), &[blow], None);
         assert!((r.palette[5].w_axis.truncate()).length() < 1e-3, "nothing has moved yet");
         let done = settle(&mut r, 100.);
-        assert!(r.bodies[1..].iter().all(|b| b.at.is_finite() && b.at.y > 0.2 && b.at.y < 28.), "{}", r.bodies[1..].iter().map(|b| b.at.y).fold(0., f32::max));
+        assert!(r.bodies[1..].iter().filter(|b| !b.hidden).all(|b| b.at.is_finite() && b.at.y > 0.2 && b.at.y < 28.), "{}", r.bodies[1..].iter().map(|b| b.at.y).fold(0., f32::max));
         let high = r.bodies[1..].iter().map(|b| b.at.y).sum::<f32>() / 64.;
         assert!((1.5..12.).contains(&high), "heap {high}");
         let drift = r.bodies[1..].iter().map(|b| b.at.x).sum::<f32>() / 64.;
@@ -1817,6 +1907,16 @@ mod tests {
         assert!(field.marked(ObjectId(7)).is_some_and(|m| m.1 & 255 == 7), "bullet holes show");
         for left in [0.97, 0.85, 0.76] { assert_eq!(hit(&mut field, left, Cause::Shell), 0, "a tank at {left}"); }
         assert_eq!(hit(&mut field, 0.7, Cause::Shell), 1);
+    }
+
+    #[test]
+    fn earth_over_a_heap_is_brown_under_turf_and_keeps_the_hue_of_sand_and_snow() {
+        let brown = |c: [f32; 3]| c[0] > c[1] && c[1] > c[2];
+        for turf in [Vec3::new(0.34, 0.40, 0.15), Vec3::new(0.49, 0.49, 0.32)] { assert!(brown(loose_earth(turf))); }
+        let sand = loose_earth(Vec3::new(0.83, 0.66, 0.33));
+        assert!(brown(sand) && sand[0] > 2.5 * sand[2]);
+        let snow = loose_earth(Vec3::splat(0.92));
+        assert!(snow.iter().all(|c| *c > 0.55) && snow[2] >= snow[0]);
     }
 
     #[test]
