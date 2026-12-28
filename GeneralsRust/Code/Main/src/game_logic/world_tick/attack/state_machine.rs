@@ -215,13 +215,7 @@ impl GameLogic {
                 {
                     continue;
                 }
-                let sm_owned = u.status.is_aiming_weapon
-                    || u.status.is_firing_weapon
-                    || !matches!(
-                        u.attack_substate(),
-                        crate::game_logic::AttackSubState::AimAtTarget
-                    );
-                if !sm_owned {
+                if !u.attack_machine_drives() {
                     continue;
                 }
                 let Some(vid) = u.target else {

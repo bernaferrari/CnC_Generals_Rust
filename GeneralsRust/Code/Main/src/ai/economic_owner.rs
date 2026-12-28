@@ -149,8 +149,11 @@ impl GameLogic {
             return Ok(());
         };
         ai.sync_build_list_object_status(self, now);
+        // Planning on every tick costs time, and calls a builder back before he
+        // has taken a step towards his site. Twice a second is plenty.
+        let pause = if self.motion_rules.enhanced() { 0.5 } else { 0. };
         ai.next_building_time =
-            now + ai.scaled_interval_seconds(self, AIPlayer::STRUCTURE_SECONDS, true);
+            now + ai.scaled_interval_seconds(self, AIPlayer::STRUCTURE_SECONDS, true).max(pause);
         self.ai_manager.ai_players.insert(player, ai);
         Ok(())
     }

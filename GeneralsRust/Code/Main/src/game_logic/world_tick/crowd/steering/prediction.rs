@@ -358,7 +358,9 @@ impl<'a> HeadingSearch<'a> {
         fed_up: bool,
     ) -> usize {
         let (me, look, directions) = (self.me, self.look, &self.directions);
-        let turning_room = !me.is_walker && o.needs_turning_room();
+        // A wedged hull may scrape its corners. Weighing them again each tick
+        // only has him turn to and fro on the spot.
+        let turning_room = !me.is_walker && o.needs_turning_room() && !o.wedged();
         // A clear straight lane costs at most 0.14 * look, even facing
         // backwards. Every other lane leaves at least sin(0.18) * look
         // to travel. A stalled chassis must still test its current yaw.

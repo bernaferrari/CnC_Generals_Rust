@@ -173,14 +173,7 @@ impl GameLogic {
             {
                 return Ok(None);
             }
-            // Nested AttackStateMachine residual owns aim/fire/approach for these units.
-            if attacker.status.is_aiming_weapon
-                || attacker.status.is_firing_weapon
-                || !matches!(
-                    attacker.attack_substate(),
-                    crate::game_logic::AttackSubState::AimAtTarget
-                )
-            {
+            if attacker.attack_machine_drives() {
                 return Ok(None);
             }
             // Interaction orders set `target` without being attacks.

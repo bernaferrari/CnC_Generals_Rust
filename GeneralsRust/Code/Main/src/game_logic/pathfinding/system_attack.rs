@@ -188,6 +188,12 @@ impl PathfindingSystem {
                 cell_size,
             ).0
         });
+        // AIPathfind.cpp:10569. The caller passes the spot he would like to fire
+        // from. Range counts from the target itself, or he stops far too early.
+        let victim = victim_id
+            .and_then(|id| objects.lookup(&id))
+            .filter(|target| !target.is_kind_of(KindOf::Bridge))
+            .map_or(victim, |target| target.get_position());
         let start = self.grid.cell_for_unit_position(from, center_in_cell);
         let victim_cell = self.grid.world_to_grid(victim);
         let surfaces = mover
@@ -244,7 +250,9 @@ impl PathfindingSystem {
             let len = (delta.x * delta.x + delta.z * delta.z).sqrt();
             if len > f32::EPSILON {
                 delta = delta / len * cell_size;
-                for i in 1..10 {
+                // Half a cell is where he already stands: he would arrive before
+                // setting off and ask again. AIPathfind.cpp:10573 starts at one.
+                for i in 2..10 {
                     let test = from + delta * (i as f32 * 0.5);
                     let cell = self.grid.world_to_grid(test);
                     if !self.grid.is_valid_pos(cell)

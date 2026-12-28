@@ -335,7 +335,8 @@ impl Object {
     pub(crate) fn wants_another_way(&self) -> bool {
         let (tries, rest) = (self.standstill.1 / Self::REROUTE, self.standstill.1 % Self::REROUTE);
         rest == 0 && tries > 0 && (tries.is_power_of_two() || tries.is_multiple_of(8))
-            && (self.ai_state() != AIState::Moving || crate::game_logic::elbow_room::reserved_leg(self))
+            && (self.ai_state() != AIState::Moving || self.is_approach_path
+                || crate::game_logic::elbow_room::reserved_leg(self))
     }
 
     /// Routes are planned for the middle of a vehicle and leave some of its

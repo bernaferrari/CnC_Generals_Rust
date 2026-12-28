@@ -224,6 +224,8 @@ impl GameLogic {
             return ObjectAttackStep::Hold;
         }
         if !attacker.force_attack && !is_enemy {
+            // He may never fire at it. Waiting would last for ever.
+            self.stop_attack_decision_aware(attacker_id);
             return ObjectAttackStep::Hold;
         }
         let Some(slot) = self.select_receiving_combat_weapon_slot(attacker, target, current_time)
@@ -569,41 +571,7 @@ impl GameLogic {
         if !air && !Self::may_chase_on_ground(attacker) {
             return;
         }
-        let (min_r, max_r) = attacker
-            .selected_weapon_slot()
-            .and_then(|slot| {
-                attacker.weapon_slot(slot).map(|weapon| {
-                    (
-                        generals_sim::weapon::minimum_attack_range(weapon.min_range),
-                        attacker.attack_range_for_slot_with_solo_set(
-                            slot,
-                            weapon.range,
-                            &self.solo_weapon_bonus_set,
-                        ),
-                    )
-                })
-            })
-            .unwrap_or((0., 0.));
-        let src = attacker.get_position();
-        let target_radius = self
-            .objects
-            .get(&target_id)
-            .map_or(0., |target| target.geometry_info().bounding_circle_radius());
-        let distance = generals_sim::weapon::boundary_distance_2d(
-            (src.x, src.z),
-            attacker.geometry_info().bounding_circle_radius(),
-            (target_position.x, target_position.z),
-            target_radius,
-        );
-        if generals_sim::weapon::minimum_range_backup_required(distance, min_r) {
-            let _ = self.try_min_range_backup_between(
-                attacker_id,
-                target_position,
-                min_r,
-                max_r,
-                Some(target_id),
-            );
-        } else if air {
+        if air {
             let goal = self.attack_goal_for_object(attacker, target_id, target_position, 0.);
             if let Some(attacker) = self.objects.get_mut(&attacker_id)
                 && attacker.can_move()
@@ -613,8 +581,9 @@ impl GameLogic {
                     || attacker.movement.target_position.is_some();
                 attacker.set_status_moving(moving);
             }
-        } else if distance > max_r {
-            // Keep a live path for 15 logic frames. An exhausted path can
+        } else {
+            // Too far, too near or not quite touching: the route search knows
+            // the whole firing window. Keep a live path for 15 logic frames. An exhausted path can
             // be replaced immediately. A failed attack path leaves us halted.
             let active = attacker.movement.path_cursor.current().is_some()
                 || attacker.movement.target_position.is_some();
