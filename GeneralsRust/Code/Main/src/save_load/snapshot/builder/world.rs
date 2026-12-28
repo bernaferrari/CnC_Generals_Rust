@@ -1,5 +1,35 @@
 //! World capture and restoration commit order.
 use super::*;
+use crate::save_load::snapshot as records;
+
+/// These values must be decoded and checked against the outgoing world's
+/// definitions before the first destructor runs. Each phase consumes its own
+/// prepared values, including any references to the immutable snapshot.
+struct PreparedRestore<'a> {
+    admission: PreparedAdmission,
+    ghosts: generals_sim::w3d_ghost::W3DGhostObjectManager,
+    a10_delivery: records::a10_flight_persist::Decoded,
+    carpet_delivery: Option<CarpetBombRecordSnapshot>,
+    ai_team: Option<records::ai_team_persist::PreparedAiTeam>,
+    object_ids: HashSet<ObjectId>,
+    continuations: PreparedContinuations<'a>,
+    camera: Option<records::camera_continuation::Decoded>,
+    partition: crate::game_logic::partition_manager::PartitionContinuation,
+}
+
+struct PreparedAdmission {
+    initial_skirmish: Option<Box<crate::skirmish_config::saved_admission::SavedSkirmishAdmission>>,
+    body_rules: crate::game_logic::body_damage_rules::BodyDamagePolicy,
+    players: Vec<records::player_team_chunks::PlannedPlayerAdmission>,
+    hotkey_groups: Option<HashMap<i32, HashMap<u8, Vec<u32>>>>,
+}
+
+struct PreparedContinuations<'a> {
+    bridge_behavior: Option<records::bridge_behavior_persist::PreparedBridgeBehavior>,
+    side_scripts: Option<&'a generals_sim::scripting::side_scripts::SideScriptContinuation>,
+    pending: std::borrow::Cow<'a, crate::game_logic::combat::PendingCombatSnapshot>,
+    projectiles: records::combat_projectile_persist::Decoded,
+}
 
 fn validate_cave_tracker(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     snapshot
@@ -372,12 +402,185 @@ impl SnapshotBuilder {
         Ok(snapshot)
     }
 
-    /// Restore game state from world snapshot
+    /// Preflight borrows the receiver immutably. After retirement this direct
+    /// API can fail partway through replacement, so production loads use a
+    /// detached candidate until every post-load callback succeeds.
     pub fn restore_from_snapshot(
         &self,
         snapshot: &WorldSnapshot,
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
+        let prepared = self.prepare_world_restore(snapshot, game_logic)?;
+        Self::retire_outgoing_objects(game_logic)?;
+
+        let pathfinder_ready = self.admit_saved_roster(
+            snapshot,
+            game_logic,
+            prepared.admission,
+            &prepared.a10_delivery,
+        )?;
+        self.restore_world_systems(snapshot, game_logic, prepared.ghosts)?;
+        Self::restore_partition_and_reveals(snapshot, game_logic)?;
+        Self::restore_power_deliveries(
+            snapshot,
+            game_logic,
+            prepared.a10_delivery,
+            prepared.carpet_delivery,
+        )?;
+        Self::restore_production_and_weapons(snapshot, game_logic);
+        records::ai_team_persist::apply_prepared(
+            prepared.ai_team,
+            game_logic,
+            Some(&prepared.object_ids),
+        );
+        Self::restore_object_abilities(snapshot, game_logic)?;
+        Self::restore_behavior_updates(snapshot, game_logic)?;
+        self.restore_runtime_and_projectiles(snapshot, game_logic, prepared.continuations)?;
+        Self::restore_ai_orders_and_teams(snapshot, game_logic)?;
+        Self::finish_actor_admission(snapshot, game_logic)?;
+        Self::restore_camera_and_spatial_links(game_logic, prepared.camera, prepared.partition)?;
+        Self::restore_path_claims(snapshot, game_logic, pathfinder_ready);
+        Self::finish_world_postload(snapshot, game_logic)?;
+
+        log::info!("World restoration complete");
+        Ok(())
+    }
+
+    fn prepare_world_restore<'a>(
+        &self,
+        snapshot: &'a WorldSnapshot,
+        game_logic: &GameLogic,
+    ) -> SaveLoadResult<PreparedRestore<'a>> {
+        Self::validate_world_records(snapshot, game_logic)?;
+        let bridge_behavior =
+            super::super::bridge_behavior_persist::prepare(
+                snapshot.lifecycle_records.bridge_behavior.as_ref(),
+                snapshot,
+                game_logic,
+            )?;
+        let hotkey_groups =
+            super::super::hotkey_squad_persist::read_typed_control_groups(&snapshot.lifecycle_records)?;
+        for object in snapshot.objects.values() {
+            object.lifecycle.upgrades.validate(&object.template_name, game_logic)?;
+        }
+        super::super::player_team_chunks::validate_world_capsule(snapshot)?;
+        let player_team_chunks = &snapshot.player_team;
+        let side_scripts =
+            super::super::script_lists_persist::prepare_from_snapshot(snapshot, game_logic)?;
+        Self::validate_object_references(snapshot)?;
+        self.validate_restore_receiver(snapshot, game_logic)?;
+        let initial_skirmish = super::super::initial_skirmish::read_for_restore_with_settings(
+            snapshot,
+            game_logic.player_template_definitions.as_ref(),
+            game_logic.multiplayer_definitions.as_deref(),
+        )?;
+        if game_logic.game_mode() == GameMode::Skirmish && initial_skirmish.is_none() {
+            return Err(SaveLoadError::Corrupted(
+                "missing saved initial SkirmishGameInfo admission".into(),
+            ));
+        }
+        if let Some(initial) = &initial_skirmish {
+            initial
+                .validate_definitions_with_settings(
+                    game_logic.player_template_definitions.as_ref(),
+                    game_logic.multiplayer_definitions.as_deref(),
+                )
+                .map_err(crate::save_load::SaveLoadError::Corrupted)?;
+        }
+        let camera_continuation =
+            super::super::camera_continuation::decode(snapshot.camera_continuation.as_ref())?;
+        if !game_logic.combat_particles().can_clear() {
+            return Err(SaveLoadError::Corrupted(
+                "snapshot replacement requires the actual live receiving particle manager".into(),
+            ));
+        }
+        let projectile_continuation = snapshot.combat_projectile.decode(Some(&snapshot.objects))?;
+        let mut pending = std::borrow::Cow::Borrowed(&snapshot.pending_combat);
+        if let Some(statuses) = &projectile_continuation.queued_statuses {
+            pending.to_mut().restore_damage_statuses(statuses).map_err(|error| SaveLoadError::Corrupted(error.into()))?;
+        }
+        let partition_continuation =
+            super::super::partition_continuation_persist::decode(
+                &snapshot.lifecycle_records.partition_continuation,
+            )?;
+        super::super::partition_continuation_persist::validate(
+            &partition_continuation,
+            &snapshot.objects,
+            &snapshot.shroud,
+        )?;
+        super::super::object_lifecycle::validate_repair_docks(&snapshot.objects, game_logic)?;
+        super::super::native_die_persist::validate(snapshot, game_logic)?;
+        super::super::transport_movement_persist::validate(snapshot)?;
+        let carpet_delivery = super::super::carpet_bomb_persist::prepare(
+            snapshot.lifecycle_records.carpet_bomb.as_ref(),
+            &snapshot.special_power_strikes.strikes,
+        )?;
+
+        let body_rules_candidate =
+            super::super::body_rules_persist::decode_policy(&snapshot.body_rules)?;
+        Self::validate_physics_and_spawns(snapshot, game_logic)?;
+        let a10_delivery_candidate = super::super::a10_flight_persist::decode_and_validate(
+            snapshot,
+            game_logic,
+        )?;
+        // The candidate already owns the incoming authored graph. TerrainSnapshot
+        // does not replace Waypoints. Validate incoming IDs before retiring actors.
+        let complete_object_records: std::collections::HashSet<_> =
+            snapshot.objects.keys().copied().collect();
+        let ai_team_candidate = {
+            let terrain_owner = game_logic.world_services.terrain();
+            let terrain = terrain_owner.read().map_err(|_| {
+                SaveLoadError::Corrupted("TMAI receiving Terrain unavailable".into())
+            })?;
+            super::super::ai_team_persist::prepare(
+                snapshot.lifecycle_records.ai_teams.as_ref(),
+                &complete_object_records,
+                terrain.waypoints(),
+            )?
+        };
+        // Reject malformed companion bytes before this API mutates its receiver.
+        // Production map loading then restores this candidate world atomically.
+        let ghosts = snapshot
+            .w3d_ghost_archive
+            .as_ref()
+            .map(decode_w3d_ghost_archive)
+            .transpose()?
+            .unwrap_or_default();
+        super::super::player_team_chunks::validate_roster(snapshot, player_team_chunks)?;
+        let planned_player_admission = super::super::player_team_chunks::plan_saved_player_admission(
+            snapshot,
+            player_team_chunks,
+            game_logic,
+        )?;
+        super::super::player_team_chunks::validate_definitions_with_planned_admission(
+            game_logic,
+            player_team_chunks,
+            &planned_player_admission,
+        )?;
+        Ok(PreparedRestore {
+            admission: PreparedAdmission {
+                initial_skirmish,
+                body_rules: body_rules_candidate,
+                players: planned_player_admission,
+                hotkey_groups,
+            },
+            ghosts,
+            a10_delivery: a10_delivery_candidate,
+            carpet_delivery,
+            ai_team: ai_team_candidate,
+            object_ids: complete_object_records,
+            continuations: PreparedContinuations {
+                bridge_behavior,
+                side_scripts,
+                pending,
+                projectiles: projectile_continuation,
+            },
+            camera: camera_continuation,
+            partition: partition_continuation,
+        })
+    }
+
+    fn validate_world_records(snapshot: &WorldSnapshot, game_logic: &GameLogic) -> SaveLoadResult<()> {
         snapshot.validate_pending_countermeasure_flares()?;
         validate_world_path_links(snapshot)?;
         snapshot.airfield_parking.validate()?;
@@ -407,22 +610,11 @@ impl SnapshotBuilder {
         super::super::world_codec::validate_entity_records(snapshot)?;
         snapshot.lifecycle_records.validate()?;
         super::super::world_codec::validate_session_records(snapshot)?;
-        let bridge_behavior =
-            super::super::bridge_behavior_persist::prepare(
-                snapshot.lifecycle_records.bridge_behavior.as_ref(),
-                snapshot,
-                game_logic,
-            )?;
-        let hotkey_groups =
-            super::super::hotkey_squad_persist::read_typed_control_groups(&snapshot.lifecycle_records)?;
-        for object in snapshot.objects.values() {
-            object.lifecycle.upgrades.validate(&object.template_name, game_logic)?;
-        }
-        super::super::player_team_chunks::validate_world_capsule(snapshot)?;
-        let player_team_chunks = &snapshot.player_team;
+        Ok(())
+    }
+
+    fn validate_object_references(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
         let script_tail = snapshot.world_runtime.script_engine_tail.as_ref();
-        let side_scripts =
-            super::super::script_lists_persist::prepare_from_snapshot(snapshot, game_logic)?;
         if script_tail.is_none()
             && snapshot
                 .objects
@@ -512,6 +704,14 @@ impl SnapshotBuilder {
             .tunnel_network
             .validate_postload_objects(|id| snapshot.objects.contains_key(&id))
             .map_err(SaveLoadError::Corrupted)?;
+        Ok(())
+    }
+
+    fn validate_restore_receiver(
+        &self,
+        snapshot: &WorldSnapshot,
+        game_logic: &GameLogic,
+    ) -> SaveLoadResult<()> {
         self.validate_object_restore_admission(&snapshot.objects, game_logic)?;
         if game_logic.object_lifecycle_callback_depth != 0
             || game_logic.host_objects().registered_values().any(|object| {
@@ -532,56 +732,13 @@ impl SnapshotBuilder {
         for object in snapshot.objects.values() {
             object.validate_receiving_body(game_logic)?;
         }
-        let initial_skirmish = super::super::initial_skirmish::read_for_restore_with_settings(
-            snapshot,
-            game_logic.player_template_definitions.as_ref(),
-            game_logic.multiplayer_definitions.as_deref(),
-        )?;
-        if game_logic.game_mode() == GameMode::Skirmish && initial_skirmish.is_none() {
-            return Err(SaveLoadError::Corrupted(
-                "missing saved initial SkirmishGameInfo admission".into(),
-            ));
-        }
-        if let Some(initial) = &initial_skirmish {
-            initial
-                .validate_definitions_with_settings(
-                    game_logic.player_template_definitions.as_ref(),
-                    game_logic.multiplayer_definitions.as_deref(),
-                )
-                .map_err(crate::save_load::SaveLoadError::Corrupted)?;
-        }
-        let camera_continuation =
-            super::super::camera_continuation::decode(snapshot.camera_continuation.as_ref())?;
-        if !game_logic.combat_particles().can_clear() {
-            return Err(SaveLoadError::Corrupted(
-                "snapshot replacement requires the actual live receiving particle manager".into(),
-            ));
-        }
-        let projectile_continuation = snapshot.combat_projectile.decode(Some(&snapshot.objects))?;
-        let mut pending = std::borrow::Cow::Borrowed(&snapshot.pending_combat);
-        if let Some(statuses) = &projectile_continuation.queued_statuses {
-            pending.to_mut().restore_damage_statuses(statuses).map_err(|error| SaveLoadError::Corrupted(error.into()))?;
-        }
-        let partition_continuation =
-            super::super::partition_continuation_persist::decode(
-                &snapshot.lifecycle_records.partition_continuation,
-            )?;
-        super::super::partition_continuation_persist::validate(
-            &partition_continuation,
-            &snapshot.objects,
-            &snapshot.shroud,
-        )?;
-        super::super::object_lifecycle::validate_repair_docks(&snapshot.objects, game_logic)?;
-        let object_order = &snapshot.lifecycle_records.object_order;
-        super::super::native_die_persist::validate(snapshot, game_logic)?;
-        super::super::transport_movement_persist::validate(snapshot)?;
-        let carpet_delivery = super::super::carpet_bomb_persist::prepare(
-            snapshot.lifecycle_records.carpet_bomb.as_ref(),
-            &snapshot.special_power_strikes.strikes,
-        )?;
+        Ok(())
+    }
 
-        let body_rules_candidate =
-            super::super::body_rules_persist::decode_policy(&snapshot.body_rules)?;
+    fn validate_physics_and_spawns(
+        snapshot: &WorldSnapshot,
+        game_logic: &GameLogic,
+    ) -> SaveLoadResult<()> {
         generals_sim::railroad::HostRailroadRegistry::validate_continuations(
             &snapshot.railroad_cars,
             |id| snapshot.objects.contains_key(&id),
@@ -603,45 +760,10 @@ impl SnapshotBuilder {
             &snapshot.objects,
             game_logic,
         )?;
-        let a10_delivery_candidate = super::super::a10_flight_persist::decode_and_validate(
-            snapshot,
-            game_logic,
-        )?;
-        // The candidate already owns the incoming authored graph. TerrainSnapshot
-        // does not replace Waypoints. Validate incoming IDs before retiring actors.
-        let complete_object_records: std::collections::HashSet<_> =
-            snapshot.objects.keys().copied().collect();
-        let ai_team_candidate = {
-            let terrain_owner = game_logic.world_services.terrain();
-            let terrain = terrain_owner.read().map_err(|_| {
-                SaveLoadError::Corrupted("TMAI receiving Terrain unavailable".into())
-            })?;
-            super::super::ai_team_persist::prepare(
-                snapshot.lifecycle_records.ai_teams.as_ref(),
-                &complete_object_records,
-                terrain.waypoints(),
-            )?
-        };
-        // Reject malformed companion bytes before this API mutates its receiver.
-        // Production map loading then restores this candidate world atomically.
-        let ghosts = snapshot
-            .w3d_ghost_archive
-            .as_ref()
-            .map(decode_w3d_ghost_archive)
-            .transpose()?
-            .unwrap_or_default();
-        let player_chunk_has_squads = player_team_chunks.players.is_some();
-        super::super::player_team_chunks::validate_roster(snapshot, player_team_chunks)?;
-        let planned_player_admission = super::super::player_team_chunks::plan_saved_player_admission(
-            snapshot,
-            player_team_chunks,
-            game_logic,
-        )?;
-        super::super::player_team_chunks::validate_definitions_with_planned_admission(
-            game_logic,
-            player_team_chunks,
-            &planned_player_admission,
-        )?;
+        Ok(())
+    }
+
+    fn retire_outgoing_objects(game_logic: &mut GameLogic) -> SaveLoadResult<()> {
         // Retire outgoing callbacks while their original frame/players/teams
         // still exist. Later object restoration may only reset an empty roster;
         // it must not run old destructors against newly restored owners.
@@ -669,9 +791,26 @@ impl SnapshotBuilder {
         // Successful retirement keeps its newly emitted output. Only the
         // superseded pending old-world output is discarded here.
         drop(pending_audio_before_retirement);
-        // This direct API mutates the receiver below and may subsequently fail.
-        // Its transient result must not describe the previous world after a
-        // partial restore. Production loading isolates this work in a candidate.
+        Ok(())
+    }
+
+    /// Preserve the old map-ready flag until every actor and path is restored.
+    fn admit_saved_roster(
+        &self,
+        snapshot: &WorldSnapshot,
+        game_logic: &mut GameLogic,
+        admission: PreparedAdmission,
+        a10_delivery_candidate: &records::a10_flight_persist::Decoded,
+    ) -> SaveLoadResult<bool> {
+        let PreparedAdmission {
+            initial_skirmish,
+            body_rules: body_rules_candidate,
+            players: planned_player_admission,
+            hotkey_groups,
+        } = admission;
+        let player_team_chunks = &snapshot.player_team;
+        let player_chunk_has_squads = player_team_chunks.players.is_some();
+        let object_order = &snapshot.lifecycle_records.object_order;
         // Apply the saved rules before constructing any actors or paths.
         game_logic.motion_rules = snapshot.world_runtime.motion_rules;
         game_logic.native_hulk_max_lifetime_override =
@@ -774,7 +913,15 @@ impl SnapshotBuilder {
         super::super::native_die_persist::apply(snapshot, game_logic);
         self.restore_object_continuations(snapshot, game_logic);
         self.restore_cia_and_sell(snapshot, game_logic);
+        Ok(pathfinder_ready)
+    }
 
+    fn restore_world_systems(
+        &self,
+        snapshot: &WorldSnapshot,
+        game_logic: &mut GameLogic,
+        ghosts: generals_sim::w3d_ghost::W3DGhostObjectManager,
+    ) -> SaveLoadResult<()> {
         self.restore_terrain(&snapshot.terrain, game_logic)?;
         self.restore_weather(&snapshot.weather, game_logic)?;
         // AI::xfer transfers its version alone. The admitted PlayerList
@@ -809,7 +956,13 @@ impl SnapshotBuilder {
         // reconstructing that candidate's saved Drawables, before terrain admit.
         // Direct WorldSnapshot restore has no archive companion. Full saves
         // explicitly prepare/admit their paired TerrainVisual in the caller.
+        Ok(())
+    }
 
+    fn restore_partition_and_reveals(
+        snapshot: &WorldSnapshot,
+        game_logic: &mut GameLogic,
+    ) -> SaveLoadResult<()> {
         // Restore saved partition counters after object and team callbacks.
         // The counters already include authored reveal actions.
         if snapshot.shroud.grid.is_some()
@@ -841,6 +994,15 @@ impl SnapshotBuilder {
             }
         }
         super::super::world_lifecycle::apply_world_lifecycle(snapshot, game_logic)?;
+        Ok(())
+    }
+
+    fn restore_power_deliveries(
+        snapshot: &WorldSnapshot,
+        game_logic: &mut GameLogic,
+        a10_delivery_candidate: records::a10_flight_persist::Decoded,
+        carpet_delivery: Option<CarpetBombRecordSnapshot>,
+    ) -> SaveLoadResult<()> {
         let mut restored_a10_registry = a10_delivery_candidate.registry;
         for id in &a10_delivery_candidate.live_transport_bindings {
             let actor = game_logic
@@ -881,6 +1043,10 @@ impl SnapshotBuilder {
             game_logic,
         )?;
         super::super::carpet_bomb_persist::apply(carpet_delivery, game_logic)?;
+        Ok(())
+    }
+
+    fn restore_production_and_weapons(snapshot: &WorldSnapshot, game_logic: &mut GameLogic) {
         for (&id, saved) in &snapshot.objects {
             if let Some(door) = saved.production_door
                 && let Some(object) = game_logic.host_object_mut(id)
@@ -901,11 +1067,12 @@ impl SnapshotBuilder {
             }
         }
         Self::restore_all_weapon_barrel_cursors(&snapshot.objects, game_logic);
-        super::super::ai_team_persist::apply_prepared(
-            ai_team_candidate,
-            game_logic,
-            Some(&complete_object_records),
-        );
+    }
+
+    fn restore_object_abilities(
+        snapshot: &WorldSnapshot,
+        game_logic: &mut GameLogic,
+    ) -> SaveLoadResult<()> {
         // Restore plant requests and hidden riders after all targets exist.
         for (&id, saved) in &snapshot.objects {
             if let Some(ability) = saved.lifecycle.special_ability {
@@ -941,6 +1108,13 @@ impl SnapshotBuilder {
                 saved.lifecycle.apply_death_and_private_status(object);
             }
         }
+        Ok(())
+    }
+
+    fn restore_behavior_updates(
+        snapshot: &WorldSnapshot,
+        game_logic: &mut GameLogic,
+    ) -> SaveLoadResult<()> {
         super::super::auto_deposit_persist::apply(
             snapshot.lifecycle_records.auto_deposits.as_ref(),
             game_logic,
@@ -1003,6 +1177,17 @@ impl SnapshotBuilder {
                 .get(&object.id)
                 .map_or(0, |saved| saved.lifecycle.frame_exit_not_busy);
         }
+        Ok(())
+    }
+
+    fn restore_runtime_and_projectiles(
+        &self,
+        snapshot: &WorldSnapshot,
+        game_logic: &mut GameLogic,
+        continuations: PreparedContinuations<'_>,
+    ) -> SaveLoadResult<()> {
+        let PreparedContinuations { bridge_behavior, side_scripts, pending, projectiles: projectile_continuation } = continuations;
+        let script_tail = snapshot.world_runtime.script_engine_tail.as_ref();
         let map_bridge_bindings = bridge_behavior
             .map(|saved| saved.apply(game_logic))
             .unwrap_or_default();
@@ -1070,7 +1255,13 @@ impl SnapshotBuilder {
         game_logic.rebind_projectile_actor_births();
 
         game_logic.restore_owned_bridge_bindings(&map_bridge_bindings);
+        Ok(())
+    }
 
+    fn restore_ai_orders_and_teams(
+        snapshot: &WorldSnapshot,
+        game_logic: &mut GameLogic,
+    ) -> SaveLoadResult<()> {
         for (id, saved) in &snapshot.objects {
             let object = game_logic.host_object_mut(*id).ok_or_else(|| {
                 SaveLoadError::Corrupted("missing admitted BaseAI receiver".into())
@@ -1090,8 +1281,8 @@ impl SnapshotBuilder {
 
         let restored_team_energy = super::super::player_team_chunks::apply_members(
             game_logic,
-            player_team_chunks,
-            Some(object_order),
+            &snapshot.player_team,
+            Some(&snapshot.lifecycle_records.object_order),
         )?;
         if !restored_team_energy {
             game_logic.restore_player_power();
@@ -1099,6 +1290,13 @@ impl SnapshotBuilder {
         // Resolve saved attack assignments and prototype inheritance after
         // the restored Team roster has attached each object's exact Team.
         game_logic.sync_attack_priority_from_script_engine();
+        Ok(())
+    }
+
+    fn finish_actor_admission(
+        snapshot: &WorldSnapshot,
+        game_logic: &mut GameLogic,
+    ) -> SaveLoadResult<()> {
         // Recreating objects may consume random values; install the saved
         // continuation only after every restore operation succeeds. This is
         // instance state, including for callers of the direct builder API.
@@ -1120,6 +1318,14 @@ impl SnapshotBuilder {
         // CPP TurretAI::loadPostProcess361–365 derives the initial team
         // from the loaded target rather than saving a stale team surrogate.
         game_logic.resolve_owned_turret_targets_after_load()?;
+        Ok(())
+    }
+
+    fn restore_camera_and_spatial_links(
+        game_logic: &mut GameLogic,
+        camera_continuation: Option<records::camera_continuation::Decoded>,
+        partition_continuation: crate::game_logic::partition_manager::PartitionContinuation,
+    ) -> SaveLoadResult<()> {
         if let Some(camera) = camera_continuation {
             game_logic
                 .admit_camera_continuation(camera.logic)
@@ -1136,6 +1342,10 @@ impl SnapshotBuilder {
         game_logic
             .restore_host_fog_ghost_links()
             .map_err(SaveLoadError::Corrupted)?;
+        Ok(())
+    }
+
+    fn restore_path_claims(snapshot: &WorldSnapshot, game_logic: &mut GameLogic, pathfinder_ready: bool) {
         // C++ Pathfinder cells are transient; AI loadPostProcess registers
         // goals again after the receiving actors and their state exist.
         game_logic.pathfinding_system.map_ready = pathfinder_ready;
@@ -1184,6 +1394,9 @@ impl SnapshotBuilder {
                 grid.update_path_position_cell(&footprint, (-1, -1), object.get_position());
             }
         }
+    }
+
+    fn finish_world_postload(snapshot: &WorldSnapshot, game_logic: &mut GameLogic) -> SaveLoadResult<()> {
         // Player and CaveSystem TunnelTracker postload remove saved passengers
         // from the fully reconstructed receiving partition, groups, drawable
         // and pathfinder. C++ queues the player trackers before the cave ones.
@@ -1214,8 +1427,6 @@ impl SnapshotBuilder {
             .pathfinding_system
             .grid
             .observe_landscape(&game_logic.landscape.ground);
-
-        log::info!("World restoration complete");
         Ok(())
     }
 }

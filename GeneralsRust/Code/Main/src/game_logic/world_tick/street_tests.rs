@@ -1,6 +1,7 @@
 //! Ground traffic exercised through the authored locomotor and live tick.
 use super::contact_geometry::Hull;
 use crate::game_logic::{GameLogic, Player, Team};
+use generals_sim::object::collision_geometry::GeometryInfo;
 use generals_sim::{pathfinding::PathfindCellType, world_rules::MotionRules};
 use glam::Vec3;
 
@@ -34,6 +35,29 @@ impl Street {
             }
         }
     }
+
+    /// Each contiguous row of blocked 10 × 10 cells forms one rectangle.
+    /// At the end of a row, different corners can give a turning chassis
+    /// its maximum X and Z. Check both sets of separating axes.
+    fn shoulder_hulls(self) -> [Hull; 2] {
+        let shape = GeometryInfo::new_box(2. * self.half_length(), 10., false);
+        [185., 215.].map(|z| Hull::from_partition(Vec3::new(200., 0., z), &shape, 0.))
+    }
+}
+
+#[test]
+fn gate_corner_distinguishes_a_rotated_near_miss_from_real_penetration() {
+    let shoulder = Street::Gate.shoulder_hulls()[1];
+    let shape = GeometryInfo::new_box(16., 10., false);
+    let body = |x, z| {
+        Hull::from_partition(Vec3::new(x, 0., z), &shape, std::f32::consts::FRAC_PI_4)
+    };
+    let near = body(183., 203.);
+    assert!(near.center.x + near.span(Vec3::X) > 190.);
+    assert!(near.center.z + near.span(Vec3::Z) > 210.);
+    assert_eq!(near.separation(shoulder, shoulder.center - near.center), Vec3::ZERO);
+    let inside = body(185., 205.);
+    assert!(inside.separation(shoulder, shoulder.center - inside.center).length() > 0.9);
 }
 
 fn street(layout: Street, appearance: &str) -> GameLogic {
@@ -206,6 +230,7 @@ fn drive<const N: usize>(
     let mut world = street(layout, appearance);
     let gate = matches!(layout, Street::Gate | Street::Tunnel);
     let confined = matches!(layout, Street::Confined);
+    let shoulders = layout.shoulder_hulls();
     let mut stopped = true;
     let mut min_gap = f32::MAX;
     let point = |x| Vec3::new(if mirrored { 400. - x } else { x }, 0., 200.);
@@ -292,10 +317,11 @@ fn drive<const N: usize>(
                     .length()
                     < 0.1;
             }
-            if (gate || (confined && tick < 240))
-                && (p.x - 200.).abs() < layout.half_length() + hulls[i].span(Vec3::X)
-            {
-                margin = margin.min(10. - (p.z - 200.).abs() - hulls[i].span(Vec3::Z));
+            if gate || (confined && tick < 240) {
+                for shoulder in shoulders {
+                    let penetration = hulls[i].separation(shoulder, shoulder.center - p);
+                    margin = margin.min(-penetration.length());
+                }
             }
             margin = margin.min(20. - (p.z - 200.).abs() - hulls[i].span(Vec3::Z));
         }
@@ -493,7 +519,12 @@ fn shared_crossing_replays_after_save() {
                 let mut replay = None;
                 let mut yielded = false;
                 for tick in 0..260 {
-                    if tick == 69 {
+                    // Save as the first driver enters the shared 13-unit
+                    // conflict zone (8 half-length + 5 half-width).
+                    if replay.is_none() && ids.iter().enumerate().any(|(i, &id)| {
+                        let at = world.host_object(id).unwrap().get_position();
+                        (0.0..13.0).contains(&(center - at).dot(legs[i]))
+                    }) {
                         let dir = tempfile::TempDir::new().unwrap();
                         let mut saves =
                             crate::save_load::SaveFileManager::with_save_directory(dir.path());
@@ -518,8 +549,9 @@ fn shared_crossing_replays_after_save() {
                         let driver = world.host_object(ids[i]).unwrap();
                         let distance = (center - driver.get_position()).dot(legs[i]);
                         assert!(driver.movement.velocity.is_finite() && distance.is_finite());
+                        let cruise = driver.march_speed(world.motion_rules);
                         if (13.0..32.0).contains(&distance)
-                            && driver.movement.velocity.length() < 27.
+                            && driver.movement.velocity.length() < 0.9 * cruise
                         {
                             yielded = true;
                         }
@@ -537,6 +569,7 @@ fn shared_crossing_replays_after_save() {
                         }
                     }
                 }
+                assert!(replay.is_some(), "{appearance} never entered the crossing");
                 if !turn_around {
                     assert!(yielded, "{appearance} never slowed in advance");
                 }

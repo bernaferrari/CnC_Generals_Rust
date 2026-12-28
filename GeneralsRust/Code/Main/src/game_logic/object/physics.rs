@@ -634,6 +634,49 @@ impl Object {
         true
     }
 
+    /// Publish a completed route in one operation. Node zero represents the
+    /// start, except for a single-node route which is already the final leg.
+    /// A closest-point search can still owe the caller a retry, so the search
+    /// owns that decision independently of this successful installation.
+    pub(in crate::game_logic) fn install_travel_route(
+        &mut self,
+        route: crate::game_logic::pathfinding::PathRoute,
+        fallback: glam::Vec3,
+        frame: u32,
+    ) {
+        let lead = if route.len() > 1 {
+            self.movement.path_cursor = route.cursor_at_ordinal(1);
+            route[1]
+        } else {
+            self.movement.path_cursor = route.cursor_start();
+            fallback
+        };
+        self.movement.path = route;
+        self.movement.target_position = Some(lead);
+        self.waiting_for_path = false;
+        self.queue_for_path_frame = 0;
+        self.is_attack_path = false;
+        self.is_exact_path = false;
+        self.num_frames_blocked = 0;
+        self.is_blocked_and_stuck = false;
+        self.path_timestamp = frame;
+        self.refresh_follow_path_extra_distance();
+    }
+
+    /// A quick path and a repair both replace any previous through-unit
+    /// permission. A newly issued safe path has its own goal policy.
+    pub(in crate::game_logic) fn follow_replacement_route(
+        &mut self,
+        route: crate::game_logic::pathfinding::PathRoute,
+        fallback: glam::Vec3,
+        frame: u32,
+    ) {
+        self.can_path_through_units = false;
+        self.set_locomotor_goal_position_on_path();
+        self.install_travel_route(route, fallback, frame);
+        self.set_status_moving(true);
+    }
+
     /// Flying non-aircraft `computeQuickPath`. Aircraft need `getAircraftPath`
     /// on the world pathfinder, so they return false and stay queued.
     fn try_non_aircraft_quick_path(&mut self, destination: glam::Vec3, current_frame: u32) -> bool {
@@ -654,19 +697,8 @@ impl Object {
         }
         let mut start = self.get_position();
         start.y = destination.y;
-        self.is_attack_path = false;
-        self.is_exact_path = false;
-        self.can_path_through_units = false;
-        self.set_locomotor_goal_position_on_path();
-        self.movement.set_path_coords(vec![start, destination]);
-        self.movement.path_cursor = self.movement.path.cursor_at_ordinal(1);
-        self.movement.target_position = Some(destination);
-        self.refresh_follow_path_extra_distance();
-        self.path_timestamp = current_frame;
-        self.num_frames_blocked = 0;
-        self.is_blocked_and_stuck = false;
-        self.waiting_for_path = false;
-        self.set_status_moving(true);
+        let route = crate::game_logic::pathfinding::PathRoute::from_coords(vec![start, destination]);
+        self.follow_replacement_route(route, destination, current_frame);
         true
     }
 

@@ -141,13 +141,13 @@ impl GameLogic {
         }
         let unit = self.objects.get(&body.id)?;
         let driver = self.objects.get(&request.driver)?;
-        // Never divert an order issued after the survey. Rank contact already
-        // handles a parked member yielding to another member of its formation.
+        // Never divert an order issued after the survey. Keep a parked hull
+        // in place for its own rank, but let a crossing column ask for room.
         if !can_yield(unit)
             || unit.movement.target_position.is_some()
             || driver.pathfind_layer != unit.pathfind_layer
             || driver.owner_player_id != unit.owner_player_id
-            || (!body.is_walker && room.in_rank(unit) && self.yielding_rank_peer(unit, driver))
+            || (!body.is_walker && room.same_rank(unit, driver))
         {
             return None;
         }
@@ -289,6 +289,44 @@ fn a_courtesy_step_can_pass_under_a_parked_vehicle_on_a_bridge() {
     // that shoulder forces the opposite choice only on the same road.
     assert_eq!(step(PathfindLayerEnum::Bridge1), Vec2::new(120., 104.));
     assert_eq!(step(PathfindLayerEnum::Ground), Vec2::new(120., 136.));
+}
+
+#[test]
+fn crossing_formations_can_ask_a_parked_hull_to_yield_and_keep_its_post() {
+    use generals_sim::object::group_movement::MASS_ORDER;
+
+    let [driver, parked] = [ObjectId(1), ObjectId(2)];
+    let mut world = parked_tanks(&[(driver, 72., 120.), (parked, 120., 120.)]);
+    let goal = Vec3::new(260., 0., 120.);
+    let post = Vec2::splat(120.);
+    let unit = world.objects.get_mut(&driver).unwrap();
+    unit.set_ai_state(
+        AIState::Moving,
+        1,
+        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+    );
+    unit.requested_destination = Some(goal);
+    for (leader, destination) in [(driver, goal.xz()), (parked, post)] {
+        world
+            .fieldcraft
+            .room
+            .assign((0..MASS_ORDER as u32).map(|i| (ObjectId(leader.0 + 2 * i), destination)));
+    }
+    let room = &world.fieldcraft.room;
+    assert!(room.in_rank(&world.objects[&driver]));
+    assert!(room.in_rank(&world.objects[&parked]));
+    let mut crowd = Crowd::survey(&world);
+    crowd.request_yield(parked, driver, Vec2::X);
+    world.step_aside(&mut crowd);
+    let parked_unit = &world.objects[&parked];
+    assert!(parked_unit.movement_yield.is_moving_away());
+    assert_eq!(
+        parked_unit.movement.target_position.unwrap().xz(),
+        Vec2::new(120., 104.)
+    );
+    assert!(world.fieldcraft.room.bound_for(parked, post));
+    assert!(world.fieldcraft.room.errand(parked).is_some());
+    assert_eq!(world.objects[&driver].requested_destination, Some(goal));
 }
 
 #[test]

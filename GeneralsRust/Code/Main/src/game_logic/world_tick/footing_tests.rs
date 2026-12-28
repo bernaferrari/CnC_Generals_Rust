@@ -7,7 +7,7 @@ use generals_sim::world_rules::MotionRules;
 
 const WALKER: ObjectId = ObjectId(43);
 
-/// Distance a rifleman covers in one second towards a far goal.
+/// Compare the same part of the acceleration curve at each cruise speed.
 fn walk(rules: MotionRules, material: Material, appearance: &str) -> f32 {
     let mut world = GameLogic::new();
     world.motion_rules = rules;
@@ -27,9 +27,11 @@ fn walk(rules: MotionRules, material: Material, appearance: &str) -> f32 {
     unit.set_orientation(0.);
     unit.movement.target_position = Some(Vec3::new(500., 0., 200.));
     unit.set_status_moving(true);
+    let seconds = unit.effective_max_speed() / unit.march_speed(rules);
+    let ticks = (seconds * generals_sim::time::LOGIC_FRAMES_PER_SECOND).round() as usize;
     world.objects.insert(WALKER, unit);
-    for _ in 0..30 {
-        world.update_movement_for_test(&[WALKER], 1. / 30.);
+    for _ in 0..ticks {
+        world.update_movement_for_test(&[WALKER], generals_sim::time::LOGIC_FRAME_TIMESTEP);
     }
     world.objects[&WALKER].get_position().x - 200.
 }

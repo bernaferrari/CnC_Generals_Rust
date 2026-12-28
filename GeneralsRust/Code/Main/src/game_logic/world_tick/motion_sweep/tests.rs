@@ -1,17 +1,21 @@
 use super::*;
 
 #[test]
-fn a_march_skips_its_entire_column_but_keeps_other_segments() {
+fn only_walking_traces_can_skip_each_other() {
     let mut cell = TraceCell::default();
-    for i in 0..2000 { cell.add(Some((1, 0)), true, i, Vec3::ZERO, Vec3::ONE); }
-    cell.add(None, false, 2000, Vec3::ZERO, Vec3::ONE);
-    cell.add(Some((2, 0)), false, 2001, Vec3::ZERO, Vec3::ONE);
-    cell.add(Some((1, 1)), false, 2002, Vec3::ZERO, Vec3::ONE);
-    let indices = |skip| cell.candidates(skip, false)
-        .flat_map(|group| group.overlaps(Vec3::ZERO, Vec3::ONE)).collect::<Vec<_>>();
-    assert_eq!(indices(Some((1, 0))), [2000, 2001, 2002]);
-    assert_eq!(indices(None).len(), 2000 + 3);
-    assert_eq!(cell.candidates(None, true).count(), 3);
+    for i in 0..2000 {
+        cell.add(true, i, Vec3::ZERO, Vec3::ONE);
+    }
+    for i in 2000..2003 {
+        cell.add(false, i, Vec3::ZERO, Vec3::ONE);
+    }
+    let indices = |pedestrian| {
+        cell.candidates(pedestrian)
+            .flat_map(|group| group.overlaps(Vec3::ZERO, Vec3::ONE))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(indices(true), [2000, 2001, 2002]);
+    assert_eq!(indices(false).len(), 2003);
 }
 
 #[test]
@@ -19,9 +23,9 @@ fn crossing_behind_a_crowd_is_never_sampled_away() {
     let mut cell = TraceCell::default();
     for i in 0..2000 {
         let mid = if i == 1701 { Vec3::ZERO } else { Vec3::X * 20. };
-        cell.add(Some((2, 0)), false, i, mid, Vec3::ONE);
+        cell.add(false, i, mid, Vec3::ONE);
     }
-    let crossing = cell.candidates(Some((1, 0)), false)
+    let crossing = cell.candidates(false)
         .flat_map(|group| group.overlaps(Vec3::ZERO, Vec3::ONE)).collect::<Vec<_>>();
     assert_eq!(crossing, [1701]);
 }
@@ -821,26 +825,6 @@ fn a_structure_stops_overrun_before_the_tree_behind_it() {
 }
 
 #[test]
-fn approaching_ranks_share_the_gap_and_keep_their_sideways_motion() {
-    let mut w = GameLogic::new();
-    for (id, x, sign) in [(1, 100., 1.), (2, 106., -1.)] {
-        let mut o = actor(id, KindOf::Vehicle, Vec3::new(x, 0., 100.));
-        o.owner_player_id = Some(1);
-        o.loco_appearance = LocomotorAppearance::Treads;
-        o.movement.velocity = Vec3::new(60., 0., 10.) * sign;
-        register_body(&mut w, o);
-    }
-    let crowd = super::super::crowd::Crowd::survey(&w);
-    for (id, sign) in [(1, 1.), (2, -1.)] {
-        let o = &w.objects[&ObjectId(id)];
-        let slide = crowd.rank_stride(o, o.movement.velocity, 0.1);
-        assert!(slide.abs_diff_eq(Vec3::new(10., 0., 10.) * sign, 0.001), "{slide:?}");
-        let retreat = -o.movement.velocity;
-        assert!(crowd.rank_stride(o, retreat, 0.1).abs_diff_eq(retreat, 0.001));
-    }
-}
-
-#[test]
 fn opposing_ranks_take_opposite_sides_and_a_third_neighbor_cannot_lock_the_lane() {
     let mut w = GameLogic::new();
     let tank = |id, x, z, sign: f32| {
@@ -854,15 +838,16 @@ fn opposing_ranks_take_opposite_sides_and_a_third_neighbor_cannot_lock_the_lane(
     register_body(&mut w, tank(2, 104., 100., -1.));
     let stride = |world: &GameLogic, id| {
         let o = &world.objects[&ObjectId(id)];
-        super::super::crowd::Crowd::survey(world).rank_stride(o, o.movement.velocity, 0.1)
+        super::super::crowd::Crowd::survey(world)
+            .rank_course(o, o.movement.velocity.normalize()).unwrap()
     };
     let a = stride(&w, 1);
     let b = stride(&w, 2);
-    assert!(a.z * b.z < 0. && a.x == 0. && b.x == 0.);
+    assert!(a.z * b.z < 0. && a.x > 0. && b.x < 0., "{a:?}, {b:?}");
     register_body(&mut w, tank(3, 102., 104., -1.));
     for (id, sign) in [(1, 1.), (2, -1.)] {
         let v = stride(&w, id);
-        assert!(v.x * sign > 0. && v.length() <= 40.);
+        assert!(v.x * sign > 0. && v.length() <= 1.0001);
     }
 }
 
@@ -1228,4 +1213,40 @@ fn an_infantry_sweep_fits_between_parked_tanks_but_still_hits_their_sides() {
     assert!(!advance(100.).blocked);
     assert!(advance(110.).blocked);
     assert!(advance(90.).blocked);
+}
+
+#[test]
+fn formation_orders_do_not_make_friendly_hulls_permeable() {
+    use generals_sim::object::group_movement::MASS_ORDER;
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+    let start = Vec3::new(100., 0., 100.);
+    let end = start + Vec3::X * 100.;
+    let mut mover = actor(1, KindOf::Vehicle, start);
+    mover.loco_appearance = LocomotorAppearance::Treads;
+    mover.owner_player_id = Some(1);
+    mover.set_ai_state(AIState::Moving, 0, &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
+    mover.requested_destination = Some(end);
+    let mut parked = actor(2, KindOf::Vehicle, start + Vec3::X * 4.5);
+    parked.loco_appearance = LocomotorAppearance::Treads;
+    parked.owner_player_id = mover.owner_player_id;
+    register_body(&mut world, parked);
+    let sweep = |w: &GameLogic| w.sweep_travel(&mover, start + Vec3::X, Vec3::X * 30.);
+    let normal = sweep(&world);
+    assert!(normal.blocked && normal.end.x <= 100.5);
+    world.fieldcraft.room.assign((1..1 + MASS_ORDER as u32).map(|id| {
+        (ObjectId(id), glam::Vec2::new(if id == 2 {104.5} else {end.x}, start.z))
+    }));
+    assert_eq!(sweep(&world), normal);
+
+    // A previous pivot has put half a unit of the hull into its neighbor.
+    let touching = start + Vec3::X;
+    mover.set_position(touching);
+    let push = world.sweep_travel(&mover, touching + Vec3::X, Vec3::X * 30.);
+    assert!(push.blocked);
+    assert_eq!(push.end, touching);
+    let reverse = world.sweep_travel(&mover, start, -Vec3::X * 30.);
+    assert!(!reverse.blocked);
+    assert_eq!(reverse.end, start);
 }

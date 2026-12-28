@@ -15,6 +15,7 @@ const MAX_QUEUES: usize = 48;
 const PARALLEL_SEARCH_THRESHOLD: usize = 48;
 const GAP_MEMORY_TICKS: u32 = 15;
 const STEP: f32 = 8.;
+const SAMPLE: f32 = 4.;
 const FOOT_APPROACH: f32 = 65.;
 
 /// Direction is +1 along the gap axis and -1 against it. A stored flow
@@ -136,7 +137,6 @@ struct Opening {
 /// Find the narrowest cross-section below the width required for passing.
 fn narrows(grid: &PathfindingGrid, p: Vec2, dir: Vec2, need: f32) -> Option<Opening> {
     const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
-    const SAMPLE: f32 = 4.;
     let cell_at = |p: Vec2| grid.world_to_grid(Vec3::new(p.x, 0., p.y));
     let open =
         |cell| grid.is_valid_pos(cell) && grid.cell_passable_for(cell, SURFACE_GROUND, false);
@@ -189,7 +189,19 @@ fn narrows(grid: &PathfindingGrid, p: Vec2, dir: Vec2, need: f32) -> Option<Open
 
 impl Opening {
     fn measure_gap(&self, grid: &PathfindingGrid, sample: Vec2, need: f32, now: u32) -> Gap {
-        let mid = sample + self.across * self.center_offset;
+        let mut mid = sample + self.across * self.center_offset;
+        let mut width = self.width;
+        // Rays only locate the two edges to within half a sample. Recover
+        // the actual grid boundaries for axis-aligned passages. An exact
+        // fit needs an exact center even when no node lies on the centerline.
+        let size = grid.grid_size();
+        if size >= SAMPLE && (self.across == Vec2::X || self.across == Vec2::Y) {
+            let x = (mid - grid.origin().xz()).dot(self.across);
+            let low = ((x - width * 0.5) / size).round() * size;
+            let high = ((x + width * 0.5) / size).round() * size;
+            mid += self.across * ((high + low) * 0.5 - x);
+            width = high - low;
+        }
         let axis = self.across.perp();
         let run = |side: f32| {
             (1..=20)
@@ -206,7 +218,7 @@ impl Opening {
             at: mid + axis * (forward - back) / 2.,
             axis,
             half: (forward + back) / 2. + STEP / 2.,
-            width: self.width,
+            width,
             flow: 0.,
             seen: now,
         }
@@ -318,6 +330,21 @@ impl Gap {
         None
     }
 
+    /// The path stops crossing the midpoint before the rear has
+    /// cleared the far jamb. Keep guiding a departing hull through the
+    /// final grid sample, even if its next node turns off the centerline.
+    fn departing(&self, unit: &Object, body: &Body) -> Option<f32> {
+        let progress = self.along(body.at) * self.flow;
+        let tail = body.disc_offset + body.radius;
+        if self.flow == 0. || progress < 0. || progress >= self.half + tail + STEP
+            || !self.needs_alignment(body)
+        {
+            return None;
+        }
+        let next = upcoming_points(unit).next()?;
+        ((next - body.at).dot(self.axis) * self.flow > 0.).then_some(self.flow)
+    }
+
     fn occupant(&self, body: &Body, heading: Vec2) -> Option<Approach> {
         let distance = self.along(body.at).abs() - self.half - body.disc_offset - body.radius;
         (distance < 0. && self.aside(body.at).abs() < self.width / 2. + body.radius).then(|| {
@@ -327,6 +354,43 @@ impl Gap {
                 distance,
             }
         })
+    }
+
+    /// When there is less than a track's width of maneuvering room,
+    /// finish centering and turning before driving into the channel.
+    fn needs_alignment(&self, body: &Body) -> bool {
+        let at = body.at;
+        let radius = body.radius;
+        let room = self.width * 0.5 - radius;
+        let outside = -self.flow * self.along(at);
+        room >= 0. && room < radius * 0.5
+            && self.aside(at).abs() <= self.width * 0.5 + radius
+            && outside <= self.half + (body.disc_offset + radius) * 2.
+    }
+
+    pub(super) fn forward(&self) -> Vec3 {
+        let along = self.axis * self.flow;
+        Vec3::new(along.x, 0., along.y)
+    }
+
+    pub(super) fn align_velocity(&self, unit: &mut Object, dt: f32, speed: f32) {
+        if dt <= 0. {
+            return;
+        }
+        let along = self.forward();
+        let lateral = self.axis.perp();
+        let error = self.aside(unit.get_position().xz());
+        let v = unit.physical_velocity();
+        let width = unit.geometry_info().minor_radius;
+        let centered = error.abs() <= self.width * 0.5 - width;
+        let straight = unit.unit_direction_vector_2d().dot(self.axis * self.flow) >= 0.99999;
+        let velocity = if centered && straight {
+            along * along.dot(v).max(0.)
+        } else {
+            let correction = (-error / dt).clamp(-speed, speed);
+            Vec3::new(lateral.x, 0., lateral.y) * correction
+        };
+        unit.set_physical_velocity(velocity.with_y(v.y));
     }
 
     fn vehicle_lead(&self, grid: &PathfindingGrid, hull: &QueuedHull<'_>) -> Option<Vec2> {
@@ -452,7 +516,8 @@ impl Passage {
             if !gap.within_approach(body.at) {
                 return None;
             }
-            let direction = gap.crossing_direction(unit, body.at)?;
+            let direction = gap.crossing_direction(unit, body.at)
+                .or_else(|| gap.departing(unit, body))?;
             let distance = body.at.distance(gap.before(direction, gap.half, 0.));
             Some(Crossing {
                 passage,
@@ -565,6 +630,9 @@ impl Passage {
         });
 
         for hull in &file {
+            if gap.needs_alignment(hull.body) {
+                crowd.channels.insert(hull.body.id, *gap);
+            }
             if let Some(lead) = gap.vehicle_lead(grid, hull) {
                 crowd.leads.insert(hull.body.id, lead);
             }
@@ -599,8 +667,8 @@ impl GameLogic {
             return None;
         }
         let unit = self.objects.get(&body.id)?;
-        // Supply traffic passes at docks and mass ranks own their lanes.
-        if unit.on_supply_run || self.fieldcraft.room.marching(unit) {
+        // Supply traffic uses the dock’s own reservation queue.
+        if unit.on_supply_run {
             return None;
         }
         let next = unit
@@ -622,6 +690,12 @@ impl GameLogic {
             .zip(headings)
             .filter_map(|(body, heading)| {
                 let way = (*heading)?;
+                let unit = self.objects.get(&body.id)?;
+                // Keep guiding the tail of a column after the other drivers
+                // leave. A lone stalled hull can also need a centerline.
+                if let Some(crossing) = Passage::known_crossing(doors, unit, body) {
+                    return Some(DriverLook { body, route: RouteCheck::Known(crossing) });
+                }
                 let met = crowd.rank_near(body, 2. * SIGHT).any(|peer| {
                     peer.id != body.id
                         && peer.owner == body.owner
@@ -636,15 +710,10 @@ impl GameLogic {
                                     || peer.at.distance_squared(body.at) < 80. * 80.
                             })
                 });
-                if !met {
-                    return None;
-                }
-                let unit = self.objects.get(&body.id)?;
-                let route = match Passage::known_crossing(doors, unit, body) {
-                    Some(crossing) => RouteCheck::Known(crossing),
-                    None => RouteCheck::Probe(route_ahead(unit, body.at)),
-                };
-                Some(DriverLook { body, route })
+                (met || unit.needs_turning_room()).then(|| DriverLook {
+                    body,
+                    route: RouteCheck::Probe(route_ahead(unit, body.at)),
+                })
             })
             .collect();
         // Only terrain probes run in parallel. Commit discoveries in
@@ -680,7 +749,7 @@ impl GameLogic {
             let Some(unit) = self.objects.get(&body.id) else {
                 continue;
             };
-            if unit.movement_yield.is_moving_away() || self.fieldcraft.room.marching(unit) {
+            if unit.movement_yield.is_moving_away() {
                 continue;
             }
             match doors
@@ -875,6 +944,27 @@ mod tests {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn exact_fit_uses_grid_edges_regardless_of_the_sample_position() {
+        use generals_sim::pathfinding::PathfindCellType;
+        let mut grid = PathfindingGrid::new_with_origin(
+            Vec3::new(3., 0., 2.), 400., 400., 10.,
+        );
+        for z in [87., 117.] {
+            let cell = grid.world_to_grid(Vec3::new(198., 0., z));
+            grid.set_cell_type(cell, PathfindCellType::Impassable);
+        }
+        for at in [93., 96.5, 102., 105., 111.] {
+            let sample = Vec2::new(198., at);
+            for dir in [-Vec2::X, Vec2::X] {
+                let opening = narrows(&grid, sample, dir, 40.).unwrap();
+                let gap = opening.measure_gap(&grid, sample, 40., 0);
+                assert_eq!(gap.width, 20.);
+                assert_eq!(gap.at.y, 102.);
             }
         }
     }

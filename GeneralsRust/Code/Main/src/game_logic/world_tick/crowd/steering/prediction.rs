@@ -358,6 +358,13 @@ impl<'a> HeadingSearch<'a> {
         fed_up: bool,
     ) -> usize {
         let (me, look, directions) = (self.me, self.look, &self.directions);
+        let turning_room = !me.is_walker && o.needs_turning_room();
+        // A clear straight lane costs at most 0.14 * look, even facing
+        // backwards. Every other lane leaves at least sin(0.18) * look
+        // to travel. A stalled chassis must still test its current yaw.
+        if !turning_room && free[0] == look {
+            return 0;
+        }
         let velocity = o.physical_velocity().xz();
         let forward = if velocity.length_squared() > 9. {
             velocity.normalize_or_zero()
@@ -386,7 +393,6 @@ impl<'a> HeadingSearch<'a> {
         // has turned, while the current nose catches on the very first
         // step. Only widen the search after a third of a second without
         // progress. A builder or factory exit keeps its dedicated route.
-        let turning_room = !me.is_walker && o.needs_turning_room();
         let tries = if turning_room { LANES } else { tries };
         let clear = |i: usize| {
             if i == 0 && !turning_room {
@@ -427,5 +433,46 @@ impl<'a> HeadingSearch<'a> {
             .skip(1)
             .find(|&i| clear(i))
             .unwrap_or(0)
+    }
+}
+
+#[test]
+fn clear_forward_lane_matches_full_search_even_when_reversing() {
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    let grid = PathfindingGrid::new(400., 400., 10.);
+    let mut template = ThingTemplate::new("OpenLaneTank");
+    template.add_kind_of(KindOf::Vehicle).set_health(100.);
+    let mut driver = Object::new(template, ObjectId(1), Team::USA);
+    driver.loco_appearance = LocomotorAppearance::Treads;
+    driver.set_position(Vec3::new(200., 0., 200.));
+    let me = Body::from_object(&world, &driver).unwrap();
+    let crowd = Crowd {
+        fan: steering_fan(),
+        ..Crowd::default()
+    };
+    for look in [2., 14., 45., 120.] {
+        let search = HeadingSearch::new(&crowd, &me, Vec2::new(0.6, 0.8), 30., look);
+        // Give every competing lane its geometric minimum remaining distance.
+        let nearest = crowd.fan.map(|(cos, _, _)| look * cos.max(0.));
+        for dir in search.directions {
+            driver.set_physical_velocity(Vec3::new(-dir.x, 0., -dir.y) * 20.);
+            for free in [nearest, [look; LANES]] {
+                for tight in [false, true] {
+                    driver.standstill.1 = 0;
+                    let chosen = search.choose(&crowd, &grid, &driver, &free, tight);
+                    // Force full scoring and a chassis sweep on the same open grid.
+                    driver.standstill.1 = 10;
+                    assert!(driver.needs_turning_room());
+                    let full = search.choose(&crowd, &grid, &driver, &free, tight);
+                    assert_eq!(full, 0);
+                    assert_eq!(chosen, full);
+                }
+            }
+        }
+        driver.standstill.1 = 0;
+        let mut blocked = [look; LANES];
+        blocked[0] = 0.;
+        assert_ne!(search.choose(&crowd, &grid, &driver, &blocked, false), 0);
     }
 }

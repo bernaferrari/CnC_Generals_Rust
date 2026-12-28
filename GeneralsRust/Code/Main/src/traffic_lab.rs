@@ -6,8 +6,8 @@
 //! `traffic_lab <scene> [picture.png]`; without a scene it lists them.
 //! `traffic_lab --check` checks every ordinary order, including reinforcements,
 //! against arrival, jam, detour, overlap and p95 tick budgets. Use --budget
-//! to check the 1,000-unit mixed crossing for arrival, congestion, final
-//! separation and the same p95 target
+//! to check the 1,000-unit mixed crossing for arrival, congestion, overlap
+//! during travel, final separation and the same p95 target
 //! (one logic tick, or LAB_MAX_P95_MS on a calibrated runner). Use
 //! --stress to report all three mass crossings
 //! or --pileup for 1,000 to 2,000 infantry spawned on the exact same point.

@@ -202,7 +202,7 @@ impl MarchAim {
             && obj.turn_pivot_offset != 0.0
             && !obj.is_braking;
         let (scaled_delta, scaled_dist) = if pivot_moves_center {
-            let max_turn = obj.effective_turn_rate() * dt;
+            let max_turn = obj.march_turn_rate(rules) * dt;
             let (rel_angle, post_center) =
                 obj.plan_treads_rotate_first_facts(flat_target, max_turn);
             let dx = post_center.x - flat_target.x;
@@ -224,7 +224,7 @@ impl MarchAim {
             // Plan the arc with the sustained turn rate. Using the first
             // tick of angular acceleration here brakes a convoy on each
             // small correction and bunches it against oncoming traffic.
-            let turn = obj.effective_turn_rate() * obj.swing(rules, scaled_delta);
+            let turn = obj.march_turn_rate(rules) * obj.swing(rules, scaled_delta);
             curve_speed(speed, scaled_delta, scaled_dist, turn)
         } else {
             motion::evaluate_turn_scaled_speed(
@@ -336,7 +336,7 @@ impl DrivePlan {
             self.speed / frames,
             actual / frames,
             turn_speed / frames,
-            obj.effective_turn_rate() / frames,
+            obj.march_turn_rate(rules) / frames,
             |pos| {
                 let host = Vec3::new(pos.x, pos.z, -pos.y);
                 valid_movement_terrain_at(grid, surfaces, host, obj.pathfind_layer)
@@ -351,11 +351,11 @@ const BACKING: f32 = 0.6;
 /// Up to this far a tracked hull is there sooner in reverse than after
 /// turning round. Zero if the way does not lead backwards.
 fn backing_reach(obj: &Object, rules: MotionRules, delta: f32) -> f32 {
-    let turn = obj.effective_turn_rate() * obj.swing(rules, delta);
+    let turn = obj.march_turn_rate(rules) * obj.swing(rules, delta);
     if turn <= 0. || delta.abs() < std::f32::consts::FRAC_PI_2 {
         return 0.;
     }
-    (BACKING / (1. - BACKING) * obj.effective_max_speed() * delta.abs() / turn).min(60.)
+    (BACKING / (1. - BACKING) * obj.march_speed(rules) * delta.abs() / turn).min(60.)
 }
 
 /// A tracked hull takes a bend in an arc: it slows with the angle, and never

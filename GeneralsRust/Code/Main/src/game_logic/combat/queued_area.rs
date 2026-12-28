@@ -105,8 +105,8 @@ impl<'a> AreaDamage<'a> {
     /// casualty callbacks change cover. Keep registered encounter order for hits.
     pub(in crate::game_logic) fn contacts(
         &self,
-        world: &GameLogic,
-        position_at_contact: impl Fn(&Object) -> Vec3,
+        world: &mut GameLogic,
+        contact: Option<(&crate::game_logic::game_logic::FrameTravel, f32)>,
     ) -> AreaContacts {
         let DamageEvent::Area {
             shooter_id,
@@ -122,35 +122,59 @@ impl<'a> AreaDamage<'a> {
         let ring = inner * 1.75;
         let fringe = world.motion_rules.enhanced() && shock_wave_amount > 0. && shock_wave_radius > 0.;
         let mut contacts = AreaContacts::default();
-        let mut cache = None;
-        let mut exposure = |obj: &Object, pose, reach| {
-            if !world.motion_rules.enhanced() {
-                return 1.;
-            }
-            let air = cache.get_or_insert_with(|| world.build_structure_air_cache());
-            world.blast_exposure_with_cache(self.position, reach, obj, pose, shooter_id, Some(air))
-        };
-        for (&id, obj) in world.objects.registered() {
-            let pose = position_at_contact(obj);
+        let reach = if fringe { ring } else { outer };
+        // The frame's maximum lateral displacement bounds every interpolated
+        // pose. Bodies changed after that measurement stay on the exact path.
+        let sweep = contact.and_then(|(travel, _)| travel.splash_reach());
+        let ids = world.objects.splash_candidates(self.position, reach, sweep);
+        let mut lo = self.position;
+        let mut hi = self.position;
+        let mut candidates = Vec::new();
+        for id in ids {
+            let Some(obj) = world.objects.get_registered(&id) else { continue };
+            let pose = match contact {
+                Some((travel, fraction)) => travel.position_at(obj, fraction),
+                None => obj.get_position(),
+            };
             // Translate the query into the current hull's coordinate frame.
             let origin = self.position + (obj.get_position() - pose);
             let distance_squared = splash_distance_squared(origin, obj);
-            if distance_squared < outer_squared {
-                contacts.hits.push((id, distance_squared, pose, exposure(obj, pose, radius)));
+            let strength = if distance_squared < outer_squared {
+                None
             } else if fringe
                 && obj.is_kind_of(crate::game_logic::KindOf::Infantry)
                 && obj.is_alive()
                 && obj.contained_by.is_none()
                 && !obj.status.airborne_target
             {
-                let away = (pose - self.position).with_y(0.);
-                let d = away.length();
-                if d >= inner && d < ring && d > 0. {
+                let d = (pose - self.position).with_y(0.).length();
+                if !(d >= inner && d < ring && d > 0.) { continue; }
+                Some(shock_wave_amount * 0.35 * (1. - (d - inner) / (ring - inner)))
+            } else {
+                continue;
+            };
+            if !world.motion_rules.enhanced() {
+                contacts.hits.push((id, distance_squared, pose, 1.));
+                continue;
+            }
+            lo = lo.min(pose);
+            hi = hi.max(pose);
+            candidates.push((id, obj, distance_squared, pose, strength));
+        }
+        if !candidates.is_empty() {
+            let air = world.blast_air_cache(lo, hi);
+            for (id, obj, distance_squared, pose, strength) in candidates {
+                let reach = if strength.is_some() { ring } else { radius };
+                let exposure = world.blast_exposure_with_cache(
+                    self.position, reach, obj, pose, shooter_id, Some(&air),
+                );
+                if let Some(strength) = strength {
                     // Object.cpp:1811-1822 outward impulse plus equal lift.
-                    let strength = shock_wave_amount * 0.35 * (1. - (d - inner) / (ring - inner))
-                        * exposure(obj, pose, ring);
-                    let push = away / d * strength;
+                    let away = (pose - self.position).with_y(0.);
+                    let push = away / away.length() * (strength * exposure);
                     contacts.near_misses.push((id, push.with_y(push.length())));
+                } else {
+                    contacts.hits.push((id, distance_squared, pose, exposure));
                 }
             }
         }

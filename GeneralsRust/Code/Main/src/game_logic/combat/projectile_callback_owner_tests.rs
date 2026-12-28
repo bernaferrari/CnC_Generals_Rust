@@ -1121,7 +1121,7 @@ End
             owner.objects.get_mut(&obstacle).unwrap().set_position_with_partition_owner(
                 Vec3::new(0., y, end), owner.frame, &mut Default::default(), &mut owner.partition_manager,
             );
-            motion.finish(&owner.objects);
+            motion.finish(&mut owner.objects);
         }
         if let Some((height, _, _)) = path {
             let shot = owner.combat_system.get_projectiles().get(&proj_id).unwrap();

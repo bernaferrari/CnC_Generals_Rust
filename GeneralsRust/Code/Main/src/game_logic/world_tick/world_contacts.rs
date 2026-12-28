@@ -266,16 +266,12 @@ impl WorldContacts {
         // from a passing column would carry it hundreds of units away.
         // Still dispatch collision callbacks, and separate two stationary
         // neighbours normally if a previous force pushed them together.
-        if matches!(left, Walker(_) | Chassis) && matches!(right, Walker(_) | Chassis)
+        if matches!(left, Chassis) && matches!(right, Chassis)
             && (a.ai_state() == AIState::Idle) != (b.ai_state() == AIState::Idle)
-            && world.fieldcraft.room.in_rank(a) && world.yielding_rank_peer(a, b)
+            && a.owner_player_id.is_some() && a.owner_player_id == b.owner_player_id
             && separate_traffic(world, a, b)
         {
-            let push = match (&left, &right) {
-                (Walker(r), Walker(s)) => delta.try_normalize().unwrap_or_else(|| coincident_axis(a.id, b.id)) * (r + s - delta.length()).max(0.),
-                (Walker(r), Chassis) => -Hull::of(b).push_disc(-delta, *r),
-                _ => separation(a, b, delta),
-            };
+            let push = separation(a, b, delta);
             if a.ai_state() == AIState::Idle {
                 self.add(b, push, 0.65);
             } else {
@@ -297,11 +293,7 @@ impl WorldContacts {
             // passive push would move the victim out of that interaction.
             (Walker(_) | Chassis, Chassis) if !separate_traffic(world, a, b) => {}
             (Chassis, Chassis) if a.allow_collide_force && b.allow_collide_force => {
-                // Accelerated columns can travel several units per tick.
-                // Allow a larger separation while both hulls are moving.
-                let rolling = world.fieldcraft.room.marching(a)
-                    && a.owner_player_id.is_some() && a.owner_player_id == b.owner_player_id
-                    && world.fieldcraft.room.marching(b);
+                let rolling = a.ai_state() == AIState::Moving && b.ai_state() == AIState::Moving;
                 self.split(a, b, separation(a, b, delta), if rolling { MARCH_LIMIT } else { 0.8 });
             }
             (Walker(r), Walker(s)) => {
@@ -313,7 +305,9 @@ impl WorldContacts {
                 }
             }
             (Walker(r), Chassis) => {
-                let limit = if world.fieldcraft.room.marching(b) { 1.8 } else { 0.8 };
+                // Clear at least one ordinary hull stride before the next tick.
+                let limit = (b.physical_velocity().with_y(0.).length()
+                    * generals_sim::time::LOGIC_FRAME_TIMESTEP).clamp(0.8, 4.);
                 self.add(a, Hull::of(b).push_disc(-delta, r), limit);
             }
             (Walker(r), FixedStone(s)) => {
@@ -376,15 +370,11 @@ impl WorldContacts {
         let world: &GameLogic = world;
         let margin = world.partition_manager.sweep_cell_margin()
             + max_reach.max(TrafficShape::EXTRA_REACH);
-        // Skip a whole field of friendly ranks when no foreign hull or
-        // structure can touch the gun. A mixed cell always falls through.
-        let mut cells = WalkerCells::default();
         let mut patches = crate::game_logic::partition_manager::ContactPatches::new(world.frame);
         let mut nearby = Vec::new();
         let mut correction_cells = WalkerCells::default();
         let mut peers = AttachmentCache::new(world);
         for a in active {
-            let ranks = world.fieldcraft.room.in_rank(a);
             let shape = TrafficShape::new(Hull::of(a), a);
             let extent = shape.extent();
             let reach = shape.spacing_extent(extent);
@@ -394,12 +384,6 @@ impl WorldContacts {
             let [x0,z0,x1,z1] = partition.cell_box_for_xz(pos - radius, pos + radius);
             let small = x1.saturating_sub(x0) < 16 && z1.saturating_sub(z0) < 16;
             let patched = small && world.objects.registered_len() >= 256;
-            // The patch walk already skips friendly cells. Only preflight
-            // a query when the fallback would visit all occupants.
-            if ranks && small && !patched
-                && (z0..=z1).all(|z| (x0..=x1).all(|x| partition.cell_slice(x,z)
-                    .is_none_or(|rows| rows.is_empty() || cells.ranks_only(world, a, (x,z), rows))))
-            { continue; }
             let mut check = |id| {
                 if id == a.id.0 {
                     return;
@@ -412,8 +396,7 @@ impl WorldContacts {
                     return;
                 }
                 let (b, fixed, yields) = (body.object, body.fixed, body.yields);
-                if (!fixed && ranks && world.yielding_rank_peer(a, b))
-                    || (yields && id < a.id.0 && TrafficShape::has_gun(b))
+                if (yields && id < a.id.0 && TrafficShape::has_gun(b))
                     || !super::contact_policy::solid_pair(a, b, world.frame)
                     || (!fixed && !separate_traffic(world, a, b))
                 {
@@ -445,7 +428,6 @@ impl WorldContacts {
                 for z in z0..=z1 {
                     for x in x0..=x1 {
                         let Some(rows) = partition.cell_slice(x,z) else { continue };
-                        if ranks && cells.ranks_only(world, a, (x,z), rows) { continue; }
                         patches.visit((x,z), rows, a.id.0,
                             |id| world.traffic_class(world.objects.get(&ObjectId(id))?),
                             |slice| nearby.extend(slice.iter().map(|row| row.id)));
@@ -711,7 +693,7 @@ impl GameLogic {
         // stride. Deflect excess braking to the driver's passing side
         // instead of repeatedly undoing the same forward step. Keep the
         // total displacement cap and sweep it against walls and enemies.
-        if change.limit == MARCH_LIMIT && matches!(body, Body::Chassis) && self.fieldcraft.room.marching(o)
+        if change.limit == MARCH_LIMIT && matches!(body, Body::Chassis) && o.ai_state() == AIState::Moving
             && let Some(forward) = o.movement.velocity.with_y(0.).try_normalize()
         {
             let speed = o.movement.velocity.with_y(0.).length();

@@ -734,3 +734,70 @@ fn splash_template_equivalence_is_case_insensitive_and_rejects_empty() {
             "AmericaInfantryRanger"
     ));
 }
+
+#[test]
+fn dense_battle_splash_refreshes_movers_and_preserves_registration_order() {
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    let origin = Vec3::new(100., 0., 100.);
+    let far = origin + Vec3::X * 1200.;
+    for raw in 1..=512 {
+        let id = ObjectId(raw);
+        world.objects.insert(id, make_obj("Reserve", id, Team::USA, far, &[KindOf::Infantry], 2.));
+    }
+    // A large hull enters the circle even though its center is well outside.
+    let hull = ObjectId(92);
+    world.objects[&hull].selection_radius = 105.;
+    world.objects[&hull].set_position(origin + Vec3::X * 100.);
+    let mover = ObjectId(499);
+    let mut shot = Projectile::new(ObjectId(520), origin, origin, 50., DamageType::Explosive, ObjectId(521), None);
+    shot.explosion_radius = 12.;
+    let event = CombatSystem::splash_area_event(&shot, world.objects.read(), origin, true);
+    let area = AreaDamage::new(&event, world.objects.read()).unwrap();
+    let check = |world: &mut GameLogic, expected: &[ObjectId]| {
+        let contacts = area.contacts(world, None);
+        assert_eq!(contacts.hits.iter().map(|hit| hit.0).collect::<Vec<_>>(), expected);
+        assert_eq!(world.objects.splash_candidates(origin, 12., None), expected);
+    };
+    check(&mut world, &[hull]);
+    world.objects.get_mut(&mover).unwrap().set_position(origin);
+    check(&mut world, &[mover, hull]);
+    world.objects[&mover].set_position(far);
+    check(&mut world, &[hull]);
+    world.objects.remove(&hull);
+    let replacement = ObjectId(600);
+    world.objects.insert(replacement, make_obj("Scout", replacement, Team::USA, origin, &[KindOf::Infantry], 1.));
+    check(&mut world, &[replacement]);
+}
+
+#[test]
+fn dense_battle_swept_blast_keeps_movers_displaced_again_after_the_tick() {
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    let origin = Vec3::X * 400.;
+    let mut travel = crate::game_logic::game_logic::FrameTravel::default();
+    for raw in 1..=256 {
+        let id = ObjectId(raw);
+        let start = if raw == 1 { origin - Vec3::X * 30. } else { Vec3::Z * 900. };
+        let mut body = make_obj("Runner", id, Team::USA, start, &[KindOf::Infantry], 1.);
+        travel.observe(&body);
+        body.set_position(start + Vec3::X * 60.);
+        world.objects.insert(id, body);
+    }
+    travel.finish(&mut world.objects);
+    let mut shot = Projectile::new(ObjectId(520), origin, origin, 50., DamageType::Explosive, ObjectId(521), None);
+    shot.explosion_radius = 12.;
+    let event = CombatSystem::splash_area_event(&shot, world.objects.read(), origin, true);
+    let area = AreaDamage::new(&event, world.objects.read()).unwrap();
+    let mover = ObjectId(1);
+    assert_eq!(world.objects.splash_candidates(origin, 12., travel.splash_reach()), [mover]);
+    assert!(area.contacts(&mut world, None).hits.is_empty());
+    let hits = area.contacts(&mut world, Some((&travel, 0.5))).hits;
+    assert_eq!(hits.len(), 1);
+    assert_eq!((hits[0].0, hits[0].2), (mover, origin));
+    world.objects[&mover].set_position(origin + Vec3::X * 270.);
+    assert!(area.contacts(&mut world, None).hits.is_empty());
+    let hits = area.contacts(&mut world, Some((&travel, 0.1))).hits;
+    assert_eq!(hits.len(), 1);
+    assert_eq!((hits[0].0, hits[0].2), (mover, origin));
+}

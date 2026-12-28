@@ -159,7 +159,7 @@ impl GameLogic {
             }));
         }
         let goal = obj.get_position() + aim * 1000.;
-        let max_turn = obj.effective_turn_rate() * tick.dt;
+        let max_turn = obj.march_turn_rate(self.motion_rules) * tick.dt;
         if self
             .rotate_owned_pivot_with_effects(id, goal, max_turn, tick.pose_frame, effects)
             .is_none()
@@ -231,7 +231,6 @@ impl GameLogic {
     fn march_target(
         &self,
         id: ObjectId,
-        enhanced: bool,
         angle: Option<AnglePositionGoal>,
     ) -> Option<MarchTarget> {
         if let Some(goal) = angle {
@@ -240,28 +239,6 @@ impl GameLogic {
         let obj = self.objects.get(&id)?;
         if obj.locomotor_goal_type != LocoGoalType::PositionOnPath || obj.movement.path.is_empty() {
             return Some(MarchTarget::Direct);
-        }
-        // Follow actual clearance corners. A projected point beyond a
-        // turn can sit across a cliff from the driver.
-        if enhanced
-            && self.fieldcraft.room.marching(obj)
-            && !obj.waiting_for_path
-            && obj.movement.path_cursor.previous().is_some()
-            && obj
-                .movement
-                .path
-                .nodes()
-                .iter()
-                .all(|node| node.layer == Some(PathfindLayerEnum::Ground as u8))
-        {
-            return Some(match obj.movement.current_path_position() {
-                Some(point) => MarchTarget::Ground(GroundLead {
-                    point,
-                    layer: None,
-                    progress: Some(obj.movement.path_cursor),
-                }),
-                None => MarchTarget::Direct,
-            });
         }
         if !obj.host_skip_dead_locomotor()
             && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(obj)
@@ -400,7 +377,7 @@ impl GameLogic {
         }
 
         // Project once, then set the support layer before the locomotor runs.
-        let Some(target) = self.march_target(id, enhanced, angle_position_goal) else {
+        let Some(target) = self.march_target(id, angle_position_goal) else {
             return Ok(None);
         };
         if let MarchTarget::Ground(lead) = &target

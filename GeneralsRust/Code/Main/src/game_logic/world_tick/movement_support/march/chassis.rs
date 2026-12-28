@@ -108,7 +108,7 @@ impl GameLogic {
         let Steering::Drive(plan) = aim.steering(obj, goal, approach, context) else {
             // C++ rotateTowardsPosition (full maxTurnRate,
             // no wheeled turnFactor) + applyMotiveForce(0).
-            let max_turn = obj.effective_turn_rate() * dt;
+            let max_turn = obj.march_turn_rate(self.motion_rules) * dt;
             if self
                 .rotate_owned_pivot_with_effects(id, aim.flat_target, max_turn, pose_frame, effects)
                 .is_some()
@@ -142,6 +142,9 @@ impl GameLogic {
                 plan.record_turn(obj, self.frame, dt)
             };
             plan.apply_force(obj, entry, angle, dt, self.motion_rules, travel_pass);
+            aim.constrain_turn(
+                obj, &self.pathfinding_system.grid, self.motion_rules, goal, travel_pass,
+            );
         }
 
         // Arrival observes the rotated pose before the vertical controller runs.
@@ -161,6 +164,37 @@ impl GameLogic {
         } else {
             Step::Travelling
         })
+    }
+}
+
+impl MarchAim {
+    /// Use the steering bearing for both yaw and contact. Using the
+    /// original route node here can push a centered hull back out of a gap.
+    fn constrain_turn(
+        &self,
+        obj: &mut Object,
+        grid: &crate::game_logic::PathfindingGrid,
+        rules: MotionRules,
+        goal: &MarchGoal,
+        pass: &TravelPass,
+    ) {
+        let dt = goal.dt;
+        if !rules.enhanced() || dt <= 0. {
+            return;
+        }
+        if obj.loco_appearance == LocomotorAppearance::Treads
+            && obj.turn_pivot_offset == 0.
+            && obj.ai_state() == AIState::Moving
+            && obj.needs_turning_room()
+            && obj.checks_ground_path(goal.pose_frame)
+            && let Some(step) = grid.pivot_runout(obj, self.flat_target, obj.march_turn_rate(rules) * dt)
+        {
+            let correction = (step / dt).clamp_length_max(obj.march_speed(rules));
+            obj.set_physical_velocity(correction.with_y(obj.physical_velocity().y));
+            obj.is_braking = false;
+        } else if let Some(gap) = pass.crowd.channels.get(&obj.id) {
+            gap.align_velocity(obj, dt, obj.march_speed(rules) * 0.5);
+        }
     }
 }
 
@@ -333,7 +367,6 @@ impl DrivePlan {
             reverse_aim,
             ..
         } = *self;
-        let pull = self.rates.pull;
         let MarchAim {
             current_pos,
             flat_target,
@@ -352,7 +385,7 @@ impl DrivePlan {
                 current_pos.z + (-desired_angle.p_sin()) * 1000.0,
             )
         };
-        let rotate_goal = side_drag_aim(obj, rotate_goal, current_pos, pull, move_backwards);
+        let rotate_goal = side_drag_aim(obj, rotate_goal, current_pos, self.rates, move_backwards);
         let turn_dt = if obj.loco_appearance == LocomotorAppearance::Treads {
             let bearing = (-(rotate_goal.z - current_pos.z)).p_atan2(rotate_goal.x - current_pos.x);
             let left = (bearing - current_angle + std::f32::consts::PI)
@@ -405,7 +438,7 @@ impl DrivePlan {
             ..
         } = self.rates;
         let signed_speed = if move_backwards { -speed } else { speed };
-        let accel = obj.heft(rules).0 * grip * traction;
+        let accel = self.rates.acceleration * grip * traction;
         let rates = motion::LocomotorForceFacts {
             appearance: obj.loco_appearance,
             signed_goal_speed: signed_speed,
@@ -494,11 +527,11 @@ fn creep_step(at: Vec3, goal: Vec3, speed: f32, dt: f32) -> Vec3 {
 /// steering point by the side pull, faded with forward speed so a hull
 /// creeping onto its goal steers true and still arrives. Even ground
 /// (`pull == 0`, always in Classic) returns the point unchanged.
-fn side_drag_aim(obj: &Object, aim: Vec3, from: Vec3, pull: f32, reverse: bool) -> Vec3 {
+fn side_drag_aim(obj: &Object, aim: Vec3, from: Vec3, rates: DriveRates, reverse: bool) -> Vec3 {
+    let DriveRates { pull, cruise: max_speed, .. } = rates;
     if pull == 0. || reverse {
         return aim;
     }
-    let max_speed = obj.effective_max_speed();
     if !(max_speed > 0.) {
         return aim;
     }

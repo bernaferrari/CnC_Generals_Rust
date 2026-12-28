@@ -322,7 +322,7 @@ pub struct GameLogic {
     pub(in crate::game_logic) hazard_hum: crate::game_logic::hazard_hum::HazardHum,
     /// Recent and pending rounds, also heard by bystanders.
     pub(crate) rounds: Vec<crate::game_logic::gunnery::Round>,
-    /// Heavy shells on their way down: when, whose and where. Less than half a second, never saved.
+    /// Heavy shells in flight, saved in landing order with deadline, source and impact point.
     pub(in crate::game_logic) falling: Vec<(u32, ObjectId, Vec3)>,
     /// Recent muzzle and warhead energy, including blasts heard by bystanders.
     pub(crate) charges: Vec<crate::game_logic::gunnery::Charge>,

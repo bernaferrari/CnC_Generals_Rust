@@ -71,6 +71,7 @@ pub(super) struct Crowd {
     pub(super) bays: FxHashMap<ObjectId, Vec2>,
     /// Temporary guidance into the open lane.
     pub(super) leads: FxHashMap<ObjectId, Vec2>,
+    pub(super) channels: FxHashMap<ObjectId, crate::game_logic::elbow_room::Gap>,
     /// Predictions indexed by the same body order as the spatial index.
     plans: Vec<Option<steering::PreparedPlan>>,
 }
@@ -160,17 +161,21 @@ impl Crowd {
             fan: steering_fan(),
             ..Self::default()
         };
+        let mut has_walkers = false;
         for (_, o) in world.objects.registered() {
             let Some(body) = Body::from_object(world, o) else {
                 continue;
             };
             let index = crowd.bodies.len() as u32;
+            has_walkers |= body.is_walker;
             crowd.widest = crowd.widest.max(body.disc_offset + body.radius);
             crowd.places.insert(body.id, index);
             crowd.bodies.push(body);
         }
         crowd.cells = bins::Bins::build(&crowd.bodies);
-        crowd.infantry = ranks::InfantryFlow::survey(&crowd.bodies);
+        if has_walkers {
+            crowd.infantry = ranks::InfantryFlow::survey(&crowd.bodies);
+        }
         crowd
     }
 
@@ -217,14 +222,20 @@ impl Crowd {
     }
 }
 
+impl Object {
+    pub(super) fn travels_with(&self, other: &Object) -> bool {
+        self.owner_player_id == other.owner_player_id
+            && GroundRole::active(self).is_some()
+            && GroundRole::active(other).is_some()
+    }
+}
+
 impl GameLogic {
     pub(super) fn fellow_travellers(&self, a: ObjectId, b: ObjectId) -> bool {
         let (Some(a), Some(b)) = (self.objects.get(&a), self.objects.get(&b)) else {
             return false;
         };
-        a.owner_player_id == b.owner_player_id
-            && GroundRole::active(a).is_some()
-            && GroundRole::active(b).is_some()
+        a.travels_with(b)
     }
 
     /// Skip clear routing bends so units don't all queue for the same spot.
@@ -270,14 +281,12 @@ impl GameLogic {
         let cell_sq = grid.grid_size().powi(2);
         // The pathfinder can leave a cell center just before the exact
         // click. Skipping that center projects the mover past the short
-        // return leg, losing the waypoint as well. Rank routes contain
-        // generated lane points and use their own progress rules.
+        // return leg, losing the waypoint as well.
         let before_waypoint = !next.can_optimize
             && next.next_optimized.is_some()
             && node.xz().distance_squared(next.position.xz()) <= cell_sq;
         if distance_sq > cell_sq
             && (!current.can_optimize || before_waypoint)
-            && !self.fieldcraft.room.marching(o)
         {
             return None;
         }
@@ -322,6 +331,54 @@ impl GameLogic {
         }
         Some(next.with_y(at.y))
     }
+}
+
+#[test]
+fn waiting_rank_keeps_its_footprint_but_only_plans_after_rerouting() {
+    use generals_sim::object::group_movement::MASS_ORDER;
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.pathfinding_system.grid = PathfindingGrid::new(800., 800., 10.);
+    let mut template = ThingTemplate::new("ReroutedTank");
+    template.add_kind_of(KindOf::Vehicle).set_health(100.);
+    let mut posts = Vec::new();
+    let waiting = ObjectId(1);
+    for i in 0..MASS_ORDER as u32 {
+        let id = ObjectId(i + 1);
+        let mut actor = Object::new(template.clone(), id, Team::USA);
+        actor.loco_appearance = LocomotorAppearance::Treads;
+        let at = Vec3::new(
+            100. + (i % 12) as f32 * 32.,
+            0.,
+            100. + (i / 12) as f32 * 32.,
+        );
+        actor.set_position(at);
+        actor.set_ai_state(
+            AIState::Moving,
+            0,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        let post = at + Vec3::X * 180.;
+        actor.requested_destination = Some(post);
+        actor.movement.target_position = Some(post);
+        actor.waiting_for_path = id == waiting;
+        posts.push((id, post.xz()));
+        world.objects.insert(id, actor);
+    }
+    world.fieldcraft.room.assign(posts.into_iter());
+    let mut crowd = Crowd::survey(&world);
+    world.look_ahead(&mut crowd);
+    let slot = crowd.places[&waiting] as usize;
+    assert!(crowd.plans[slot].is_none());
+    assert!(crowd.plans[crowd.places[&ObjectId(2)] as usize].is_some());
+    assert!(
+        crowd
+            .near(crowd.bodies[slot].at, 1.)
+            .any(|b| b.id == waiting)
+    );
+    world.objects.get_mut(&waiting).unwrap().waiting_for_path = false;
+    world.look_ahead(&mut crowd);
+    assert!(crowd.plans[slot].is_some());
 }
 
 #[cfg(test)]

@@ -845,16 +845,11 @@ impl<'a> CommandExecutor<'a> {
             if self.game_logic.unit_refuses_ai_orders(unit_id) {
                 continue;
             }
-            let accepted = if self.game_logic.uses_selected_ground_follow_path(unit_id) {
-                self.game_logic
-                    .append_selected_ground_follow_path(unit_id, goal)
-                    .unwrap_or_else(|error| {
-                        log::error!("Selected FollowPath admission failed: {error}");
-                        false
-                    })
-            } else {
-                self.game_logic.append_unit_waypoint(unit_id, goal)
-            };
+            let accepted = self.game_logic.append_selected_waypoint(unit_id, goal)
+                .unwrap_or_else(|error| {
+                    log::error!("Selected FollowPath admission failed: {error}");
+                    false
+                });
             if !accepted {
                 continue;
             }

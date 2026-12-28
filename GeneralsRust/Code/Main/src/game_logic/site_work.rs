@@ -43,6 +43,22 @@ pub(super) struct Shift {
     turns: u32,
 }
 
+impl super::elbow_room::ElbowRoom {
+    pub(crate) fn valid_work_shifts(&self, frame: u32) -> bool {
+        self.shifts.iter().all(|(&id, shift)| {
+            id.0 != 0 && shift.site.0 != 0 && id != shift.site
+                && shift.at.is_finite() && shift.way.abs() == 1.
+                && shift.since <= frame && shift.turns <= frame.saturating_add(1)
+                && match shift.step {
+                    Step::Walk => shift.out == Vec2::ZERO,
+                    Step::Hammer(until) => shift.out == Vec2::ZERO
+                        && (50..=110).contains(&until.saturating_sub(shift.since)),
+                    Step::Push | Step::Back => shift.out.is_normalized(),
+                }
+        })
+    }
+}
+
 /// The ground plan of a site, seen from its middle.
 struct Plan { middle: Vec2, along: Vec2, half: Vec2, boxed: bool }
 
@@ -83,12 +99,14 @@ impl Plan {
         }
         let mut left = at.rem_euclid(self.girth());
         let mut out = self.along;
-        loop {
+        for _ in 0..4 {
             let (deep, wide) = self.side_size(out);
             if left < 2. * wide { return (self.middle + out * (deep + REACH) + out.perp() * (left - wide), out); }
             left -= 2. * wide;
             out = out.perp();
         }
+        // A remainder can round to the full perimeter. Return its start.
+        (self.middle + self.along * (self.half.x + REACH) - self.along.perp() * self.half.y, self.along)
     }
 
     fn girth(&self) -> f32 {
@@ -222,8 +240,7 @@ impl GameLogic {
         self.fieldcraft.room.shifts = shifts;
     }
 
-    fn start_shift(&self, o: &Object, site: &Object) -> Shift {
-        let plan = Plan::of(site);
+    fn start_shift(&self, o: &Object, site: &Object, plan: &Plan) -> Shift {
         let here = o.get_position().xz();
         let now = self.frame;
         let way = if noise(o.id.0, site.id.0) < 0.5 { -1. } else { 1. };
@@ -248,9 +265,14 @@ impl GameLogic {
             self.fieldcraft.room.shifts.remove(&id);
             return false;
         };
-        let mut shift = self.fieldcraft.room.shifts.get(&id).copied().filter(|s| s.site == site.id)
-            .unwrap_or_else(|| self.start_shift(o, site));
         let plan = Plan::of(site);
+        // Point footprints have no wall to follow. Keep building in place.
+        if !plan.girth().is_finite() || plan.girth() <= 0. || plan.half.min_element() < 0. {
+            self.fieldcraft.room.shifts.remove(&id);
+            return false;
+        }
+        let mut shift = self.fieldcraft.room.shifts.get(&id).copied().filter(|s| s.site == site.id)
+            .unwrap_or_else(|| self.start_shift(o, site, &plan));
         let (face, speed) = if o.worker_ai_update { self.walk_round(o, &plan, &mut shift) } else { self.doze(o, &plan, &mut shift) };
         let labours = match shift.step { Step::Push => true, Step::Hammer(_) => turn_to(o, face).abs() < 0.3, _ => false };
         let walks = shift.step == Step::Walk;
@@ -298,11 +320,21 @@ impl GameLogic {
         let here = o.get_position().xz();
         let (out, side) = (shift.out, shift.out.perp());
         let (gap, t) = ((here - plan.middle).dot(out), (here - plan.middle).dot(side));
-        let front = plan.wall(out, shift.at) + long + GAP;
+        // Leave the corners clear throughout the turn onto the next strip.
+        // The blade alone is shorter than the reach of a rotating box.
+        let reach_at_turn = if hull.geom_type == HostGeometryType::Box {
+            long.p_hypot(half_width).max(long + GAP)
+        } else {
+            long + GAP
+        };
+        let front = plan.wall(out, shift.at) + reach_at_turn;
+        let closing = (-o.physical_velocity().xz().dot(out)).max(0.);
+        let braking = o.heft(self.motion_rules).1;
+        let stop = if braking > 0. { closing * closing / (2. * braking) } else { 0. };
         let stroke = 1.6 * long;
         let spent = self.frame - shift.since;
         match shift.step {
-            Step::Push if gap <= front + 0.6 || spent > 150 => {
+            Step::Push if gap <= front + stop + 0.6 || spent > 150 => {
                 (shift.step, shift.since) = (Step::Back, self.frame);
                 shift.turns += 1;
                 // The next strip. At the end of the wall he comes back.
@@ -310,7 +342,7 @@ impl GameLogic {
                 let strip = half_width * (1.3 + 0.5 * noise(o.id.0, shift.turns));
                 for way in [shift.way, -shift.way] {
                     let at = (shift.at + way * strip).clamp(-reach, reach);
-                    let front = plan.wall(out, at) + long + GAP;
+                    let front = plan.wall(out, at) + reach_at_turn;
                     let clear = |gap: f32| self.workable(o, shift.site, plan.middle + out * gap + side * at);
                     if (at - shift.at).abs() > 0.4 * strip && clear(front) && clear(front + stroke) {
                         (shift.at, shift.way) = (at, way);
@@ -372,6 +404,10 @@ mod tests {
 
     /// A builder next to a site of 80 by 60, already at work on it.
     fn site(rules: MotionRules, worker: bool) -> (GameLogic, ObjectId, ObjectId) {
+        site_with_size(rules, worker, Vec2::new(40., 30.))
+    }
+
+    fn site_with_size(rules: MotionRules, worker: bool, half: Vec2) -> (GameLogic, ObjectId, ObjectId) {
         let mut world = GameLogic::new();
         world.motion_rules = rules;
         world.pathfinding_system.grid = crate::game_logic::PathfindingGrid::new(640., 640., 10.);
@@ -379,7 +415,7 @@ mod tests {
         let shape = |geom_type, major_radius, minor_radius| HostGeometryInfo { geom_type, major_radius, minor_radius, height: 20., is_small: false, authored: true };
         let mut house = ThingTemplate::new("House");
         house.add_kind_of(KindOf::Structure).add_kind_of(KindOf::Immobile).set_health(1000.);
-        house.geometry_info = shape(HostGeometryType::Box, 40., 30.);
+        house.geometry_info = shape(HostGeometryType::Box, half.x, half.y);
         world.templates.insert("House".into(), house);
         let mut builder = ThingTemplate::new("Builder");
         builder.add_kind_of(KindOf::Dozer).add_kind_of(if worker { KindOf::Infantry } else { KindOf::Vehicle }).set_health(100.);
@@ -402,6 +438,53 @@ mod tests {
     }
 
     #[test]
+    fn a_point_site_keeps_its_worker_building_in_place() {
+        let (mut world, id, house) = site_with_size(MotionRules::Enhanced, true, Vec2::ZERO);
+        let start = world.objects[&id].get_position().xz();
+        let plan = Plan::of(&world.objects[&house]);
+        assert_eq!(plan.girth(), 0.);
+        assert!(plan.round(0.).0.is_finite());
+        for tick in 1..4 {
+            world.frame = tick;
+            world.update_movement_for_test(&[id], 1. / 30.);
+            assert_eq!(world.objects[&id].get_position().xz(), start);
+            assert_eq!(world.objects[&id].works_on(), Some(house));
+            assert!(world.fieldcraft.room.shifts.is_empty());
+        }
+    }
+
+    #[test]
+    fn invalid_work_shifts_are_rejected_before_replacing_the_receiver() {
+        use crate::save_load::{SnapshotBuilder, WorldSnapshot};
+
+        let builder = SnapshotBuilder::new();
+        let mut source = GameLogic::new();
+        let mut receiver = GameLogic::new();
+        receiver.frame = 900;
+        let valid = Shift {
+            site: ObjectId(2), out: Vec2::ZERO, step: Step::Walk,
+            at: -0.5, way: -1., since: 0, turns: 0,
+        };
+        for shift in [
+            Shift { at: f32::NAN, ..valid },
+            Shift { way: f32::INFINITY, ..valid },
+            Shift { out: Vec2::NAN, ..valid },
+            Shift { since: 10, ..valid },
+            Shift { turns: u32::MAX, ..valid },
+            Shift { step: Step::Hammer(u32::MAX), ..valid },
+        ] {
+            source.fieldcraft.room.shifts.insert(ObjectId(1), shift);
+            let snapshot = builder.create_world_snapshot(&source).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
+            let error = WorldSnapshot::from_bytes(&bytes).unwrap_err();
+            assert!(error.to_string().contains("construction shift"), "{error}");
+            let error = builder.restore_from_snapshot(&snapshot, &mut receiver).unwrap_err();
+            assert!(error.to_string().contains("construction shift"), "{error}");
+            assert_eq!(receiver.get_frame(), 900);
+        }
+    }
+
+    #[test]
     fn a_dozer_pushes_backs_off_and_never_enters_the_walls() {
         let (mut world, id, _) = site(MotionRules::Enhanced, false);
         let (mut near, mut far, mut turns, mut wide) = (f32::INFINITY, 0f32, 0, (f32::INFINITY, f32::NEG_INFINITY));
@@ -413,10 +496,14 @@ mod tests {
             let at = o.get_position().xz() - Vec2::splat(300.);
             let nose = at + o.unit_direction_vector_2d() * 13.;
             assert!(nose.y > 30. || nose.x.abs() > 40., "nose in the wall at {nose}, tick {tick}");
+            let axis = o.unit_direction_vector_2d();
+            let reach = axis.y.abs() * 13. + axis.x.abs() * 9.;
+            assert!(at.y >= 30. + reach, "corner in wall at {at}, tick {tick}");
             let v = o.movement.velocity.xz();
             assert!(v.dot(o.unit_direction_vector_2d().perp()).abs() < 0.5, "slides at tick {tick}");
             (near, far) = (near.min(at.y), far.max(at.y));
             wide = (wide.0.min(at.x), wide.1.max(at.x));
+            assert!(world.fieldcraft.room.valid_work_shifts(tick));
             let step = world.fieldcraft.room.shifts[&id].step;
             if step != last { turns += 1; }
             last = step;
@@ -436,6 +523,7 @@ mod tests {
             let at = o.get_position().xz();
             let from = (at - Vec2::splat(300.)).abs() - Vec2::new(40., 30.);
             assert!(from.max_element() > 1., "inside at {at}, tick {tick}");
+            assert!(world.fieldcraft.room.valid_work_shifts(tick));
             if matches!(world.fieldcraft.room.shifts[&id].step, Step::Hammer(_)) {
                 hammered += 1;
                 if places.last().is_none_or(|p| p.distance(at) > 4.) { places.push(at); }

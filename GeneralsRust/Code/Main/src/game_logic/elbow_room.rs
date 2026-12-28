@@ -98,8 +98,7 @@ impl ElbowRoom {
         self.orders = self.orders.wrapping_add(1);
         let order = self.orders;
         let threshold = generals_sim::object::group_movement::MASS_ORDER;
-        let mass = places.len() >= threshold
-            || (places.len() >= threshold / 2 && self.berths.len() >= threshold);
+        let mass = places.len() >= threshold;
         for (id, at) in places {
             // A fresh order supersedes any pending walk back to the old post.
             self.errands.remove(&id);
@@ -151,6 +150,17 @@ impl ElbowRoom {
             });
         }
         self.marching(o)
+    }
+
+    /// Sharing a player or a destination does not make two crossing columns
+    /// members of the same formation. A later order can also split a column.
+    pub(super) fn same_rank(&self, a: &Object, b: &Object) -> bool {
+        self.berths
+            .get(&a.id)
+            .zip(self.berths.get(&b.id))
+            .is_some_and(|(first, second)| first.order == second.order)
+            && self.in_rank(a)
+            && self.in_rank(b)
     }
 
     /// Steering may attempt a closer pass after 45 frames, or after a retry.

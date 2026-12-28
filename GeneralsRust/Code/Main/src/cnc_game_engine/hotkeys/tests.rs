@@ -6,13 +6,71 @@ use winit::keyboard::{Key, KeyCode, PhysicalKey};
 #[test]
 fn alt_selection_chords_distinguish_modifiers_even_on_uppercase_layouts() {
     use super::{AltShortcut::*, alt_shortcut};
-    let h = Key::Character("h".into());
-    let t = Key::Character("T".into());
-    assert_eq!(alt_shortcut(&h, false, false), Some(HealthBars));
-    assert_eq!(alt_shortcut(&h, true, false), Some(Gathering));
-    assert_eq!(alt_shortcut(&t, true, false), Some(Attacking));
-    assert_eq!(alt_shortcut(&t, true, true), Some(TrackSelection));
-    assert_eq!(alt_shortcut(&t, false, true), None);
+    let h = 'h';
+    let t = 'T';
+    assert_eq!(alt_shortcut(h, false, false), Some(HealthBars));
+    assert_eq!(alt_shortcut(h, true, false), Some(Gathering));
+    assert_eq!(alt_shortcut(t, true, false), Some(Attacking));
+    assert_eq!(alt_shortcut(t, true, true), Some(TrackSelection));
+    assert_eq!(alt_shortcut(t, false, true), None);
+}
+
+#[test]
+fn alt_z_clears_waypoints_on_the_physical_key_with_or_without_shift() {
+    use super::{AltShortcut, alt_shortcut};
+    let key = fallback_gameplay_key(
+        &Key::Character("y".into()),
+        Some(&PhysicalKey::Code(KeyCode::KeyZ)),
+    );
+    let Key::Character(letter) = key else {
+        panic!("expected a physical letter")
+    };
+    for shift in [false, true] {
+        let key = letter.chars().next().unwrap();
+        assert_eq!(
+            alt_shortcut(key, false, shift),
+            Some(AltShortcut::ClearWaypoints)
+        );
+        assert_eq!(alt_shortcut(key, true, shift), None);
+    }
+}
+
+#[test]
+fn unit_buttons_leave_control_chords_and_single_use_shift_chords_unclaimed() {
+    use super::{ModifierKeys, unit_button};
+    for shift in [false, true] {
+        let plain = ModifierKeys {
+            shift,
+            ..Default::default()
+        };
+        let alt = ModifierKeys { alt: true, ..plain };
+        assert_eq!(unit_button('r', plain), Some("Command_Repair"));
+        assert_eq!(unit_button('r', alt), Some("Command_ReturnToBase"));
+        assert_eq!(unit_button('c', alt), Some("Command_CombatDrop"));
+        assert_eq!(unit_button('s', plain), None);
+        assert_eq!(unit_button('s', alt), Some("Command_AttitudeSleep"));
+        for key in ['s', 'r', 'c', 'v'] {
+            assert_eq!(
+                unit_button(
+                    key,
+                    ModifierKeys {
+                        ctrl: true,
+                        ..plain
+                    }
+                ),
+                None
+            );
+            assert_eq!(unit_button(key, ModifierKeys { ctrl: true, ..alt }), None);
+        }
+        assert_eq!(
+            unit_button('c', plain),
+            (!shift).then_some("Command_CaptureBuilding")
+        );
+        assert_eq!(
+            unit_button('v', plain),
+            (!shift).then_some("Command_DoSpecialPower")
+        );
+    }
 }
 
 #[test]

@@ -24,7 +24,7 @@ impl FrameTravel {
         }
     }
 
-    pub(in crate::game_logic) fn finish(&mut self, objects: &crate::game_logic::HostObjectStore) {
+    pub(in crate::game_logic) fn finish(&mut self, objects: &mut crate::game_logic::HostObjectStore) {
         self.reach = 0.;
         self.starts.retain(|&(id, birth, start)| {
             let Some(o) = objects.lookup(&super::super::ObjectId(id)) else { return false };
@@ -39,6 +39,13 @@ impl FrameTravel {
             true
         });
         self.starts.sort_unstable_by_key(|row| row.0);
+        objects.checkpoint_motion();
+    }
+
+    /// A zero horizontal displacement still has a start pose for vertical
+    /// movers. A later callback can push one sideways before impact.
+    pub(in crate::game_logic) fn splash_reach(&self) -> Option<f32> {
+        (!self.starts.is_empty()).then_some(self.reach)
     }
 
     fn displacement(&self, other: &Object) -> Vec3 {
@@ -1016,6 +1023,29 @@ impl crate::game_logic::GameLogic {
         self.collect_air_geometry(false, |_| {})
     }
 
+    /// Restrict the cover snapshot to cells crossed by the union of all
+    /// victim rays. Include the probe width and the same margin as crossings.
+    pub(in crate::game_logic) fn blast_air_cache(&self, lo: Vec3, hi: Vec3) -> StructureAirCache {
+        let sweep_cell_margin = self.partition_manager.sweep_cell_margin();
+        let pad = Vec3::splat(sweep_cell_margin + 0.005);
+        let mut entries = Vec::new();
+        self.partition_manager.visit_distinct_sweep_candidates(lo - pad, hi + pad, |raw| {
+            let id = super::super::ObjectId(raw);
+            if self.objects.get_registered(&id).is_some()
+                && let Some(entry) = self.structure_air_entry(id)
+            {
+                entries.push(entry);
+            }
+        });
+        StructureAirCache { entries, sweep_cell_margin, enhanced: self.motion_rules.enhanced() }
+    }
+
+    fn structure_air_entry(&self, id: super::super::ObjectId) -> Option<StructureAirEntry> {
+        let bounds = self.partition_manager.object_cell_bounds(id.0)?;
+        let hull = self.structure_hull(id)?;
+        Some(StructureAirEntry { id, bounds, hull, span: hull.world_span() })
+    }
+
     pub(in crate::game_logic) fn collect_air_geometry(
         &self,
         include_aircraft: bool,
@@ -1030,14 +1060,9 @@ impl crate::game_logic::GameLogic {
             if !obj.is_kind_of(super::super::KindOf::Structure) {
                 continue;
             }
-            let Some(bounds) = self.partition_manager.object_cell_bounds(id.0) else {
-                continue;
-            };
-            let Some(hull) = self.structure_hull(id) else {
-                continue;
-            };
-            let span = hull.world_span();
-            entries.push(StructureAirEntry { id, bounds, hull, span });
+            if let Some(entry) = self.structure_air_entry(id) {
+                entries.push(entry);
+            }
         }
         StructureAirCache {
             entries,
@@ -1224,6 +1249,35 @@ mod tests {
             assert!(push.abs_diff_eq(n * 0.1, 0.0001));
             assert_eq!(wall.separation(disc, delta + n * 0.1), Vec3::ZERO);
         }
+    }
+
+    #[test]
+    fn dense_battle_blast_cache_excludes_distant_structures_without_losing_cover() {
+        use crate::game_logic::{GameLogic, HostGeometryType, KindOf, ObjectId, Team, ThingTemplate};
+        let mut world = GameLogic::new();
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        let from = Vec3::new(100., 1., 100.);
+        let to = from + Vec3::X * 60.;
+        for raw in 1..=128 {
+            let id = ObjectId(raw);
+            let mut template = ThingTemplate::new("Wall");
+            template.add_kind_of(KindOf::Structure);
+            template.geometry_info.authored = true;
+            template.geometry_info.geom_type = HostGeometryType::Box;
+            template.geometry_info.major_radius = 5.;
+            template.geometry_info.minor_radius = 5.;
+            template.geometry_info.height = 10.;
+            let mut wall = Object::new(template, id, Team::Neutral);
+            let x = if raw == 1 { 130. } else { 800. + raw as f32 * 50. };
+            wall.set_position(Vec3::new(x, 0., 100.));
+            world.objects.insert(id, wall);
+            world.partition_manager.register_object_at(raw, x, 100.);
+        }
+        let cache = world.blast_air_cache(from, to);
+        assert_eq!(cache.entries.len(), 1);
+        assert_eq!(cache.blast_barriers(&world.partition_manager, from, to, |_| true), 1);
+        assert_eq!(cache.blast_barriers(&world.partition_manager, to, from, |_| true), 1);
+        assert_eq!(cache.blast_barriers(&world.partition_manager, from, to, |_| false), 0);
     }
 
     #[test]

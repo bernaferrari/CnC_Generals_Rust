@@ -666,6 +666,96 @@ fn a_search_review_cannot_split_the_wave_it_just_sent() {
 }
 
 #[test]
+fn a_newly_activated_team_keeps_its_roster_until_its_creation_order_runs() {
+    use gamelogic::scripting::engine::ScriptEngine;
+    use generals_sim::scripting::program::{
+        Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
+        ScriptActionType, ScriptList, THIS_TEAM,
+    };
+
+    for delay in [0, 1] {
+        let (mut world, _) = world(0);
+        on_review_frame(&mut world);
+        world.frame += delay;
+        let post = Vec3::new(80., 0., 90.);
+        let id = riflemen(&mut world, AI, 1, post)[0];
+        let mut action = ScriptAction::new(ScriptActionType::TeamGuard);
+        action
+            .add_parameter(Parameter::with_string(
+                ParameterType::Team,
+                THIS_TEAM.into(),
+            ))
+            .unwrap();
+        let mut script = Script::new();
+        script.set_name("HoldThePost".into());
+        script.is_subroutine = true;
+        let mut branch = OrCondition::new();
+        branch
+            .set_first_and_condition(Some(Box::new(Condition::new(ConditionType::ConditionTrue))));
+        script.condition = Some(Box::new(branch));
+        script.action = Some(Box::new(action));
+        let mut list = ScriptList::new();
+        list.append_script(Box::new(script));
+        let engine = ScriptEngine::new_with_services(&world.world_services).unwrap();
+        engine
+            .set_script_list_for_player(AI as usize, Some(Box::new(list)))
+            .unwrap();
+        world.install_owned_script_engine(engine);
+
+        let team = {
+            let mut factory = world.team_factory.lock().unwrap();
+            factory
+                .init_team_owned("Escort".into(), "Player".into(), false, None, Some(AI))
+                .unwrap();
+            let mut prototype = (*factory.find_team_prototype("Escort").unwrap()).clone();
+            prototype.set_script_on_create("HoldThePost".into());
+            factory.replace_team_prototype(prototype);
+            factory
+                .create_inactive_team_with_owned_effects("Escort")
+                .unwrap()
+                .0
+        };
+        let team_id = team.read().unwrap().get_id();
+        let mut ai = opponent(&world);
+        ai.assign_host_unit_to_team(&mut world, id, Some(team_id), "Escort");
+        let mut node = AITeamQueue::new("Escort".into(), vec![], false, world.frame);
+        node.team_id = Some(team_id);
+        ai.team_ready_queue.push_back(node);
+        world.ai_manager.ai_players.insert(AI, ai);
+
+        // Player::update can activate a team on the same frame as army review.
+        world.check_owned_ai_ready_teams(AI);
+        let mut ai = world.ai_manager.ai_players.remove(&AI).unwrap();
+        assert!(ai.team_ready_queue.is_empty() && team.read().unwrap().is_created());
+        ai.lead_free_army(&mut world);
+        assert_eq!(team.read().unwrap().get_members(), &[id.0]);
+        world
+            .with_script_execution(|engine, world| {
+                world.update_owned_script_team_states_with_effects(engine, &mut Default::default())
+            })
+            .unwrap()
+            .unwrap();
+        assert!(!team.read().unwrap().is_created());
+        assert_eq!(
+            world.host_object(id).unwrap().active_guard_position(),
+            Some(post)
+        );
+        world.frame += 30 - delay;
+        ai.lead_free_army(&mut world);
+        assert_eq!(
+            world.host_object(id).unwrap().ai_state(),
+            AIState::GuardingArea
+        );
+
+        // Once the mission actually ends the general may recruit these units.
+        world.unit_command_stop(id).unwrap();
+        world.frame += 30;
+        ai.lead_free_army(&mut world);
+        assert!(team.read().unwrap().get_members().is_empty());
+    }
+}
+
+#[test]
 fn a_ready_team_keeps_its_escort_out_of_the_drop_party_until_released() {
     let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
     let escort: Vec<_> = world.host_objects().registered_values()

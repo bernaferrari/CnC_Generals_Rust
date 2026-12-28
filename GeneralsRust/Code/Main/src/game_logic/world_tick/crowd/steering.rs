@@ -137,7 +137,7 @@ impl Sight<'_> {
             return Some(Plan {
                 course: Some(Course {
                     heading: v.normalize_or_zero(),
-                    speed_limit: o.effective_max_speed() * v.length(),
+                    speed_limit: o.march_speed(generals_sim::world_rules::MotionRules::Enhanced) * v.length(),
                 }),
                 ..Plan::default()
             });
@@ -155,7 +155,7 @@ impl Sight<'_> {
             && o.requested_destination
                 .is_some_and(|to| self.room.bound_for(me.id, to.xz()));
         let pace = o
-            .effective_max_speed()
+            .march_speed(generals_sim::world_rules::MotionRules::Enhanced)
             .min(o.desired_speed.max(1.))
             .max(MIN_STEERING_SPEED);
         let look = if me.is_walker {
@@ -454,7 +454,8 @@ impl GameLogic {
     pub(in super::super) fn look_ahead(&self, crowd: &mut Crowd) {
         /// Fewer than this are quicker done one after the other.
         const PARALLEL_THRESHOLD: usize = 96;
-        if crowd.bodies.iter().filter(|b| b.moving).count() < PARALLEL_THRESHOLD {
+        let mut moving = crowd.bodies.iter().filter(|b| b.moving);
+        if moving.nth(PARALLEL_THRESHOLD - 1).is_none() {
             return;
         }
         use rayon::prelude::*;
@@ -481,8 +482,12 @@ impl GameLogic {
                     rams: None,
                 };
                 let o = objects.get(&b.id)?;
-                // Ranks steer by their own rule.
-                if o.moving_backwards || GroundRole::active(o).is_none() || room.marching(o) {
+                // accept_march_route holds a redirected rank until its new
+                // path arrives. Keep its body visible to other drivers.
+                if o.moving_backwards
+                    || (o.waiting_for_path && room.marching(o))
+                    || GroundRole::active(o).is_none()
+                {
                     return None;
                 }
                 let to = (o.movement.target_position? - o.get_position()).with_y(0.);

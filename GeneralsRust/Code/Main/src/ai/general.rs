@@ -104,6 +104,22 @@ impl Fighter {
     pub(super) fn can_depart(&self) -> bool { self.free && !self.flies }
 }
 
+/// A work order can reserve just one unit. A forming squad and its pending
+/// creation script reserve the current members of that team instance.
+struct ArmyCommitments {
+    units: HashSet<ObjectId>,
+    teams: HashSet<u32>,
+}
+
+impl ArmyCommitments {
+    fn includes(&self, unit: &Object) -> bool {
+        self.units.contains(&unit.id)
+            || unit
+                .team_instance_id
+                .is_some_and(|id| self.teams.contains(&id))
+    }
+}
+
 /// Attack-move and Hunt keep reporting their travel order while a child
 /// fights. An idle child still belongs to that order, so readiness uses ai_state.
 fn is_fighting(o: &Object) -> bool {
@@ -251,10 +267,36 @@ impl General {
 }
 
 impl AIPlayer {
+    /// AIPlayer::checkReadyTeams releases the queue entry before Team::updateState
+    /// issues the first scripted order. Take one roster snapshot for both
+    /// reassignment and field orders, including reviews in that interval.
+    fn army_commitments(&self) -> ArmyCommitments {
+        let mut teams: HashSet<_> = self
+            .team_queue
+            .iter()
+            .chain(&self.team_ready_queue)
+            .filter_map(|team| team.team_id)
+            .collect();
+        crate::read_factory_without_flushing(&self.team_factory, |factory| {
+            for team in factory.instances().values() {
+                let team = crate::read_or_recover(team);
+                if team.get_controlling_player_id() == Some(self.player_id)
+                    && team.has_pending_create_script()
+                {
+                    teams.insert(team.get_id());
+                }
+            }
+        });
+        ArmyCommitments {
+            units: self.queued_unit_ids(),
+            teams,
+        }
+    }
+
     pub(super) fn lead_free_army(&mut self, world: &mut GameLogic) {
         // Players take turns, so their reviews never land on the same frame.
         if world.frame % REVIEW != self.player_id * 7 % REVIEW { return; }
-        let committed = self.queued_unit_ids();
+        let committed = self.army_commitments();
         self.take_command(world, &committed);
         let mut army = self.muster(world, &committed);
         let homes = self.look_around(world);
@@ -293,13 +335,12 @@ impl AIPlayer {
     }
 
     /// Men of finished scripted teams join the free army.
-    fn take_command(&mut self, world: &mut GameLogic, committed: &HashSet<ObjectId>) {
-        let raising: Vec<_> = self.team_queue.iter().chain(&self.team_ready_queue).filter_map(|team| team.team_id).collect();
+    fn take_command(&mut self, world: &mut GameLogic, committed: &ArmyCommitments) {
         let mut recruits: Vec<_> = world.host_objects().registered()
             .filter(|(_, o)| world.object_owned_by_player(o, self.player_id) && can_take_orders(o)
                 && !o.is_kind_of(KindOf::Projectile) && (o.can_attack() || o.weapon.is_some())
                 && !Self::has_other_duties(|kind| o.is_kind_of(kind)) && !Self::source_is_default_team(world, o)
-                && !committed.contains(&o.id) && o.team_instance_id.is_none_or(|team| !raising.contains(&team)))
+                && !committed.includes(o))
             .map(|(&id, o)| (id, is_fighting(o))).collect();
         if recruits.is_empty() { return; }
         recruits.sort_unstable();
@@ -312,7 +353,7 @@ impl AIPlayer {
     }
 
     /// Everybody of ours who fights, oldest first.
-    fn muster(&self, world: &GameLogic, committed: &HashSet<ObjectId>) -> Vec<Fighter> {
+    fn muster(&self, world: &GameLogic, committed: &ArmyCommitments) -> Vec<Fighter> {
         let mut army: Vec<_> = world.host_objects().registered()
             .filter(|(_, o)| world.object_owned_by_player(o, self.player_id) && o.is_alive() && o.is_mobile()
                 && !o.is_contained() && !o.is_kind_of(KindOf::Projectile) && (o.can_attack() || o.weapon.is_some())
@@ -322,7 +363,7 @@ impl AIPlayer {
                 cost: o.thing().template.build_cost.supplies,
                 idle: o.ai_state() == AIState::Idle,
                 fighting: is_fighting(o),
-                free: !committed.contains(&id) && Self::source_is_default_team(world, o) && can_take_orders(o),
+                free: !committed.includes(o) && Self::source_is_default_team(world, o) && can_take_orders(o),
                 flies: o.is_kind_of(KindOf::Aircraft),
                 armed: !o.is_out_of_ammo(),
             }).collect();

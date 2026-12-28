@@ -2,6 +2,12 @@ use generals_game_domain::math::PortableMath as _;
 use super::*;
 use generals_sim::world_rules::MotionRules;
 
+struct GroundDrive {
+    pace: f32,
+    acceleration: f32,
+    braking: f32,
+}
+
 impl Object {
     /// Until the locomotor is bound, a ground order has ordinary land access.
     pub(in crate::game_logic) fn ground_surfaces(&self) -> u32 {
@@ -34,8 +40,59 @@ impl Object {
         )
     }
 
+    /// Tune straight and angular speed together to preserve turning radius.
+    /// Reserve enough force for both pickup and braking within the traffic
+    /// reaction window. Preserve the authored pace for less responsive
+    /// vehicles and never write a derived rate back into the saved stats.
+    fn ground_drive(&self, rules: MotionRules) -> GroundDrive {
+        const MAX_PACE: f32 = 2.;
+        let authored = GroundDrive {
+            pace: 1.,
+            acceleration: self.effective_acceleration(),
+            braking: self.braking_rate(),
+        };
+        let top = self.movement.max_speed;
+        if !rules.enhanced() || self.ultra_accurate || self.contained_by.is_some() || !(top > 0.) {
+            return authored;
+        }
+        let size = (self.geometry_info().major_radius / 14.).clamp(0.7, 1.5);
+        let (start, stop) = match self.loco_appearance {
+            LocomotorAppearance::Treads => (0.75 * size, 0.38 * size),
+            LocomotorAppearance::WheelsFour => (0.6 * size, 0.4 * size),
+            LocomotorAppearance::Motorcycle => (0.5, 0.35),
+            LocomotorAppearance::LegsTwo => (
+                0.22 + 0.28 * crate::game_logic::gunnery::noise(self.id.0, 31),
+                0.22,
+            ),
+            _ => return authored,
+        };
+        const RESPONSE_SECONDS: f32 = 0.4;
+        let available = authored.acceleration.min(authored.braking) * RESPONSE_SECONDS;
+        let pace = (available / top).clamp(1., MAX_PACE);
+        // Required force grows with v² for a given stopping distance.
+        let force_scale = pace * pace;
+        GroundDrive {
+            pace,
+            acceleration: authored.acceleration.min(top * force_scale / start),
+            braking: authored.braking.min(top * force_scale / stop),
+        }
+    }
+
+    pub(in crate::game_logic) fn drive_limits(&self, rules: MotionRules) -> (f32, f32, f32) {
+        let drive = self.ground_drive(rules);
+        (self.effective_max_speed() * drive.pace, drive.acceleration, drive.braking)
+    }
+
+    pub(in crate::game_logic) fn march_speed(&self, rules: MotionRules) -> f32 {
+        self.effective_max_speed() * self.ground_drive(rules).pace
+    }
+
+    pub(in crate::game_logic) fn march_turn_rate(&self, rules: MotionRules) -> f32 {
+        self.effective_turn_rate() * self.ground_drive(rules).pace
+    }
+
     fn maximum_towards_turn(&self, dt: f32, rules: MotionRules) -> f32 {
-        let mut max_turn = self.effective_turn_rate() * dt;
+        let mut max_turn = self.march_turn_rate(rules) * dt;
         if matches!(
             self.loco_appearance,
             LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle
@@ -51,25 +108,10 @@ impl Object {
         self.braking.abs()
     }
 
-    /// How fast this body gets going and stops, per second squared. Authored
-    /// rates move forty tons from rest to full speed in one tick. Heavy
-    /// hulls take about a second, trucks less, and no two men step off alike.
+    /// Acceleration and braking magnitudes in world units per second squared.
     pub(in crate::game_logic) fn heft(&self, rules: MotionRules) -> (f32, f32) {
-        // Apply chassis limits to the braking magnitude regardless of the INI sign.
-        let authored = (self.effective_acceleration(), self.braking_rate());
-        if !rules.enhanced() || self.ultra_accurate || self.contained_by.is_some() {
-            return authored;
-        }
-        let size = (self.geometry_info().major_radius / 14.).clamp(0.7, 1.5);
-        let (start, stop) = match self.loco_appearance {
-            LocomotorAppearance::Treads => (0.75 * size, 0.38 * size),
-            LocomotorAppearance::WheelsFour => (0.6 * size, 0.4 * size),
-            LocomotorAppearance::Motorcycle => (0.5, 0.35),
-            LocomotorAppearance::LegsTwo => (0.22 + 0.28 * crate::game_logic::gunnery::noise(self.id.0, 31), 0.22),
-            _ => return authored,
-        };
-        let top = self.movement.max_speed;
-        (authored.0.min(top / start), authored.1.min(top / stop))
+        let rates = self.ground_drive(rules);
+        (rates.acceleration, rates.braking)
     }
 
     /// Share of the authored turn rate for a turn of `left` radians: a tracked
@@ -79,19 +121,22 @@ impl Object {
         if !rules.enhanced() || self.ultra_accurate || rate <= 0. || self.loco_appearance != LocomotorAppearance::Treads {
             return 1.;
         }
-        (2.5f32.min(rate).min((9. * left.abs()).max(0.6)) / rate).min(1.)
+        let limit = 2.5f32.min((9. * left.abs()).max(0.6));
+        (limit / rate).min(1.)
     }
 
     /// Tracks need a moment to bring a hull round: share of the turn rate
     /// for the next tick, from how fast it turned in the last one.
     pub(in crate::game_logic) fn wind_up(&self, rules: MotionRules, left: f32, frame: u32, dt: f32) -> f32 {
         const GAIN: f32 = 7.;
-        let rate = self.effective_turn_rate() * self.swing(rules, left);
+        let pace = self.ground_drive(rules).pace;
+        let rate = self.effective_turn_rate() * pace * self.swing(rules, left);
         if !rules.enhanced() || self.ultra_accurate || rate <= 0. || self.loco_appearance != LocomotorAppearance::Treads {
             return 1.;
         }
         let was = if frame <= self.spin.0 + 1 { self.spin.1 * left.signum() } else { 0. };
-        ((was + GAIN * dt).max(0.3) / rate).min(1.)
+        let gain = GAIN * pace * pace;
+        ((was + gain * dt).max(0.3) / rate).min(1.)
     }
 
     /// C++ `Locomotor::setUltraAccurate` + `setPhysicsOptions`.
@@ -189,21 +234,24 @@ impl Object {
         };
         (plan.relative, center)
     }
+    fn chassis_pivot_arm(&self) -> f32 {
+        if self.is_braking || self.turn_pivot_offset == 0. {
+            return 0.;
+        }
+        let shape = self.geometry_info();
+        let radius = if shape.authored {
+            shape.bounding_circle_radius()
+        } else {
+            self.selection_radius.max(1.)
+        };
+        self.turn_pivot_offset * radius
+    }
+
     fn plan_loco_pivot(&self, goal: glam::Vec3, max_turn_rate: f32) -> PivotTurn {
         let angle = self.get_orientation();
-        let mut offset = self.turn_pivot_offset;
-        if self.is_braking {
-            offset = 0.0;
-        }
+        let turn_point = self.chassis_pivot_arm();
         let us = self.get_position();
-        let (dx, dz, turn_pos) = if offset != 0.0 {
-            let g = self.geometry_info();
-            let radius = if g.authored {
-                g.bounding_circle_radius()
-            } else {
-                self.selection_radius.max(1.0)
-            };
-            let turn_point = offset * radius;
+        let (dx, dz, turn_pos) = if turn_point != 0. {
             let dir = self.unit_direction_vector_2d();
             let turn_pos =
                 glam::Vec3::new(us.x + dir.x * turn_point, us.y, us.z + dir.y * turn_point);
@@ -1139,6 +1187,56 @@ impl PivotTurn {
 }
 
 impl crate::game_logic::GameLogic {
+    fn ground_pivot(
+        &self, object: &Object, goal: glam::Vec3, max_turn: f32, frame: u32,
+    ) -> PivotTurn {
+        let plan = object.plan_loco_pivot(goal, max_turn);
+        let angle = plan.relative.abs().min(max_turn);
+        let shape = object.geometry_info();
+        if angle < 1e-5 || !self.motion_rules.enhanced() || !object.checks_ground_path(frame)
+            || !shape.authored || shape.geom_type != crate::game_logic::HostGeometryType::Box
+        {
+            return plan;
+        }
+
+        let grid = &self.pathfinding_system.grid;
+        let arm = object.chassis_pivot_arm();
+        let sign = plan.relative.signum();
+        let clear = |lo: f32, hi: f32| {
+            grid.pivot_arc_clear(object, arm, sign * (lo + hi) * 0.5, (hi - lo) * 0.5)
+        };
+        if clear(0., angle) {
+            return plan;
+        }
+        // A blocked spawn still needs to be able to leave its footprint.
+        if !clear(0., 0.) {
+            return plan;
+        }
+        // The conservative arc enclosure can touch a wall while the hull
+        // is turning away. Bracket the first actual contact in arc order.
+        // Near walls sample at most a quarter unit of corner travel per step.
+        let radius = shape.major_radius.p_hypot(shape.minor_radius) + arm.abs();
+        let samples = (angle * radius / 0.25).ceil().clamp(1., 256.) as u32;
+        let mut free = 0.;
+        for step in 1..=samples {
+            let mut trial = angle * (step as f32 / samples as f32);
+            if clear(trial, trial) {
+                free = trial;
+                continue;
+            }
+            for _ in 0..6 {
+                let middle = (free + trial) * 0.5;
+                if clear(middle, middle) {
+                    free = middle;
+                } else {
+                    trial = middle;
+                }
+            }
+            break;
+        }
+        object.plan_loco_pivot(goal, free)
+    }
+
     pub(crate) fn rotate_owned_pivot_with_effects(
         &mut self,
         id: ObjectId,
@@ -1148,7 +1246,7 @@ impl crate::game_logic::GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<(PhysicsTurningType, f32)> {
         let object = self.objects.get(&id)?;
-        let plan = object.plan_loco_pivot(goal, max_turn);
+        let plan = self.ground_pivot(object, goal, max_turn, frame);
         if let Some(mut transform) = plan.transform {
             // A rear axle can swing the center into a wall before the march
             // begins. Retain the yaw even when there's no room to translate.
@@ -1216,6 +1314,60 @@ impl crate::game_logic::GameLogic {
     ) -> Option<(PhysicsTurningType, f32)> {
         let max_turn = self.objects.get(&id)?.maximum_towards_turn(dt, self.motion_rules);
         self.rotate_owned_pivot_with_effects(id, goal, max_turn, frame, effects)
+    }
+}
+
+#[test]
+fn turning_in_place_stops_a_corner_at_the_wall_and_allows_a_return_turn() {
+    use crate::game_logic::{GameLogic, HostGeometryType, PathfindingGrid};
+    let mut world = GameLogic::new();
+    world.motion_rules = MotionRules::Enhanced;
+    let grid = &mut world.pathfinding_system.grid;
+    *grid = PathfindingGrid::new(300., 300., 10.);
+    grid.set_blocked(grid.world_to_grid(glam::Vec3::new(115., 0., 115.)), true);
+    let mut template = ThingTemplate::new("TurningHull");
+    template.geometry_info.authored = true;
+    template.geometry_info.geom_type = HostGeometryType::Box;
+    template.geometry_info.major_radius = 13.;
+    template.geometry_info.minor_radius = 5.;
+    let mut actor = Object::new(template, ObjectId(71), Team::USA);
+    actor.loco_appearance = LocomotorAppearance::Treads;
+    let at = glam::Vec3::new(105., 0., 103.);
+    actor.set_position(at);
+    let blocked = world.ground_pivot(&actor, at + glam::Vec3::Z * 50., 0.5, 30);
+    let angle = blocked.orientation.unwrap();
+    assert!(angle < -0.01 && angle > -0.5, "{angle}");
+    actor.set_orientation(angle);
+    let grid = &world.pathfinding_system.grid;
+    assert!(grid.pivot_arc_clear(&actor, 0., 0., 0.));
+    let away = world.ground_pivot(&actor, at + glam::Vec3::X * 50., 0.5, 31);
+    assert!(away.orientation.unwrap().abs() < 0.01);
+
+    // A corner can sweep through the cell even when both end poses fit.
+    actor.set_orientation(0.);
+    let at = glam::Vec3::new(96.1, 0., 115.);
+    actor.set_position(at);
+    assert!(grid.pivot_arc_clear(&actor, 0., 0., 0.));
+    assert!(grid.pivot_arc_clear(&actor, 0., -0.5, 0.));
+    assert!(!grid.pivot_arc_clear(&actor, 0., -0.367, 0.));
+    let turn = world.ground_pivot(&actor, at + glam::Vec3::Z * 50., 0.5, 32);
+    assert!(turn.orientation.unwrap().abs() < 0.367);
+}
+
+#[test]
+fn ground_cruise_requires_both_engine_and_braking_headroom() {
+    let mut body = Object::new(ThingTemplate::new("GroundDrive"), ObjectId(91), Team::USA);
+    body.loco_appearance = LocomotorAppearance::Treads;
+    body.movement.max_speed = 30.;
+    body.movement.turn_rate = 2.;
+    for (engine, brake, expected) in [(60., 60., 30.), (5., 1000., 30.), (1000., -1000., 60.)] {
+        body.movement.acceleration = engine;
+        body.braking = brake;
+        assert_eq!(body.march_speed(MotionRules::Classic), 30.);
+        assert_eq!(body.march_speed(MotionRules::Enhanced), expected);
+        assert_eq!(body.march_turn_rate(MotionRules::Enhanced), expected / 15.);
+        let (accel, decel) = body.heft(MotionRules::Enhanced);
+        assert!(accel <= engine && decel <= brake.abs());
     }
 }
 

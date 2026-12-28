@@ -151,6 +151,81 @@ fn staged_and_saved_squads_share_the_same_limit() {
 }
 
 #[test]
+fn a_drop_reuses_its_saved_smoke_and_retires_it_even_before_the_first_tick() {
+    use crate::game_logic::combat_particles::CombatParticleRegistryMainExt as _;
+    use crate::save_load::SaveFileManager;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut saves = SaveFileManager::with_save_directory(dir.path());
+    saves.init().unwrap();
+    let mut w = world();
+    let mut effects = ScriptPresentationEffects::default();
+    let site = Vec3::new(500., 0., 500.);
+    w.air_drops.live = Some(Drop::at(site, Prize::Money(1), NOTICE));
+    w.frame = 1;
+    w.update_air_drops(&mut effects).unwrap();
+    let marker = w.air_drops.live.as_ref().unwrap().smoke.unwrap();
+    let markers = |world: &GameLogic| {
+        world.combat_particles.active_systems()
+            .filter(|entry| entry.template_name == DROP_SMOKE)
+            .map(|entry| entry.id).collect::<Vec<_>>()
+    };
+    // Simulate a duplicate already present in an older archive.
+    w.combat_particles.spawn_named(
+        CombatParticleKind::BodySmoke, DROP_SMOKE, site, w.frame, None, None, &mut effects,
+    );
+    assert_eq!(markers(&w).len(), 2);
+    for _ in 0..2 {
+        saves.quick_save(&w).unwrap();
+        let save = saves.load_game_snapshot("quicksave").unwrap();
+        let mut resumed = world();
+        saves.restore_game_snapshot(&save.snapshot, &mut resumed).unwrap();
+        resumed.frame += 1;
+        resumed.update_air_drops(&mut effects).unwrap();
+        assert_eq!(markers(&resumed), vec![marker]);
+        w = resumed;
+    }
+    // A retired native system should be replaced exactly once.
+    w.combat_particles.deactivate(marker, &mut effects);
+    w.update_air_drops(&mut effects).unwrap();
+    assert_eq!(markers(&w).len(), 1);
+    assert_ne!(markers(&w), vec![marker]);
+    saves.quick_save(&w).unwrap();
+    let save = saves.load_game_snapshot("quicksave").unwrap();
+    saves.restore_game_snapshot(&save.snapshot, &mut w).unwrap();
+    let mut drop = w.air_drops.live.take().unwrap();
+    w.clear_drop(&mut drop, &mut effects).unwrap();
+    assert!(markers(&w).is_empty());
+}
+
+#[test]
+fn a_contested_partial_capture_expires_and_an_uncontested_one_can_finish() {
+    for contested in [true, false] {
+        let mut w = world();
+        let mut effects = ScriptPresentationEffects::default();
+        let mut drop = landed(Prize::Money(3_000));
+        let crate_id = w.release_crate(&drop, &mut effects).unwrap();
+        drop.stage = Stage::Landed { plane: None, crate_id, since: 0 };
+        drop.holder = Some(A);
+        drop.held = HOLD - 2 * LOOK;
+        w.air_drops.live = Some(drop);
+        soldier(&mut w, A, 520.);
+        if contested { soldier(&mut w, B, 540.); }
+        w.frame = SPOILS;
+        w.update_air_drops(&mut effects).unwrap();
+        if !contested {
+            assert!(w.air_drops.live.is_some());
+            w.frame += LOOK;
+            w.update_air_drops(&mut effects).unwrap();
+        }
+        assert!(w.air_drops.live.is_none());
+        assert_eq!(w.air_drops.last.as_ref().unwrap().by, (!contested).then_some(A));
+        assert!((PAUSE.0 as u32 * SECOND..=PAUSE.1 as u32 * SECOND).contains(&(w.air_drops.next - w.frame)));
+        assert!(!w.combat_particles.active_systems().any(|entry| entry.template_name == DROP_SMOKE));
+    }
+}
+
+#[test]
 fn invalid_drops_are_rejected_before_a_live_world_is_replaced() {
     use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot};
 

@@ -1208,7 +1208,7 @@ impl CnCGameEngine {
         let selected = self.editable_selected_ids();
         let mut changed = std::mem::take(&mut self.sticky_waypoint_mode);
         if !selected.is_empty() {
-            self.planned_orders.clear_for(&selected);
+            changed |= self.planned_orders.clear_routes_for(&selected);
             for id in selected {
                 changed |= self.host_clear_unit_movement_path(id);
             }

@@ -70,9 +70,8 @@ impl ScanGroup {
     }
 }
 
-// Partition before sampling. A lone opponent among a thousand friendly
-// soldiers still reaches the live checks. Defectors and unowned objects
-// have their own unmasked list. At most 64 owners plus that list.
+// Reject whole friendly groups before reading individual candidates.
+// Defectors and unowned objects have their own unmasked list.
 #[derive(Default)]
 struct ScanCell {
     groups: Vec<(u64, Vec<usize>)>,
@@ -90,18 +89,20 @@ impl ScanCell {
         self.groups[group].1.push(index);
     }
 
-    fn sample(&self, enemies: Option<u64>, seed: usize, budget: usize, out: &mut Vec<usize>) {
+    fn append(&self, enemies: Option<u64>, out: &mut Vec<usize>, limit: usize) -> Option<()> {
         for (key, rows) in &self.groups {
             if *key != 0 && enemies.is_some_and(|mask| mask & key == 0) { continue; }
-            for slice in crate::game_logic::partition_manager::crowd_slices(rows, seed, budget) {
-                out.extend_from_slice(slice);
+            if rows.len() > limit - out.len() {
+                return None;
             }
+            out.extend_from_slice(rows);
         }
+        Some(())
     }
 }
 
 /// One flat scan roster, built once per mood auto-acquire tick
-/// and reused by every scanning unit in `ObjectId` iteration order.
+/// and reused by every scanning unit in registration order.
 ///
 /// Soundness: inside `tick_mood_auto_acquire_with_effects` the only mutation
 /// between scans is `attack_state_enter_with_effects` for the scanning unit
@@ -115,10 +116,7 @@ pub(in super::super) struct MoodScanSnapshot {
     candidates: Vec<MoodScanCandidate>,
     groups: Vec<ScanGroup>,
     has_team_overrides: bool,
-    pub(super) registry_len: usize,
-    // Local lists are always searched first. A second roster covers
-    // unusually long sight ranges without walking a map full of bins.
-    distant: Option<ScanCell>,
+    pub(in super::super) registry_len: usize,
     cells: game_engine::common::fast_hash::FxHashMap<(i32, i32), ScanCell>,
     max_radius: f32,
 }
@@ -164,31 +162,31 @@ impl MoodScanSnapshot {
         ((x / 128.).floor() as i32, (z / 128.).floor() as i32)
     }
 
-    fn local_indices(&self, origin: glam::Vec2, reach: f32, enemies: Option<u64>, seed: usize) -> Option<Vec<usize>> {
+    fn local_indices(&self, origin: glam::Vec2, reach: f32, enemies: Option<u64>) -> Option<Vec<usize>> {
         let radius = reach + self.max_radius + 0.01;
-        if self.cells.is_empty() || !origin.is_finite() || radius.is_nan() || reach < 0. { return None; }
-        let mut out = Vec::new();
-        let local = if let Some(distant) = &self.distant {
-            if radius > 512. { distant.sample(enemies, seed, 128, &mut out); }
-            radius.min(512.)
-        } else { radius };
-        let (x0, z0) = Self::cell(origin.x - local, origin.y - local);
-        let (x1, z1) = Self::cell(origin.x + local, origin.y + local);
-        if self.distant.is_none() {
-            let area = (1 + i64::from(x1) - i64::from(x0))
-                .saturating_mul(1 + i64::from(z1) - i64::from(z0));
-            if area > (self.candidates.len() / 4) as i64 { return None; }
+        if self.cells.is_empty() || !origin.is_finite() || !radius.is_finite() || reach < 0. {
+            return None;
         }
-        let budget = if self.distant.is_some() { 32 } else { usize::MAX };
+        let (x0, z0) = Self::cell(origin.x - radius, origin.y - radius);
+        let (x1, z1) = Self::cell(origin.x + radius, origin.y + radius);
+        let area = (1 + i64::from(x1) - i64::from(x0))
+            .saturating_mul(1 + i64::from(z1) - i64::from(z0));
+        // Broad searches or packed cells are cheaper in registration order.
+        // Fall back to the complete grouped scan, never a sample. An omitted
+        // enemy could be the only visible one or a scripted priority target.
+        let limit = self.candidates.len() / 4;
+        if area > limit as i64 {
+            return None;
+        }
+        let mut out = Vec::new();
         for z in z0..=z1 {
             for x in x0..=x1 {
                 if let Some(cell) = self.cells.get(&(x, z)) {
-                    cell.sample(enemies, seed, budget, &mut out);
+                    cell.append(enemies, &mut out, limit)?;
                 }
             }
         }
         out.sort_unstable();
-        if radius > local { out.dedup(); }
         Some(out)
     }
 
@@ -214,27 +212,20 @@ impl MoodScanSnapshot {
             .collect();
         let mut cells = game_engine::common::fast_hash::FxHashMap::<_, ScanCell>::default();
         let mut max_radius = 0_f32;
-        let mut distant = (shared && logic.motion_rules.enhanced() && candidates.len() >= 512)
-            .then(ScanCell::default);
         if shared && candidates.len() >= 128 {
             for (index, row) in candidates.iter().enumerate() {
                 if !row.x.is_finite() || !row.z.is_finite() || !row.bounding_radius.is_finite()
                     || row.bounding_radius < 0. {
-                    if let Some(roster) = &mut distant {
-                        roster.add(index, row);
-                        continue;
-                    }
                     cells.clear();
                     break;
                 }
                 max_radius = max_radius.max(row.bounding_radius);
                 let cell = cells.entry(Self::cell(row.x, row.z)).or_default();
                 cell.add(index, row);
-                if let Some(roster) = &mut distant { roster.add(index, row); }
             }
         }
         MoodScanSnapshot {
-            cells, max_radius, distant,
+            cells, max_radius,
             groups: candidates.chunks(SCAN_GROUP).map(ScanGroup::new).collect(),
             candidates,
             has_team_overrides: logic.team_factory.has_relationship_overrides(),
@@ -292,7 +283,7 @@ impl GameLogic {
         // Authored priorities and forced closest-target scripts always win.
         let volley = volley.filter(|_| !force_normal && prio.is_none());
         let mut best_dist: Option<(ObjectId, f32)> = None;
-        let mut best_prio: Option<(ObjectId, i32, i32)> = None; // id, eff, actual
+        let mut best_prio: Option<(ObjectId, i32, i32, f32)> = None;
         // Lock the shroud manager at most ONCE per enemy scan instead of on every candidate.
         let shroud_guard = if unfogged {
             me.owner_player_id.and_then(|pid| {
@@ -312,16 +303,6 @@ impl GameLogic {
         let fallback;
         let snapshot = match snapshot {
             Some(snap) if snap.registry_len == self.objects.registered_len() => snap,
-            _ if self.motion_rules.enhanced() && self.objects.registered_len() >= 512 => {
-                // A spawn between shooters invalidates the shared snapshot.
-                // Do not rebuild the full army for each remaining shooter.
-                let reach = range + me.geometry_info().bounding_circle_radius() + 64.;
-                let local = self.nearby_combatants(me.get_position(), reach, unit_id);
-                fallback = MoodScanSnapshot::collect(self, local.iter().filter_map(|id| {
-                    self.objects.get(id).map(|object| (id, object))
-                }), false);
-                &fallback
-            }
             _ => {
                 fallback = MoodScanSnapshot::collect(self, self.objects.registered(), false);
                 &fallback
@@ -375,8 +356,7 @@ impl GameLogic {
             )
         });
         let origin = glam::Vec2::new(me_pos.x, me_pos.z);
-        let seed = unit_id.0.wrapping_mul(0x9e37_79b9).wrapping_add(self.frame) as usize;
-        let local = snapshot.local_indices(origin, range + me_radius, enemy_owner_mask, seed);
+        let local = snapshot.local_indices(origin, range + me_radius, enemy_owner_mask);
         let groups = if local.is_some() { &snapshot.groups[..0] } else { &snapshot.groups[..] };
         let nearby = groups.iter()
             .zip(snapshot.candidates.chunks(SCAN_GROUP))
@@ -507,12 +487,13 @@ impl GameLogic {
                 let step = self.effective_attack_priority_distance_modifier();
                 let modifier = (dist / step) as i32;
                 let mod_pri = (cur - modifier).max(1);
-                match best_prio {
-                    Some((_, eff, act)) if mod_pri > eff || (mod_pri == eff && cur > act) => {
-                        best_prio = Some((oid, mod_pri, cur));
-                    }
-                    None => best_prio = Some((oid, mod_pri, cur)),
-                    _ => {}
+                // AI.cpp:661–698 visits near to far. Preserve that tie
+                // break without sorting all legal enemies by distance.
+                if best_prio.is_none_or(|(_, effective, actual, distance)| {
+                    (mod_pri, cur) > (effective, actual)
+                        || ((mod_pri, cur) == (effective, actual) && dist < distance)
+                }) {
+                    best_prio = Some((oid, mod_pri, cur, dist));
                 }
             } else {
                 // The rank can only increase, so the cheap distance rejection
@@ -526,7 +507,7 @@ impl GameLogic {
             }
         }
         if prio.is_some() {
-            best_prio.map(|(id, _, _)| id)
+            best_prio.map(|(id, _, _, _)| id)
         } else {
             best_dist.map(|(id, _)| id)
         }
@@ -681,7 +662,7 @@ impl GameLogic {
 }
 
 #[test]
-fn acquisition_samples_each_enemy_owner_without_losing_a_single_scout() {
+fn acquisition_rejects_friendly_groups_without_losing_same_owner_enemies() {
     let mut bin = ScanCell::default();
     for i in 0..4002 {
         let row = MoodScanCandidate {
@@ -692,8 +673,8 @@ fn acquisition_samples_each_enemy_owner_without_losing_a_single_scout() {
         bin.add(i as usize, &row);
     }
     let mut found = Vec::new();
-    bin.sample(Some((1 << 2) | (1 << 3)), 1999, 32, &mut found);
-    assert_eq!(found.len(), 34);
-    assert_eq!(&found[..2], &[3999, 2000]);
-    assert_eq!(&found[32..], &[4000, 4001]);
+    assert!(bin.append(Some(1 << 2), &mut found, 100).is_none());
+    assert!(found.is_empty(), "overflow falls back without copying a packed cell");
+    bin.append(Some((1 << 2) | (1 << 3)), &mut found, 2002).unwrap();
+    assert_eq!(found, (2000..4002).collect::<Vec<_>>());
 }

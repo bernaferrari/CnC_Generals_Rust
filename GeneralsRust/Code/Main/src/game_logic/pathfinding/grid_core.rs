@@ -1571,7 +1571,7 @@ impl PathfindingGrid {
     ) -> Option<(Vec3, glam::Vec2)> {
         use glam::Vec2;
         let delta = Vec2::new(to.x - from.x, to.z - from.z);
-        if delta == Vec2::ZERO || !delta.is_finite() || !radii.is_finite() {
+        if (allow_exit && delta == Vec2::ZERO) || !delta.is_finite() || !radii.is_finite() {
             return None;
         }
         let side = forward.perp();
@@ -1614,13 +1614,22 @@ impl PathfindingGrid {
                 let mut entry = f32::NEG_INFINITY;
                 let mut exit = earliest;
                 let mut axis_hit = Vec2::ZERO;
+                let mut depth = f32::INFINITY;
                 for axis in [Vec2::X, Vec2::Y, forward, side] {
                     let extent = padding * axis.abs().element_sum()
                         + radii.x * axis.dot(forward).abs() + radii.y * axis.dot(side).abs();
                     let p = relative.dot(axis);
                     let v = delta.dot(axis);
                     if v.abs() < 1e-6 {
-                        if p.abs() >= extent { continue 'cell; }
+                        // sin(PI) is a few ulps from zero. An exact fit
+                        // must clear in both directions of the same lane.
+                        if p.abs() + 1e-5 >= extent { continue 'cell; }
+                        // A stationary pose has no entry time. Return the
+                        // shallowest separating axis for a blocked turn.
+                        if delta == Vec2::ZERO && extent - p.abs() < depth {
+                            depth = extent - p.abs();
+                            axis_hit = p.signum() * axis;
+                        }
                         continue;
                     }
                     let a = (-extent - p) / v;
@@ -1635,7 +1644,7 @@ impl PathfindingGrid {
                 // A real vehicle may leave its factory. A proposed lane
                 // starting inside a wall has no usable length at all.
                 if !allow_exit && entry < 0. && exit > 0. {
-                    return Some((from, Vec2::ZERO));
+                    return Some((from, axis_hit));
                 }
                 if entry >= 0. && entry < earliest {
                     earliest = entry;
@@ -1752,6 +1761,54 @@ impl PathfindingGrid {
         })
         .map(|(stop, axis)| (stop, Vec3::new(-axis.y, 0., axis.x)))
         .or(center)
+    }
+
+    /// Enclose the whole arc in a box aligned with its midpoint. A corner
+    /// can cross a wall even when both end poses fit. In the midpoint frame,
+    /// sin bounds each corner's transverse travel and 1 - cos bounds the
+    /// translation from rotating around an offset axle.
+    pub(in crate::game_logic) fn pivot_arc_clear(
+        &self, obj: &Object, arm: f32, middle: f32, half_turn: f32,
+    ) -> bool {
+        self.pivot_contact(obj, arm, middle, half_turn).is_none()
+    }
+
+    fn pivot_contact(
+        &self, obj: &Object, arm: f32, middle: f32, half_turn: f32,
+    ) -> Option<glam::Vec2> {
+        let from = obj.get_position();
+        let (sin, cos) = (obj.get_orientation() + middle).p_sin_cos();
+        let heading = glam::Vec2::new(cos, -sin);
+        let shift = (obj.unit_direction_vector_2d() - heading) * arm;
+        let at = from + Vec3::new(shift.x, 0., shift.y);
+        let geom = obj.geometry_info();
+        let (long, wide) = (geom.major_radius, geom.minor_radius);
+        let (s, c) = half_turn.min(std::f32::consts::FRAC_PI_2).p_sin_cos();
+        let radii = glam::Vec2::new(
+            long + wide * s + arm.abs() * (1. - c),
+            wide + (long + arm.abs()) * s,
+        );
+        let site = Self::route_access(obj);
+        self.sweep_chassis(at, at, heading, radii, false, |cell| {
+            self.blocks_body(cell, obj.crusher_level > 0, site)
+                && !self.overhangs_bridge_entry(obj, obj.get_position(), at, cell)
+        }).map(|(_, normal)| normal)
+    }
+
+    /// A stationary hull against a jamb cannot rotate further around its
+    /// center. The wall reaction pushes it along the separating axis. Use
+    /// the corner's travel as the displacement limit, then sweep as usual.
+    pub(in crate::game_logic) fn pivot_runout(
+        &self, obj: &Object, goal: Vec3, max_turn: f32,
+    ) -> Option<Vec3> {
+        let angle = obj.relative_angle_2d_to(goal).clamp(-max_turn, max_turn);
+        if angle.abs() < 1e-4 {
+            return None;
+        }
+        let normal = self.pivot_contact(obj, 0., angle, 0.)?;
+        let geom = obj.geometry_info();
+        let reach = geom.major_radius.p_hypot(geom.minor_radius);
+        Some(Vec3::new(normal.x, 0., normal.y) * (angle.abs() * reach))
     }
 
     /// A correction around another body can enter cells the original

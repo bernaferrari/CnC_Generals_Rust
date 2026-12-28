@@ -1137,3 +1137,44 @@ fn ground_steps_and_sideways_corrections_respect_the_locomotor_surface() {
         assert!(grid.ground_step_clear(&person, from, end));
     }
 }
+
+#[test]
+fn formation_size_cannot_change_acceleration_or_distance_per_tick() {
+    use generals_sim::{object::group_movement::MASS_ORDER, time::LOGIC_FRAME_TIMESTEP};
+    let drive = |count: usize| {
+        let mut world = GameLogic::new();
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.override_world_size(800., 800.);
+        let mut template = ThingTemplate::new("FormationDrive");
+        template.add_kind_of(KindOf::Vehicle).set_health(100.);
+        let id = ObjectId(1);
+        let mut tank = Object::new(template, id, Team::USA);
+        hand_locomotor(&mut tank, LocomotorAppearance::Treads);
+        let start = Vec3::new(105., 0., 105.);
+        let end = start + Vec3::X * 400.;
+        tank.set_position(start);
+        tank.movement.max_speed = 40.;
+        tank.movement.acceleration = 60.;
+        tank.braking = 70.;
+        tank.set_physical_velocity(Vec3::X * 12.);
+        tank.requested_destination = Some(end);
+        tank.movement.target_position = Some(end);
+        tank.set_status_moving(true);
+        tank.set_ai_state(AIState::Moving, 0, &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
+        world.objects.insert(id, tank);
+        world.fieldcraft.room.assign((0..count).map(|i| {
+            (ObjectId(i as u32 + 1), glam::Vec2::new(end.x, end.z + i as f32))
+        }));
+        world.update_movement_for_test(&[id], LOGIC_FRAME_TIMESTEP);
+        let body = &world.objects[&id];
+        let travel = (body.get_position() - start).with_y(0.);
+        let velocity = body.physical_velocity().with_y(0.);
+        assert!(travel.x > 0.1);
+        assert!(travel.abs_diff_eq(velocity * LOGIC_FRAME_TIMESTEP, 1e-4));
+        (travel, velocity)
+    };
+    let solo = drive(0);
+    for count in [1, MASS_ORDER - 1, MASS_ORDER, MASS_ORDER * 3] {
+        assert_eq!(drive(count), solo);
+    }
+}

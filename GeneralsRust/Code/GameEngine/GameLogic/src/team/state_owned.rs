@@ -3,6 +3,14 @@
 use super::*;
 
 impl Team {
+    /// Team.cpp::updateState dispatches OnCreate after activation. Until then
+    /// the team's members can be idle even though their first order is due.
+    pub fn has_pending_create_script(&self) -> bool {
+        self.is_active()
+            && self.is_created()
+            && !matches!(self.script_on_create.as_str(), "" | "<none>")
+    }
+
     pub fn needs_enemy_sighting_observation(&self, step: &TeamStateStep) -> bool {
         self.script_state.needs_enemy_sighting_observation(step)
     }

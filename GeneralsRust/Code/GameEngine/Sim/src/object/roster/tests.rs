@@ -570,3 +570,48 @@ fn point_defense_state_follows_the_carrier_lifetime() {
     roster.clear();
     assert!(roster.point_defense_states(id).is_empty());
 }
+
+#[test]
+fn dense_battle_queries_only_refresh_changed_bodies_and_preserve_sleep() {
+    struct Body {
+        entry: Entry,
+        reads: std::cell::Cell<usize>,
+    }
+    impl RosterEntry for Body {
+        fn horizontal_circle(&self) -> Option<(glam::Vec2, f32)> {
+            self.reads.set(self.reads.get() + 1);
+            Some((glam::Vec2::splat(self.entry.hits as f32), 2.))
+        }
+
+        fn roster_identity(&self) -> ObjectIdentity<'_> {
+            self.entry.roster_identity()
+        }
+    }
+
+    let mut store = ObjectRoster::new();
+    for i in 1..=2048 {
+        let mut entry = Entry::new(ObjectId(i));
+        entry.hits = i as usize * 100;
+        store.admit(entry.id, Body { entry, reads: Default::default() });
+    }
+    store.settle(|_| true, |_, _| true);
+    let query = |store: &mut ObjectRoster<Body>| {
+        store.horizontal_candidates(glam::Vec2::splat(100.), 10., None)
+    };
+    for _ in 0..100 {
+        assert_eq!(query(&mut store), [ObjectId(1)]);
+    }
+    assert_eq!(store.awake_count(), 0);
+    assert!(store.registered_values().all(|row| row.reads.get() == 1));
+
+    store.get_mut(&ObjectId(2000)).unwrap().entry.hits = 105;
+    store.active_mask(); // Refreshing scheduling facts must not clear dirty bounds.
+    assert_eq!(query(&mut store), [ObjectId(2000), ObjectId(1)]);
+    assert_eq!(store.registered_values().map(|row| row.reads.get()).sum::<usize>(), 2049);
+    store.for_each_awake_mut_if(|_, _| Some(()), |_, row, _| row.entry.hits = 900);
+    assert_eq!(query(&mut store), [ObjectId(1)]);
+    store.for_each_registered_mut(|row| row.entry.hits = 99);
+    assert_eq!(query(&mut store), store.ordered_ids());
+    store.clear();
+    assert!(query(&mut store).is_empty());
+}

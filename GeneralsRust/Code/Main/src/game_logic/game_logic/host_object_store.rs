@@ -26,6 +26,14 @@ impl RosterEntry for Object {
         crate::game_logic::GameLogic::object_activity(self)
     }
 
+    fn horizontal_circle(&self) -> Option<(glam::Vec2, f32)> {
+        let pos = self.get_position();
+        Some((
+            glam::Vec2::new(pos.x, pos.z),
+            crate::game_logic::combat::victim_splash_sphere_radius(self),
+        ))
+    }
+
     fn roster_identity(&self) -> ObjectIdentity<'_> {
         ObjectIdentity {
             id: self.id,
@@ -412,6 +420,16 @@ impl HostObjectStore {
         common: impl FnMut(ObjectId) -> bool,
     ) {
         self.0.append_due_sentries(frame, ids, common);
+    }
+
+    pub(in crate::game_logic) fn checkpoint_motion(&mut self) {
+        self.0.checkpoint_motion();
+    }
+
+    pub(in crate::game_logic) fn splash_candidates(
+        &mut self, origin: glam::Vec3, radius: f32, travel: Option<f32>,
+    ) -> Vec<ObjectId> {
+        self.0.horizontal_candidates(glam::Vec2::new(origin.x, origin.z), radius, travel)
     }
 
     pub(in crate::game_logic) fn registration_rank(&self, id: &ObjectId) -> u64 {

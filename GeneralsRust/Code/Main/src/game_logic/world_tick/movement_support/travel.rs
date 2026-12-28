@@ -1,7 +1,6 @@
 //! Advance path progress before running the position controller. Keep
 //! cursor changes local to the object, separate from world callbacks.
 use super::*;
-use crate::game_logic::elbow_room::ElbowRoom;
 use generals_sim::object::path_progression::{
     advance_path_cursor_by_projection, evaluate_final_path_arrival,
 };
@@ -54,7 +53,6 @@ impl MarchRoute {
         obj: &mut Object,
         tick: MarchTick,
         inputs: MarchInputs,
-        room: &ElbowRoom,
     ) -> MarchAction {
         let (angle_position_goal, lead) = match self.target {
             MarchTarget::Angle(goal) => (Some(goal), None),
@@ -113,11 +111,6 @@ impl MarchRoute {
         else {
             return MarchAction::Hold;
         };
-        let dt = if tick.enhanced && angle_position_goal.is_none() {
-            tick.dt * room.march_scale(obj)
-        } else {
-            tick.dt
-        };
         MarchAction::Drive(MarchGoal {
             target_pos,
             angle_position_goal,
@@ -130,7 +123,7 @@ impl MarchRoute {
             ground_y: inputs.ground_y,
             deck_drop: inputs.deck_drop,
             climber_ahead_y: inputs.climber_ahead_y,
-            dt,
+            dt: tick.dt,
             pose_frame: tick.pose_frame,
         })
     }
@@ -152,7 +145,7 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return Ok(false);
         };
-        let active = match route.action(obj, tick, inputs, &self.fieldcraft.room) {
+        let active = match route.action(obj, tick, inputs) {
             MarchAction::Arrived => {
                 self.arrive_at_path_end(id, tick, inputs.ground_y, outcome, travel_pass, effects)?;
                 return Ok(false);

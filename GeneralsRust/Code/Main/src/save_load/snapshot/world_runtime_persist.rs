@@ -321,6 +321,9 @@ impl WorldRuntimeSnapshot {
         if !self.dynamics.landscape.valid() || !self.dynamics.atmosphere.valid() {
             return Err(SaveLoadError::Corrupted("invalid landscape or atmospheric state".into()));
         }
+        if !self.dynamics.fieldcraft.room.valid_work_shifts(frame) {
+            return Err(SaveLoadError::Corrupted("invalid construction shift".into()));
+        }
         if !self.dynamics.air_drops.valid_at(frame) {
             return Err(SaveLoadError::Corrupted("invalid air drop state".into()));
         }

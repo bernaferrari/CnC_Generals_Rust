@@ -104,7 +104,7 @@ impl GameLogic {
                 Ok(AppliedCombatDamage::default())
             }
         } else {
-            self.apply_owned_area_damage_with_effects(event, effects, beam, Object::get_position)
+            self.apply_owned_area_damage_with_effects(event, effects, beam, None)
         }
     }
 
@@ -113,7 +113,7 @@ impl GameLogic {
         event: &crate::game_logic::combat::DamageEvent,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
         beam: bool,
-        position_at_contact: impl Fn(&Object) -> glam::Vec3,
+        contact: Option<(&crate::game_logic::game_logic::FrameTravel, f32)>,
     ) -> generals_sim::GameLogicResult<AppliedCombatDamage> {
         use crate::game_logic::combat::{AreaDamage, DamageEvent};
         let DamageEvent::Area {
@@ -139,7 +139,7 @@ impl GameLogic {
             .map(|pid| 1u32 << pid.min(31))
             .unwrap_or(0);
         let area = AreaDamage::new(event, self.objects.read()).expect("Area event");
-        let contacts = area.contacts(self, position_at_contact);
+        let contacts = area.contacts(self, contact);
         use crate::game_logic::combat::DamageType;
         // Preserve a Patriot's explosive payload. A beam with kinetic
         // armor tables has no projectile mass to throw up a second spray.

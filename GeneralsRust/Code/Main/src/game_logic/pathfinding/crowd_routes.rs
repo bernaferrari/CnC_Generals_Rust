@@ -41,6 +41,20 @@ impl Traveller {
             && grid.cell_passable_for_layer(at, PathfindLayerEnum::Ground, self.surfaces, self.crusher)
     }
 
+    fn wide(self, grid: &PathfindingGrid) -> bool {
+        grid.courtesy && !self.foot && grid.query_path_diameter >= 2
+    }
+
+    // Like rank routes, reserve both shoulders for a vehicle. Check terrain
+    // only: transient occupants must not close the road for the whole crowd.
+    fn fits(self, grid: &PathfindingGrid, at: GridPos) -> bool {
+        self.passes(grid, at)
+            && (!self.wide(grid)
+                || STEPS
+                    .iter()
+                    .all(|&(dx, dy)| self.passes(grid, GridPos::new(at.x + dx, at.y + dy))))
+    }
+
     /// Cost of standing here: danger, squeezes, and scraping along walls.
     fn toll(self, grid: &PathfindingGrid, at: GridPos) -> u32 {
         let mut toll = grid.hazard_cost(at, PathfindLayerEnum::Ground, self.foot).max(0) as u32;
@@ -58,13 +72,25 @@ impl Traveller {
 
     fn open(self, grid: &PathfindingGrid, from: GridPos, to: GridPos, close: bool) -> bool {
         let mut open = true;
-        generals_sim::pathfinding::visit_cell_line((from.x, from.y), (to.x, to.y), |_, c| {
+        let wide = self.wide(grid);
+        let mut previous = from;
+        generals_sim::pathfinding::visit_cell_line((from.x, from.y), (to.x, to.y), |via, c| {
             let at = GridPos::new(c.0, c.1);
-            open = self.passes(grid, at)
+            // The line visitor includes one of a diagonal's two shoulders.
+            // A wide chassis must also fit on the other side of the corner.
+            open = self.fits(grid, at)
+                && (!wide
+                    || previous.x == at.x
+                    || previous.y == at.y
+                    || self.fits(
+                        grid,
+                        GridPos::new(previous.x + at.x - via.0, previous.y + at.y - via.1),
+                    ))
                 && (close || at == from || grid.parked.get(&at) != Some(&true))
                 && !grid.is_pinched(at)
                 && grid.hazard_cost(at, PathfindLayerEnum::Ground, self.foot) == 0;
-            open
+            previous = GridPos::new(via.0, via.1);
+            open && (!wide || at != to)
         });
         open
     }
@@ -87,6 +113,7 @@ impl Traveller {
 struct Shared {
     centre: GridPos,
     by: Traveller,
+    wide: bool,
     terrain: u64,
     born: u64,
     cost: Vec<u32>,
@@ -108,6 +135,7 @@ impl Shared {
         Self {
             centre,
             by,
+            wide: by.wide(grid),
             terrain: grid.terrain_gen,
             born,
             cost,
@@ -115,6 +143,14 @@ impl Shared {
             toward: vec![0; cells],
             edge: BinaryHeap::from([Reverse((0, start as u32))]),
         }
+    }
+
+    fn admits(&self, grid: &PathfindingGrid, at: GridPos) -> bool {
+        if !self.wide {
+            return self.by.passes(grid, at);
+        }
+        // A reached cell already passed this search's terrain and width test.
+        grid.is_valid_pos(at) && (self.cost[Self::index(grid, at)] != FAR || self.by.fits(grid, at))
     }
 
     /// Grow until `start` is reached. Returns the number of cells looked at.
@@ -132,13 +168,13 @@ impl Shared {
             let toll = self.by.toll(grid, at);
             for (n, &(dx, dy)) in STEPS.iter().enumerate() {
                 let from = GridPos::new(at.x + dx, at.y + dy);
-                if !self.by.passes(grid, from) {
+                if !self.admits(grid, from) {
                     continue;
                 }
                 let slant = dx != 0 && dy != 0;
                 if slant
-                    && (!self.by.passes(grid, GridPos::new(at.x + dx, at.y))
-                        || !self.by.passes(grid, GridPos::new(at.x, at.y + dy)))
+                    && (!self.admits(grid, GridPos::new(at.x + dx, at.y))
+                        || !self.admits(grid, GridPos::new(at.x, at.y + dy)))
                 {
                     continue;
                 }
@@ -234,12 +270,14 @@ impl CrowdRoutes {
         goal: GridPos,
         now: u64,
     ) -> (Option<Vec<GridPos>>, usize) {
-        if !by.passes(grid, start) || !by.passes(grid, goal) {
+        if !by.fits(grid, start) || !by.fits(grid, goal) {
             return (None, 0);
         }
         self.shared
             .retain(|s| s.terrain == grid.terrain_gen && now.wrapping_sub(s.born) < FRESH);
-        let found = self.shared.iter().position(|s| s.by == by && near(s.centre, goal));
+        let found = self.shared.iter().position(|s| {
+            s.by == by && s.wide == by.wide(grid) && near(s.centre, goal)
+        });
         let which = match found {
             Some(i) => i,
             None => {
@@ -316,6 +354,56 @@ mod tests {
         foot: true,
         human: false,
     };
+
+    const TANK: Traveller = Traveller {
+        foot: false,
+        ..FOOT
+    };
+
+    #[test]
+    fn enhanced_tanks_share_a_wide_detour_but_walkers_and_classic_keep_the_gap() {
+        let mut grid = PathfindingGrid::new(400., 400., 10.);
+        grid.set_query_footprint(2, false);
+        grid.courtesy = true;
+        for y in 0..31 {
+            if y != 8 {
+                grid.set_cell_type(GridPos::new(20, y), PathfindCellType::Cliff);
+            }
+        }
+        let (start, goal) = (GridPos::new(5, 8), GridPos::new(34, 8));
+        assert!(TANK.straight(&grid, start, goal).is_none());
+        assert!(FOOT.straight(&grid, start, goal).is_some());
+        let mut crowd = CrowdRoutes::default();
+        for unit in 1..=CROWD as u32 {
+            let _ = crowd.route(&grid, TANK, unit, start, goal, 0);
+        }
+        let (route, looked) = crowd.route(&grid, TANK, 10, start, goal, 1);
+        let route = route.unwrap();
+        assert_eq!(looked, 0);
+        assert!(route.iter().any(|p| p.x == 20 && p.y >= 32));
+        assert!(route.iter().all(|&p| TANK.fits(&grid, p)));
+        // Seal the detour. A fresh search must defer to the ordinary solver.
+        for y in 31..40 {
+            grid.set_cell_type(GridPos::new(20, y), PathfindCellType::Cliff);
+        }
+        let (route, looked) = crowd.route(&grid, TANK, 11, start, goal, 2);
+        assert!(looked > 0);
+        assert!(route.is_none());
+        grid.courtesy = false;
+        assert!(TANK.straight(&grid, start, goal).is_some());
+    }
+
+    #[test]
+    fn tank_shortcuts_check_the_other_side_of_a_diagonal_step() {
+        let mut grid = PathfindingGrid::new(150., 150., 10.);
+        grid.set_query_footprint(2, false);
+        grid.courtesy = true;
+        let (start, goal) = (GridPos::new(5, 5), GridPos::new(6, 6));
+        grid.set_blocked(GridPos::new(7, 4), true);
+        assert!(TANK.fits(&grid, start) && TANK.fits(&grid, goal));
+        assert!(TANK.straight(&grid, start, goal).is_none());
+        assert!(FOOT.straight(&grid, start, goal).is_some());
+    }
 
     #[test]
     fn a_crowd_shares_one_search_round_a_wall() {

@@ -292,23 +292,9 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return;
         };
-        obj.movement.path = path;
-        obj.set_locomotor_goal_position_on_path();
-        obj.movement.path_cursor = obj.movement.path.cursor_at_ordinal(1);
-        obj.movement.target_position = Some(obj.movement.path[1]);
-        obj.is_attack_path = false;
-        obj.is_exact_path = false;
-        obj.can_path_through_units = false;
-        obj.waiting_for_path = false;
-        obj.queue_for_path_frame = 0;
-        obj.refresh_follow_path_extra_distance();
-        obj.is_blocked_and_stuck = false;
-        // C++ computePath always clears these after patchPath
-        // (AIUpdate.cpp:1753-1754), including a successful patch.
-        obj.num_frames_blocked = 0;
+        let lead = path[1];
+        obj.follow_replacement_route(path, lead, self.frame);
         obj.retry_path = false;
-        obj.path_timestamp = self.frame;
-        obj.set_status_moving(true);
         if PathfindingGrid::is_doing_ground_movement_full(obj) {
             if obj.is_final_goal
                 && let Some(last) = obj.movement.path.last().copied()

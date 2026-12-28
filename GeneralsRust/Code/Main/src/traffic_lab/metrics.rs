@@ -202,14 +202,9 @@ impl MotionTotals {
     }
 }
 
-// All scenes share the jam and detour limits. Only ordinary formations
-// have a limit on accumulated overlap pair-seconds per unit.
-fn within_route_budget(jam_seconds: f32, detour_ratio: f32) -> bool {
-    jam_seconds <= 3. && detour_ratio <= 2.
-}
-
+// Every crossing must limit jams, detours and overlap throughout the trip.
 fn within_motion_budget(jam_seconds: f32, detour_ratio: f32, overlap_seconds: f32) -> bool {
-    within_route_budget(jam_seconds, detour_ratio) && overlap_seconds <= 2.
+    jam_seconds <= 3. && detour_ratio <= 2. && overlap_seconds <= 2.
 }
 
 // Large crossings allow a short tail of late arrivals. Missing actors and
@@ -278,16 +273,17 @@ pub(super) fn score(
     let detour_ratio = motion.traveled / motion.direct.max(1.);
     let overlap_seconds = seconds(clash[0] + clash[1]) / n;
     // Use unrounded times. A stationary unit may still have a pending move.
-    let passed = if rest != [0, 0] || ticks <= deadline {
+    let passed = if rest != [0, 0]
+        || ticks <= deadline
+        || !within_motion_budget(jam_seconds, detour_ratio, overlap_seconds)
+    {
         false
     } else if actors.len() >= 1000 {
         let moving = actors.iter().filter(|a| a.track[ticks - 1].2).count();
         crossing_arrivals(actors.len(), missed, moving, percentile(0.95))
-            && within_route_budget(jam_seconds, detour_ratio)
     } else {
         missed == 0
             && percentile(1.) < seconds(DEADLINE_TICKS)
-            && within_motion_budget(jam_seconds, detour_ratio, overlap_seconds)
             && actors
                 .iter()
                 .all(|a| a.track[deadline - 1..].iter().all(|t| !t.2))

@@ -159,27 +159,30 @@ fn move_toward_goal_clears_maintain_position() {
 
 #[test]
 fn group_speed_factor_caps_the_live_march() {
-    let mut logic = GameLogic::new();
-    let mut tmpl = ThingTemplate::new("HalfForm");
-    tmpl.add_kind_of(KindOf::Vehicle);
-    let mut unit = Object::new(tmpl, ObjectId(9523), Team::USA);
-    hand_locomotor(&mut unit, LocomotorAppearance::WheelsFour);
-    unit.loco_appearance = LocomotorAppearance::WheelsFour;
-    unit.group_speed_factor = 0.5;
-    unit.movement.max_speed = 40.0;
-    unit.movement.acceleration = 1.0e6;
-    unit.ground_height = 0.0;
-    unit.set_position(Vec3::ZERO);
-    unit.movement.target_position = Some(Vec3::new(80.0, 0.0, 0.0));
-    unit.set_status_moving(true);
-    logic.objects.insert(ObjectId(9523), unit);
-    for _ in 0..45 { logic.update_movement_for_test(&[ObjectId(9523)], 1.0 / 30.0); }
-    let obj = logic.objects.get(&ObjectId(9523)).expect("truck");
-    let spd = obj.movement.velocity.length();
-    assert!(
-        spd <= 20.5 && spd > 15.0,
-        "group factor 0.5 must cap a max of 40 once, spd={spd}"
-    );
+    use generals_sim::world_rules::MotionRules;
+    for (rules, expected) in [(MotionRules::Classic, 20.), (MotionRules::Enhanced, 40.)] {
+        let mut logic = GameLogic::new();
+        logic.motion_rules = rules;
+        let mut tmpl = ThingTemplate::new("HalfForm");
+        tmpl.add_kind_of(KindOf::Vehicle);
+        let mut unit = Object::new(tmpl, ObjectId(9523), Team::USA);
+        hand_locomotor(&mut unit, LocomotorAppearance::WheelsFour);
+        unit.loco_appearance = LocomotorAppearance::WheelsFour;
+        unit.group_speed_factor = 0.5;
+        unit.braking = 1000.;
+        unit.movement.max_speed = 40.0;
+        unit.movement.acceleration = 1.0e6;
+        unit.ground_height = 0.0;
+        unit.set_position(Vec3::ZERO);
+        unit.movement.target_position = Some(Vec3::new(80.0, 0.0, 0.0));
+        unit.set_status_moving(true);
+        logic.objects.insert(ObjectId(9523), unit);
+        for _ in 0..45 { logic.update_movement_for_test(&[ObjectId(9523)], 1.0 / 30.0); }
+        let obj = logic.objects.get(&ObjectId(9523)).expect("truck");
+        let spd = obj.movement.velocity.length();
+        assert!((spd - expected).abs() < 0.5, "half cruise under {rules:?}, spd={spd}");
+        assert_eq!(obj.movement.max_speed, 40., "the authored stat must stay intact");
+    }
 }
 
 #[test]

@@ -2,6 +2,30 @@
 use generals_game_domain::math::PortableMath as _;
 use super::*;
 
+/// A vehicle can still own a move order while pinned in the same lane for
+/// over a second. Count it for retry costs until it starts rolling again.
+fn blocks_retry_lane(unit: &Object) -> bool {
+    use glam::Vec3Swizzles;
+    if !unit.is_alive()
+        || !unit.is_kind_of(KindOf::Vehicle)
+        || unit.is_kind_of(KindOf::Aircraft)
+        || unit.contained_by.is_some()
+    {
+        return false;
+    }
+    match unit.ai_state() {
+        AIState::Idle | AIState::Attacking => true,
+        // A pending search must not pay a penalty for its own footprint.
+        AIState::Moving => {
+            !unit.waiting_for_path
+                && unit.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+                && unit.standstill.1 >= Object::IMPATIENT
+                && unit.physical_velocity().xz().length_squared() <= 4.
+        }
+        _ => false,
+    }
+}
+
 impl GameLogic {
     /// C++ `AIGroup::friend_computeGroundPath` + per-member slot:
     /// one A* from the nearest member to `destination`, then each unit
@@ -487,6 +511,26 @@ impl GameLogic {
         self.pathfinding_system.grid.mark_parked(self.parked_hulls.iter().map(|h| (h[0], h[1], h[2])));
     }
 
+    fn survey_parked_hulls(&mut self) {
+        use glam::{Vec2, Vec3Swizzles};
+        self.parked_hulls.clear();
+        self.parked_hulls.extend(
+            self.objects
+                .registered_values()
+                .filter(|unit| blocks_retry_lane(unit))
+                .map(|unit| {
+                    let turn = unit.get_orientation();
+                    let shape = unit.geometry_info();
+                    [
+                        unit.get_position().xz(),
+                        Vec2::new(turn.p_cos(), -turn.p_sin()),
+                        Vec2::new(shape.major_radius, shape.minor_radius),
+                    ]
+                }),
+        );
+        self.mark_parked_hulls();
+    }
+
     /// C++ Pathfinder::processPathfindQueue (AI.cpp:332-339).
     pub(crate) fn process_pathfind_queue(&mut self) -> generals_sim::GameLogicResult<()> {
         // C++ AIPathfind.cpp:5881-5884: a due zone recalculation consumes
@@ -502,15 +546,7 @@ impl GameLogic {
         );
         self.pathfinding_system.begin_pathfind_queue_frame();
         if self.motion_rules.enhanced() && self.pathfinding_system.pending_path_count() > 0 {
-            self.parked_hulls = self.objects.registered().filter(|(_, o)| {
-                o.is_alive() && o.is_kind_of(KindOf::Vehicle) && !o.is_kind_of(KindOf::Aircraft)
-                    && o.contained_by.is_none() && matches!(o.ai_state(), AIState::Idle | AIState::Attacking)
-            }).map(|(_, o)| {
-                use generals_game_domain::math::PortableMath as _;
-                let (p, turn, g) = (o.get_position(), o.get_orientation(), o.geometry_info());
-                [glam::Vec2::new(p.x, p.z), glam::Vec2::new(turn.p_cos(), -turn.p_sin()), glam::Vec2::new(g.major_radius, g.minor_radius)]
-            }).collect();
-            self.mark_parked_hulls();
+            self.survey_parked_hulls();
         }
         let mut ranks = crate::game_logic::pathfinding::rank_routes::RankRoutes::default();
         while self.pathfinding_system.pathfind_budget_remaining() && ranks.searches < 128 && ranks.expanded < 16_384 {
@@ -832,4 +868,63 @@ impl GameLogic {
             unit.try_one_more_repath = false;
         }
     }
+}
+
+#[test]
+fn rank_retries_detour_around_a_gridlocked_vehicle_only_while_it_is_stopped() {
+    use crate::game_logic::pathfinding::rank_routes::RankRoutes;
+    use crate::game_logic::{
+        HostGeometryType, LocomotorAppearance, PathfindingGrid, Team, ThingTemplate,
+    };
+
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.pathfinding_system.grid = PathfindingGrid::new(320., 320., 10.);
+    let (from, to) = (Vec3::new(35., 0., 155.), Vec3::new(285., 0., 155.));
+    let mut template = ThingTemplate::new("CrossingTank");
+    template.add_kind_of(KindOf::Vehicle).set_health(100.);
+    template.geometry_info.authored = true;
+    template.geometry_info.geom_type = HostGeometryType::Box;
+    template.geometry_info.major_radius = 16.;
+    template.geometry_info.minor_radius = 9.;
+    template.geometry_info.height = 10.;
+    let [driver, blocker] = [ObjectId(1), ObjectId(2)];
+    for (id, at) in [(driver, from), (blocker, Vec3::new(155., 0., 155.))] {
+        let mut tank = Object::new(template.clone(), id, Team::USA);
+        tank.loco_appearance = LocomotorAppearance::Treads;
+        tank.set_position(at);
+        tank.set_ai_state(
+            AIState::Moving,
+            1,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        tank.standstill = (at, Object::IMPATIENT);
+        tank.waiting_for_path = id == driver;
+        world.objects.insert(id, tank);
+    }
+    let retry = |world: &mut GameLogic| {
+        world.survey_parked_hulls();
+        RankRoutes::default()
+            .route(
+                &world.pathfinding_system.grid,
+                &world.objects[&driver],
+                to,
+                true,
+            )
+            .unwrap()
+    };
+    assert!(retry(&mut world).len() > 2);
+    assert_eq!(
+        world.parked_hulls.len(),
+        1,
+        "do not route around the requesting tank"
+    );
+
+    world.objects.get_mut(&blocker).unwrap().standstill.1 -= 1;
+    assert_eq!(retry(&mut world), [from, to]);
+    let tank = world.objects.get_mut(&blocker).unwrap();
+    tank.standstill.1 = Object::IMPATIENT;
+    tank.set_physical_velocity(Vec3::X * 15.);
+    assert_eq!(retry(&mut world), [from, to]);
+    assert!(world.parked_hulls.is_empty());
 }

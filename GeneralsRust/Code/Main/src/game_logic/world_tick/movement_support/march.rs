@@ -31,6 +31,8 @@ impl MarchGoal {
 /// Grip and braking sampled before the chassis begins turning.
 #[derive(Clone, Copy)]
 struct DriveRates {
+    cruise: f32,
+    acceleration: f32,
     grip: f32,
     braking: f32,
     /// Enhanced split grip: heading bias toward the weak side at full speed.
@@ -48,7 +50,7 @@ struct Approach {
 }
 
 impl MarchGoal {
-    fn requested_speed(&self, obj: &mut Object, outcome: &mut MarchOutcome) -> f32 {
+    fn requested_speed(&self, obj: &mut Object, outcome: &mut MarchOutcome, cruise: f32) -> f32 {
         let Self {
             angle_position_goal,
             ground_y,
@@ -59,7 +61,7 @@ impl MarchGoal {
         // C++ AIUpdate.cpp:2145-2148. FAST_AS_POSSIBLE stays at max.
         // Climb flags live in moveTowardsPositionClimb, after the blocked return.
         let mut speed =
-            angle_position_goal.map_or_else(|| obj.effective_max_speed(), |goal| goal.speed);
+            angle_position_goal.map_or(cruise, |goal| goal.speed);
         if angle_position_goal.is_none() && obj.desired_speed < speed {
             speed = obj.desired_speed.max(0.0);
         }
@@ -160,7 +162,7 @@ impl MarchGoal {
         // appearance approach-brake, not this un-latch).
         if generals_sim::object::locomotor_motion::evaluate_far_braking_clear(
             on_path_dist,
-            obj.effective_max_speed(),
+            rates.cruise,
             rates.braking,
         ) {
             obj.is_braking = false;
@@ -226,7 +228,7 @@ impl GameLogic {
             // C++ Locomotor.cpp:1035: blocked stays set only
             // while the pivot yaw is not TURN_NONE. AIUpdate.cpp:2270
             // then clamps m_blockedFrames back to 1.
-            let max_turn = obj.effective_turn_rate() * dt;
+            let max_turn = obj.march_turn_rate(self.motion_rules) * dt;
             let _ = obj;
             let Some((turning, _)) = self.rotate_owned_pivot_with_effects(
                 id,
@@ -394,128 +396,7 @@ impl Object {
     }
 }
 
-struct RankDrive {
-    direction: Vec3,
-    course: Vec3,
-    dist: f32,
-    grip: f32,
-    footing: f32,
-}
-
 impl GameLogic {
-    // A point route may turn closer to a building than a hull can follow.
-    // Only stalled drivers pay for a sweep. At a blocked corner return to
-    // the normal steering search, which checks all candidate headings.
-    fn rank_lane_clear(&self, obj: &Object, direction: Vec3, distance: f32) -> bool {
-        if !obj.needs_turning_room() || obj.is_kind_of(KindOf::Infantry) {
-            return true;
-        }
-        self.pathfinding_system
-            .grid
-            .can_enter_heading(obj, direction, distance)
-    }
-
-    fn advance_rank(
-        &mut self,
-        id: ObjectId,
-        goal: &MarchGoal,
-        drive: RankDrive,
-        outcome: &mut MarchOutcome,
-        travel_pass: &mut TravelPass,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<bool> {
-        let Some(obj) = self.objects.get(&id) else {
-            return Ok(false);
-        };
-        let current_pos = obj.get_position();
-        let pose_frame = goal.pose_frame;
-        let RankDrive {
-            direction,
-            course,
-            dist,
-            grip,
-            footing,
-        } = drive;
-        let final_leg = !obj.movement.has_next_path_node();
-        let stop = if obj.is_kind_of(KindOf::Infantry) {
-            1.6
-        } else {
-            3.
-        };
-        let arrived = if final_leg {
-            obj.movement
-                .path
-                .last()
-                .is_some_and(|end| horiz(*end, current_pos) <= stop)
-        } else {
-            dist < 4.
-        };
-        let speed = obj.effective_max_speed().min(obj.desired_speed).max(0.) * footing;
-        let pace = (dist / goal.dt.max(0.001)).min(speed);
-        // A blocked column must not orbit its next corner. As
-        // progress slows, give the planned lane priority over drift.
-        let recover = (obj.standstill.1 as f32 / 15.).min(0.95);
-        let mut velocity = course.lerp(direction, recover) * pace;
-        if final_leg && dist < 18. {
-            velocity = (direction * pace).lerp(velocity, dist / 18.);
-        }
-        let current = obj.physical_velocity().with_y(0.);
-        let step = (velocity - current)
-            .clamp_length_max(goal.dt * (obj.heft(self.motion_rules).0 * grip).max(speed * 2.5));
-        let v = current + step;
-        // Brake before a tight turn. Passing a corner at cruise
-        // velocity otherwise sends the driver back around it in a loop.
-        let v = if !final_leg && dist < 20. {
-            v.lerp(direction * pace, 1. - dist / 20.)
-        } else {
-            v
-        }
-        .clamp_length_max(pace);
-        let v = if final_leg && dist < 10. {
-            direction * pace
-        } else {
-            travel_pass.crowd.rank_stride(obj, v, goal.dt)
-        };
-        // Face down the lane, with small lateral corrections absorbed
-        // by the suspension instead of steering left and right each tick.
-        let facing = direction * 0.75 + v.normalize_or_zero() * 0.25;
-        let mut aim = current_pos + facing * 80.;
-        // Back into the last parking space without circling the post.
-        if final_leg
-            && dist < 25.
-            && !obj.is_kind_of(KindOf::Infantry)
-            && obj
-                .unit_direction_vector_2d()
-                .dot(glam::Vec2::new(direction.x, direction.z))
-                < 0.
-        {
-            aim = current_pos - facing * 80.;
-        }
-        if !arrived
-            && v.length_squared() > 4.
-            && obj.standstill.1 < 12
-            && self
-                .rotate_owned_towards_position_with_effects(id, aim, goal.dt, pose_frame, effects)
-                .is_none()
-        {
-            return Ok(false);
-        }
-        let Some(unit) = self.objects.get_mut(&id) else {
-            return Ok(false);
-        };
-        unit.is_braking = false;
-        unit.maintain_pos_valid = false;
-        unit.set_physical_velocity(v.with_y(unit.physical_velocity().y));
-        outcome.blocked = false;
-        if !self.apply_owned_locomotor_z_with_effects(id, None, pose_frame, effects)?
-            || !self.advance_chassis(id, goal, current_pos, false, travel_pass, effects)
-        {
-            return Ok(false);
-        }
-        Ok(!arrived
-            || self.arrive_at_goal(id, goal, Arrival::Travel, outcome, travel_pass, effects))
-    }
-
     // Thrust has its own 3D controller. Reacquire the object after each
     // callback before stamping the airborne target (Locomotor.cpp:1104).
     fn advance_thrust(
@@ -613,42 +494,15 @@ impl GameLogic {
         })
     }
 
-    /// Ranks share traffic observations and skip the individual steering fan
-    /// on clear ground. Blocked bends still require a chassis sweep.
-    fn rank_drive(
-        &self,
-        obj: &Object,
-        goal: &MarchGoal,
-        aim: &MarchAim,
-        travel_pass: &TravelPass,
-        grip: f32,
-        footing: f32,
-    ) -> Option<RankDrive> {
-        if goal.angle_position_goal.is_some()
-            || !goal.allow_2d_motive
-            || !self.motion_rules.enhanced()
-            || obj.pathfind_layer != PathfindLayerEnum::Ground as u8
-            || obj.waiting_for_path
-            || !self.fieldcraft.room.marching(obj)
-            || !self.rank_lane_clear(obj, aim.direction, aim.dist)
-        {
-            return None;
-        }
-        Some(RankDrive {
-            course: travel_pass.crowd.rank_course(obj, aim.direction)?,
-            direction: aim.direction,
-            dist: aim.dist,
-            grip,
-            footing,
-        })
-    }
-
     fn drive_rates(&self, obj: &Object, grip: f32, ground_y: f32) -> DriveRates {
         let tracked = obj.loco_appearance == LocomotorAppearance::Treads;
-        let braking = obj.heft(self.motion_rules).1
+        let (cruise, acceleration, braking) = obj.drive_limits(self.motion_rules);
+        let braking = braking
             * crate::game_logic::ground_surface::braking_bite(grip, tracked);
         let sides = obj.side_grip(self.motion_rules, self.ground_surface.as_ref(), ground_y);
         DriveRates {
+            cruise,
+            acceleration,
             grip,
             braking,
             pull: sides.pull(),
@@ -656,12 +510,12 @@ impl GameLogic {
         }
     }
 
-    fn street_footing(&self, obj: &Object, goal: &MarchGoal, footing: f32, braking: f32) -> f32 {
+    fn street_footing(&self, obj: &Object, goal: &MarchGoal, footing: f32, rates: DriveRates) -> f32 {
         if !obj.road_chassis() || !self.motion_rules.enhanced() || self.landscape.ground.is_empty()
         {
             return footing;
         }
-        let pace = obj.effective_max_speed();
+        let pace = rates.cruise;
         let end = obj
             .movement
             .current_path_position()
@@ -671,7 +525,7 @@ impl GameLogic {
             obj.get_position(),
             end,
             pace,
-            braking,
+            rates.braking,
         );
         footing.min(limit / pace.max(1.))
     }
@@ -716,9 +570,6 @@ impl GameLogic {
             self.ground_surface.as_ref(),
             goal.ground_y,
         );
-        if let Some(drive) = self.rank_drive(obj, &goal, &aim, travel_pass, grip, footing) {
-            return self.advance_rank(id, &goal, drive, outcome, travel_pass, effects);
-        }
         let rates = self.drive_rates(obj, grip, goal.ground_y);
         let traffic = if goal.angle_position_goal.is_none() {
             let left = if obj.movement.has_next_path_node() {
@@ -730,13 +581,13 @@ impl GameLogic {
         } else {
             None
         };
-        let footing = self.street_footing(obj, &goal, footing, rates.braking);
+        let footing = self.street_footing(obj, &goal, footing, rates);
         let pace = self.march_pace(obj);
         let Some(obj) = self.objects.get_mut(&id) else {
             return Ok(false);
         };
         obj.maintain_pos_valid = false;
-        let mut speed = goal.requested_speed(obj, outcome) * footing * pace;
+        let mut speed = goal.requested_speed(obj, outcome, rates.cruise) * footing * pace;
         // A blocked unit holds the original route target. Apply avoidance
         // only after that decision, before calculating the braking distance.
         if outcome.blocked {
@@ -745,6 +596,10 @@ impl GameLogic {
         if let Some(course) = traffic {
             aim.redirect(course.heading);
             speed = speed.min(course.speed_limit);
+        }
+        let channel = travel_pass.crowd.channels.get(&id).copied();
+        if let Some(gap) = channel {
+            aim.redirect(gap.forward());
         }
         let current_pos = aim.current_pos;
         let approach = goal.approach(obj, speed, &aim, rates);
@@ -801,7 +656,7 @@ fn avoiding_traffic_preserves_the_original_braking_distance_and_altitude() {
 }
 
 #[test]
-fn stalled_rank_rechecks_the_hull_only_at_a_blocked_bend() {
+fn hull_clearance_checks_both_direction_and_distance() {
     let mut world = GameLogic::new();
     let grid = &mut world.pathfinding_system.grid;
     *grid = PathfindingGrid::new(400., 400., 10.);
@@ -818,9 +673,7 @@ fn stalled_rank_rechecks_the_hull_only_at_a_blocked_bend() {
     let mut tank = Object::new(template, ObjectId(1), Team::USA);
     tank.loco_appearance = LocomotorAppearance::Treads;
     tank.set_position(Vec3::new(91., 0., 105.));
-    assert!(world.rank_lane_clear(&tank, Vec3::X, 20.));
-    tank.standstill.1 = 10;
-    assert!(!world.rank_lane_clear(&tank, Vec3::X, 20.));
-    assert!(world.rank_lane_clear(&tank, -Vec3::X, 20.));
-    assert!(world.rank_lane_clear(&tank, Vec3::X, 0.25));
+    assert!(!grid.can_enter_heading(&tank, Vec3::X, 20.));
+    assert!(grid.can_enter_heading(&tank, -Vec3::X, 20.));
+    assert!(grid.can_enter_heading(&tank, Vec3::X, 0.25));
 }

@@ -178,20 +178,8 @@ impl GameLogic {
                         effects,
                     )?;
                 }
-                state @ (AIState::Entering | AIState::Docking) => {
-                    self.tick_entering_docking_support_state(
-                        object_id,
-                        state,
-                        team,
-                        owner_player_id,
-                        position,
-                        target_id,
-                        can_move,
-                        selection_radius,
-                        is_alive,
-                        tree_move_frame,
-                        effects,
-                    )?;
+                AIState::Entering | AIState::Docking => {
+                    self.tick_entering_docking_support_state(object_id, effects)?;
                 }
                 AIState::Capturing => {
                     self.tick_capturing_support_state(

@@ -36,7 +36,8 @@ fn neutral_walkers_break_a_deadlock_without_replacing_their_orders() {
     peer.velocity = Vec2::ZERO;
     peer.speed = 0.;
     peer.course = peer.axis;
-    assert!(limit(&world, &mut crowd).is_some_and(|speed| speed > 0. && speed < 4.));
+    let cruise = world.objects[&id].march_speed(world.motion_rules);
+    assert!(limit(&world, &mut crowd).is_some_and(|speed| speed > 0. && speed < cruise * 0.5));
     crowd.queue.insert(id, 0.);
     assert_eq!(limit(&world, &mut crowd), Some(0.));
 }

@@ -150,7 +150,7 @@ impl Crowd {
             }
             if !me.is_walker && b.moving && lateral.abs() < across * 0.82 && ahead < room + 12. {
                 let closing = ((room + 12. - ahead) / 14.).clamp(0., 1.);
-                let leader = (along / o.effective_max_speed().max(1.)).clamp(0.35, 1.);
+                let leader = (along / o.march_speed(generals_sim::world_rules::MotionRules::Enhanced).max(1.)).clamp(0.35, 1.);
                 throttle = throttle.min(1. - closing * (1. - leader));
             }
             if !opposing && b.moving && along > 0.6 * me.velocity.length() {
@@ -177,71 +177,5 @@ impl Crowd {
         let drift = (1.45 * bend + offset.dot(side)).clamp(-0.88, 0.88);
         let velocity = (forward * advance + side * drift).clamp_length_max(1.);
         Some(Vec3::new(velocity.x, 0., velocity.y))
-    }
-
-    /// Brake only the closing component of the actual step, after acceleration
-    /// and corner smoothing. Each moving partner can spend half the gap. Use
-    /// the inscribed discs here, leaving corners to the oriented contact pass.
-    pub(in super::super) fn rank_stride(&self, o: &Object, velocity: Vec3, dt: f32) -> Vec3 {
-        let Some(me) = self.body(o.id) else {
-            return velocity;
-        };
-        let step = velocity.xz() * dt;
-        if (me.is_walker && self.infantry.covers(me.at))
-            || me.owner.is_none()
-            || step.length_squared() < 1e-8
-        {
-            return velocity;
-        }
-        let stride = step.length();
-        let reach = me.radius + self.widest + 2. * stride;
-        let mut closing = 0.;
-        let mut axis = Vec2::ZERO;
-        let mut neighbours = 0;
-        for b in self.rank_near(me, reach) {
-            if b.layer != me.layer
-                || me.owner != b.owner
-                || (me.is_walker && b.is_walker)
-                || b.id == me.id
-            {
-                continue;
-            }
-            let to = b.at - me.at;
-            let core = me.radius + b.radius;
-            let square = to.length_squared();
-            if square > (core + 2. * stride + 4.).powi(2) || square < 1e-6 {
-                continue;
-            }
-            neighbours += 1;
-            if to.dot(step) <= 0. {
-                continue;
-            }
-            let d = square.sqrt();
-            let free = (d - core).max(0.) * if b.moving { 0.5 } else { 1. };
-            let normal = to / d;
-            let excess = step.dot(normal) - free;
-            if excess > closing {
-                closing = excess;
-                axis = normal;
-            }
-        }
-        if closing <= 0. {
-            return velocity;
-        }
-        // Resolve one limiting contact. Projecting against every vehicle
-        // in turn locks the crossing and traps the entire column behind it.
-        // In a pack, share the correction with the passive separation pass.
-        let crowded = neighbours > 1;
-        let brake = if crowded { 0.24 } else { 1. };
-        let mut slide = step - axis * (closing * brake);
-        // Square-on, either driver chooses the same hand relative to its
-        // own heading. Preserve lateral momentum once the pass has begun.
-        let side = axis.perp();
-        let across = step.dot(side);
-        if across.abs() < 0.15 * stride && closing > 0.45 * stride {
-            let turn = if across < -0.04 * stride { -1. } else { 1. };
-            slide += side * (turn * closing * if crowded { 0.24 } else { 0.6 });
-        }
-        Vec3::new(slide.x, 0., slide.y) / dt
     }
 }

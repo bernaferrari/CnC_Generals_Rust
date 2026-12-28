@@ -323,9 +323,13 @@ impl GameLogic {
             ObjectLifecycleOp::ForceCompleteConstruction { id } => {
                 ObjectLifecycleResult::Bool(self.force_complete_construction(id))
             }
-            ObjectLifecycleOp::ClearMovementPath { id } => {
-                ObjectLifecycleResult::Bool(self.clear_unit_movement_path(id))
-            }
+            ObjectLifecycleOp::ClearMovementPath { id } => ObjectLifecycleResult::Bool(
+                self.clear_selected_movement_path(id, effects)
+                    .unwrap_or_else(|error| {
+                        log::error!("Could not clear movement for {id:?}: {error}");
+                        false
+                    }),
+            ),
             ObjectLifecycleOp::AdjustGuardRadius { id, delta } => {
                 ObjectLifecycleResult::Radius(self.adjust_unit_guard_radius(id, delta))
             }

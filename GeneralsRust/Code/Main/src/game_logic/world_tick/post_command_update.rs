@@ -1304,7 +1304,7 @@ impl GameLogic {
         self.carry_on("execute_pending_weapon_fire_ocls_with_effects", done)?;
         // Apply countermeasure diversion within the receiving projectile
         // operation, before committing damage; never repair health afterward.
-        travel.finish(&self.objects);
+        travel.finish(&mut self.objects);
         self.update_travel_contacts(dt, ui, travel)?;
         for victim in self.combat_system.take_pending_under_attack() {
             let _ = self.try_under_attack_from_damage(victim);

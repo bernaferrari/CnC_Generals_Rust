@@ -1,6 +1,14 @@
 //! Map loading, validation helpers, and load side effects.
 #![allow(unused_imports, non_snake_case)]
 use super::*;
+use super::script_loader::{ChunkyMap, InstalledMapSettings, MapMetadata, PlacedObject};
+
+type MapProgress<'a> = dyn FnMut(
+    &mut game_engine::common::random_value::RandomState,
+    &game_engine::common::audio::script_policy::ScriptAudioPolicy,
+    f32,
+    &str,
+) -> Result<(), String> + 'a;
 
 impl GameLogic {
 
@@ -555,7 +563,8 @@ impl GameLogic {
         )?;
         log::info!("Loading map: {}", map_name);
         let load_started = Instant::now();
-        if let Err(error) = self.reset_map_contents(map_name, definition_source, &campaign_context) {
+        if let Err(error) = self.reset_map_contents(map_name, definition_source, &campaign_context)
+        {
             log::error!("{error}");
             return Ok(false);
         }
@@ -583,207 +592,38 @@ impl GameLogic {
                 return Ok(false);
             }
         };
-        let mut decoded_map = None;
-        if let Some(chunky) = chunky {
-            let path = &chunky.source;
-            log::info!("Resolved map '{}' to '{}'", map_name, path.display());
-            {
-                // An ordinary bare/virtual name must retain the directory
-                // actually resolved by this decode for future saved companions.
-                // Saved pristine identities remain explicit, independent from
-                // the extracted ChunkyMap geometry source.
-                let definition_source = definition_source.map_or_else(
-                    || chunky.source.to_string_lossy().into_owned(),
-                    str::to_string,
-                );
-                self.map_definition_source = Some(definition_source.clone());
-                let companion_sources = if let Some(assets) = application_assets.as_ref() {
-                    let mut assets = crate::lock_or_recover(assets);
-                    match super::script_loader::read_owned_definition_companions(
-                        assets.archive_file_system_mut(),
-                        &definition_source,
-                    ) {
-                        Ok(sources) => sources,
-                        Err(error) => {
-                            log::error!("Cannot read receiving map definitions: {error}");
-                            return Ok(false);
-                        }
-                    }
-                } else if self.receiving_module_content.is_some() {
-                    match super::script_loader::read_receiving_definition_companions(
-                        &definition_source,
-                    ) {
-                        Ok(sources) => sources,
-                        Err(error) => {
-                            log::error!("Cannot read receiving map definitions: {error}");
-                            return Ok(false);
-                        }
-                    }
+        let decoded_map = if let Some(chunky) = chunky {
+            log::info!(
+                "Resolved map '{}' to '{}'",
+                map_name,
+                chunky.source.display()
+            );
+            let Some(settings) = self.read_and_admit_map_settings(
+                map_name,
+                definition_source,
+                &chunky,
+                application_assets.as_deref(),
+                &mut report_progress,
+            )?
+            else {
+                return Ok(false);
+            };
+            let metadata = Some(&settings.metadata);
+            self.admit_map_starting_cash(settings.metadata.default_starting_cash);
+            report_progress(
+                &mut self.session_view.audio_random,
+                self.queued_audio_events.policy(),
+                0.40,
+                if self.game_mode == GameMode::Shell {
+                    "Syncing shell runtime"
                 } else {
-                    super::script_loader::read_weapon_override_companions(&definition_source)
-                };
-                // Catalogs consume a slice of texts. Keep paths beside them for the
-                // settings parser without cloning the contents of either INI.
-                let (paths, sources): (Vec<_>, Vec<_>) = companion_sources.into_iter().unzip();
-                if let Err(error) = self.apply_map_companions(&sources) {
-                    log::error!("{error}");
-                    return Ok(false);
-                }
-                let companion_sources: Vec<_> = paths.into_iter().zip(sources).collect();
-                if log::log_enabled!(log::Level::Debug)
-                    && let Some(chunks) = super::script_loader::inspect_map_chunks_from_chunky(&chunky)
-                {
-                    log::debug!(
-                        "Map '{}' contains chunky sections: {}",
-                        map_name,
-                        chunks.join(", ")
-                    );
-                }
-                report_progress(
-                    &mut self.session_view.audio_random,
-                    self.queued_audio_events.policy(),
-                    0.34,
-                    "Parsing map chunks",
-                )?;
-                log::info!(
-                    "Map '{}' parsed: {} TOC entries, body offset {} bytes",
-                    map_name,
-                    chunky.toc.len(),
-                    chunky.body_offset
-                );
-                let settings_started = Instant::now();
-                report_progress(
-                    &mut self.session_view.audio_random,
-                    self.queued_audio_events.policy(),
-                    0.36,
-                    "Reading map settings",
-                )?;
-                let mut ai_draft = self.ai_definitions.map_override_draft();
-                let mut asset_guard = application_assets
-                    .as_ref()
-                    .map(|assets| crate::lock_or_recover(assets));
-                let parsed = super::script_loader::parse_map_settings_from_loaded_chunky(
-                    &definition_source,
-                    &chunky,
-                    self.map_definition_baseline(),
-                    Some(&mut ai_draft),
-                    Some(self.receiving_module_content.as_ref()
-                        .map(|content| content.science_facts()).unwrap_or_default()),
-                    (application_assets.is_some() || self.receiving_module_content.is_some())
-                        .then_some(companion_sources.as_slice()),
-                    self.player_template_definitions.is_some(),
-                    self.locomotor_definition_base.is_some(),
-                    asset_guard.as_mut().map(|assets| assets.archive_file_system_mut()),
-                );
-                drop(asset_guard);
-                let parsed_settings = match parsed {
-                    Ok(mut meta) => match self.admit_ai_map_overrides(ai_draft) {
-                        Ok(()) => {
-                            let shell_beach = self.game_mode == GameMode::Shell
-                                && map_name.replace('\\', "/").eq_ignore_ascii_case("Maps/ShellMapMD/ShellMapMD.map");
-                            // Map XY becomes host XZ, reversing rotation about up.
-                            // Both spellings occur in the stock modular pier set.
-                            for prop in &mut meta.objects {
-                                let dock = prop.template.get(..9).is_some_and(|prefix|
-                                    prefix.eq_ignore_ascii_case("DockPiece") || prefix.eq_ignore_ascii_case("DockPeice"));
-                                if dock || (shell_beach && prop.template.eq_ignore_ascii_case("AmericaVehicleBattleShip")) {
-                                    prop.rotation = prop.rotation.map(|angle| -angle);
-                                } else if shell_beach && prop.template.starts_with("RocksG") && prop.position.z < 0.0 {
-                                    // The offshore clusters have a flat mesh base.
-                                    // Seat the lower skirt beneath the waterline.
-                                    prop.position.z *= 2.0;
-                                }
-                            }
-                            if let Some(lighting) = &meta.lighting {
-                                self.apply_map_lighting(lighting);
-                            }
-                            if let Some(definitions) = &meta.upgrade_definitions {
-                                self.upgrade_definitions = definitions.clone();
-                            }
-                            if let Some(definitions) = &meta.armor_definitions {
-                                self.admit_armor_definitions(Arc::clone(definitions));
-                            }
-                            if let Some(definitions) = &meta.terrain_definitions {
-                                self.terrain_definitions = Arc::clone(definitions);
-                            }
-                            if let Some(definitions) = &meta.road_definitions {
-                                self.terrain_road_definitions.install_map(definitions.clone());
-                            }
-                            self.weather_definition_updates =
-                                meta.weather_definition_updates.clone();
-                            if let Some(rules) = meta.camera_shake_rules {
-                                if let Err(error) = self.admit_camera_map_shake(rules) {
-                                    log::warn!("Map camera shake admission failed: {error}");
-                                    return Ok(false);
-                                }
-                            }
-                            if let Some(rules) = meta.camera_clip_rules {
-                                self.admit_camera_map_clip(rules);
-                            }
-                            if let Some(rules) = meta.camera_rules {
-                                if let Err(error) = self.admit_camera_map_rules(rules) {
-                                    log::warn!("Map camera rules admission failed: {error}");
-                                    return Ok(false);
-                                }
-                            }
-                            if let Some(rules) = meta.physics_rules {
-                                if let Err(error) = self.admit_physics_map_rules(rules) {
-                                    log::warn!("Map Physics admission failed: {error}");
-                                    return Ok(false);
-                                }
-                            }
-                            if let Some(rules) = meta.production_energy {
-                                self.production_energy.effective = rules;
-                            }
-                            if let Some(rules) = meta.power_bar_rules {
-                                self.power_bar_definitions.effective = rules;
-                            }
-                            if let Some(rules) = &meta.body_auto_particle_rules {
-                                self.combat_particles
-                                    .apply_body_auto_particle_map_rules(rules.clone());
-                            }
-                            Some(Arc::new(super::script_loader::InstalledMapSettings::new(
-                                meta,
-                            )))
-                        }
-                        Err(err) => {
-                            log::warn!("Map AI definition admission failed: {err}");
-                            return Ok(false);
-                        }
-                    },
-                    Err(err) => {
-                        log::warn!("Map settings parse failed: {err}");
-                        return Ok(false);
-                    }
-                };
-                log::info!(
-                    "Map '{}' settings parse finished in {:.2}s (present={})",
-                    map_name,
-                    settings_started.elapsed().as_secs_f32(),
-                    parsed_settings.is_some()
-                );
-                let metadata = parsed_settings.as_ref().map(|settings| &settings.metadata);
-                if let Some(meta) = metadata {
-                    self.admit_map_starting_cash(meta.default_starting_cash);
-                }
-                if self.game_mode != GameMode::Shell {
-                    report_progress(
-                        &mut self.session_view.audio_random,
-                        self.queued_audio_events.policy(),
-                        0.40,
-                        "Syncing runtime objects",
-                    )?;
-                } else {
-                    report_progress(
-                        &mut self.session_view.audio_random,
-                        self.queued_audio_events.policy(),
-                        0.40,
-                        "Syncing shell runtime",
-                    )?;
-                }
-                let sync_started = Instant::now();
-                let Some(authored_terrain) = self.sync_legacy_runtime_from_fast_chunky_with_water_delivery(
-                    path,
+                    "Syncing runtime objects"
+                },
+            )?;
+            let sync_started = Instant::now();
+            let Some(authored_terrain) = self
+                .sync_legacy_runtime_from_fast_chunky_with_water_delivery(
+                    &chunky.source,
                     &chunky,
                     map_script_difficulty,
                     water_delivery,
@@ -792,480 +632,37 @@ impl GameLogic {
                     }),
                     metadata,
                     &mut report_progress,
-                )? else {
-                    return Ok(false);
-                };
-                log::info!(
-                    "Map '{}' legacy runtime sync finished in {:.2}s (fast path)",
-                    map_name,
-                    sync_started.elapsed().as_secs_f32()
-                );
+                )?
+            else {
+                return Ok(false);
+            };
+            log::info!(
+                "Map '{}' legacy runtime sync finished in {:.2}s (fast path)",
+                map_name,
+                sync_started.elapsed().as_secs_f32()
+            );
 
-                report_progress(
-                    &mut self.session_view.audio_random,
-                    self.queued_audio_events.policy(),
-                    0.46,
-                    "Preparing terrain heightmap",
-                )?;
-                let terrain_owner = Arc::clone(self.world_services.terrain());
-                let heightmap_dimensions = authored_terrain.has_height_map.then(|| {
-                    let terrain = crate::read_or_recover(&terrain_owner);
-                    let heights = terrain.height_map();
-                    let (width, height) = heights.extents();
-                    (width, height, heights.border_size())
-                });
-                let blend_tile_data = authored_terrain.blend_tiles;
-
-                let bounds_override =
-                    super::script_loader::resolved_map_height_bounds(metadata, heightmap_dimensions);
-                if let Some((min, max)) = bounds_override {
-                    self.world_min = min;
-                    self.world_max = max;
-                    self.world_width = (max.x - min.x).max(1.0);
-                    self.world_height = (max.z - min.z).max(1.0);
-                } else {
-                    self.world_min =
-                        Vec3::new(-self.world_width * 0.5, 0.0, -self.world_height * 0.5);
-                    self.world_max =
-                        Vec3::new(self.world_width * 0.5, 0.0, self.world_height * 0.5);
-                }
-                if let Err(error) = self.initialize_receiving_partition_grid() {
-                    log::error!("Cannot initialize receiving partition grid: {error}");
-                    return Ok(false);
-                }
-                // Boundaries are already checked and installed by terrain admission.
-                // Keep one resident grid spanning every usable script boundary.
-                let (path_width, path_height) = if authored_terrain.has_height_map {
-                    let terrain = crate::read_or_recover(&terrain_owner);
-                    let extent = terrain.geometry().maximum_pathfind_extent();
-                    (
-                        self.world_width.max(extent.hi.x - extent.lo.x),
-                        self.world_height.max(extent.hi.y - extent.lo.y),
-                    )
-                } else {
-                    (self.world_width, self.world_height)
-                };
-                let mut pathfinding = PathfindingSystem::new_with_origin(
-                    self.world_min,
-                    path_width,
-                    path_height,
-                );
-                pathfinding.grid.inherit_bridge_admission(&mut self.pathfinding_system.grid);
-                pathfinding.grid.inherit_goal_ownership(&self.pathfinding_system.grid);
-                self.pathfinding_system = pathfinding;
-                self.refresh_pathfinding_ai_definitions();
-
-                if let Some(dimensions) = heightmap_dimensions {
-                    if self.motion_rules.enhanced() && let Some(tiles) = blend_tile_data.as_ref() {
-                        self.ground_surface = super::ground_surface::GroundSurface::from_map(
-                            dimensions, tiles, &self.runtime_road_segments,
-                        );
-                    }
-                    self.terrain = Some(super::terrain::TerrainData::from_authored_map(
-                        dimensions,
-                        self.world_min,
-                        self.world_max,
-                        blend_tile_data,
-                        self.effective_terrain_definitions(),
-                    ));
-                }
-                if self.terrain.is_some() {
-                    let terrain_owner = self.world_services.terrain().clone();
-                    let terrain = crate::read_or_recover(&terrain_owner);
-                    self.reclassify_pathfinding_from_terrain(terrain.geometry(), terrain.regions());
-                }
-                self.pathfinding_system.map_ready = true;
-                if let Some(settings) = &parsed_settings {
-                    self.last_map_settings = Some(Arc::clone(settings));
-                    let meta = &settings.metadata;
-                    log::info!(
-                        "Map '{}' metadata: objects={}, heightmap_hint={:?}, world_min={:?}, world_max={:?}",
-                        map_name,
-                        meta.objects.len(),
-                        meta.heightmap_path,
-                        meta.world_min,
-                        meta.world_max
-                    );
-                    let objects = &meta.objects;
-                    if !objects.is_empty() {
-                        let named_count = objects.iter().filter(|obj| obj.name.is_some()).count();
-                        if named_count > 0 {
-                            log::info!(
-                                "Map '{}' contains {} named object placements",
-                                map_name,
-                                named_count
-                            );
-                        }
-                        let object_spawn_started = Instant::now();
-                        report_progress(
-                            &mut self.session_view.audio_random,
-                            self.queued_audio_events.policy(),
-                            0.58,
-                            "Spawning world objects",
-                        )?;
-                        // Singleton onCreate actions may already have created
-                        // objects during PlayerList admission. Preserve them.
-
-                        // Build a mapping from map-defined player IDs to teams.
-                        // C++ Recorder::isMultiplayer sees an offline Skirmish
-                        // owner or multiplayer replay metadata. Network state
-                        // is outside this offline map-load owner.
-                        let use_trees = self.current_map_tree_setting();
-                        let recorder_is_multiplayer = self.game_mode == GameMode::Skirmish
-                            || (self.game_mode == GameMode::Replay
-                                && self.replay_pending.recorder_owned().is_multiplayer());
-                        let mut map_player_to_team: HashMap<u32, Team> = HashMap::new();
-                        for obj in objects {
-                            if obj.is_terrain_endpoint()
-                                || self.is_optimized_map_tree(&obj.template)
-                                || self.is_map_shrubbery(&obj.template)
-                            {
-                                continue;
-                            }
-                            if let Some(pid) = obj.player_id {
-                                if let Some(team) =
-                                    obj.team_name.as_deref().and_then(Self::team_from_string)
-                                {
-                                    map_player_to_team.entry(pid).or_insert(team);
-                                }
-                            }
-                        }
-                        // Seed player→team from skirmish slots when map
-                        // team_name strings are missing / unparseable (Lone Eagle).
-                        for (pid, player) in &self.players {
-                            if *pid == 0 || player.team != Team::Neutral {
-                                map_player_to_team.entry(*pid).or_insert(player.team);
-                            }
-                        }
-                        // Common skirmish: player 0 human USA, 1 AI GLA.
-                        if self.uses_lobby_side_foundation() {
-                            map_player_to_team.entry(0).or_insert(Team::USA);
-                            map_player_to_team.entry(1).or_insert(Team::GLA);
-                        }
-                        // Seed players from map ownership only when no skirmish/host
-                        // players were already configured. Wiping would destroy
-                        // apply_skirmish_config slots/AI on Lone Eagle-style loads.
-                        if !map_player_to_team.is_empty() {
-                            let general_name = if self.is_loading_saved_snapshot() {
-                                None
-                            } else if let Some(native) = native.as_mut() {
-                                native.general_name()?
-                            } else {
-                                None
-                            };
-                            let preserve_host_players = (self.uses_lobby_side_foundation()
-                                || self.game_mode == GameMode::SinglePlayer
-                                || self.prepared_side_identity_is_complete())
-                                && !self.players.is_empty();
-                            if preserve_host_players {
-                                log::info!(
-                                    "Preserving {} host player(s) across map load (skirmish/SP config)",
-                                    self.players.len()
-                                );
-                                // C++ prepares occupied Skirmish slots from GameInfo,
-                                // not the authored map's Civilian/player dictionaries.
-                                if !self.skirmish_or_ai_replay()
-                                    && (self.uses_lobby_side_foundation()
-                                        || !self.prepared_side_identity_is_complete())
-                                {
-                                    self.apply_host_players_from_sides_list(false, general_name.as_deref());
-                                }
-                            } else {
-                                self.players.clear();
-                                self.select_local_player(None);
-                                for (&pid, &team) in &map_player_to_team {
-                                    let is_local = pid == 0;
-                                    let name = format!("Player{}", pid + 1);
-                                    let mut player = Player::new(pid, team, &name, is_local);
-                                    if let Some(name) = general_name.as_deref() {
-                                        player.general_name = name.to_owned();
-                                    }
-                                    self.players.insert(pid, player);
-                                }
-                                let selected = self.players.contains_key(&0).then_some(0);
-                                self.select_local_player(selected);
-                                self.apply_host_players_from_sides_list(true, general_name.as_deref());
-                            }
-                            self.stash_side_builds_on_host(&meta.side_builds);
-                        }
-
-                        let mut spawned_object_ids: Vec<(ObjectId, usize)> = Vec::new();
-                        let total_objects = objects.len().max(1) as f32;
-                        let saved_foundation = self.is_loading_saved_snapshot();
-                        for (index, obj) in objects.iter().enumerate() {
-                            if index % 4 == 0 {
-                                let t = (index as f32 / total_objects).clamp(0.0, 1.0);
-                                report_progress(
-                                    &mut self.session_view.audio_random,
-                                    self.queued_audio_events.policy(),
-                                    0.58 + t * 0.20,
-                                    "Spawning world objects",
-                                )?;
-                            }
-                            let optimized_tree = self.is_optimized_map_tree(&obj.template);
-                            if self.should_skip_map_shrubbery(
-                                &obj.template,
-                                use_trees,
-                                recorder_is_multiplayer,
-                            ) {
-                                continue;
-                            }
-                            if obj.is_terrain_endpoint() && (!saved_foundation || !optimized_tree) {
-                                continue;
-                            }
-                            if !optimized_tree && Self::apply_map_object_scorch(obj) {
-                                continue;
-                            }
-
-                            let mut spawn_position =
-                                Vec3::new(obj.position.x, obj.position.z, obj.position.y);
-                            if let Some(ground_height) = self.terrain_ground_height_at(Vec3::new(
-                                spawn_position.x,
-                                0.0,
-                                spawn_position.z,
-                            )) {
-                                // Match C++ map-object placement: map z-offset sits on top of terrain.
-                                spawn_position.y += ground_height;
-                            }
-                            // GameLogic.cpp:1758–1782, 1836–1848. This map
-                            // placement has a transient Drawable and no Team
-                            // validation, Object birth, or path classification.
-                            if optimized_tree {
-                                #[cfg(feature = "game_client")]
-                                if let Some(native) = native.as_mut() {
-                                    use game_engine::common::system::game_common::normalize_angle;
-                                    native.place_optimized_tree(
-                                        self,
-                                        &obj.template,
-                                        spawn_position.to_array(),
-                                        normalize_angle(obj.rotation.unwrap_or(0.0)),
-                                    )?;
-                                }
-                                continue;
-                            }
-                            let mut effects = native
-                                .as_mut()
-                                .map(|native| native.effects())
-                                .unwrap_or_default();
-                            let created = match self.create_placed_map_object_with_effects_checked(
-                                obj,
-                                spawn_position,
-                                &mut effects,
-                            ) {
-                                Ok(created) => created,
-                                Err(error) => {
-                                    log::error!("Map object construction rejected: {error}");
-                                    return Ok(false);
-                                }
-                            };
-                            if let Some(birth) = created {
-                                let id = birth.id;
-                                self.apply_update_obj_values_from_map_properties_with_effects(
-                                    id,
-                                    &obj.properties,
-                                    &mut effects,
-                                )?;
-                                if let Err(error) = birth.require_current(self) {
-                                    log::error!("Map object retired during authored properties: {error}");
-                                    return Ok(false);
-                                }
-                                if obj.unsellable == Some(true) {
-                                    if let Some(created) = self.objects.get_mut(&id) {
-                                        created.set_script_unsellable(true);
-                                    }
-                                }
-                                use crate::game_logic::object::ScriptDisable;
-                                for (value, flag) in [
-                                    (obj.enabled, ScriptDisable::Disabled),
-                                    (obj.powered, ScriptDisable::Underpowered),
-                                ] {
-                                    if value == Some(false) {
-                                        self.set_owned_script_disable(id, flag, true, &mut effects);
-                                        if let Err(error) = birth.require_current(self) {
-                                            log::error!("Map object retired during panel flags: {error}");
-                                            return Ok(false);
-                                        }
-                                    }
-                                }
-                                if let Some(indestructible) = obj.indestructible {
-                                    self.set_object_indestructible(id, indestructible);
-                                }
-
-                                self.apply_spawned_object_weather(
-                                    id,
-                                    obj.object_weather.unwrap_or(0),
-                                );
-
-                                if let Some(name) =
-                                    obj.name.as_deref().map(str::trim).filter(|n| !n.is_empty())
-                                {
-                                    self.set_host_object_name(id, name);
-                                }
-
-                                if let Some(rot) = obj.rotation {
-                                    if let Some(created) = self.objects.get_mut(&id) {
-                                        created.set_orientation_with_partition_owner(
-                                            rot,
-                                            &mut self.partition_manager,
-                                        );
-                                    }
-                                }
-                                if let Some(upgrade) = obj.upgrade.as_deref() {
-                                    // ObjectCreationList encodes upgrade/facing hints in a freeform string.
-                                    // Apply all upgrades separated by commas/semicolons and treat a numeric-only
-                                    // token as a facing override if the chunk omitted rotation.
-                                    let mut applied_facing = false;
-                                    for token in upgrade.split(&[',', ';'][..]) {
-                                        let trimmed = token.trim();
-                                        if trimmed.is_empty() {
-                                            continue;
-                                        }
-                                        if !applied_facing && obj.rotation.is_none() {
-                                            if let Ok(angle) = trimmed.parse::<f32>() {
-                                                if let Some(created) = self.objects.get_mut(&id) {
-                                                    created.set_orientation_with_partition_owner(
-                                                        angle,
-                                                        &mut self.partition_manager,
-                                                    );
-                                                }
-                                                applied_facing = true;
-                                                continue;
-                                            }
-                                        }
-                                        self.apply_upgrade_to_object_with_effects(
-                                            id,
-                                            trimmed,
-                                            &mut effects,
-                                        );
-                                        if let Err(error) = birth.require_current(self) {
-                                            log::error!("Map object retired during authored upgrade: {error}");
-                                            return Ok(false);
-                                        }
-                                    }
-                                }
-
-                                // GameLogic.cpp:1873–1888: properties, layer,
-                                // BuildComplete, selected Team, path-map admission.
-                                if let Err(error) = birth.finish(self, &mut effects) {
-                                    log::error!("Map object completion rejected: {error}");
-                                    return Ok(false);
-                                }
-                                spawned_object_ids.push((id, index));
-                            }
-                        }
-                        report_progress(
-                            &mut self.session_view.audio_random,
-                            self.queued_audio_events.policy(),
-                            0.80,
-                            "World objects spawned",
-                        )?;
-                        let spawned_ids = spawned_object_ids;
-                        self.spawned_map_object_ids = spawned_ids.clone();
-                        if let Err(error) = self
-                            .register_spawned_landmark_bridges_with_effects_checked(
-                                objects,
-                                &spawned_ids,
-                                &mut native
-                                    .as_mut()
-                                    .map(|native| native.effects())
-                                    .unwrap_or_default(),
-                            )
-                        {
-                            log::error!("Map native child construction rejected: {error}");
-                            return Ok(false);
-                        }
-                        let side_spawned =
-                            self.spawn_side_build_list(&meta.side_builds, &map_player_to_team);
-                        if side_spawned > 0 {
-                            log::info!(
-                                "Spawned {} SidesList build-list objects for '{}'",
-                                side_spawned,
-                                map_name
-                            );
-                        }
-                        if let Err(error) = self.spawn_skirmish_starting_units_with_effects_checked(
-                            &mut native
-                                .as_mut()
-                                .map(|native| native.effects())
-                                .unwrap_or_default(),
-                        ) {
-                            log::error!("Map starting object rejected: {error}");
-                            return Ok(false);
-                        }
-                        report_progress(
-                            &mut self.session_view.audio_random,
-                            self.queued_audio_events.policy(),
-                            0.82,
-                            "Finalizing world objects",
-                        )?;
-                        self.ensure_non_shell_player_presence_with_effects(
-                            metadata,
-                            &mut native
-                                .as_mut()
-                                .map(|native| native.effects())
-                                .unwrap_or_default(),
-                        );
-                        log::info!(
-                            "Spawned {} objects from map placement data for '{}' in {:.2}s",
-                            self.objects.registered_len(),
-                            map_name,
-                            object_spawn_started.elapsed().as_secs_f32()
-                        );
-                    }
-                }
-                let bounds_started = Instant::now();
-                report_progress(
-                    &mut self.session_view.audio_random,
-                    self.queued_audio_events.policy(),
-                    0.84,
-                    "Building world bounds",
-                )?;
-                #[cfg(feature = "game_client")]
-                if self.terrain.is_some() {
-                    let mut effects = native
-                        .as_mut()
-                        .map(|native| native.effects())
-                        .unwrap_or_default();
-                    self.ground_loaded_map_objects_to_terrain(&mut effects);
-                    if let Err(error) = self
-                        .register_landmark_bridges_from_spawned_objects_with_effects_checked(&mut effects)
-                    {
-                        log::error!("Map native child construction rejected: {error}");
-                        return Ok(false);
-                    }
-                    let terrain_owner = self.world_services.terrain().clone();
-                    let terrain = crate::read_or_recover(&terrain_owner);
-                    let ground_source =
-                        crate::game_logic::pathfinding::PathfindingGround::receiving(terrain.geometry());
-                    let mut has_bridges = false;
-                    terrain.for_each_bridge(|_| has_bridges = true);
-                    if has_bridges {
-                        self.refresh_owned_bridge_pathfinder_states_with_ground(&ground_source);
-                        self.pathfinding_system.grid.rebuild_terrain_zones();
-                        self.pathfinding_system.grid.rebuild_path_zones();
-                    }
-                    let wall_height = self.pathfind_ai_rules().wall_height;
-                    self.pathfinding_system.apply_structure_static_blocks(
-                        self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
-                        wall_height,
-                        &ground_source,
-                    );
-                }
-
-                self.refresh_receiving_object_map_status();
-                report_progress(
-                    &mut self.session_view.audio_random,
-                    self.queued_audio_events.policy(),
-                    0.88,
-                    "Initializing shroud and pathfinding",
-                )?;
-                log::info!(
-                    "Map '{}' bounds/terrain/shroud hookup finished in {:.2}s",
-                    map_name,
-                    bounds_started.elapsed().as_secs_f32()
-                );
-                decoded_map = Some(chunky);
+            report_progress(
+                &mut self.session_view.audio_random,
+                self.queued_audio_events.policy(),
+                0.46,
+                "Preparing terrain heightmap",
+            )?;
+            if !self.prepare_authored_map_grid(&settings.metadata, authored_terrain) {
+                return Ok(false);
             }
+            if !self.spawn_authored_placements(
+                map_name,
+                &settings,
+                &mut native,
+                &mut report_progress,
+            )? {
+                return Ok(false);
+            }
+            if !self.finish_authored_map_bounds(map_name, &mut native, &mut report_progress)? {
+                return Ok(false);
+            }
+            Some(chunky)
         } else {
             // Development-only fallback maps: keep the legacy test layout for demos.
             if application_assets.is_none() && matches!(map_name, "TestMap" | "demo_map") {
@@ -1278,7 +675,8 @@ impl GameLogic {
                 log::warn!("Map '{}' not found on disk", map_name);
                 return Ok(false);
             }
-        }
+            None
+        };
 
         #[cfg(feature = "game_client")]
         if self.terrain.is_none()
@@ -1288,6 +686,724 @@ impl GameLogic {
             return Ok(false);
         }
 
+        self.start_map_scripts(
+            map_name,
+            decoded_map.as_ref(),
+            map_script_difficulty,
+            &mut report_progress,
+        )?;
+        if !self.start_map_players_and_vision(&mut native)? {
+            return Ok(false);
+        }
+        report_progress(
+            &mut self.session_view.audio_random,
+            self.queued_audio_events.policy(),
+            0.96,
+            "Map load complete",
+        )?;
+        log::info!(
+            "Map loaded successfully in {:.2}s",
+            load_started.elapsed().as_secs_f32()
+        );
+        Ok(true)
+    }
+
+    /// Keep the resolved definition source beside the decoded geometry.
+    /// Map rejection stays distinct from a progress callback failure.
+    fn read_and_admit_map_settings(
+        &mut self,
+        map_name: &str,
+        definition_source: Option<&str>,
+        chunky: &ChunkyMap,
+        application_assets: Option<&std::sync::Mutex<crate::assets::AssetManager>>,
+        report_progress: &mut MapProgress<'_>,
+    ) -> Result<Option<Arc<InstalledMapSettings>>, String> {
+        // An ordinary bare/virtual name must retain the directory
+        // actually resolved by this decode for future saved companions.
+        // Saved pristine identities remain explicit, independent from
+        // the extracted ChunkyMap geometry source.
+        let definition_source = definition_source.map_or_else(
+            || chunky.source.to_string_lossy().into_owned(),
+            str::to_string,
+        );
+        self.map_definition_source = Some(definition_source.clone());
+        let companion_sources = if let Some(assets) = application_assets {
+            let mut assets = crate::lock_or_recover(assets);
+            match super::script_loader::read_owned_definition_companions(
+                assets.archive_file_system_mut(),
+                &definition_source,
+            ) {
+                Ok(sources) => sources,
+                Err(error) => {
+                    log::error!("Cannot read receiving map definitions: {error}");
+                    return Ok(None);
+                }
+            }
+        } else if self.receiving_module_content.is_some() {
+            match super::script_loader::read_receiving_definition_companions(&definition_source) {
+                Ok(sources) => sources,
+                Err(error) => {
+                    log::error!("Cannot read receiving map definitions: {error}");
+                    return Ok(None);
+                }
+            }
+        } else {
+            super::script_loader::read_weapon_override_companions(&definition_source)
+        };
+        // Catalogs consume a slice of texts. Keep paths beside them for the
+        // settings parser without cloning the contents of either INI.
+        let (paths, sources): (Vec<_>, Vec<_>) = companion_sources.into_iter().unzip();
+        if let Err(error) = self.apply_map_companions(&sources) {
+            log::error!("{error}");
+            return Ok(None);
+        }
+        let companion_sources: Vec<_> = paths.into_iter().zip(sources).collect();
+        if log::log_enabled!(log::Level::Debug)
+            && let Some(chunks) = super::script_loader::inspect_map_chunks_from_chunky(chunky)
+        {
+            log::debug!(
+                "Map '{}' contains chunky sections: {}",
+                map_name,
+                chunks.join(", ")
+            );
+        }
+        report_progress(
+            &mut self.session_view.audio_random,
+            self.queued_audio_events.policy(),
+            0.34,
+            "Parsing map chunks",
+        )?;
+        log::info!(
+            "Map '{}' parsed: {} TOC entries, body offset {} bytes",
+            map_name,
+            chunky.toc.len(),
+            chunky.body_offset
+        );
+        let settings_started = Instant::now();
+        report_progress(
+            &mut self.session_view.audio_random,
+            self.queued_audio_events.policy(),
+            0.36,
+            "Reading map settings",
+        )?;
+        let mut ai_draft = self.ai_definitions.map_override_draft();
+        let mut asset_guard = application_assets.map(|assets| crate::lock_or_recover(assets));
+        let parsed = super::script_loader::parse_map_settings_from_loaded_chunky(
+            &definition_source,
+            chunky,
+            self.map_definition_baseline(),
+            Some(&mut ai_draft),
+            Some(
+                self.receiving_module_content
+                    .as_ref()
+                    .map(|content| content.science_facts())
+                    .unwrap_or_default(),
+            ),
+            (application_assets.is_some() || self.receiving_module_content.is_some())
+                .then_some(companion_sources.as_slice()),
+            self.player_template_definitions.is_some(),
+            self.locomotor_definition_base.is_some(),
+            asset_guard
+                .as_mut()
+                .map(|assets| assets.archive_file_system_mut()),
+        );
+        drop(asset_guard);
+        let mut meta = match parsed {
+            Ok(meta) => meta,
+            Err(error) => {
+                log::warn!("Map settings parse failed: {error}");
+                return Ok(None);
+            }
+        };
+        if let Err(error) = self.admit_ai_map_overrides(ai_draft) {
+            log::warn!("Map AI definition admission failed: {error}");
+            return Ok(None);
+        }
+        if !self.apply_authored_map_settings(map_name, &mut meta) {
+            return Ok(None);
+        }
+        let settings = Arc::new(InstalledMapSettings::new(meta));
+        log::info!(
+            "Map '{}' settings parse finished in {:.2}s (present=true)",
+            map_name,
+            settings_started.elapsed().as_secs_f32(),
+        );
+        Ok(Some(settings))
+    }
+
+    fn apply_authored_map_settings(&mut self, map_name: &str, meta: &mut MapMetadata) -> bool {
+        let shell_beach = self.game_mode == GameMode::Shell
+            && map_name
+                .replace('\\', "/")
+                .eq_ignore_ascii_case("Maps/ShellMapMD/ShellMapMD.map");
+        // Map XY becomes host XZ, reversing rotation about up.
+        // Both spellings occur in the stock modular pier set.
+        for prop in &mut meta.objects {
+            let dock = prop.template.get(..9).is_some_and(|prefix| {
+                prefix.eq_ignore_ascii_case("DockPiece") || prefix.eq_ignore_ascii_case("DockPeice")
+            });
+            if dock
+                || (shell_beach
+                    && prop
+                        .template
+                        .eq_ignore_ascii_case("AmericaVehicleBattleShip"))
+            {
+                prop.rotation = prop.rotation.map(|angle| -angle);
+            } else if shell_beach && prop.template.starts_with("RocksG") && prop.position.z < 0.0 {
+                // The offshore clusters have a flat mesh base.
+                // Seat the lower skirt beneath the waterline.
+                prop.position.z *= 2.0;
+            }
+        }
+        if let Some(lighting) = &meta.lighting {
+            self.apply_map_lighting(lighting);
+        }
+        if let Some(definitions) = &meta.upgrade_definitions {
+            self.upgrade_definitions = definitions.clone();
+        }
+        if let Some(definitions) = &meta.armor_definitions {
+            self.admit_armor_definitions(Arc::clone(definitions));
+        }
+        if let Some(definitions) = &meta.terrain_definitions {
+            self.terrain_definitions = Arc::clone(definitions);
+        }
+        if let Some(definitions) = &meta.road_definitions {
+            self.terrain_road_definitions
+                .install_map(definitions.clone());
+        }
+        self.weather_definition_updates = meta.weather_definition_updates.clone();
+        if let Some(rules) = meta.camera_shake_rules {
+            if let Err(error) = self.admit_camera_map_shake(rules) {
+                log::warn!("Map camera shake admission failed: {error}");
+                return false;
+            }
+        }
+        if let Some(rules) = meta.camera_clip_rules {
+            self.admit_camera_map_clip(rules);
+        }
+        if let Some(rules) = meta.camera_rules {
+            if let Err(error) = self.admit_camera_map_rules(rules) {
+                log::warn!("Map camera rules admission failed: {error}");
+                return false;
+            }
+        }
+        if let Some(rules) = meta.physics_rules {
+            if let Err(error) = self.admit_physics_map_rules(rules) {
+                log::warn!("Map Physics admission failed: {error}");
+                return false;
+            }
+        }
+        if let Some(rules) = meta.production_energy {
+            self.production_energy.effective = rules;
+        }
+        if let Some(rules) = meta.power_bar_rules {
+            self.power_bar_definitions.effective = rules;
+        }
+        if let Some(rules) = &meta.body_auto_particle_rules {
+            self.combat_particles
+                .apply_body_auto_particle_map_rules(rules.clone());
+        }
+        true
+    }
+
+    /// Terrain admission supplies bounds and the height data. Keep all bridge
+    /// and movement claims when the receiving path grid changes dimensions.
+    fn prepare_authored_map_grid(
+        &mut self,
+        metadata: &MapMetadata,
+        authored_terrain: super::world_players::AuthoredTerrainAdmission,
+    ) -> bool {
+        let terrain_owner = Arc::clone(self.world_services.terrain());
+        let heightmap_dimensions = authored_terrain.has_height_map.then(|| {
+            let terrain = crate::read_or_recover(&terrain_owner);
+            let heights = terrain.height_map();
+            let (width, height) = heights.extents();
+            (width, height, heights.border_size())
+        });
+        let blend_tile_data = authored_terrain.blend_tiles;
+
+        let bounds_override =
+            super::script_loader::resolved_map_height_bounds(Some(metadata), heightmap_dimensions);
+        if let Some((min, max)) = bounds_override {
+            self.world_min = min;
+            self.world_max = max;
+            self.world_width = (max.x - min.x).max(1.0);
+            self.world_height = (max.z - min.z).max(1.0);
+        } else {
+            self.world_min = Vec3::new(-self.world_width * 0.5, 0.0, -self.world_height * 0.5);
+            self.world_max = Vec3::new(self.world_width * 0.5, 0.0, self.world_height * 0.5);
+        }
+        if let Err(error) = self.initialize_receiving_partition_grid() {
+            log::error!("Cannot initialize receiving partition grid: {error}");
+            return false;
+        }
+        // Boundaries are already checked and installed by terrain admission.
+        // Keep one resident grid spanning every usable script boundary.
+        let (path_width, path_height) = if authored_terrain.has_height_map {
+            let terrain = crate::read_or_recover(&terrain_owner);
+            let extent = terrain.geometry().maximum_pathfind_extent();
+            (
+                self.world_width.max(extent.hi.x - extent.lo.x),
+                self.world_height.max(extent.hi.y - extent.lo.y),
+            )
+        } else {
+            (self.world_width, self.world_height)
+        };
+        let mut pathfinding =
+            PathfindingSystem::new_with_origin(self.world_min, path_width, path_height);
+        pathfinding
+            .grid
+            .inherit_bridge_admission(&mut self.pathfinding_system.grid);
+        pathfinding
+            .grid
+            .inherit_goal_ownership(&self.pathfinding_system.grid);
+        self.pathfinding_system = pathfinding;
+        self.refresh_pathfinding_ai_definitions();
+
+        if let Some(dimensions) = heightmap_dimensions {
+            if self.motion_rules.enhanced()
+                && let Some(tiles) = blend_tile_data.as_ref()
+            {
+                self.ground_surface = super::ground_surface::GroundSurface::from_map(
+                    dimensions,
+                    tiles,
+                    &self.runtime_road_segments,
+                );
+            }
+            self.terrain = Some(super::terrain::TerrainData::from_authored_map(
+                dimensions,
+                self.world_min,
+                self.world_max,
+                blend_tile_data,
+                self.effective_terrain_definitions(),
+            ));
+        }
+        if self.terrain.is_some() {
+            let terrain_owner = self.world_services.terrain().clone();
+            let terrain = crate::read_or_recover(&terrain_owner);
+            self.reclassify_pathfinding_from_terrain(terrain.geometry(), terrain.regions());
+        }
+        self.pathfinding_system.map_ready = true;
+        true
+    }
+
+    fn spawn_authored_placements(
+        &mut self,
+        map_name: &str,
+        settings: &Arc<InstalledMapSettings>,
+        native: &mut Option<&mut dyn crate::game_logic::NativeMapAdmission>,
+        report_progress: &mut MapProgress<'_>,
+    ) -> Result<bool, String> {
+        self.last_map_settings = Some(Arc::clone(settings));
+        let meta = &settings.metadata;
+        log::info!(
+            "Map '{}' metadata: objects={}, heightmap_hint={:?}, world_min={:?}, world_max={:?}",
+            map_name,
+            meta.objects.len(),
+            meta.heightmap_path,
+            meta.world_min,
+            meta.world_max
+        );
+        let objects = &meta.objects;
+        if objects.is_empty() {
+            return Ok(true);
+        }
+        let named_count = objects.iter().filter(|obj| obj.name.is_some()).count();
+        if named_count > 0 {
+            log::info!(
+                "Map '{}' contains {} named object placements",
+                map_name,
+                named_count
+            );
+        }
+        let object_spawn_started = Instant::now();
+        report_progress(
+            &mut self.session_view.audio_random,
+            self.queued_audio_events.policy(),
+            0.58,
+            "Spawning world objects",
+        )?;
+        // Singleton onCreate actions may already have created
+        // objects during PlayerList admission. Preserve them.
+
+        // C++ Recorder::isMultiplayer sees an offline Skirmish
+        // owner or multiplayer replay metadata. Network state
+        // is outside this offline map-load owner.
+        let use_trees = self.current_map_tree_setting();
+        let recorder_is_multiplayer = self.game_mode == GameMode::Skirmish
+            || (self.game_mode == GameMode::Replay
+                && self.replay_pending.recorder_owned().is_multiplayer());
+        let map_player_to_team = self.resolve_map_placement_owners(meta, native)?;
+
+        let mut spawned_object_ids: Vec<(ObjectId, usize)> = Vec::new();
+        let total_objects = objects.len().max(1) as f32;
+        let saved_foundation = self.is_loading_saved_snapshot();
+        for (index, obj) in objects.iter().enumerate() {
+            if index % 4 == 0 {
+                let t = (index as f32 / total_objects).clamp(0.0, 1.0);
+                report_progress(
+                    &mut self.session_view.audio_random,
+                    self.queued_audio_events.policy(),
+                    0.58 + t * 0.20,
+                    "Spawning world objects",
+                )?;
+            }
+            let optimized_tree = self.is_optimized_map_tree(&obj.template);
+            if self.should_skip_map_shrubbery(&obj.template, use_trees, recorder_is_multiplayer) {
+                continue;
+            }
+            if obj.is_terrain_endpoint() && (!saved_foundation || !optimized_tree) {
+                continue;
+            }
+            if !optimized_tree && Self::apply_map_object_scorch(obj) {
+                continue;
+            }
+
+            let mut spawn_position = Vec3::new(obj.position.x, obj.position.z, obj.position.y);
+            if let Some(ground_height) =
+                self.terrain_ground_height_at(Vec3::new(spawn_position.x, 0.0, spawn_position.z))
+            {
+                // Match C++ map-object placement: map z-offset sits on top of terrain.
+                spawn_position.y += ground_height;
+            }
+            // GameLogic.cpp:1758–1782, 1836–1848. This map
+            // placement has a transient Drawable and no Team
+            // validation, Object birth, or path classification.
+            if optimized_tree {
+                #[cfg(feature = "game_client")]
+                if let Some(native) = native.as_mut() {
+                    use game_engine::common::system::game_common::normalize_angle;
+                    native.place_optimized_tree(
+                        self,
+                        &obj.template,
+                        spawn_position.to_array(),
+                        normalize_angle(obj.rotation.unwrap_or(0.0)),
+                    )?;
+                }
+                continue;
+            }
+            let mut effects = native
+                .as_mut()
+                .map(|native| native.effects())
+                .unwrap_or_default();
+            let created = match self.create_placed_map_object_with_effects_checked(
+                obj,
+                spawn_position,
+                &mut effects,
+            ) {
+                Ok(created) => created,
+                Err(error) => {
+                    log::error!("Map object construction rejected: {error}");
+                    return Ok(false);
+                }
+            };
+            if let Some(birth) = created {
+                let id = birth.id;
+                if !self.complete_map_placement(obj, birth, &mut effects)? {
+                    return Ok(false);
+                }
+                spawned_object_ids.push((id, index));
+            }
+        }
+        report_progress(
+            &mut self.session_view.audio_random,
+            self.queued_audio_events.policy(),
+            0.80,
+            "World objects spawned",
+        )?;
+        let spawned_ids = spawned_object_ids;
+        self.spawned_map_object_ids = spawned_ids.clone();
+        if let Err(error) = self.register_spawned_landmark_bridges_with_effects_checked(
+            objects,
+            &spawned_ids,
+            &mut native
+                .as_mut()
+                .map(|native| native.effects())
+                .unwrap_or_default(),
+        ) {
+            log::error!("Map native child construction rejected: {error}");
+            return Ok(false);
+        }
+        let side_spawned = self.spawn_side_build_list(&meta.side_builds, &map_player_to_team);
+        if side_spawned > 0 {
+            log::info!(
+                "Spawned {} SidesList build-list objects for '{}'",
+                side_spawned,
+                map_name
+            );
+        }
+        if let Err(error) = self.spawn_skirmish_starting_units_with_effects_checked(
+            &mut native
+                .as_mut()
+                .map(|native| native.effects())
+                .unwrap_or_default(),
+        ) {
+            log::error!("Map starting object rejected: {error}");
+            return Ok(false);
+        }
+        report_progress(
+            &mut self.session_view.audio_random,
+            self.queued_audio_events.policy(),
+            0.82,
+            "Finalizing world objects",
+        )?;
+        self.ensure_non_shell_player_presence_with_effects(
+            Some(meta),
+            &mut native
+                .as_mut()
+                .map(|native| native.effects())
+                .unwrap_or_default(),
+        );
+        log::info!(
+            "Spawned {} objects from map placement data for '{}' in {:.2}s",
+            self.objects.registered_len(),
+            map_name,
+            object_spawn_started.elapsed().as_secs_f32()
+        );
+        Ok(true)
+    }
+
+    fn resolve_map_placement_owners(
+        &mut self,
+        meta: &MapMetadata,
+        native: &mut Option<&mut dyn crate::game_logic::NativeMapAdmission>,
+    ) -> Result<HashMap<u32, Team>, String> {
+        let objects = &meta.objects;
+        let mut map_player_to_team: HashMap<u32, Team> = HashMap::new();
+        for obj in objects {
+            if obj.is_terrain_endpoint()
+                || self.is_optimized_map_tree(&obj.template)
+                || self.is_map_shrubbery(&obj.template)
+            {
+                continue;
+            }
+            if let Some(pid) = obj.player_id {
+                if let Some(team) = obj.team_name.as_deref().and_then(Self::team_from_string) {
+                    map_player_to_team.entry(pid).or_insert(team);
+                }
+            }
+        }
+        // Seed player→team from skirmish slots when map
+        // team_name strings are missing / unparseable (Lone Eagle).
+        for (pid, player) in &self.players {
+            if *pid == 0 || player.team != Team::Neutral {
+                map_player_to_team.entry(*pid).or_insert(player.team);
+            }
+        }
+        // Common skirmish: player 0 human USA, 1 AI GLA.
+        if self.uses_lobby_side_foundation() {
+            map_player_to_team.entry(0).or_insert(Team::USA);
+            map_player_to_team.entry(1).or_insert(Team::GLA);
+        }
+        // Seed players from map ownership only when no skirmish/host
+        // players were already configured. Wiping would destroy
+        // apply_skirmish_config slots/AI on Lone Eagle-style loads.
+        if !map_player_to_team.is_empty() {
+            let general_name = if self.is_loading_saved_snapshot() {
+                None
+            } else if let Some(native) = native.as_mut() {
+                native.general_name()?
+            } else {
+                None
+            };
+            let preserve_host_players = (self.uses_lobby_side_foundation()
+                || self.game_mode == GameMode::SinglePlayer
+                || self.prepared_side_identity_is_complete())
+                && !self.players.is_empty();
+            if preserve_host_players {
+                log::info!(
+                    "Preserving {} host player(s) across map load (skirmish/SP config)",
+                    self.players.len()
+                );
+                // C++ prepares occupied Skirmish slots from GameInfo,
+                // not the authored map's Civilian/player dictionaries.
+                if !self.skirmish_or_ai_replay()
+                    && (self.uses_lobby_side_foundation()
+                        || !self.prepared_side_identity_is_complete())
+                {
+                    self.apply_host_players_from_sides_list(false, general_name.as_deref());
+                }
+            } else {
+                self.players.clear();
+                self.select_local_player(None);
+                for (&pid, &team) in &map_player_to_team {
+                    let is_local = pid == 0;
+                    let name = format!("Player{}", pid + 1);
+                    let mut player = Player::new(pid, team, &name, is_local);
+                    if let Some(name) = general_name.as_deref() {
+                        player.general_name = name.to_owned();
+                    }
+                    self.players.insert(pid, player);
+                }
+                let selected = self.players.contains_key(&0).then_some(0);
+                self.select_local_player(selected);
+                self.apply_host_players_from_sides_list(true, general_name.as_deref());
+            }
+            self.stash_side_builds_on_host(&meta.side_builds);
+        }
+        Ok(map_player_to_team)
+    }
+
+    /// Property and upgrade callbacks may retire the object. Verify the
+    /// original birth after each callback before applying further changes.
+    fn complete_map_placement(
+        &mut self,
+        obj: &PlacedObject,
+        birth: super::map_object_team::MapObjectBirth,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> Result<bool, String> {
+        let id = birth.id;
+        self.apply_update_obj_values_from_map_properties_with_effects(
+            id,
+            &obj.properties,
+            effects,
+        )?;
+        if let Err(error) = birth.require_current(self) {
+            log::error!("Map object retired during authored properties: {error}");
+            return Ok(false);
+        }
+        if obj.unsellable == Some(true) {
+            if let Some(created) = self.objects.get_mut(&id) {
+                created.set_script_unsellable(true);
+            }
+        }
+        use crate::game_logic::object::ScriptDisable;
+        for (value, flag) in [
+            (obj.enabled, ScriptDisable::Disabled),
+            (obj.powered, ScriptDisable::Underpowered),
+        ] {
+            if value == Some(false) {
+                self.set_owned_script_disable(id, flag, true, effects);
+                if let Err(error) = birth.require_current(self) {
+                    log::error!("Map object retired during panel flags: {error}");
+                    return Ok(false);
+                }
+            }
+        }
+        if let Some(indestructible) = obj.indestructible {
+            self.set_object_indestructible(id, indestructible);
+        }
+
+        self.apply_spawned_object_weather(id, obj.object_weather.unwrap_or(0));
+
+        if let Some(name) = obj.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+            self.set_host_object_name(id, name);
+        }
+
+        if let Some(rot) = obj.rotation {
+            if let Some(created) = self.objects.get_mut(&id) {
+                created.set_orientation_with_partition_owner(rot, &mut self.partition_manager);
+            }
+        }
+        if let Some(upgrade) = obj.upgrade.as_deref() {
+            // ObjectCreationList encodes upgrade/facing hints in a freeform string.
+            // Apply all upgrades separated by commas/semicolons and treat a numeric-only
+            // token as a facing override if the chunk omitted rotation.
+            let mut applied_facing = false;
+            for token in upgrade.split(&[',', ';'][..]) {
+                let trimmed = token.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if !applied_facing && obj.rotation.is_none() {
+                    if let Ok(angle) = trimmed.parse::<f32>() {
+                        if let Some(created) = self.objects.get_mut(&id) {
+                            created.set_orientation_with_partition_owner(
+                                angle,
+                                &mut self.partition_manager,
+                            );
+                        }
+                        applied_facing = true;
+                        continue;
+                    }
+                }
+                self.apply_upgrade_to_object_with_effects(id, trimmed, effects);
+                if let Err(error) = birth.require_current(self) {
+                    log::error!("Map object retired during authored upgrade: {error}");
+                    return Ok(false);
+                }
+            }
+        }
+
+        // GameLogic.cpp:1873–1888: properties, layer,
+        // BuildComplete, selected Team, path-map admission.
+        if let Err(error) = birth.finish(self, effects) {
+            log::error!("Map object completion rejected: {error}");
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    fn finish_authored_map_bounds(
+        &mut self,
+        map_name: &str,
+        native: &mut Option<&mut dyn crate::game_logic::NativeMapAdmission>,
+        report_progress: &mut MapProgress<'_>,
+    ) -> Result<bool, String> {
+        let bounds_started = Instant::now();
+        report_progress(
+            &mut self.session_view.audio_random,
+            self.queued_audio_events.policy(),
+            0.84,
+            "Building world bounds",
+        )?;
+        #[cfg(feature = "game_client")]
+        if self.terrain.is_some() {
+            let mut effects = native
+                .as_mut()
+                .map(|native| native.effects())
+                .unwrap_or_default();
+            self.ground_loaded_map_objects_to_terrain(&mut effects);
+            if let Err(error) = self
+                .register_landmark_bridges_from_spawned_objects_with_effects_checked(&mut effects)
+            {
+                log::error!("Map native child construction rejected: {error}");
+                return Ok(false);
+            }
+            let terrain_owner = self.world_services.terrain().clone();
+            let terrain = crate::read_or_recover(&terrain_owner);
+            let ground_source =
+                crate::game_logic::pathfinding::PathfindingGround::receiving(terrain.geometry());
+            let mut has_bridges = false;
+            terrain.for_each_bridge(|_| has_bridges = true);
+            if has_bridges {
+                self.refresh_owned_bridge_pathfinder_states_with_ground(&ground_source);
+                self.pathfinding_system.grid.rebuild_terrain_zones();
+                self.pathfinding_system.grid.rebuild_path_zones();
+            }
+            let wall_height = self.pathfind_ai_rules().wall_height;
+            self.pathfinding_system.apply_structure_static_blocks(
+                self.objects
+                    .read()
+                    .with_players(&self.players)
+                    .with_team_factory(&self.team_factory),
+                wall_height,
+                &ground_source,
+            );
+        }
+
+        self.refresh_receiving_object_map_status();
+        report_progress(
+            &mut self.session_view.audio_random,
+            self.queued_audio_events.policy(),
+            0.88,
+            "Initializing shroud and pathfinding",
+        )?;
+        log::info!(
+            "Map '{}' bounds/terrain/shroud hookup finished in {:.2}s",
+            map_name,
+            bounds_started.elapsed().as_secs_f32()
+        );
+        Ok(true)
+    }
+
+    fn start_map_scripts(
+        &mut self,
+        map_name: &str,
+        decoded_map: Option<&ChunkyMap>,
+        map_script_difficulty: Option<generals_game_domain::AIDifficulty>,
+        report_progress: &mut MapProgress<'_>,
+    ) -> Result<(), String> {
         // C++ Pathfinder::newMap marks the classified grid ready before
         // mission scripts and starting-object creation can move actors.
         self.pathfinding_system.map_ready = true;
@@ -1300,7 +1416,7 @@ impl GameLogic {
         )?;
         self.initialize_scripts_with_map_data_and_difficulty(
             map_name,
-            decoded_map.as_ref(),
+            decoded_map,
             map_script_difficulty,
         );
         // C++ GameLogic.cpp:1436-1459 startNewGame always adds the ReplayObserver
@@ -1331,7 +1447,13 @@ impl GameLogic {
             map_name,
             scripts_started.elapsed().as_secs_f32()
         );
+        Ok(())
+    }
 
+    fn start_map_players_and_vision(
+        &mut self,
+        native: &mut Option<&mut dyn crate::game_logic::NativeMapAdmission>,
+    ) -> Result<bool, String> {
         // GameLogic.cpp:1911–1982 places GameInfo slot starters for fresh
         // lobby games. Campaign objects belong to the authored map.
         if self.uses_lobby_side_foundation() && !self.is_loading_saved_snapshot() {
@@ -1393,16 +1515,6 @@ impl GameLogic {
         {
             self.update_main_crate_vision();
         }
-        report_progress(
-            &mut self.session_view.audio_random,
-            self.queued_audio_events.policy(),
-            0.96,
-            "Map load complete",
-        )?;
-        log::info!(
-            "Map loaded successfully in {:.2}s",
-            load_started.elapsed().as_secs_f32()
-        );
         Ok(true)
     }
 
@@ -1698,6 +1810,40 @@ pub(in super::super) fn apply_cpp_heightmap_xy_and_border(
 #[cfg(test)]
 mod owned_chunky_preload_tests {
     use super::*;
+
+    #[test]
+    fn cancelled_settings_read_stops_before_terrain_and_returns_the_progress_error() {
+        let mut out = game_engine::common::system::DataChunkOutput::new();
+        out.open_data_chunk("HeightMapData", 3);
+        for value in [21, 21, 1, 441] {
+            out.write_int(value);
+        }
+        for _ in 0..441 {
+            out.write_byte(3);
+        }
+        out.close_data_chunk();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Cancel.map");
+        std::fs::write(&path, out.into_ckmp_bytes()).unwrap();
+        let mut world = GameLogic::new();
+        let mut phases = Vec::new();
+        let error = world.load_map_with_progress_and_native_checked(
+            path.to_str().unwrap(),
+            |_, _, progress, phase| {
+                phases.push(progress);
+                if phase == "Reading map settings" {
+                    return Err("cancelled by caller".to_owned());
+                }
+                Ok(())
+            },
+            None,
+        ).unwrap_err();
+        assert_eq!(error, "cancelled by caller");
+        assert_eq!(phases, [0.26, 0.30, 0.34, 0.36]);
+        assert!(!world.map_loaded);
+        assert!(world.last_map_settings.is_none());
+        assert!(world.script_interpreter().is_some());
+    }
 
     #[test]
     fn owned_chunky_preload_is_keyed_and_consumed_once() {

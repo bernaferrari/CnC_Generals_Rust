@@ -960,7 +960,7 @@ impl Object {
         };
         generals_sim::object::locomotor::evaluate_wheeled_turn_speed_floor(
             minimum,
-            self.effective_max_speed(),
+            self.march_speed(rules),
         )
     }
 

@@ -108,7 +108,25 @@ impl GameLogic {
         self.finish_selected_follow_path(id, effects)
     }
 
-    pub(crate) fn uses_selected_ground_follow_path(&self, id: ObjectId) -> bool {
+    /// Both movement providers receive player waypoints. The general append
+    /// helper is also used by production exits, which have no player order.
+    pub(crate) fn append_selected_waypoint(
+        &mut self,
+        id: ObjectId,
+        goal: Vec3,
+    ) -> generals_sim::GameLogicResult<bool> {
+        if self.uses_selected_ground_follow_path(id) {
+            return self.append_selected_ground_follow_path(id, goal);
+        }
+        let accepted = self.append_unit_waypoint(id, goal);
+        if accepted && let Some(unit) = self.objects.get_mut(&id) {
+            unit.last_command_source =
+                crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER;
+        }
+        Ok(accepted)
+    }
+
+    fn uses_selected_ground_follow_path(&self, id: ObjectId) -> bool {
         self.objects.get(&id).is_some_and(|unit| {
             unit.thing().template.receiving_client_template.as_ref()
                 .and_then(|template| template.receiving_ai_identity())
@@ -125,7 +143,7 @@ impl GameLogic {
         })
     }
 
-    pub(crate) fn append_selected_ground_follow_path(
+    fn append_selected_ground_follow_path(
         &mut self,
         id: ObjectId,
         goal: Vec3,
@@ -260,22 +278,176 @@ impl GameLogic {
         }
     }
 
+    /// Alt+Z cancels a player's route, including a FollowPath still waiting for
+    /// its first path search. A builder's approach or a script's movement is
+    /// owned by that order and must survive the shortcut.
+    pub(in crate::game_logic) fn clear_selected_movement_path(
+        &mut self,
+        id: ObjectId,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<bool> {
+        use crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER;
+
+        let player_route = self.objects.get(&id).is_some_and(|unit| {
+            unit.is_alive()
+                && unit.last_command_source == HUNT_CMD_FROM_PLAYER
+                && matches!(
+                    unit.retained_ai_root_state(),
+                    AIState::Moving | AIState::AttackMoving
+                )
+                && !unit.has_temporary_ai_move()
+                && unit.movement_goal_object().is_none()
+                && unit.dozer_task_build_target().is_none()
+                && unit.dozer_task_repair_target().is_none()
+        });
+        if !player_route || !self.end_selected_movement(id, effects)? {
+            return Ok(false);
+        }
+        // This is cancellation, not arrival. Release the old destination
+        // without snapping the unit to it.
+        self.remove_registered_path_goal(id);
+        Ok(true)
+    }
+
     fn finish_selected_follow_path(
         &mut self,
         id: ObjectId,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        if self.enter_base_ai_idle_owned(id, effects)? {
-            if let Some(unit) = self.objects.get_mut(&id) {
-                unit.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                    &mut self.queued_audio_events,
-                ));
-                unit.set_locomotor_goal_none();
-                unit.can_path_through_units = false;
-                unit.ignored_obstacle_id = None;
-            }
+        if self.end_selected_movement(id, effects)? {
             self.apply_arrival_goal_snap(id, None);
         }
         Ok(())
+    }
+
+    fn end_selected_movement(
+        &mut self,
+        id: ObjectId,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<bool> {
+        if !self.enter_base_ai_idle_owned(id, effects)? {
+            return Ok(false);
+        }
+        if let Some(unit) = self.objects.get_mut(&id) {
+            unit.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
+                &mut self.queued_audio_events,
+            ));
+            unit.set_locomotor_goal_none();
+            unit.can_path_through_units = false;
+            unit.ignored_obstacle_id = None;
+        }
+        Ok(true)
+    }
+}
+
+#[test]
+fn clear_selected_route_respects_other_orders_using_the_same_movement_provider() {
+    use crate::game_logic::{KindOf, Team, ThingTemplate};
+
+    let mut world = GameLogic::new();
+    let mut template = ThingTemplate::new("WaypointDozer");
+    template
+        .add_kind_of(KindOf::Vehicle)
+        .add_kind_of(KindOf::Dozer);
+    template.set_health(100.);
+    world.templates.insert(template.name.clone(), template);
+    let id = world
+        .create_object("WaypointDozer", Team::USA, Vec3::ZERO)
+        .unwrap();
+    let target = Vec3::new(140., 0., 80.);
+    assert!(!world.uses_selected_ground_follow_path(id));
+    let clear = |world: &mut GameLogic| {
+        world
+            .clear_selected_movement_path(id, &mut Default::default())
+            .unwrap()
+    };
+    // Non-player appends, such as production exits, also use this provider.
+    assert!(world.append_unit_waypoint(id, target));
+    assert!(!clear(&mut world));
+    assert!(
+        world
+            .append_selected_waypoint(id, target + Vec3::X * 60.)
+            .unwrap()
+    );
+    let route = world.host_object(id).unwrap().movement.path.clone();
+    let site = ObjectId(90);
+    world
+        .host_object_mut(id)
+        .unwrap()
+        .set_dozer_task_build_target(Some(site));
+    assert!(!clear(&mut world));
+    let unit = world.host_object_mut(id).unwrap();
+    unit.set_dozer_task_build_target(None);
+    unit.set_dozer_task_repair_target(Some(site));
+    assert!(!clear(&mut world));
+    let unit = world.host_object_mut(id).unwrap();
+    assert_eq!(unit.movement.path.last(), route.last());
+    unit.set_dozer_task_repair_target(None);
+    assert!(clear(&mut world));
+    assert!(world.host_object(id).unwrap().movement.path.is_empty());
+}
+
+#[test]
+fn clear_selected_route_cancels_the_machine_and_any_pending_path_search() {
+    use crate::command_executor::CommandExecutor;
+    use crate::command_system::CommandResult;
+    use crate::fixture_content::{FixtureObject, admit_fixture_objects};
+    use crate::game_logic::{ObjectLifecycleOp, ObjectLifecycleResult, Player, Team};
+
+    for pending in [false, true] {
+        let mut world = GameLogic::new();
+        admit_fixture_objects(
+            &mut world,
+            &[FixtureObject::new("WaypointRanger")
+                .kind_of("INFANTRY SELECTABLE")
+                .health(100.)
+                .walker()],
+        );
+        world.add_player(Player::new(1, Team::USA, "Local", true));
+        world.override_world_size(600., 600.);
+        world.pathfinding_system.map_ready = true;
+        world.map_loaded = pending;
+        let start = Vec3::new(75., 0., 75.);
+        let id = world
+            .create_object_for_player("WaypointRanger", 1, start)
+            .unwrap();
+        for x in [165., 255.] {
+            assert_eq!(
+                CommandExecutor::new(&mut world, 1)
+                    .execute_add_waypoint(&[id], Vec3::new(x, 0., 75.)),
+                CommandResult::Success
+            );
+        }
+        let actor = world.host_object(id).unwrap();
+        assert_eq!(actor.unit_ai_runtime.machine().goals.path().len(), 2);
+        assert_eq!(actor.waiting_for_path, pending);
+        let clear = |world: &mut GameLogic| {
+            matches!(
+                world.apply_object_lifecycle_op_with_effects(
+                    ObjectLifecycleOp::ClearMovementPath { id },
+                    &mut Default::default(),
+                ),
+                ObjectLifecycleResult::Bool(true)
+            )
+        };
+        assert!(clear(&mut world));
+        assert!(!clear(&mut world));
+        assert!(
+            !world
+                .host_object(id)
+                .unwrap()
+                .has_active_selected_follow_path()
+        );
+        world.process_pathfind_queue().unwrap();
+        world
+            .tick_selected_ground_follow_path(id, &mut Default::default())
+            .unwrap();
+        let actor = world.host_object(id).unwrap();
+        assert_eq!(actor.ai_state(), AIState::Idle);
+        assert!(actor.unit_ai_runtime.machine().goals.path().is_empty());
+        assert!(actor.movement.path.is_empty() && !actor.waiting_for_path);
+        assert!(actor.requested_destination.is_none());
+        assert_eq!(actor.pathfind_goal_cell, (-1, -1));
+        assert_eq!(actor.get_position(), start);
     }
 }

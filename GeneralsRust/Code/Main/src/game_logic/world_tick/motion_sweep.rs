@@ -153,7 +153,6 @@ pub(in crate::game_logic) struct TravelPass {
 #[derive(Default)]
 pub(super) struct WalkerCells {
     residual: game_engine::common::fast_hash::FxHashMap<(usize, Exclusion), Residual>,
-    ranks: game_engine::common::fast_hash::FxHashMap<usize, (u32, u32, u8)>,
 }
 
 use crate::game_logic::partition_manager::CellOccupant;
@@ -161,7 +160,6 @@ use crate::game_logic::partition_manager::CellOccupant;
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Exclusion {
     Walkers,
-    Rank(u32, u8),
     Shove(u32),
 }
 
@@ -188,7 +186,6 @@ impl WalkerCells {
                 match exclusion {
                     Exclusion::Walkers => GroundRole::of(b) != Some(GroundRole::Walker)
                         || b.is_kind_of(KindOf::Structure) || b.is_kind_of(KindOf::Hulk),
-                    Exclusion::Rank(owner, layer) => world.rank_group(b) != Some((owner, layer)),
                     Exclusion::Shove(owner) => b.owner_player_id != Some(owner)
                         || GroundRole::active(b) != Some(GroundRole::Vehicle),
                 }
@@ -197,63 +194,22 @@ impl WalkerCells {
         }
         &list.rows
     }
-
-    // Cache an all-friendly cell only for this pass. Registration of
-    // another actor invalidates the stamp. Previously processed ranks
-    // can move from marching to parked without ceasing to share space.
-    pub(super) fn ranks_only(
-        &mut self, world: &GameLogic, mover: &Object, key: (i32, i32),
-        rows: &[crate::game_logic::partition_manager::CellOccupant],
-    ) -> bool {
-        let Some(owner) = mover.owner_player_id else { return false };
-        if rows.len() > 32 {
-            return self.blockers(world, key, rows, Exclusion::Rank(owner, mover.pathfind_layer)).is_empty();
-        }
-        let Some((slot, generation)) = world.partition_manager.admission_stamp(key.0, key.1) else {
-            return false;
-        };
-        let stamp = (generation, owner, mover.pathfind_layer);
-        if self.ranks.get(&slot) == Some(&stamp) { return true; }
-        if rows.len() < 2 || !rows.iter().all(|r| world.objects.get(&ObjectId(r.id))
-            .is_some_and(|b| world.yielding_rank_peer(mover, b))) { return false; }
-        self.ranks.insert(slot, stamp);
-        true
-    }
 }
 
-// A friendly rank already reserves space in the shared contact pass.
-// Skip its entire trace list, even if another army occupies this cell.
-// A fast mover, outsider or aircraft can still query all the segments.
+// Ordinary walking traces can omit each other. Every vehicle trace is
+// visible regardless of formation, team and insertion order.
 #[derive(Default)]
 struct TraceCell {
-    common: [Vec<SegmentGroup>; 2],
-    ranks: Vec<((u32, u8), [Vec<SegmentGroup>; 2])>,
+    groups: [Vec<SegmentGroup>; 2],
 }
 
 impl TraceCell {
-    fn add(&mut self, rank: Option<(u32, u8)>, pedestrian: bool, i: usize, mid: Vec3, extent: Vec3) {
-        let groups = if let Some(key) = rank {
-            let k = self.ranks.iter().position(|r| r.0 == key).unwrap_or_else(|| {
-                self.ranks.push((key, Default::default()));
-                self.ranks.len() - 1
-            });
-            &mut self.ranks[k].1
-        } else {
-            &mut self.common
-        };
-        SegmentGroup::append(&mut groups[usize::from(pedestrian)], i, mid, extent);
+    fn add(&mut self, pedestrian: bool, i: usize, mid: Vec3, extent: Vec3) {
+        SegmentGroup::append(&mut self.groups[usize::from(pedestrian)], i, mid, extent);
     }
 
-    fn candidates(&self, skip: Option<(u32, u8)>, pedestrian: bool) -> impl Iterator<Item = &SegmentGroup> {
-        // A single vehicle in another cell must not cause every pair
-        // of walking traces to visit one another again.
-        std::iter::once(&self.common).chain(self.ranks.iter()
-            .filter(move |(rank, _)| Some(*rank) != skip)
-            .map(|(_, groups)| groups))
-            .flat_map(move |groups| groups.iter().take(if pedestrian { 1 } else { 2 }))
-            // Sampled neighbours are fine for steering. A skipped trajectory
-            // here could be the only one crossing our path this tick.
-            .flatten()
+    fn candidates(&self, pedestrian: bool) -> impl Iterator<Item = &SegmentGroup> {
+        self.groups.iter().take(if pedestrian { 1 } else { 2 }).flatten()
     }
 }
 
@@ -366,17 +322,22 @@ impl<'a> SweepBody<'a> {
         {
             traffic.obstacle_hit(peer, travel)
         } else if let Some(traffic) = self.traffic
-            && other_vehicle && !world.fellow_travellers(o.id, other.id)
-            && separate_traffic(world, o, other)
+            && other_vehicle && separate_traffic(world, o, other)
         {
-            traffic.hit(TrafficShape::new(peer, other), travel)
+            if o.travels_with(other) {
+                // A turn or spawn may already have placed a corner inside the
+                // other chassis. Allow sliding and backing out, never deepening.
+                self.hull.chassis_hit(peer, travel)
+            } else {
+                traffic.hit(TrafficShape::new(peer, other), travel)
+            }
         } else {
             self.hull.hit(peer, travel)
         }?;
         Some((time, normal, wreck.unwrap_or_else(|| rules.response(world, o, other))))
     }
 
-    fn trace(&self, end: Vec3, crowd_size: usize) -> Option<TraceBounds> {
+    fn trace(&self, end: Vec3) -> Option<TraceBounds> {
         let start = self.actor.get_position();
         if end == start || !end.is_finite() || !start.is_finite() { return None; }
         let delta = end - start;
@@ -386,9 +347,7 @@ impl<'a> SweepBody<'a> {
             delta,
             mid: self.hull.center + delta * 0.5,
             extent: self.span + delta.abs() * 0.5,
-            pedestrian: crowd_size >= generals_sim::object::group_movement::MASS_ORDER
-                && self.role == Some(GroundRole::Walker)
-                && !fast,
+            pedestrian: self.role == Some(GroundRole::Walker) && !fast,
         })
     }
 }
@@ -545,7 +504,7 @@ impl TravelPass {
         // A deflection or stop can shorten a fast step to a walking stride.
         // Reserve only the segment actually committed.
         if let Some(trace) = self.trace(world, &body, step.end) {
-            self.leave_trace(world, &body, step.end, trace);
+            self.leave_trace(&body, step.end, trace);
         }
         step
     }
@@ -554,7 +513,7 @@ impl TravelPass {
         if !world.motion_rules.enhanced() || !body.actor.is_alive() || !mobile(body.actor) {
             return None;
         }
-        body.trace(end, self.crowd.places.len())
+        body.trace(end)
     }
 
     fn probe(&mut self, world: &GameLogic, body: &SweepBody<'_>, to: Vec3, velocity: Vec3) -> TravelStep {
@@ -572,17 +531,13 @@ impl TravelPass {
         let range = extent + self.widest;
         let mut first = 1.;
         let mut normal = Vec3::ZERO;
-        // A step longer than a body width can clear the other unit entirely
-        // before formation spacing gets a chance to resolve an overlap.
-        let ranks = !fast && world.fieldcraft.room.marching(o);
-        let skip = o.owner_player_id.filter(|_| ranks).map(|owner| (owner, o.pathfind_layer));
         // Range both axes. A single X band may contain a whole column.
         // Sparse ranges also bound the search for unusually fast movers.
         let columns = self.bands.range(trace_band(mid.x - range.x)..=trace_band(mid.x + range.x));
         for (_, segments) in columns.flat_map(|(_, column)| {
             column.range(trace_band(mid.z - range.z)..=trace_band(mid.z + range.z))
         }) {
-            for index in segments.candidates(skip, pedestrian).flat_map(|group| group.overlaps(mid, extent)) {
+            for index in segments.candidates(pedestrian).flat_map(|group| group.overlaps(mid, extent)) {
                 let prev = &self.segments[index];
                 if pedestrian && prev.pedestrian { continue; }
                 let Some(other) = world.objects.get(&prev.id) else {
@@ -592,7 +547,6 @@ impl TravelPass {
                     prev.birth.as_ptr(),
                     std::sync::Arc::as_ptr(&other.visual_draw_identity_token),
                 ) || other.get_position() != prev.end
-                    || (ranks && !prev.fast && world.yielding_rank_peer(o, other))
                     || !solid_pair(o, other, world.frame)
                     || !separate_traffic(world, o, other)
                     || (!fast && !prev.fast && super::contact_policy::shoulders_aside(o, other))
@@ -601,8 +555,15 @@ impl TravelPass {
                 }
                 // Compare positions at the same fractional tick. A spatial
                 // intersection alone must not stop a later arrival.
+                let vehicles = traffic.is_some() && prev.vehicle.is_some();
                 let mut check = |hull: Hull, peer: Hull| {
-                    let Some((t, n)) = hull.hit(peer, delta - prev.delta) else {
+                    let relative = delta - prev.delta;
+                    let hit = if vehicles {
+                        hull.chassis_hit(peer, relative)
+                    } else {
+                        hull.hit(peer, relative)
+                    };
+                    let Some((t, n)) = hit else {
                         return;
                     };
                     let (stop, n) = if n.dot(prev.delta) > 0. {
@@ -617,7 +578,9 @@ impl TravelPass {
                     }
                 };
                 // Friends lift their guns over each other.
-                if let (Some(a), Some(vehicle), false) = (traffic, prev.vehicle, world.fellow_travellers(o.id, other.id)) {
+                if let (Some(a), Some(vehicle)) = (traffic, prev.vehicle)
+                    && !o.travels_with(other)
+                {
                     for (left, right) in a.pairs(self.vehicles[vehicle]) {
                         check(left, right);
                     }
@@ -633,13 +596,12 @@ impl TravelPass {
     }
 
     /// Those who move later this tick must not cross the way just taken.
-    fn leave_trace(&mut self, world: &GameLogic, body: &SweepBody<'_>, end: Vec3, trace: TraceBounds) {
+    fn leave_trace(&mut self, body: &SweepBody<'_>, end: Vec3, trace: TraceBounds) {
         let TraceBounds { delta, mid, extent, pedestrian, fast } = trace;
         let o = body.actor;
         self.widest = self.widest.max(extent);
-        let rank = if fast { None } else { world.rank_group(o) };
         self.bands.entry(trace_band(mid.x)).or_default().entry(trace_band(mid.z)).or_default()
-            .add(rank, pedestrian, self.segments.len(), mid, extent);
+            .add(pedestrian, self.segments.len(), mid, extent);
         let vehicle = body.traffic.map(|shape| {
             self.vehicles.push(shape);
             self.vehicles.len() - 1
@@ -907,19 +869,6 @@ impl GameLogic {
         self.sweep_geometry_in_pass(&SweepBody::new(self, o), to, velocity, owner, None, false)
     }
 
-    // Friendly ranks resolve their spacing together, once, in the
-    // partition. Individual hard stops here would lock two streams together.
-    fn rank_group(&self, o: &Object) -> Option<(u32, u8)> {
-        let owner = o.owner_player_id?;
-        (GroundRole::active(o).is_some() && !o.is_kind_of(KindOf::Structure)
-            && !o.is_kind_of(KindOf::Hulk) && self.fieldcraft.room.in_rank(o))
-            .then_some((owner, o.pathfind_layer))
-    }
-
-    pub(super) fn yielding_rank_peer(&self, o: &Object, other: &Object) -> bool {
-        o.owner_player_id.is_some_and(|owner| self.rank_group(other) == Some((owner, o.pathfind_layer)))
-    }
-
     fn sweep_geometry_in_pass(
         &self,
         body: &SweepBody<'_>,
@@ -957,7 +906,6 @@ impl GameLogic {
         } else {
             0.
         };
-        let ranks = !fast && ground.is_some() && self.fieldcraft.room.marching(o);
         let own = if body.traffic.is_some() && TrafficShape::has_gun(o) {
             body.span.with_y(0.).length()
         } else { size };
@@ -981,9 +929,7 @@ impl GameLogic {
         // length. The margin covers partially registered hull tips.
         let capsule_radius = size + margin;
         let partition = &self.partition_manager;
-        let exclusion = if ranks {
-            o.owner_player_id.map(|owner| Exclusion::Rank(owner, o.pathfind_layer))
-        } else if shoved {
+        let exclusion = if shoved {
             o.owner_player_id.map(Exclusion::Shove)
         } else if !fast && ground.is_some() {
             Some(Exclusion::Walkers)
@@ -1001,7 +947,7 @@ impl GameLogic {
             let Some(other) = self.objects.get(&id) else {
                 return;
             };
-            if !bounds.may_touch(other) || (ranks && self.yielding_rank_peer(o, other)) {
+            if !bounds.may_touch(other) {
                 return;
             }
             if shoved && other.is_alive() && other.owner_player_id == o.owner_player_id
@@ -1029,8 +975,6 @@ impl GameLogic {
             if let Some((cells, mode)) = cache.as_mut() {
                 if rows.len() > 32 || (*mode == Exclusion::Walkers && rows.len() >= 4) {
                     rows = cells.blockers(self, (x, z), rows, *mode);
-                } else if matches!(mode, Exclusion::Rank(..)) && cells.ranks_only(self, o, (x, z), rows) {
-                    return;
                 }
             }
             // Every remaining obstacle matters, even the 65th in a cell.

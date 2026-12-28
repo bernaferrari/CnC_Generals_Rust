@@ -51,13 +51,13 @@ impl GameLogic {
             };
             if do_check {
                 self.tick_work.scans += 1;
-                if scan_snapshot.is_none() {
+                if scan_snapshot.as_ref().is_none_or(|s| s.registry_len != self.objects.registered_len()) {
+                    if scan_snapshot.is_none() && let Some(volley) = volley.as_mut() {
+                        volley.note_engaged(self);
+                    }
                     scan_snapshot = Some(super::super::mood::MoodScanSnapshot::for_shooters(
                         self, object_ids,
                     ));
-                    if let Some(volley) = volley.as_mut() {
-                        volley.note_engaged(self);
-                    }
                 }
                 // C++ AutoAcquireEnemiesWhenIdle applies to player and AI units.
                 if let Some(target) = self.acquire_for_volley(

@@ -16,7 +16,6 @@ impl GameLogic {
         target_id: ObjectId,
         target_position: Vec3,
         slot: u8,
-        _enemy_or_forced: bool,
         weapon_damage: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {

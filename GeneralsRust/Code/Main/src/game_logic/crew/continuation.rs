@@ -17,6 +17,9 @@ pub(crate) struct CrewContinuation {
     // A later collapse consults the last hit, and die callbacks consult falls.
     knocks: Vec<Knock>,
     falls: Vec<Fall>,
+    // Pending Spectre damage outlives its firing aircraft and its visual tracers.
+    #[serde(default)]
+    falling: Vec<(u32, ObjectId, glam::Vec3)>,
 }
 
 impl CrewContinuation {
@@ -27,6 +30,7 @@ impl CrewContinuation {
             charges: world.charges.clone(),
             knocks: world.knocks.clone(),
             falls: world.falls.clone(),
+            falling: world.falling.clone(),
         }
     }
 
@@ -36,6 +40,7 @@ impl CrewContinuation {
         world.charges.clone_from(&self.charges);
         world.knocks.clone_from(&self.knocks);
         world.falls.clone_from(&self.falls);
+        world.falling.clone_from(&self.falling);
     }
 
     pub(crate) fn validate(
@@ -118,6 +123,12 @@ impl CrewContinuation {
         {
             return Err("invalid crew evacuation");
         }
+        // A zero-distance shot can be queued after this frame's landing pass.
+        if self.falling.iter().any(|&(due, source, point)| {
+            !valid_id(source) || !point.is_finite() || due.saturating_add(1) < now
+        }) {
+            return Err("invalid pending Spectre shell");
+        }
         // A rotary burst can append up to six rounds to a 399-round buffer.
         if self.rounds.len() > 405
             || self.charges.len() > 480
@@ -171,6 +182,7 @@ impl GameLogic {
             && self.charges.is_empty()
             && self.knocks.is_empty()
             && self.falls.is_empty()
+            && self.falling.is_empty()
         {
             return;
         }
@@ -257,6 +269,16 @@ impl GameLogic {
             crc.write_u32(f.id.0);
             crc.write_u32(f.tick);
         }
+        if !self.falling.is_empty() {
+            crc.write_u32(self.falling.len() as u32);
+            for &(due, source, point) in &self.falling {
+                crc.write_u32(due);
+                crc.write_u32(source.0);
+                for x in point.to_array() {
+                    crc.write_f32(x);
+                }
+            }
+        }
     }
 }
 
@@ -334,6 +356,53 @@ End
             2
         );
         near
+    }
+
+    #[test]
+    fn spectre_shell_survives_reload_and_hits_once_at_the_saved_frame() {
+        let mut live = world();
+        let point = Vec3::new(100., 0., 100.);
+        let target = live.create_object_for_player("Barracks", 0, point).unwrap();
+        let initial_hp = live.objects[&target].health.current;
+        let empty_crc = live.logic_crc();
+        // The gunship has already gone. The queued damage still belongs to it.
+        live.falling.push((10, ObjectId(42), point));
+        assert_ne!(live.logic_crc(), empty_crc);
+        let builder = SnapshotBuilder::new();
+        let saved = builder.create_world_snapshot(&live).unwrap();
+        let decoded = WorldSnapshot::from_bytes(&saved.to_bytes().unwrap()).unwrap();
+        let mut resumed = world();
+        resumed.falling.push((1, ObjectId(2), point));
+        builder.restore_from_snapshot(&decoded, &mut resumed).unwrap();
+        assert_eq!(resumed.falling, live.falling);
+        let mut hit_hp = initial_hp;
+        for tick in [9, 10, 11] {
+            for w in [&mut live, &mut resumed] {
+                w.frame = tick;
+                w.land_howitzer_shells(&mut Default::default()).unwrap();
+            }
+            let hp = resumed.objects[&target].health.current;
+            assert_eq!(hp, live.objects[&target].health.current);
+            if tick == 10 {
+                assert!(hp < initial_hp);
+                hit_hp = hp;
+            }
+            assert_eq!(hp, hit_hp);
+        }
+        assert!(resumed.falling.is_empty());
+    }
+
+    #[test]
+    fn invalid_pending_spectre_shells_fail_admission() {
+        for shell in [
+            (12, ObjectId(0), Vec3::ZERO),
+            (12, ObjectId(7), Vec3::NAN),
+            (1, ObjectId(7), Vec3::ZERO),
+        ] {
+            let mut saved = CrewContinuation::default();
+            saved.falling.push(shell);
+            assert!(saved.validate(10, |_| true).is_err());
+        }
     }
 
     #[test]

@@ -35,66 +35,25 @@ impl GameLogic {
                 return true;
             }
         }
-        if unit.is_kind_of(crate::game_logic::KindOf::Aircraft)
+        let route = if unit.is_kind_of(crate::game_logic::KindOf::Aircraft)
             && !unit.is_kind_of(crate::game_logic::KindOf::Projectile)
         {
             let Some(path) = self.aircraft_quick_route(unit_id, destination) else {
                 return false;
             };
-            let Some(unit) = self.objects.get_mut(&unit_id) else {
-                return false;
-            };
-            unit.clear_pending_waypoint_labels();
-            unit.can_path_through_units = false;
-            unit.is_attack_path = false;
-            unit.is_exact_path = false;
-            unit.set_locomotor_goal_position_on_path();
-            unit.movement.path = path;
-            if unit.movement.path.len() >= 2 {
-                unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
-                unit.movement.target_position = Some(unit.movement.path[1]);
-            } else {
-                unit.movement.path_cursor = unit.movement.path.cursor_start();
-                unit.movement.target_position = Some(destination);
-            }
-            unit.refresh_follow_path_extra_distance();
-            // C++ AIUpdate::requestPath stores this before computeQuickPath.
-            unit.requested_destination = Some(destination);
-            unit.path_goal_position = Some(destination);
-            unit.path_timestamp = self.frame;
-            unit.waiting_for_path = false;
-            unit.queue_for_path_frame = 0;
-            unit.pending_quick_path_goal = true;
-            unit.num_frames_blocked = 0;
-            unit.is_blocked_and_stuck = false;
-            unit.set_status_moving(true);
-            return true;
-        }
-        let mut start = unit.get_position();
-        start.y = destination.y;
-        let route = self.route_for_points(vec![start, destination]);
+            path
+        } else {
+            let start = unit.get_position().with_y(destination.y);
+            self.route_for_points(vec![start, destination])
+        };
         let Some(unit) = self.objects.get_mut(&unit_id) else {
             return false;
         };
         unit.clear_pending_waypoint_labels();
-        unit.can_path_through_units = false;
-        unit.is_attack_path = false;
-        unit.is_exact_path = false;
-        unit.set_locomotor_goal_position_on_path();
-        unit.movement.path = route;
-        unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
-        unit.movement.target_position = Some(destination);
-        unit.refresh_follow_path_extra_distance();
-        // C++ AIUpdate::requestPath stores this before computeQuickPath.
+        unit.follow_replacement_route(route, destination, self.frame);
         unit.requested_destination = Some(destination);
         unit.path_goal_position = Some(destination);
-        unit.path_timestamp = self.frame;
-        unit.waiting_for_path = false;
-        unit.queue_for_path_frame = 0;
         unit.pending_quick_path_goal = true;
-        unit.num_frames_blocked = 0;
-        unit.is_blocked_and_stuck = false;
-        unit.set_status_moving(true);
         true
     }
 
@@ -499,33 +458,14 @@ impl GameLogic {
                 full_path.set_node_layer(index, Some(layer));
             }
         }
-        unit.waiting_for_path = false;
-        unit.queue_for_path_frame = 0;
+        // Safe routes intentionally retain the current locomotor goal.
         if unit.is_safe_path {
             unit.set_adjust_destinations(false);
-        }
-        unit.is_exact_path = false;
-        // path[0] is the current cell (segment_start). Match the other
-        // installer: skip it and aim at the first corner, or the final
-        // destination when the path is a single node.
-        if full_path.len() >= 2 {
-            unit.movement.path_cursor = full_path.cursor_at_ordinal(1);
-            unit.movement.target_position = Some(full_path[1]);
         } else {
-            unit.movement.path_cursor = full_path.cursor_start();
-            unit.movement.target_position = full_path.last().copied().or(Some(destination));
-        }
-        unit.movement.path = full_path;
-        unit.is_attack_path = false;
-        unit.num_frames_blocked = 0;
-        unit.is_blocked_and_stuck = false;
-        // C++ safe doPathfind assigns the path and returns before setting a goal.
-        if !unit.is_safe_path {
             unit.set_locomotor_goal_position_on_path();
         }
-        unit.path_timestamp = self.frame;
-        unit.refresh_follow_path_extra_distance();
-
+        let fallback = full_path.last().copied().unwrap_or(destination);
+        unit.install_travel_route(full_path, fallback, self.frame);
         unit.start_move_at_frame(self.frame);
         self.movement_events.record(
             self.frame,
@@ -562,20 +502,14 @@ impl GameLogic {
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
         }
-        {}
         unit.set_status_moving(true);
         unit.path_goal_position = Some(destination);
-        let last_node = unit.movement.path.last().copied();
-        let stamp = unit.is_final_goal;
-        let _ = unit;
-        if stamp {
-            if let Some(last) = last_node {
-                self.register_path_goal(unit_id, last);
-            }
+        if unit.is_final_goal && let Some(last) = unit.movement.path.last().copied() {
+            self.register_path_goal(unit_id, last);
         }
         if after_ground_search && !no_collide {
             self.scoot_allies_off_mover_path(unit_id);
         }
-        return true;
+        true
     }
 }

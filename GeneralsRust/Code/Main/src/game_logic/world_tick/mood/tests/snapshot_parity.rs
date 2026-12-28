@@ -219,3 +219,42 @@ fn snapshot_scan_matches_live_scan_across_mixed_rosters() {
         logic.scan_enemy(hunter, 160.0, find_enemy_flags::CAN_ATTACK, None, None),
     );
 }
+
+#[test]
+fn dense_battle_finds_the_only_in_range_enemy_of_a_crowded_owner() {
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    let mut friend = Player::new(1, Team::USA, "Sentry", true);
+    friend.alliance_team = 0;
+    let mut foe = Player::new(2, Team::GLA, "Raiders", false);
+    foe.alliance_team = 1;
+    world.add_player(friend);
+    world.add_player(foe);
+    let hunter = insert_unit(&mut world, armed_infantry("Sentry"), 1, Team::USA, glam::Vec3::ZERO, Some(1));
+    // All 65 foes occupy one 128-unit cell. The only one in range must
+    // be visible on every wake, regardless of registration order or phase.
+    let scout = insert_unit(&mut world, armed_infantry("Scout"), 2, Team::GLA, glam::Vec3::X * 10., Some(2));
+    for id in 3..=66 {
+        insert_unit(&mut world, armed_infantry("Raider"), id, Team::GLA, glam::Vec3::X * 120., Some(2));
+    }
+    for id in 67..=540 {
+        insert_unit(&mut world, armed_infantry("Reserve"), id, Team::USA, glam::Vec3::Z * 900., Some(1));
+    }
+    let snapshot = super::enemy_scan::MoodScanSnapshot::build(&world);
+    for frame in 0..65 {
+        world.frame = frame;
+        for roster in [Some(&snapshot), None] {
+            assert_eq!(world.scan_enemy(hunter, 40., 0, None, roster), Some(scout), "frame {frame}");
+        }
+    }
+
+    // With equal effective and actual priorities C++'s near-to-far
+    // iterator keeps the scout, even though it was registered first.
+    let mut priorities = crate::game_logic::AttackPriorityInfo::named("Crowded");
+    priorities.default_priority = 1;
+    world.register_attack_priority_set(priorities);
+    world.set_unit_attack_priority_set(hunter, Some("Crowded"));
+    for roster in [Some(&snapshot), None] {
+        assert_eq!(world.scan_enemy(hunter, 180., 0, None, roster), Some(scout));
+    }
+}

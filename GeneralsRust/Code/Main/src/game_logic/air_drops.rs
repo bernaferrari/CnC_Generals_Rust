@@ -28,6 +28,7 @@ pub(crate) const HOLD: u32 = 6 * SECOND;
 const LOOK: u32 = 10;
 /// Nobody wanted it.
 const SPOILS: u32 = 180 * SECOND;
+const DROP_SMOKE: &str = "BeaconSmokeFFA019";
 const PLANE_STEP: f32 = 6.;
 const FALL_STEP: f32 = 0.8;
 /// No crate lands on somebody's roof or beside his guns.
@@ -105,7 +106,7 @@ pub(crate) struct Drop {
     pub(crate) holder: Option<u32>,
     pub(crate) held: u32,
     pub(crate) contested: bool,
-    /// The marker smoke, which every load lights anew.
+    /// Cached handle. The combat particle registry saves the marker itself.
     #[serde(skip)]
     smoke: Option<u32>,
 }
@@ -283,8 +284,36 @@ impl GameLogic {
         Ok(())
     }
 
+    /// Reconnect after loading. A native client can retire the saved marker
+    /// when it cannot restore the corresponding particle system.
+    fn drop_smoke(&mut self, drop: &Drop, effects: &mut ScriptPresentationEffects<'_>) -> Option<u32> {
+        let matches = |entry: &super::combat_particles::CombatParticleSystemEntry| {
+            entry.kind == CombatParticleKind::BodySmoke
+                && entry.template_name == DROP_SMOKE
+                && entry.position == drop.site
+                && entry.source_object.is_none()
+                && entry.target_object.is_none()
+        };
+        if let Some(id) = drop.smoke
+            && self.combat_particles.get_active(id).is_some_and(matches)
+        {
+            return Some(id);
+        }
+        // Older saves could contain a second marker after every reload.
+        // Keep the first one and retire only exact duplicates at this site.
+        let mut markers = self.combat_particles.active_systems()
+            .filter(|entry| matches(entry))
+            .map(|entry| entry.id);
+        let first = markers.next()?;
+        let duplicates: Vec<_> = markers.collect();
+        for id in duplicates {
+            self.combat_particles.deactivate(id, effects);
+        }
+        Some(first)
+    }
+
     fn clear_drop(&mut self, drop: &mut Drop, effects: &mut ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
-        if let Some(smoke) = drop.smoke.take() { self.combat_particles.deactivate(smoke, effects); }
+        if let Some(smoke) = self.drop_smoke(drop, effects) { self.combat_particles.deactivate(smoke, effects); }
         if let Some(id) = drop.crate_id() { self.fold_chute(id, effects)?; }
         for id in [drop.crate_id(), drop.plane().take()].into_iter().flatten() {
             if self.objects.contains_key(&id) { self.destroy_object_with_effects(id, effects)?; }
@@ -295,9 +324,9 @@ impl GameLogic {
     /// One frame of a drop. Returns how it ended.
     fn advance_drop(&mut self, drop: &mut Drop, effects: &mut ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<Option<Taken>> {
         let now = self.frame;
-        if drop.smoke.is_none() {
-            drop.smoke = Some(self.combat_particles.spawn_named(CombatParticleKind::BodySmoke, "BeaconSmokeFFA019", drop.site, now, None, None, effects));
-        }
+        drop.smoke = Some(self.drop_smoke(drop, effects).unwrap_or_else(|| {
+            self.combat_particles.spawn_named(CombatParticleKind::BodySmoke, DROP_SMOKE, drop.site, now, None, None, effects)
+        }));
         if now % (4 * SECOND) == 0 { self.host_create_radar_event_for(drop.site, RadarEventType::BeaconPulse, 3.); }
         self.fly_plane(drop, effects)?;
         match drop.stage {
@@ -336,8 +365,12 @@ impl GameLogic {
                     self.hand_over(winner, drop, effects)?;
                     return Ok(Some(self.ended(drop, Some(winner))));
                 }
-                // Not while somebody is about to have it.
-                if now >= since + SPOILS && drop.held == 0 { return Ok(Some(self.ended(drop, None))); }
+                // Give an uncontested capture one last hold period to finish.
+                // Frozen or repeatedly interrupted progress cannot block later drops.
+                let age = now.saturating_sub(since);
+                if age >= SPOILS && (drop.held == 0 || drop.contested || age >= SPOILS + HOLD) {
+                    return Ok(Some(self.ended(drop, None)));
+                }
             }
         }
         Ok(None)

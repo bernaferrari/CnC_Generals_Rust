@@ -26,17 +26,15 @@ struct HordeMember {
 
 // Make a single snapshot of the positions. A bin spans the largest
 // possible interaction, so even a large authored radius visits nine bins.
-// Count only until the bonus is earned. In a completely packed bin rotate
-// the sample by actor and frame, bounding even a failed kind/owner filter.
+// An entire group shares the static eligibility checks. Test distance and
+// true membership individually, stopping only when the threshold is met.
 #[derive(Default)]
 struct HordeGrid {
     side: f32,
-    bins: game_engine::common::fast_hash::FxHashMap<(i32, i32), Vec<usize>>,
+    bins: game_engine::common::fast_hash::FxHashMap<(i32, i32), Vec<Vec<usize>>>,
 }
 
 impl HordeGrid {
-    const WINDOW: usize = 64;
-
     fn cell(&self, unit: &HordeScanUnit) -> (i32, i32) {
         ((unit.x / self.side).floor() as i32, (unit.z / self.side).floor() as i32)
     }
@@ -45,22 +43,34 @@ impl HordeGrid {
         let radius = members.iter().map(|m| m.scan.sphere_radius).fold(0., f32::max);
         let reach = members.iter().map(|m| m.rules.min_dist).fold(0., f32::max);
         let mut grid = Self { side: (reach + radius * 2.).max(1.), ..Default::default() };
+        let mut groups = game_engine::common::fast_hash::FxHashMap::default();
         for (i, member) in members.iter().enumerate() {
-            let key = grid.cell(&member.scan);
-            grid.bins.entry(key).or_default().push(i);
+            let cell = grid.cell(&member.scan);
+            let key = (
+                cell, member.owner, member.team, member.off_map,
+                member.kind_of, member.template_name.as_str(),
+            );
+            let bin = grid.bins.entry(cell).or_default();
+            let index = groups.entry(key).or_insert_with(|| {
+                bin.push(Vec::new());
+                bin.len() - 1
+            });
+            bin[*index].push(i);
         }
         grid
     }
 
-    fn nearby(&self, unit: &HordeScanUnit, seed: usize) -> impl Iterator<Item = usize> + '_ {
-        let (x,z) = self.cell(unit);
+    fn nearby<'a>(
+        &'a self, unit: &HordeScanUnit, mut accepts: impl FnMut(usize) -> bool + 'a,
+    ) -> impl Iterator<Item = usize> + 'a {
+        let (x, z) = self.cell(unit);
         [(0,0),(-1,0),(1,0),(0,-1),(0,1),(-1,-1),(1,-1),(-1,1),(1,1)]
             .into_iter()
             .filter_map(move |(dx,dz)| self.bins.get(&(x.checked_add(dx)?, z.checked_add(dz)?)))
-            .flat_map(move |bin| {
-                crate::game_logic::partition_manager::crowd_slices(bin, seed, Self::WINDOW)
-                    .into_iter().flatten().copied()
-            })
+            .flatten()
+            .filter(move |group| accepts(group[0]))
+            .flatten()
+            .copied()
     }
 }
 
@@ -70,17 +80,22 @@ impl GameLogic {
         let mut needed = me.rules.min_count.saturating_sub(1);
         if needed <= 0 { return (true, true); }
         let mut honorary = false;
-        let seed = me.id.0.wrapping_mul(0x9e37_79b9).wrapping_add(self.frame) as usize;
-        for j in grid.nearby(&me.scan, seed) {
+        // PartitionFilterHordeMember (HordeUpdate.cpp:62–86) precedes
+        // counting. A rejected group never consumes a neighbor slot.
+        let accepts = |j: usize| {
             let other = &members[j];
-            if i == j || me.off_map != other.off_map
-                || (me.rules.exact_match && me.template_name != other.template_name)
-                || !generals_sim::stealth_detector::detector_accepts_kindof(
+            me.off_map == other.off_map
+                && (!me.rules.exact_match || me.template_name == other.template_name)
+                && generals_sim::stealth_detector::detector_accepts_kindof(
                     other.kind_of, me.rules.kind_of_mask, 0)
-                || distance_from_bounding_sphere_3d(&me.scan, &other.scan) >= me.rules.min_dist
-                || (me.rules.allies_only &&
-                    !self.horde_allies_only(me.owner, me.team, other.owner, other.team))
-            { continue; }
+                && (!me.rules.allies_only
+                    || self.horde_allies_only(me.owner, me.team, other.owner, other.team))
+        };
+        for j in grid.nearby(&me.scan, accepts) {
+            let other = &members[j];
+            if i == j || distance_from_bounding_sphere_3d(&me.scan, &other.scan) >= me.rules.min_dist {
+                continue;
+            }
             needed -= 1;
             if needed == 0 { return (true, true); }
             honorary |= states[j] && distance_2d(me.scan.x, me.scan.z, other.scan.x, other.scan.z)
@@ -750,6 +765,26 @@ End
     /// Death removes the dead object from subsequent scans, so the survivor's
     /// bonus is removed at its next infantry wake.
     #[test]
+    fn dense_battle_keeps_a_five_man_squad_among_ineligible_neighbors() {
+        use generals_sim::world_rules::MotionRules;
+        for mode in [MotionRules::Classic, MotionRules::Enhanced] {
+            let modules = format!("{INFANTRY_HORDE}End\n");
+            let mut world = world(&[
+                object_ini("Rifle", "INFANTRY", &modules),
+                object_ini("Tank", "VEHICLE", &modules),
+            ]);
+            world.motion_rules = mode;
+            let squad = spawn(&mut world, "Rifle", 0, &[0., 1., 2., 3., 4.]);
+            spawn(&mut world, "Tank", 0, &[6.; 192]);
+            world.update_horde_modules();
+            for id in squad {
+                assert!(world.objects[&id].horde_true_member, "lost member {id:?} in {mode:?}");
+                assert!(in_horde(&world, id));
+            }
+        }
+    }
+
+    #[test]
     fn horde_bonus_disappears_when_a_member_dies() {
         let modules = "Behavior = HordeUpdate HordeTag
 UpdateRate = 1000
@@ -776,14 +811,17 @@ End
 }
 
 #[test]
-fn horde_grid_limits_failed_scans_and_includes_the_far_side_of_a_boundary() {
+fn horde_grid_rejects_ineligible_groups_once_and_crosses_cell_boundaries() {
     let mut grid = HordeGrid { side: 100., ..Default::default() };
-    grid.bins.insert((0, 0), (0..2000).collect());
-    grid.bins.insert((-1, -1), vec![2000]);
-    grid.bins.insert((0, 2), vec![2001]);
+    grid.bins.insert((0, 0), vec![(0..2000).collect(), vec![2001]]);
+    grid.bins.insert((-1, -1), vec![vec![2000]]);
+    grid.bins.insert((0, 2), vec![vec![2002]]);
     let unit = HordeScanUnit::xz(0., 0., true);
-    let indices = grid.nearby(&unit, 1999).collect::<Vec<_>>();
-    assert_eq!(indices.len(), 65);
-    assert_eq!(&indices[..2], &[1999, 0]);
-    assert_eq!(indices.last(), Some(&2000));
+    let mut checks = 0;
+    let indices = grid.nearby(&unit, |first| {
+        checks += 1;
+        first >= 2000
+    }).collect::<Vec<_>>();
+    assert_eq!(indices, [2001, 2000]);
+    assert_eq!(checks, 3);
 }

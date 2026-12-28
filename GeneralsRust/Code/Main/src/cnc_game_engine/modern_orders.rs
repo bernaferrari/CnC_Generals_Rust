@@ -25,6 +25,28 @@ impl PlannedOrders {
         !self.entries.is_empty()
     }
 
+    /// Alt+Z only edits travel orders. Keep work and attacks in their original
+    /// order, and leave the rest of each group's route intact.
+    pub(super) fn clear_routes_for(&mut self, actors: &[ObjectId]) -> bool {
+        if self.entries.is_empty() || actors.is_empty() {
+            return false;
+        }
+        let selected: game_engine::common::fast_hash::FxHashSet<_> =
+            actors.iter().copied().collect();
+        let mut changed = false;
+        self.entries.retain_mut(|entry| {
+            if movement_order_point(&entry.command.command_type).is_none() {
+                return true;
+            }
+            let members = &mut entry.command.selected_units;
+            let before = members.len();
+            members.retain(|id| !selected.contains(id));
+            changed |= members.len() != before;
+            !members.is_empty()
+        });
+        changed
+    }
+
     /// Buildings waiting for a builder: template, place and facing.
     pub(super) fn sites(&self) -> impl Iterator<Item = (&str, Vec3, f32)> {
         self.entries.iter().filter_map(|order| match &order.command.command_type {
@@ -154,13 +176,20 @@ impl FormationDrag {
     }
 }
 
-fn order_point(order: &CommandType, click: Vec3) -> Option<Vec3> {
+fn movement_order_point(order: &CommandType) -> Option<Vec3> {
     use CommandType::*;
     match order {
         AddWaypoint { destination }
         | MoveTo { destination, .. }
         | AttackMoveTo { destination, .. }
         | ForceMoveTo { destination } => Some(*destination),
+        _ => None,
+    }
+}
+
+fn order_point(order: &CommandType, click: Vec3) -> Option<Vec3> {
+    use CommandType::*;
+    match order {
         DozerConstruct { location, .. } => Some(*location),
         DozerConstructLineFacing { start, .. } => Some(*start),
         Repair { .. }
@@ -169,7 +198,7 @@ fn order_point(order: &CommandType, click: Vec3) -> Option<Vec3> {
         | ResumeConstruction { .. }
         | AttackObject { .. }
         | ForceAttackObject { .. } => Some(click),
-        _ => None,
+        _ => movement_order_point(order),
     }
 }
 
@@ -490,10 +519,7 @@ impl CnCGameEngine {
         // Acknowledge the input once, including queued moves. Path updates and
         // delayed execution of a Shift order must never restart the animation.
         if !command.selected_units.is_empty()
-            && let CommandType::MoveTo { destination, .. }
-                | CommandType::AttackMoveTo { destination, .. }
-                | CommandType::ForceMoveTo { destination }
-                | CommandType::AddWaypoint { destination } = command.command_type
+            && let Some(destination) = movement_order_point(&command.command_type)
         {
             self.mark_move_destination(destination);
         }
@@ -1072,6 +1098,52 @@ mod tests {
         assert_eq!(ready[0].command_type, repair);
         assert_eq!(plan.ready(&world)[0].command_type, build);
         assert!(plan.ready(&world).is_empty());
+    }
+
+    #[test]
+    fn clear_routes_preserves_work_attacks_and_other_group_members() {
+        let mut plan = PlannedOrders::default();
+        let build = CommandType::DozerConstruct {
+            template_name: "Factory".into(),
+            location: Vec3::X,
+            orientation: 0.,
+        };
+        let repair = CommandType::Repair {
+            target_id: ObjectId(9),
+        };
+        let attack = CommandType::AttackObject {
+            target_id: ObjectId(10),
+        };
+        let waypoint = CommandType::AddWaypoint {
+            destination: Vec3::Z,
+        };
+        for order in [
+            build.clone(),
+            waypoint.clone(),
+            repair.clone(),
+            CommandType::ForceMoveTo {
+                destination: Vec3::Y,
+            },
+            attack.clone(),
+        ] {
+            let point = order_point(&order, Vec3::ZERO).unwrap();
+            let mut command = click(7, order);
+            if command.command_type == waypoint {
+                command.selected_units.push(ObjectId(8));
+            }
+            plan.entries.push(PlannedOrder { command, point });
+        }
+        assert!(plan.clear_routes_for(&[ObjectId(7)]));
+        assert!(!plan.clear_routes_for(&[ObjectId(7)]));
+        assert_eq!(plan.points(ObjectId(8)).collect::<Vec<_>>(), [Vec3::Z]);
+        let remaining: Vec<_> = plan
+            .entries
+            .iter()
+            .filter(|entry| entry.command.selected_units.contains(&ObjectId(7)))
+            .map(|entry| entry.command.command_type.clone())
+            .collect();
+        assert_eq!(remaining, [build, repair, attack]);
+        assert_eq!(plan.entries.len(), 4);
     }
 
     #[test]

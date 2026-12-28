@@ -24,6 +24,10 @@ pub trait RosterEntry {
     /// after a mutable loan. Never include the clock or another object's state.
     fn roster_activity(&self) -> u64 { 0 }
 
+    /// XZ center and conservative body radius for area queries. Unknown
+    /// bounds always reach the caller's exact geometry test.
+    fn horizontal_circle(&self) -> Option<(glam::Vec2, f32)> { None }
+
     fn roster_identity(&self) -> ObjectIdentity<'_>;
 }
 
@@ -93,6 +97,60 @@ struct ActivityBlock {
     mixed: bool,
     touched: u64,
     union: u64,
+    bounds_dirty: u64,
+    changed_after_motion: u64,
+}
+
+impl ActivityBlock {
+    #[inline]
+    fn changed(&mut self, lanes: u64) {
+        self.touched |= lanes;
+        self.bounds_dirty |= lanes;
+        self.changed_after_motion |= lanes;
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Bounds {
+    min: glam::Vec2,
+    max: glam::Vec2,
+}
+
+impl Bounds {
+    const EMPTY: Self = Self {
+        min: glam::Vec2::splat(f32::INFINITY),
+        max: glam::Vec2::splat(f32::NEG_INFINITY),
+    };
+
+    fn of(row: &impl RosterEntry) -> Self {
+        if let Some((center, radius)) = row.horizontal_circle()
+            && center.is_finite() && radius.is_finite() && radius >= 0.
+        {
+            // Round outward at world-coordinate precision: the exact test
+            // subtracts centers before it compares the radii.
+            let pad = (center.abs().max_element() + radius + 1.) * (4. * f32::EPSILON);
+            return Self { min: center - (radius + pad), max: center + (radius + pad) };
+        }
+        Self { min: Self::EMPTY.max, max: Self::EMPTY.min }
+    }
+
+    fn overlaps(self, query: Self) -> bool {
+        self.min.cmple(query.max).all() && self.max.cmpge(query.min).all()
+    }
+}
+
+/// Derived lazily, separate from the hot scheduling masks. The same
+/// mutable loan invalidates both, whichever is next queried first.
+#[derive(Debug)]
+struct BoundsPage {
+    span: Bounds,
+    rows: [Bounds; 64],
+}
+
+impl Default for BoundsPage {
+    fn default() -> Self {
+        Self { span: Bounds::EMPTY, rows: [Bounds::EMPTY; 64] }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -102,6 +160,7 @@ struct Activity {
     awake: std::collections::BTreeMap<u64, AwakePage>,
     serials: Vec<u64>,
     blocks: Vec<ActivityBlock>,
+    bounds: Vec<BoundsPage>,
     masks: Vec<u64>,
     scans: Vec<(u32, Option<u32>)>,
     watch: Watch,
@@ -177,7 +236,7 @@ impl Activity {
         let block = &mut self.blocks[slot / 64];
         block.registered |= bit;
         block.resting &= !bit;
-        block.touched |= bit;
+        block.changed(bit);
     }
 
     #[inline]
@@ -190,7 +249,7 @@ impl Activity {
                 AwakePage::insert(&mut self.awake, self.serials[slot], slot);
                 block.resting &= !bit;
             }
-            block.touched |= bit;
+            block.changed(bit);
         }
     }
 
@@ -208,7 +267,7 @@ impl Activity {
     fn touch_all(&mut self) {
         self.wake_all();
         for block in &mut self.blocks {
-            block.touched = block.registered;
+            block.changed(block.registered);
             block.resting = 0;
         }
     }
@@ -222,7 +281,7 @@ impl Activity {
             }
             block.registered &= !bit;
             block.resting &= !bit;
-            block.touched |= bit;
+            block.changed(bit);
             if let Some(mask) = self.masks.get_mut(slot) {
                 *mask = 0;
             }
@@ -590,7 +649,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.mark_objects_mutably_accessed();
         if let Some(slot) = self.slot_for_id(id) {
             if let Some(block) = self.activity.blocks.get_mut(slot / 64) {
-                block.touched |= 1 << (slot % 64);
+                block.changed(1 << (slot % 64));
             }
             if let Some((_, obj)) = self.slots[slot].as_mut() {
                 update(obj);
@@ -708,7 +767,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
             let Some(work) = prepare(*id, obj.as_ref()) else {
                 continue;
             };
-            self.activity.blocks[slot / 64].touched |= 1 << (slot % 64);
+            self.activity.blocks[slot / 64].changed(1 << (slot % 64));
             visit(*id, obj.as_mut(), work);
         }
     }
@@ -733,6 +792,75 @@ impl<T: RosterEntry> ObjectRoster<T> {
             union |= block.union;
         }
         union
+    }
+
+    /// Establish the endpoint used to measure this frame's maximum travel.
+    /// Later callbacks can move a body again, outside that measured reach.
+    pub fn checkpoint_motion(&mut self) {
+        for block in &mut self.activity.blocks {
+            block.changed_after_motion = 0;
+        }
+    }
+
+    /// Conservative horizontal intersections in registration order, including
+    /// objects between a position change and partition maintenance. The query
+    /// never wakes a resting row or changes the frame's activity census.
+    /// With a swept query, also admit rows changed after the caller measured
+    /// its travel bound. Dirty scheduling or geometry refreshes must not
+    /// erase this independent history.
+    pub fn horizontal_candidates(
+        &mut self, center: glam::Vec2, radius: f32, travel: Option<f32>,
+    ) -> Vec<ObjectId> {
+        let radius = radius + travel.unwrap_or_default();
+        if !center.is_finite() || !radius.is_finite() || radius < 0. {
+            return self.ordered_ids().to_vec();
+        }
+        let query = Bounds { min: center - radius, max: center + radius };
+        let activity = &mut self.activity;
+        activity.bounds.resize_with(activity.blocks.len(), BoundsPage::default);
+        let mut matches = Vec::new();
+        for (index, block) in activity.blocks.iter_mut().enumerate() {
+            if block.registered == 0 {
+                continue;
+            }
+            let start = index * 64;
+            let page = &mut activity.bounds[index];
+            if block.bounds_dirty != 0 {
+                let mut changed = block.bounds_dirty;
+                while changed != 0 {
+                    let lane = changed.trailing_zeros() as usize;
+                    changed &= changed - 1;
+                    page.rows[lane] = if block.registered & (1 << lane) == 0 {
+                        Bounds::EMPTY
+                    } else {
+                        let (_, row) = self.slots[start + lane].as_ref().expect("registered body");
+                        Bounds::of(row.as_ref())
+                    };
+                }
+                page.span = page.rows.iter().fold(Bounds::EMPTY, |span, row| Bounds {
+                    min: span.min.min(row.min),
+                    max: span.max.max(row.max),
+                });
+                block.bounds_dirty = 0;
+            }
+            let changed = if travel.is_some() { block.changed_after_motion } else { 0 };
+            let mut lanes = if page.span.overlaps(query) {
+                block.registered
+            } else {
+                block.registered & changed
+            };
+            while lanes != 0 {
+                let lane = lanes.trailing_zeros() as usize;
+                lanes &= lanes - 1;
+                if changed & (1 << lane) != 0 || page.rows[lane].overlaps(query) {
+                    let slot = start + lane;
+                    let (id, _) = self.slots[slot].as_ref().expect("registered body");
+                    matches.push((Reverse(activity.serials[slot]), *id));
+                }
+            }
+        }
+        matches.sort_unstable_by_key(|&(rank, _)| rank);
+        matches.into_iter().map(|(_, id)| id).collect()
     }
 
     /// Unknown rows are always visited, including changes within this tick.
