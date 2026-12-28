@@ -23,12 +23,14 @@ pub struct Zone {
     pub kind: ZoneKind,
     pub at: Vec3,
     pub radius: f32,
-    /// Seconds since it began, and until it is over.
+    /// Seconds since it began, and until its last smoke has gone.
     pub age: f32,
     pub left: f32,
     pub seed: u32,
 }
 
+/// Seconds until the last smoke of a zone that is over has gone.
+pub const ZONE_FADE: f32 = 3.4;
 /// How long a pulse takes to cover most of its reach.
 const RUSH: f32 = 0.34;
 
@@ -39,6 +41,12 @@ impl Zone {
         h = (h ^ (h >> 12)).wrapping_mul(0x297a_2d39);
         (h ^ (h >> 15)) as f32 / u32::MAX as f32
     }
+
+    /// Seconds since it went out.
+    fn over(&self) -> f32 { (ZONE_FADE - self.left).max(0.) }
+
+    /// What burns on the ground dies down within `span` of that.
+    fn live(&self, span: f32) -> f32 { 1. - smooth(0., span, self.over()) }
 
     fn front(&self) -> f32 { self.radius * (1. - (-self.age / RUSH).exp()) }
 }
@@ -67,18 +75,19 @@ pub(super) fn burn(gas: &mut GasFrame, zones: &[Zone], time: f32, wind: Vec2, fl
                 });
             }
             ZoneKind::Fire => {
-                let live = smooth(0., 0.3, zone.age) * smooth(0., 0.8, zone.left);
+                let live = smooth(0., 0.3, zone.age) * zone.live(1.);
                 // The bed of embers lights the ground and the smoke above it.
                 put(gas, zone.at.with_z(floor(zone.at) + 2.5), zone.radius * 0.55, 4., 1.3 * live, 0.12, 0.6, 0.62);
                 // One shared column of soot leans away on the wind.
                 for i in 0..5u32 {
                     let clock = time / 2.8 + i as f32 / 5. + zone.chance(9, 3);
                     let u = clock.fract();
-                    if u * 2.8 > zone.age + 0.2 { continue; }
+                    // No smoke starts before the fire does, nor after it.
+                    if u * 2.8 > zone.age + 0.2 || u * 2.8 < zone.over() { continue; }
                     let wide = zone.radius * (0.26 + 0.42 * u);
                     let at = zone.at.with_z(floor(zone.at)) + wind * (1.6 * u) + Vec3::Z * (8. + 34. * u);
                     let first = gas.bodies.len();
-                    put(gas, at, wide, wide, 1.9 * live * smooth(0., 0.2, u) * (1. - u).powf(1.4), 0.09 + 0.16 * u, 0.45, 0.);
+                    put(gas, at, wide, wide, 1.9 * smooth(0., 0.2, u) * (1. - u).powf(1.4), 0.09 + 0.16 * u, 0.45, 0.);
                     gas.aged(first, u * 2.8);
                 }
             }
@@ -88,7 +97,8 @@ pub(super) fn burn(gas: &mut GasFrame, zones: &[Zone], time: f32, wind: Vec2, fl
 }
 
 fn whirl(gas: &mut GasFrame, zone: &Zone, time: f32, wind: Vec3, floor: &impl Fn(Vec3) -> f32) {
-    let live = smooth(0., 0.5, zone.age) * smooth(0., 0.9, zone.left);
+    // It lets go of the ground first, and its top last.
+    let live = |h: f32| smooth(0., 0.5, zone.age) * (1. - smooth(1.1 * h, 1.1 * h + 0.9, zone.over()));
     let r = zone.radius.max(4.);
     let foot = zone.at.with_z(floor(zone.at));
     let tall = 1.15 * r + 26.;
@@ -110,7 +120,7 @@ fn whirl(gas: &mut GasFrame, zone: &Zone, time: f32, wind: Vec3, floor: &impl Fn
             let h = (k as f32 + 0.5) / STEPS as f32;
             let wide = r * (0.065 + 0.095 * h) + 1.6;
             let mut body = GasBody::tube(place(k as f32), place(k as f32 + 1.), wide);
-            body.density = 5. * live * (1. - 0.75 * h) / (2. * wide);
+            body.density = 5. * live(h) * (1. - 0.75 * h) / (2. * wide);
             body.tint = [0.13 + 0.1 * h, 0.12 + 0.1 * h, 0.11 + 0.1 * h];
             body.torn = 0.25 + 0.4 * h;
             body.heat = (1.0 - 0.62 * h) * smooth(-0.02, 0.10, h);
@@ -121,13 +131,14 @@ fn whirl(gas: &mut GasFrame, zone: &Zone, time: f32, wind: Vec3, floor: &impl Fn
     for k in 0..5u32 {
         let h = (k as f32 + 0.5) / 5.;
         let wide = girth(h) * 0.72 + 2.;
-        put(gas, spine(h), wide, tall * 0.13, 1.7 * live * (1. - 0.6 * h), 0.10, 0.4, 0.5 - 0.3 * h);
+        put(gas, spine(h), wide, tall * 0.13, 1.7 * live(h) * (1. - 0.6 * h), 0.10, 0.4, 0.5 - 0.3 * h);
     }
     for i in 0..6u32 {
         let clock = time / 3.2 + i as f32 / 6.;
         let u = clock.fract();
+        if u * 3.2 < zone.over() - 1.1 { continue; }
         let wide = r * (0.30 + 0.42 * u);
-        put(gas, spine(0.95) + wind * (2.2 * u) + Vec3::Z * (46. * u), wide, wide, 2.5 * live * smooth(0., 0.18, u) * (1. - u).powf(1.3), 0.08 + 0.18 * u, 0.42, 0.3 * (1. - 4. * u).max(0.));
+        put(gas, spine(0.95) + wind * (2.2 * u) + Vec3::Z * (46. * u), wide, wide, 2.5 * smooth(0., 0.5, zone.age) * smooth(0., 0.18, u) * (1. - u).powf(1.3), 0.08 + 0.18 * u, 0.42, 0.3 * (1. - 4. * u).max(0.));
     }
 }
 
@@ -135,7 +146,7 @@ fn whirl(gas: &mut GasFrame, zone: &Zone, time: f32, wind: Vec3, floor: &impl Fn
 pub(super) fn flames(zones: &[Zone], time: f32, wind: Vec2, floor: &impl Fn(Vec3) -> f32) -> Vec<ParticleVertex> {
     let mut out = Vec::new();
     for zone in zones.iter().filter(|z| z.kind != ZoneKind::Pulse) {
-        let live = smooth(0., 0.35, zone.age) * smooth(0., 0.9, zone.left);
+        let live = smooth(0., 0.35, zone.age) * zone.live(1.1);
         if live <= 0.02 { continue; }
         let big = zone.kind == ZoneKind::Whirl;
         let count = if big { 40. } else { (zone.radius * 1.3).clamp(12., 30.) } as u32;
@@ -222,7 +233,7 @@ pub(super) fn shine(zones: &[Zone], time: f32, floor: &impl Fn(Vec3) -> f32) -> 
                     }
                 }
                 // Then what it left behind crawls over the ground and dies.
-                let charge = smooth(0.12, 0.5, zone.age) * smooth(0., 2., zone.left);
+                let charge = smooth(0.12, 0.5, zone.age) * zone.live(1.4);
                 for i in 0..(10. + zone.radius * 0.12).min(26.) as u32 {
                     if r(i, 50) > 0.42 * charge { continue; }
                     let mut p = Vec2::from_angle(TAU * r(i, 51)) * reach * r(i, 52).sqrt();
@@ -237,7 +248,7 @@ pub(super) fn shine(zones: &[Zone], time: f32, floor: &impl Fn(Vec3) -> f32) -> 
                 }
             }
             ZoneKind::Fire | ZoneKind::Whirl => {
-                let live = smooth(0., 0.3, zone.age) * smooth(0., 0.8, zone.left);
+                let live = smooth(0., 0.3, zone.age) * zone.live(1.);
                 let big = zone.kind == ZoneKind::Whirl;
                 let at = zone.at.with_z(floor(zone.at));
                 let hum = 0.9 + 0.1 * (time * 11.).sin() * (time * 7.3).cos();

@@ -214,48 +214,94 @@ pub(super) fn weigh(bursts: &mut Vec<Burst>, charges: &[Charge]) {
     }
 }
 
-/// A damaged machine that is still running, Z up.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A damaged machine or a fire in rubble, and what it gave off lately, Z up.
+/// Once it stops, no new smoke starts. What is in the air climbs away, so the
+/// column clears from the bottom up.
+#[derive(Clone, Debug, PartialEq)]
 pub struct SmokingHull {
-    /// Top of the engine deck.
-    pub at: Vec3,
-    pub velocity: Vec3,
     /// Hull radius.
     pub size: f32,
-    /// 0 when the first wisp shows, 1 when it is about to die.
-    pub loss: f32,
     /// 0 for an engine deck, 1 for a fire deep in rubble: slow, tall and wide.
     pub column: f32,
     pub seed: u32,
+    /// Where it was (the top of the engine deck), how badly it burned and the
+    /// tick, oldest first. 0 is out, 1 is about to die.
+    past: Vec<(Vec3, f32, f32)>,
+}
+
+impl SmokingHull {
+    pub fn new(size: f32, column: f32, seed: u32) -> Self { Self { size, column, seed, past: Vec::new() } }
+
+    /// Seconds a puff stays in the air. The same for all of them, or a fire
+    /// that weakens would drag the smoke above it along.
+    fn life(&self) -> f32 { 2.5 * (1. + 1.9 * self.column) }
+
+    /// It burns this badly at this tick.
+    pub fn feed(&mut self, at: Vec3, loss: f32, tick: u32) {
+        let now = tick as f32;
+        // A few points a second are enough to follow it.
+        while self.past.last().is_some_and(|p| p.2 >= now) { self.past.pop(); }
+        let near = match self.past[..] {
+            [.., before, last] => before.1 > 0. && last.1 > 0. && loss > 0. && last.2 - before.2 < 6.,
+            _ => false,
+        };
+        if near { self.past.pop(); }
+        self.past.push((at, loss, now));
+        let old = now - self.life() * TICKS_PER_SECOND;
+        let done = self.past.iter().skip(1).take_while(|p| p.2 < old).count();
+        self.past.drain(..done);
+    }
+
+    /// It went out, or can no longer be seen.
+    pub fn rest(&mut self, tick: u32) {
+        if let Some(&(at, loss, last)) = self.past.last() && loss > 0. {
+            self.past.push((at, 0., last.max(tick as f32)));
+        }
+    }
+
+    /// The last of its smoke is gone.
+    pub fn spent(&self, tick: u32) -> bool {
+        self.past.last().is_none_or(|p| p.2 > tick as f32 + 1. || p.1 <= 0. && tick as f32 - p.2 > self.life() * TICKS_PER_SECOND)
+    }
+
+    /// Where a puff began and how thick, if it burned at that time.
+    fn born(&self, tick: f32) -> Option<(Vec3, f32)> {
+        let i = self.past.partition_point(|p| p.2 < tick);
+        let Some(&after) = self.past.get(i) else { return self.past.last().filter(|p| p.1 > 0.).map(|p| (p.0, p.1)) };
+        let before = *self.past.get(i.checked_sub(1)?)?;
+        let k = (tick - before.2) / (after.2 - before.2).max(1e-3);
+        (before.1 > 0. && after.1 > 0.).then(|| (before.0.lerp(after.0, k), before.1 + (after.1 - before.1) * k))
+    }
 }
 
 /// Smoke thickens and darkens with damage, so a hull shows its own health. Each
-/// puff keeps its birthplace: a moving hull trails a plume, a parked one
-/// stands under a column. A function of time alone, with nothing stored.
+/// puff keeps its birthplace and the strength it was born with: a moving hull
+/// trails a plume, a parked one stands under a column.
 pub(super) fn hulls(gas: &mut GasFrame, hulls: &[SmokingHull], tick: u32, lag: f32, wind: Vec2) {
     let wind = wind.clamp_length_max(12.).extend(0.);
+    let now = tick as f32 - lag;
     let mut put = Puffs(gas);
     for hull in hulls {
-        let life = (1.5 + 1.3 * hull.loss) * (1. + 1.9 * hull.column);
+        let life = hull.life();
         let puffs = 6 + (4. * hull.column) as u32;
-        let clock = (tick as f32 - lag) / TICKS_PER_SECOND / life + (hull.seed % 97) as f32 / 97.;
-        let at = hull.at - hull.velocity * (lag / TICKS_PER_SECOND);
+        let clock = now / TICKS_PER_SECOND / life + (hull.seed % 97) as f32 / 97.;
         for i in 0..puffs {
             let turn = clock + i as f32 / puffs as f32;
             let u = turn.fract();
             let t = u * life;
+            let Some((at, loss)) = hull.born(now - t * TICKS_PER_SECOND) else { continue };
             let mut h = hull.seed ^ (turn.floor() as u32).wrapping_mul(0x9e37_79b9) ^ i.wrapping_mul(0x85eb_ca6b);
             h = (h ^ (h >> 15)).wrapping_mul(0x2c1b_3c6d);
             let r = |s: u32| ((h >> s) & 0xFF) as f32 / 255.;
-            let radius = hull.size * (0.14 + 0.10 * hull.loss) * (0.8 + 0.5 * r(4)) * (1. + 2.4 * u) * (1. + 0.7 * hull.column);
+            let radius = hull.size * (0.14 + 0.10 * loss) * (0.8 + 0.5 * r(4)) * (1. + 2.4 * u) * (1. + 0.7 * hull.column);
             let drift = Vec3::new(r(12) - 0.5, r(20) - 0.5, 0.) * hull.size * (0.2 + 0.5 * u);
-            let rise = Vec3::Z * ((6.5 + 4. * hull.loss) * settle(t, 1.6) * 1.6 + hull.column * 7.5 * t);
-            let thick = (0.35 + 2.6 * hull.loss + (2.4 + 4. * hull.loss) * hull.column) * smooth(0., 0.12, u) * (1. - u).powf(1.4 - 0.3 * hull.column);
+            let rise = Vec3::Z * ((6.5 + 4. * loss) * settle(t, 1.6) * 1.6 + hull.column * 7.5 * t);
+            let thick = (0.35 + 2.6 * loss + (2.4 + 4. * loss) * hull.column) * smooth(0., 0.12, u) * (1. - u).powf(1.4 - 0.3 * hull.column);
             // Burning oil is black. Steam and dust are pale.
-            let tint = Vec3::splat(0.55 - 0.45 * hull.loss.sqrt() + (0.12 + 0.16 * hull.column) * u);
-            let glow = if hull.loss > 0.6 { (hull.loss - 0.6) * 2. * (-t / 0.14).exp() } else { 0. };
+            let tint = Vec3::splat(0.55 - 0.45 * loss.sqrt() + (0.12 + 0.16 * hull.column) * u);
+            let glow = if loss > 0.6 { (loss - 0.6) * 2. * (-t / 0.14).exp() } else { 0. };
             let first = put.0.bodies.len();
-            put.ball(at - hull.velocity * t + wind * (0.8 * t) + drift + rise, radius, radius, thick, tint, 0.3 + (0.5 - 0.2 * hull.column) * u, glow);
+            put.ball(at + wind * (0.8 * t) + drift + rise, radius, radius, thick, tint, 0.3 + (0.5 - 0.2 * hull.column) * u, glow);
             put.0.aged(first, t);
         }
     }
@@ -824,10 +870,36 @@ mod tests {
     }
 
     #[test]
+    fn a_fire_that_goes_out_clears_from_the_bottom_up() {
+        let mut fire = SmokingHull::new(20., 1., 7);
+        for tick in 0..=400 { fire.feed(Vec3::ZERO, 1., tick); }
+        let show = |fire: &SmokingHull, tick| {
+            let mut gas = GasFrame::new(GasLight { to_sun: Vec3::Z, time: 0., night: false });
+            hulls(&mut gas, std::slice::from_ref(fire), tick, 0., Vec2::ZERO);
+            gas.bodies.iter().map(|b| (b.center[2], b.density * b.radius)).collect::<Vec<_>>()
+        };
+        let foot = |smoke: &[(f32, f32)]| smoke.iter().map(|b| b.0).fold(f32::MAX, f32::min);
+        let burning = show(&fire, 400);
+        // Nothing in the air changes at the moment it goes out.
+        fire.rest(400);
+        assert_eq!(show(&fire, 400), burning);
+        let mut last = (foot(&burning), burning.len());
+        for tick in (430..=580).step_by(30) {
+            fire.rest(tick);
+            assert!(!fire.spent(tick));
+            let smoke = show(&fire, tick);
+            assert!(foot(&smoke) > last.0 + 3. && smoke.len() <= last.1, "{tick}: {smoke:?}");
+            last = (foot(&smoke), smoke.len());
+        }
+        assert!(show(&fire, 620).is_empty() && fire.spent(620));
+    }
+
+    #[test]
     fn a_hull_smokes_thicker_and_darker_as_it_fails() {
         let smoke = |loss| {
             let mut gas = GasFrame::new(GasLight { to_sun: Vec3::Z, time: 0., night: false });
-            let hull = SmokingHull { at: Vec3::Z * 10., velocity: Vec3::X * 30., size: 12., loss, column: 0., seed: 7 };
+            let mut hull = SmokingHull::new(12., 0., 7);
+            for tick in 300..=500 { hull.feed(Vec3::new(tick as f32, 0., 10.), loss, tick); }
             hulls(&mut gas, &[hull], 500, 0., Vec2::ZERO);
             assert!(gas.bodies.iter().all(|b| b.density.is_finite()));
             (gas.bodies.iter().map(|b| b.density).sum::<f32>(), gas.bodies.iter().map(|b| b.tint[0]).fold(0., f32::max))

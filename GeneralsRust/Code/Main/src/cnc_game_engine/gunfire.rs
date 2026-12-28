@@ -6,7 +6,7 @@ use crate::game_logic::{GameLogic, KindOf};
 use crate::game_logic::rocket::Rocket;
 use crate::game_logic::gunnery::{self, Round, noise};
 use crate::presentation_frame::PresentationFrame;
-use game_client::effects::particle_renderer::{Charge, ChargeKind, GunRound, Motor, SCAR_SECONDS, FINISH_SECONDS, SkyBeam, SmokingHull, Wake, Worksite, Zone, ZoneKind, Liquid, Spout};
+use game_client::effects::particle_renderer::{Charge, ChargeKind, GunRound, Motor, SCAR_SECONDS, FINISH_SECONDS, SkyBeam, SmokingHull, Wake, Worksite, Zone, ZONE_FADE, ZoneKind, Liquid, Spout};
 use glam::Vec3Swizzles;
 
 /// Share of health at which the first wisp shows.
@@ -38,8 +38,31 @@ struct Standing {
     zone: Zone,
 }
 
-/// Seconds an ended zone takes to fade.
-const ZONE_FADE: f32 = 1.4;
+/// What smokes this tick, matched to what it gave off before.
+struct Fires {
+    known: Vec<SmokingHull>,
+    lit: Vec<SmokingHull>,
+    tick: u32,
+}
+
+impl Fires {
+    fn burn(&mut self, at: glam::Vec3, loss: f32, size: f32, column: f32, seed: u32) {
+        let mut fire = match self.known.iter().position(|f| f.seed == seed && f.column == column) {
+            Some(i) => self.known.swap_remove(i),
+            None => SmokingHull::new(size, column, seed),
+        };
+        fire.feed(at, loss, self.tick);
+        self.lit.push(fire);
+    }
+
+    /// Whatever has gone out keeps its smoke until that has cleared.
+    fn rest(mut self) -> Vec<SmokingHull> {
+        for fire in &mut self.known { fire.rest(self.tick); }
+        self.known.retain(|f| !f.spent(self.tick));
+        self.lit.append(&mut self.known);
+        self.lit
+    }
+}
 
 impl GunfireTracker {
     fn watch_zones(&mut self, world: &GameLogic, seen: &impl Fn(glam::Vec3) -> bool) {
@@ -147,11 +170,10 @@ impl GunfireTracker {
         }));
         self.falls.clone_from(&world.falls);
         self.knocks.clone_from(&world.knocks);
-        self.hulls.clear();
         self.motors.clear();
         self.wakes.clear();
         let before = std::mem::take(&mut self.sites);
-        if !world.motion_rules.enhanced() { self.beams.clear(); self.zones.clear(); self.hoses.clear(); return; }
+        if !world.motion_rules.enhanced() { self.hulls.clear(); self.beams.clear(); self.zones.clear(); self.hoses.clear(); return; }
         self.watch_zones(world, &seen);
         self.watch_hoses(world, &seen);
         let now = world.frame as f32 * generals_sim::time::LOGIC_FRAME_TIMESTEP;
@@ -228,6 +250,7 @@ impl GunfireTracker {
             let plume = Rocket::plume(w.kind);
             (points.len() > 1).then_some(Wake { points, size: w.size, smoke: plume.smoke.into(), thick: plume.thick, coil: plume.coil, seed: w.id.wrapping_mul(0x9E37_79B9) })
         }));
+        let mut fires = Fires { known: std::mem::take(&mut self.hulls), lit: Vec::new(), tick: world.frame };
         // Fires left in the rubble burn down slowly, each at its own pace.
         for fall in world.falls.iter().rev().take(12).filter(|f| found(f.at)) {
             // Bullets set nothing alight. What they bring down only smokes a little.
@@ -238,14 +261,11 @@ impl GunfireTracker {
                 let loss = (1. - age / (0.35 + 0.65 * r(1))).clamp(0., 1.) * if gentle { 0.3 } else { 1. };
                 if age < 0.02 || loss <= 0. { continue; }
                 let away = glam::Vec3::new(r(2) - 0.5, 0., r(3) - 0.5) * (0.9 * fall.radius);
-                self.hulls.push(SmokingHull {
-                    at: (fall.at + away + glam::Vec3::Y * 6.).xzy(), velocity: glam::Vec3::ZERO, size: 15. + 10. * r(4), loss, column: 1.,
-                    seed: (fall.id.0 as u32).wrapping_mul(0x9E37_79B9) ^ spot,
-                });
+                fires.burn((fall.at + away + glam::Vec3::Y * 6.).xzy(), loss, 15. + 10. * r(4), 1., (fall.id.0 as u32).wrapping_mul(0x9E37_79B9) ^ spot);
             }
         }
         for row in &frame.objects {
-            if self.hulls.len() >= MOST_HULLS { break; }
+            if fires.lit.len() >= MOST_HULLS { break; }
             if row.destroyed || row.health_max <= 0. || row.health_current <= 0. || row.health_current >= HURT * row.health_max { continue; }
             let Some(o) = world.host_object(row.id) else { continue };
             if o.is_kind_of(KindOf::Structure) && !row.under_construction && !row.sold && seen(row.position) {
@@ -257,11 +277,8 @@ impl GunfireTracker {
                     if loss <= 0. { break; }
                     let r = |lane| noise(row.id.0 ^ (spot * 641), lane);
                     let away = glam::Vec2::from_angle(r(6) * std::f32::consts::TAU) * (0.55 * r(7).sqrt() * shape.major_radius.min(60.));
-                    self.hulls.push(SmokingHull {
-                        at: (row.position + glam::Vec3::new(away.x, (0.45 + 0.3 * r(8)) * shape.height.min(60.), away.y)).xzy(),
-                        velocity: glam::Vec3::ZERO, size: 9. + 7. * r(9), loss: 0.8 * loss, column: 0.6,
-                        seed: row.id.0.wrapping_mul(0x9E37_79B9) ^ spot,
-                    });
+                    let at = row.position + glam::Vec3::new(away.x, (0.45 + 0.3 * r(8)) * shape.height.min(60.), away.y);
+                    fires.burn(at.xzy(), 0.8 * loss, 9. + 7. * r(9), 0.6, row.id.0.wrapping_mul(0x9E37_79B9) ^ spot);
                 }
                 continue;
             }
@@ -270,12 +287,9 @@ impl GunfireTracker {
             let size = shape.major_radius.clamp(5., 24.);
             let back = o.get_transform_matrix().x_axis.truncate() * (-0.35 * size);
             let deck = (row.position + back + glam::Vec3::Y * (0.65 * shape.height.clamp(4., 20.))).xzy();
-            self.hulls.push(SmokingHull {
-                at: deck, velocity: row.velocity.xzy(), size, column: 0.,
-                loss: (1. - row.health_current / (HURT * row.health_max)).clamp(0., 1.),
-                seed: row.id.0.wrapping_mul(0x9E37_79B9),
-            });
+            fires.burn(deck, (1. - row.health_current / (HURT * row.health_max)).clamp(0.01, 1.), size, 0., row.id.0.wrapping_mul(0x9E37_79B9));
         }
+        self.hulls = fires.rest();
     }
 
     pub(crate) fn active(&self) -> bool {

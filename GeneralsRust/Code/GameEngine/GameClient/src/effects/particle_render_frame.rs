@@ -32,7 +32,7 @@ mod sky_beam;
 pub use sky_beam::{SCAR_SECONDS, SkyBeam};
 #[path = "particle_zone.rs"]
 mod zone;
-pub use zone::{Zone, ZoneKind};
+pub use zone::{Zone, ZONE_FADE, ZoneKind};
 #[path = "particle_spout.rs"]
 mod spout;
 pub use spout::{Liquid, Spout};
