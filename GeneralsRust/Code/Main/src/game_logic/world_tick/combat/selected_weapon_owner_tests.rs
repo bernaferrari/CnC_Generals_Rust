@@ -7,6 +7,10 @@ fn world_with_type(damage: f32, damage_type: &str) -> (GameLogic, ObjectId, Obje
     world_with_prefire(damage, damage_type, 0, "PER_SHOT")
 }
 fn world_with_prefire(damage: f32, damage_type: &str, delay: u32, prefire: &str) -> (GameLogic, ObjectId, ObjectId) {
+    ranged_world(damage, damage_type, delay, prefire, 150)
+}
+
+fn ranged_world(damage: f32, damage_type: &str, delay: u32, prefire: &str, range: u32) -> (GameLogic, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
     for (id, team, name) in [(1, Team::USA, "Owner"), (2, Team::GLA, "Victim")] {
         let mut player = Player::new(id, team, name, id == 1);
@@ -18,7 +22,7 @@ fn world_with_prefire(damage: f32, damage_type: &str, delay: u32, prefire: &str)
         crate::assets::ini_template_loader::parse_weapon_definitions_ini_into(
             &mut definitions,
             &format!(
-                "Weapon RangerMachineGun\n PrimaryDamage = {damage}\n PrimaryDamageRadius = 5\n DamageType = {damage_type}\n DeathType = NORMAL\n AttackRange = 150\n ClipSize = 4\n DelayBetweenShots = 0\n ClipReloadTime = 0\n PreAttackDelay = {delay}\n PreAttackType = {prefire}\n WeaponBonus = PLAYER_UPGRADE PRE_ATTACK 50%\n WeaponSpeed = 999999\n ProjectileObject = NONE\n FireFX = None\n FireSound = None\n AntiGround = Yes\nEnd\n"
+                "Weapon RangerMachineGun\n PrimaryDamage = {damage}\n PrimaryDamageRadius = 5\n DamageType = {damage_type}\n DeathType = NORMAL\n AttackRange = {range}\n ClipSize = 4\n DelayBetweenShots = 0\n ClipReloadTime = 0\n PreAttackDelay = {delay}\n PreAttackType = {prefire}\n WeaponBonus = PLAYER_UPGRADE PRE_ATTACK 50%\n WeaponSpeed = 999999\n ProjectileObject = NONE\n FireFX = None\n FireSound = None\n AntiGround = Yes\nEnd\n"
             ),
             crate::assets::ini_template_loader::WeaponDefinitionLoadType::Normal
         ),
@@ -1430,6 +1434,66 @@ fn vapor_screen_holds_a_live_order_but_allows_ground_fire_and_reacquisition() {
             game.frame = 131;
             game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
         }
+        assert_eq!(game.objects[&source].weapon.as_ref().unwrap().ammo, Some(3));
+        assert_eq!(game.objects[&target].health.current, 980.);
+    }
+}
+
+#[test]
+fn ground_smoke_alone_holds_a_live_order_until_the_sightline_clears() {
+    use generals_sim::environment::landscape::Deposit;
+    use generals_sim::world_rules::MotionRules;
+
+    for mode in [MotionRules::Enhanced, MotionRules::Classic] {
+        let (mut game, source, target) = world(20.);
+        game.motion_rules = mode;
+        game.frame = 100;
+        game.host_object_mut(source).unwrap().set_force_attack(true);
+        for x in (0..=40).step_by(4) {
+            game.landscape.ground.deposit(glam::Vec2::new(x as f32, 0.), Deposit::Smoke, 3.);
+        }
+        assert!(game.atmosphere.parcels().is_empty());
+        assert_eq!(game.screened(&game.objects[&source], &game.objects[&target]), mode.enhanced());
+        game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
+        if mode.enhanced() {
+            assert_eq!(game.objects[&target].health.current, 1000.);
+            assert_eq!(game.objects[&source].weapon.as_ref().unwrap().ammo, Some(4));
+            assert_eq!(game.objects[&source].target, Some(target));
+            game.landscape.ground = Default::default();
+            game.frame += 1;
+            game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
+        }
+        assert_eq!(game.objects[&source].weapon.as_ref().unwrap().ammo, Some(3));
+        assert_eq!(game.objects[&target].health.current, 980.);
+    }
+}
+
+#[test]
+fn sandstorm_holds_a_distant_shot_independent_of_unrelated_airborne_parcels() {
+    use generals_sim::environment::atmosphere::Parcel;
+    use generals_sim::world_rules::MotionRules;
+
+    for distant_cloud in [false, true] {
+        let (mut game, source, target) = ranged_world(20., "UNRESISTABLE", 0, "PER_SHOT", 400);
+        game.motion_rules = MotionRules::Enhanced;
+        game.frame = 100;
+        assert!(game.set_registered_object_position(target, Vec3::new(300., 0., 0.)));
+        game.host_object_mut(source).unwrap().set_force_attack(true);
+        if distant_cloud {
+            game.atmosphere.emit(Parcel {
+                smoke: 0., center: Vec3::new(200., 3., 500.), radius: 16.,
+                heat: 1., vapor: 1., velocity: Vec3::ZERO, ceiling: None,
+            });
+        }
+        assert_eq!(!game.atmosphere.parcels().is_empty(), distant_cloud);
+        game.set_weather_state("Sandstorm", 1., 60., 60.);
+        assert!(game.screened(&game.objects[&source], &game.objects[&target]));
+        game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
+        assert_eq!(game.objects[&source].weapon.as_ref().unwrap().ammo, Some(4));
+        assert_eq!(game.objects[&target].health.current, 1000.);
+        game.set_weather_state("Clear", 0., 60., 60.);
+        game.frame += 1;
+        game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
         assert_eq!(game.objects[&source].weapon.as_ref().unwrap().ammo, Some(3));
         assert_eq!(game.objects[&target].health.current, 980.);
     }

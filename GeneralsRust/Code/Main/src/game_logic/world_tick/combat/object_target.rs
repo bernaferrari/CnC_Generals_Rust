@@ -85,9 +85,8 @@ impl GameLogic {
 
         // Hold the order while the sightline is obscured. Do not spend
         // ammunition, start wind-up or ask pathfinding to route around air.
-        if !self.atmosphere.parcels().is_empty()
-            && let (Some(source), Some(target)) =
-                (self.objects.get(&attacker_id), self.objects.get(&target_id))
+        if let (Some(source), Some(target)) =
+            (self.objects.get(&attacker_id), self.objects.get(&target_id))
             && self.screened(source, target)
         {
             return CombatShotResult::NoShot;
