@@ -552,3 +552,38 @@ End
         "nested Weapon rows must not overwrite the legacy top-level view"
     );
 }
+
+#[test]
+fn adjacent_sets_keep_their_fields_and_close_before_the_next_object() {
+    let source = r#"
+Object First
+  ArmorSet
+    Conditions = PLAYER_UPGRADE
+    Armor = UpgradedArmor
+    DamageFX = TankDamage
+  End
+  WeaponSet
+    Conditions = VETERAN
+    Weapon = PRIMARY VeteranGun
+  End
+  Weapon = PRIMARY BaseGun
+End
+Object Second
+  Weapon = PRIMARY OtherGun"#;
+    let mut parser = IniParser::new();
+    assert_eq!(parser.parse_ini_content(source, "sets.ini").unwrap(), 2);
+    let first = parser.get_definition("First").unwrap();
+    assert_eq!(first.armor_sets[0].conditions, ["PLAYER_UPGRADE"]);
+    assert_eq!(first.armor_sets[0].armor.as_deref(), Some("UpgradedArmor"));
+    assert_eq!(first.armor_sets[0].damage_fx.as_deref(), Some("TankDamage"));
+    assert_eq!(first.weapon_sets[0].conditions, ["VETERAN"]);
+    assert_eq!(
+        first.weapon_sets[0].primary_weapon.as_deref(),
+        Some("VeteranGun")
+    );
+    assert_eq!(first.primary_weapon.as_deref(), Some("BaseGun"));
+    assert!(!first.attributes.contains_key("Conditions"));
+    let second = parser.get_definition("Second").unwrap();
+    assert!(second.armor_sets.is_empty() && second.weapon_sets.is_empty());
+    assert_eq!(second.primary_weapon.as_deref(), Some("OtherGun"));
+}

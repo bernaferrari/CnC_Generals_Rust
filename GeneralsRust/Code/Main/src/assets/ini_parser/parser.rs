@@ -23,6 +23,67 @@ enum DrawRecoilKinematicField {
     SettleSpeed,
 }
 
+/// Each nested header consumes its own End before fields stop belonging to the
+/// enclosing Behavior, WeaponSet, or ArmorSet.
+#[derive(Default)]
+struct NestedBlock {
+    index: Option<usize>,
+    depth: usize,
+}
+
+impl NestedBlock {
+    fn start(&mut self, index: usize) {
+        self.index = Some(index);
+        self.depth = 1;
+    }
+
+    fn enter_nested(&mut self) {
+        if self.index.is_some() {
+            self.depth = self.depth.saturating_add(1);
+        }
+    }
+
+    fn end(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+        if self.depth == 0 {
+            self.index = None;
+        }
+    }
+}
+
+#[derive(Default)]
+struct ObjectBlocks {
+    draw_module: Option<usize>,
+    condition_state: Option<usize>,
+    behavior: NestedBlock,
+    weapon: NestedBlock,
+    armor: NestedBlock,
+    prerequisites: bool,
+}
+
+impl ObjectBlocks {
+    fn clear_draw(&mut self) {
+        self.draw_module = None;
+        self.condition_state = None;
+    }
+
+    fn end_nested(&mut self) {
+        if self.weapon.index.is_some() {
+            self.weapon.end();
+        } else if self.armor.index.is_some() {
+            self.armor.end();
+        } else if self.prerequisites {
+            self.prerequisites = false;
+        } else {
+            // Condition states close before the Draw that contains them.
+            if self.condition_state.take().is_none() {
+                self.draw_module = None;
+            }
+            self.behavior.end();
+        }
+    }
+}
+
 /// INI Parser for Generals object definitions
 pub struct IniParser {
     /// Loaded object definitions indexed by name
@@ -78,25 +139,7 @@ impl IniParser {
         debug!("Parsing INI file: {}", filename);
 
         let mut current_object: Option<ObjectDefinition> = None;
-        // This parser intentionally remains lightweight, but Draw blocks have
-        // a regular enough shape to preserve their authored ConditionState
-        // table without mistaking nested Behavior/Body `End`s for Object ends.
-        let mut active_draw_module: Option<usize> = None;
-        let mut active_condition_state: Option<usize> = None;
-        let mut active_behavior_module: Option<usize> = None;
-        // A Behavior block may contain nested data blocks such as `Turret`.
-        // Keep the owning module active until its own `End`; otherwise the
-        // fields after a nested block (for example DeployStyle's PackTime)
-        // leak out of the module and cannot be mapped to gameplay metadata.
-        let mut active_behavior_depth = 0usize;
-        // WeaponSet is an outer Object block, not a Behavior. Track it
-        // explicitly so its nested `Weapon = PRIMARY ...` rows cannot be
-        // mistaken for top-level compatibility fields.
-        let mut active_weapon_set: Option<usize> = None;
-        let mut active_weapon_set_depth = 0usize;
-        let mut active_armor_set: Option<usize> = None;
-        let mut active_armor_set_depth = 0usize;
-        let mut active_prerequisites = false;
+        let mut blocks = ObjectBlocks::default();
 
         let mut object_count = 0;
         for (index, line) in lines.iter().enumerate() {
@@ -143,15 +186,7 @@ impl IniParser {
                     create_overrides,
                 );
                 current_object = Some(object);
-                active_draw_module = None;
-                active_condition_state = None;
-                active_behavior_module = None;
-                active_behavior_depth = 0;
-                active_weapon_set = None;
-                active_weapon_set_depth = 0;
-                active_armor_set = None;
-                active_armor_set_depth = 0;
-                active_prerequisites = false;
+                blocks = ObjectBlocks::default();
 
                 if let Some(obj) = current_object.as_ref() {
                     trace!("Found object: {}", obj.name);
@@ -162,636 +197,23 @@ impl IniParser {
             // End of object definition
             if trimmed.eq_ignore_ascii_case("End") {
                 if current_object.is_some()
-                    && active_weapon_set.is_none()
-                    && active_armor_set.is_none()
-                    && !active_prerequisites
+                    && blocks.weapon.index.is_none()
+                    && blocks.armor.index.is_none()
+                    && !blocks.prerequisites
                     && Self::is_object_terminator(lines, index + 1)
                 {
                     if let Some(obj) = current_object.take() {
                         self.definitions.insert(obj.name.clone(), obj);
                         object_count += 1;
                     }
-                    active_draw_module = None;
-                    active_condition_state = None;
-                    active_behavior_module = None;
-                    active_behavior_depth = 0;
-                    active_weapon_set = None;
-                    active_weapon_set_depth = 0;
-                    active_armor_set = None;
-                    active_armor_set_depth = 0;
-                    active_prerequisites = false;
+                    blocks = ObjectBlocks::default();
                 } else {
-                    if active_weapon_set.is_some() {
-                        active_weapon_set_depth = active_weapon_set_depth.saturating_sub(1);
-                        if active_weapon_set_depth == 0 {
-                            active_weapon_set = None;
-                        }
-                        continue;
-                    }
-                    if active_armor_set.is_some() {
-                        active_armor_set_depth = active_armor_set_depth.saturating_sub(1);
-                        if active_armor_set_depth == 0 {
-                            active_armor_set = None;
-                        }
-                        continue;
-                    }
-                    if active_prerequisites {
-                        active_prerequisites = false;
-                        continue;
-                    }
-
-                    // Nested block terminator.  A condition-state block closes
-                    // before its Draw module; other nested Object blocks do
-                    // not affect the currently retained Draw data.
-                    if active_condition_state.take().is_none() {
-                        active_draw_module = None;
-                    }
-                    // Behavior blocks can themselves own nested blocks such
-                    // as `Turret`.  Only their outer terminator ends the
-                    // module attribution; an inner terminator must leave
-                    // later direct fields on the same source module.
-                    if active_behavior_module.is_some() {
-                        active_behavior_depth = active_behavior_depth.saturating_sub(1);
-                        if active_behavior_depth == 0 {
-                            active_behavior_module = None;
-                        }
-                    }
+                    blocks.end_nested();
                 }
                 continue;
             }
-
-            // Parse key = value pairs within an object
             if let Some(obj) = &mut current_object {
-                if Self::is_weapon_set_header(trimmed) {
-                    obj.weapon_sets.push(WeaponSetDefinition::default());
-                    active_weapon_set = obj.weapon_sets.len().checked_sub(1);
-                    active_weapon_set_depth = usize::from(active_weapon_set.is_some());
-                    active_draw_module = None;
-                    active_condition_state = None;
-                    continue;
-                }
-                if Self::is_armor_set_header(trimmed) {
-                    obj.armor_sets.push(ArmorSetDefinition::default());
-                    active_armor_set = obj.armor_sets.len().checked_sub(1);
-                    active_armor_set_depth = usize::from(active_armor_set.is_some());
-                    active_draw_module = None;
-                    active_condition_state = None;
-                    continue;
-                }
-                if Self::is_prerequisites_header(trimmed) {
-                    active_prerequisites = true;
-                    active_draw_module = None;
-                    active_condition_state = None;
-                    continue;
-                }
-
-                // Object INI nested module headers have no `=`.  The parser
-                // does not need their individual schema here, but it must
-                // count them so an `End` within a Behavior does not close the
-                // entire Behavior module early.
-                if active_behavior_module.is_some()
-                    && !trimmed.contains('=')
-                    && !Self::is_object_header(trimmed)
-                    && !trimmed.eq_ignore_ascii_case("End")
-                {
-                    active_behavior_depth = active_behavior_depth.saturating_add(1);
-                }
-                if active_weapon_set.is_some()
-                    && !trimmed.contains('=')
-                    && !Self::is_object_header(trimmed)
-                    && !trimmed.eq_ignore_ascii_case("End")
-                {
-                    active_weapon_set_depth = active_weapon_set_depth.saturating_add(1);
-                }
-                if active_armor_set.is_some()
-                    && !trimmed.contains('=')
-                    && !Self::is_object_header(trimmed)
-                    && !trimmed.eq_ignore_ascii_case("End")
-                {
-                    active_armor_set_depth = active_armor_set_depth.saturating_add(1);
-                }
-                if let Some((condition_state_key, condition_state_value)) =
-                    Self::parse_condition_state_declaration(trimmed)
-                {
-                    if condition_state_key.eq_ignore_ascii_case("DefaultConditionState") {
-                        active_condition_state = Self::start_draw_condition_state(
-                            obj,
-                            active_draw_module,
-                            DrawConditionStateDefinition::default_state(),
-                        );
-                    } else if condition_state_key.eq_ignore_ascii_case("ConditionState") {
-                        active_condition_state = Self::start_draw_condition_state(
-                            obj,
-                            active_draw_module,
-                            DrawConditionStateDefinition::condition_state(Self::condition_tokens(
-                                condition_state_value,
-                            )),
-                        );
-                    } else if condition_state_key.eq_ignore_ascii_case("AliasConditionState") {
-                        Self::append_draw_condition_alias(
-                            obj,
-                            active_draw_module,
-                            Self::condition_tokens(condition_state_value),
-                        );
-                    } else if condition_state_key.eq_ignore_ascii_case("TransitionState") {
-                        active_condition_state = Self::start_draw_condition_state(
-                            obj,
-                            active_draw_module,
-                            DrawConditionStateDefinition::transition_state(Self::condition_tokens(
-                                condition_state_value,
-                            )),
-                        );
-                    }
-                    continue;
-                }
-
-                if let Some(eq_pos) = trimmed.find('=') {
-                    let key = trimmed[..eq_pos].trim();
-                    let value = Self::strip_inline_comment(trimmed[eq_pos + 1..].trim()).trim();
-
-                    // Remove quotes if present
-                    let value = if (value.starts_with('"') && value.ends_with('"'))
-                        || (value.starts_with('\'') && value.ends_with('\''))
-                    {
-                        &value[1..value.len() - 1]
-                    } else {
-                        value
-                    };
-                    if active_prerequisites {
-                        if key.eq_ignore_ascii_case("Object") || key.eq_ignore_ascii_case("Science")
-                        {
-                            obj.prerequisite_lines
-                                .push((key.to_string(), value.to_string()));
-                        }
-                        continue;
-                    }
-
-                    // Parse specific fields
-                    let lower_key = key.to_lowercase();
-
-                    if let Some(set) =
-                        active_weapon_set.and_then(|index| obj.weapon_sets.get_mut(index))
-                    {
-                        match lower_key.as_str() {
-                            "conditions" => {
-                                set.conditions = Self::condition_tokens(value);
-                            }
-                            "weapon" => set.record_weapon(value),
-                            _ => set.record_attribute(key, value),
-                        }
-                        // Nested WeaponSet fields are deliberately not copied
-                        // into `ObjectDefinition::attributes`: that lossy map
-                        // would otherwise turn a conditional mine primary into
-                        // a normal Object-level weapon later in loading.
-                        continue;
-                    }
-                    if let Some(set) =
-                        active_armor_set.and_then(|index| obj.armor_sets.get_mut(index))
-                    {
-                        match lower_key.as_str() {
-                            "conditions" => set.record_conditions(value),
-                            "armor" => set.record_armor(value),
-                            "damagefx" => set.record_damage_fx(value),
-                            _ => {}
-                        }
-                        continue;
-                    }
-
-                    // Preserve every field under the active Behavior module
-                    // before the generic object-level parser potentially
-                    // overwrites a repeated raw key.
-                    if lower_key != "behavior" && lower_key != "body" {
-                        if let Some(module) = active_behavior_module
-                            .and_then(|index| obj.behavior_modules.get_mut(index))
-                        {
-                            module.insert_attribute(key.to_string(), value.to_string());
-                        }
-                    }
-
-                    match lower_key.as_str() {
-                        "type" => obj.object_type = value.to_string(),
-                        "displayname" => {
-                            obj.display_name = object_display_label(value);
-                        }
-                        "model" | "modelname" | "w3dmodel" => {
-                            Self::assign_model_name(obj, value);
-                            Self::assign_draw_condition_model(
-                                obj,
-                                active_draw_module,
-                                active_condition_state,
-                                value,
-                            );
-                        }
-                        "animation" => Self::assign_draw_condition_animation(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            false,
-                        ),
-                        "idleanimation" => Self::assign_draw_condition_animation(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            true,
-                        ),
-                        "animationspeedfactorrange" => {
-                            if let Some(state) = active_draw_module
-                                .and_then(|module| obj.draw_modules.get_mut(module))
-                                .and_then(|module| {
-                                    active_condition_state
-                                        .and_then(|state| module.condition_states.get_mut(state))
-                                })
-                            {
-                                let values = value
-                                    .split_whitespace()
-                                    .map(str::parse::<f32>)
-                                    .collect::<std::result::Result<Vec<_>, _>>();
-                                state.animation_speed_range_bits = Some(match values {
-                                    Ok(values) if values.len() == 2 => {
-                                        [values[0].to_bits(), values[1].to_bits()]
-                                    }
-                                    _ => [f32::NAN.to_bits(); 2],
-                                });
-                            }
-                        }
-                        "animationmode" => Self::assign_draw_condition_animation_mode(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                        ),
-                        "transitionkey" => Self::assign_draw_condition_transition_key(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                        ),
-                        "waitforstatetofinishifpossible" => {
-                            Self::assign_draw_condition_allow_to_finish_key(
-                                obj,
-                                active_draw_module,
-                                active_condition_state,
-                                value,
-                            )
-                        }
-                        "flags" => Self::assign_draw_condition_flags(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                        ),
-                        "showsubobject" => Self::assign_draw_condition_subobject_visibility(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            false,
-                        ),
-                        "hidesubobject" => Self::assign_draw_condition_subobject_visibility(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            true,
-                        ),
-                        // These four fields belong to C++
-                        // W3DModelDrawModuleData, rather than any nested
-                        // ModelConditionInfo. Retain them on the exact Draw
-                        // module before freezing its selected state.
-                        "initialrecoilspeed" => Self::assign_draw_module_recoil_kinematics(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            DrawRecoilKinematicField::InitialSpeed,
-                        ),
-                        "maxrecoildistance" => Self::assign_draw_module_recoil_kinematics(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            DrawRecoilKinematicField::MaxDistance,
-                        ),
-                        "recoildamping" => Self::assign_draw_module_recoil_kinematics(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            DrawRecoilKinematicField::Damping,
-                        ),
-                        "recoilsettlespeed" => Self::assign_draw_module_recoil_kinematics(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            DrawRecoilKinematicField::SettleSpeed,
-                        ),
-                        // C++ W3DModelDrawModuleData owns this bit mask,
-                        // outside every ModelConditionInfo.  Do not promote a
-                        // nested spelling into module-wide clip feedback.
-                        "projectilebonefeedbackenabledslots" => {
-                            Self::assign_draw_module_projectile_bone_feedback(
-                                obj,
-                                active_draw_module,
-                                active_condition_state,
-                                value,
-                            )
-                        }
-                        // C++ W3DModelDrawModuleData::m_animationsRequirePower.
-                        "animationsrequirepower" => {
-                            Self::assign_draw_module_animations_require_power(
-                                obj,
-                                active_draw_module,
-                                active_condition_state,
-                                value,
-                            )
-                        }
-                        "attachtoboneinanothermodule" if active_condition_state.is_none() => {
-                            if let Some(module) = active_draw_module.and_then(|index| obj.draw_modules.get_mut(index)) {
-                                module.attach_to_drawable_bone = value.split_whitespace().next()
-                                    .filter(|name| !name.eq_ignore_ascii_case("none"))
-                                    .map(str::to_ascii_lowercase);
-                            }
-                        }
-                        // C++ W3DModelDraw stores the primary `m_turrets[0]`
-                        // binding on every ModelConditionInfo. These fields
-                        // are presentation-only but must survive the exact
-                        // DefaultConditionState inheritance boundary before
-                        // the active HLOD collector may use them.
-                        "turret" => Self::assign_draw_condition_primary_turret_bone(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            true,
-                        ),
-                        "turretpitch" => Self::assign_draw_condition_primary_turret_bone(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            false,
-                        ),
-                        "turretartangle" => Self::assign_draw_condition_primary_turret_art(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            true,
-                        ),
-                        "turretartpitch" => Self::assign_draw_condition_primary_turret_art(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            false,
-                        ),
-                        // Preserve whether C++ has an active second turret
-                        // slot. The bounded Main renderer deliberately does
-                        // not route primary gameplay angles into it.
-                        "altturret" => Self::assign_draw_condition_alternate_turret_bone(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            true,
-                        ),
-                        "altturretpitch" => Self::assign_draw_condition_alternate_turret_bone(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            false,
-                        ),
-                        // C++ W3DModelDraw retains four independent
-                        // WeaponSlotType-indexed base names on each selected
-                        // ModelConditionInfo. They delimit barrel topology;
-                        // do not collapse them to the currently visible
-                        // recoil/muzzle pair.
-                        "particlesysbone" => Self::assign_draw_condition_particle_sys_bone(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                        ),
-                        "weaponfirefxbone" => Self::assign_draw_condition_weapon_bone(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            DrawWeaponBoneField::FireFx,
-                        ),
-                        "weaponrecoilbone" => Self::assign_draw_condition_weapon_bone(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            DrawWeaponBoneField::Recoil,
-                        ),
-                        "weaponmuzzleflash" => Self::assign_draw_condition_weapon_bone(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            DrawWeaponBoneField::MuzzleFlash,
-                        ),
-                        "weaponlaunchbone" => Self::assign_draw_condition_weapon_bone(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            DrawWeaponBoneField::Launch,
-                        ),
-                        "weaponhideshowbone" => Self::assign_draw_condition_weapon_bone(
-                            obj,
-                            active_draw_module,
-                            active_condition_state,
-                            value,
-                            DrawWeaponBoneField::HideShow,
-                        ),
-                        // C++ m_turrets[1] retains AltTurretArtAngle /
-                        // AltTurretArtPitch via parseAngleReal. Keep them in
-                        // the alternate slot only; never as primary values.
-                        "altturretartangle" | "altturretartpitch" => {
-                            let is_yaw = lower_key == "altturretartangle";
-                            if let Some(state) = active_draw_module
-                                .and_then(|index| obj.draw_modules.get_mut(index))
-                                .and_then(|module| {
-                                    active_condition_state
-                                        .and_then(|index| module.condition_states.get_mut(index))
-                                })
-                            {
-                                state
-                                    .primary_turret
-                                    .set_alternate_art_angle_degrees(value, is_yaw);
-                            }
-                        }
-                        "draw" => {
-                            obj.draw_module = Some(value.to_string());
-                            obj.draw_modules
-                                .push(DrawModuleDefinition::new(value.to_string()));
-                            active_draw_module = obj.draw_modules.len().checked_sub(1);
-                            active_condition_state = None;
-                            active_behavior_module = None;
-                            active_behavior_depth = 0;
-                        }
-                        "behavior" | "body" => {
-                            active_draw_module = None;
-                            active_condition_state = None;
-                            if let Some(module) = BehaviorModuleDefinition::parse(value) {
-                                obj.behavior_modules.push(module);
-                                active_behavior_module = obj.behavior_modules.len().checked_sub(1);
-                                active_behavior_depth =
-                                    usize::from(active_behavior_module.is_some());
-                            } else {
-                                active_behavior_module = None;
-                                active_behavior_depth = 0;
-                            }
-                            // Keep the legacy raw declaration available for
-                            // diagnostics.  Module-aware gameplay must use
-                            // `behavior_modules`, because this map is lossy.
-                            obj.attributes.insert(key.to_string(), value.to_string());
-                        }
-                        "drawmodule" => obj.draw_module = Some(value.to_string()),
-                        "ignoreconditionstates" => {
-                            if let Some(draw_module) =
-                                active_draw_module.and_then(|index| obj.draw_modules.get_mut(index))
-                            {
-                                draw_module.ignored_condition_tokens =
-                                    Self::condition_tokens(value);
-                                draw_module.ignored_condition_mask =
-                                    super::types::model_condition_tokens_mask(
-                                        &draw_module.ignored_condition_tokens,
-                                    );
-                            }
-                            obj.attributes.insert(key.to_string(), value.to_string());
-                        }
-                        "armortype" => obj.armor_type = Some(value.to_string()),
-                        "subdualdamagecap" => {
-                            obj.subdual_damage_cap = value
-                                .trim()
-                                .parse::<f32>()
-                                .ok()
-                                .filter(|cap| cap.is_finite());
-                        }
-                        "subdualdamagehealrate" => {
-                            obj.subdual_heal_rate_frames =
-                                Self::parse_subdual_heal_rate_frames(value);
-                        }
-                        "subdualdamagehealamount" => {
-                            obj.subdual_heal_amount = value
-                                .trim()
-                                .parse::<f32>()
-                                .ok()
-                                .filter(|amount| amount.is_finite());
-                        }
-                        "hitpoints" | "health" | "maxhealth" => {
-                            obj.hit_points = value
-                                .trim()
-                                .parse::<f32>()
-                                .ok()
-                                .filter(|health| health.is_finite());
-                        }
-                        "scale" => {
-                            if let Ok(scale) = value.trim().parse::<f32>() {
-                                obj.scale = scale;
-                                obj.scale_was_specified = true;
-                            }
-                        }
-                        "owner" => obj.owner = Some(value.to_string()),
-                        // Object INI: Weapon = PRIMARY / SECONDARY / TERTIARY Name.
-                        // Each slot is independent; later lines must not wipe a
-                        // different slot's declaration.
-                        "weapon" => {
-                            let mut parts = value.split_whitespace();
-                            if let Some(slot) = parts.next() {
-                                if let Some(wname) = parts.next() {
-                                    if !wname.eq_ignore_ascii_case("None") {
-                                        if slot.eq_ignore_ascii_case("PRIMARY") {
-                                            obj.primary_weapon = Some(wname.to_string());
-                                        } else if slot.eq_ignore_ascii_case("SECONDARY") {
-                                            obj.secondary_weapon = Some(wname.to_string());
-                                        } else if slot.eq_ignore_ascii_case("TERTIARY") {
-                                            obj.tertiary_weapon = Some(wname.to_string());
-                                        }
-                                    }
-                                }
-                            }
-                            // Keep raw attribute for diagnostics; last "Weapon =" wins in attributes map.
-                            obj.attributes.insert(key.to_string(), value.to_string());
-                        }
-                        "locomotor" => {
-                            let mut fields = value.split_whitespace();
-                            let Some(set_name) = fields.next() else {
-                                return Err(anyhow::anyhow!(
-                                    "missing Locomotor set token in {}",
-                                    filename
-                                ));
-                            };
-                            if !matches!(
-                                set_name.to_ascii_uppercase().as_str(),
-                                "SET_NORMAL"
-                                    | "SET_NORMAL_UPGRADED"
-                                    | "SET_FREEFALL"
-                                    | "SET_WANDER"
-                                    | "SET_PANIC"
-                                    | "SET_TAXIING"
-                                    | "SET_SUPERSONIC"
-                                    | "SET_SLUGGISH"
-                            ) {
-                                return Err(anyhow::anyhow!(
-                                    "invalid Locomotor set token '{}' in {}",
-                                    set_name,
-                                    filename
-                                ));
-                            }
-                            let locomotor_names = fields
-                                .filter(|name| {
-                                    !name.eq_ignore_ascii_case("none") && !name.is_empty()
-                                })
-                                .map(str::to_string)
-                                .collect::<Vec<_>>();
-                            if let Some(previous) = obj
-                                .locomotor_sets
-                                .iter()
-                                .position(|row| row.set_name.eq_ignore_ascii_case(set_name))
-                            {
-                                if !row_is_empty(&obj.locomotor_sets[previous]) && !create_overrides
-                                {
-                                    return Err(anyhow::anyhow!(
-                                        "duplicate Locomotor set '{}' in {}",
-                                        set_name,
-                                        filename
-                                    ));
-                                }
-                                obj.locomotor_sets.remove(previous);
-                            }
-                            obj.locomotor_sets.push(LocomotorSetDefinition {
-                                set_name: set_name.to_string(),
-                                locomotor_names,
-                            });
-                            // Preserve the legacy last-row view for old
-                            // consumers, but all behavior-sensitive callers
-                            // must use `locomotor_sets` above.
-                            obj.attributes.insert(key.to_string(), value.to_string());
-                        }
-                        // W3DModelDraw reads this Object field when allocating its
-                        // shadow; it is not a texture on the model's material.
-                        "shadowtexture" => {
-                            obj.attributes.insert(key.to_string(), value.to_string());
-                        }
-                        // Texture references (various formats used in C&C)
-                        _ if lower_key.contains("texture") => {
-                            obj.textures.insert(key.to_string(), value.to_string());
-                        }
-                        // Store other attributes
-                        _ => {
-                            obj.attributes.insert(key.to_string(), value.to_string());
-                        }
-                    }
-                }
+                Self::parse_object_line(obj, &mut blocks, trimmed, filename, create_overrides)?;
             }
         }
 
@@ -803,6 +225,616 @@ impl IniParser {
 
         debug!("Parsed {} objects from {}", object_count, filename);
         Ok(object_count)
+    }
+
+    fn parse_object_line(
+        obj: &mut ObjectDefinition,
+        blocks: &mut ObjectBlocks,
+        trimmed: &str,
+        filename: &str,
+        create_overrides: bool,
+    ) -> Result<()> {
+        if Self::is_weapon_set_header(trimmed) {
+            blocks.weapon.start(obj.weapon_sets.len());
+            obj.weapon_sets.push(WeaponSetDefinition::default());
+            blocks.clear_draw();
+            return Ok(());
+        }
+        if Self::is_armor_set_header(trimmed) {
+            blocks.armor.start(obj.armor_sets.len());
+            obj.armor_sets.push(ArmorSetDefinition::default());
+            blocks.clear_draw();
+            return Ok(());
+        }
+        if Self::is_prerequisites_header(trimmed) {
+            blocks.prerequisites = true;
+            blocks.clear_draw();
+            return Ok(());
+        }
+        // Object headers and End were consumed by the outer loop. Count
+        // nested headers before interpreting compact condition declarations.
+        if !trimmed.contains('=') {
+            blocks.behavior.enter_nested();
+            blocks.weapon.enter_nested();
+            blocks.armor.enter_nested();
+        }
+        if let Some((key, value)) = Self::parse_condition_state_declaration(trimmed) {
+            Self::apply_condition_declaration(obj, blocks, key, value);
+            return Ok(());
+        }
+        let Some(eq_pos) = trimmed.find('=') else {
+            return Ok(());
+        };
+        let key = trimmed[..eq_pos].trim();
+        let value = Self::strip_inline_comment(trimmed[eq_pos + 1..].trim()).trim();
+
+        // Remove quotes if present
+        let value = if (value.starts_with('"') && value.ends_with('"'))
+            || (value.starts_with('\'') && value.ends_with('\''))
+        {
+            &value[1..value.len() - 1]
+        } else {
+            value
+        };
+        if blocks.prerequisites {
+            if key.eq_ignore_ascii_case("Object") || key.eq_ignore_ascii_case("Science") {
+                obj.prerequisite_lines
+                    .push((key.to_string(), value.to_string()));
+            }
+            return Ok(());
+        }
+
+        // Parse specific fields
+        let lower_key = key.to_lowercase();
+
+        if let Some(set) = blocks
+            .weapon
+            .index
+            .and_then(|index| obj.weapon_sets.get_mut(index))
+        {
+            match lower_key.as_str() {
+                "conditions" => {
+                    set.conditions = Self::condition_tokens(value);
+                }
+                "weapon" => set.record_weapon(value),
+                _ => set.record_attribute(key, value),
+            }
+            // Nested WeaponSet fields are deliberately not copied
+            // into `ObjectDefinition::attributes`: that lossy map
+            // would otherwise turn a conditional mine primary into
+            // a normal Object-level weapon later in loading.
+            return Ok(());
+        }
+        if let Some(set) = blocks
+            .armor
+            .index
+            .and_then(|index| obj.armor_sets.get_mut(index))
+        {
+            match lower_key.as_str() {
+                "conditions" => set.record_conditions(value),
+                "armor" => set.record_armor(value),
+                "damagefx" => set.record_damage_fx(value),
+                _ => {}
+            }
+            return Ok(());
+        }
+
+        // Preserve every field under the active Behavior module
+        // before the generic object-level parser potentially
+        // overwrites a repeated raw key.
+        if lower_key != "behavior" && lower_key != "body" {
+            if let Some(module) = blocks
+                .behavior
+                .index
+                .and_then(|index| obj.behavior_modules.get_mut(index))
+            {
+                module.insert_attribute(key.to_string(), value.to_string());
+            }
+        }
+
+        match lower_key.as_str() {
+            "draw" => {
+                obj.draw_module = Some(value.to_string());
+                blocks.draw_module = Some(obj.draw_modules.len());
+                obj.draw_modules
+                    .push(DrawModuleDefinition::new(value.to_string()));
+                blocks.condition_state = None;
+                blocks.behavior = NestedBlock::default();
+            }
+            "behavior" | "body" => {
+                blocks.clear_draw();
+                blocks.behavior = NestedBlock::default();
+                if let Some(module) = BehaviorModuleDefinition::parse(value) {
+                    blocks.behavior.start(obj.behavior_modules.len());
+                    obj.behavior_modules.push(module);
+                }
+                // Keep the legacy raw declaration available for
+                // diagnostics.  Module-aware gameplay must use
+                // `behavior_modules`, because this map is lossy.
+                obj.attributes.insert(key.to_string(), value.to_string());
+            }
+            "drawmodule" => obj.draw_module = Some(value.to_string()),
+            "ignoreconditionstates" => {
+                if let Some(draw_module) = blocks
+                    .draw_module
+                    .and_then(|index| obj.draw_modules.get_mut(index))
+                {
+                    draw_module.ignored_condition_tokens = Self::condition_tokens(value);
+                    draw_module.ignored_condition_mask = super::types::model_condition_tokens_mask(
+                        &draw_module.ignored_condition_tokens,
+                    );
+                }
+                obj.attributes.insert(key.to_string(), value.to_string());
+            }
+
+            "locomotor" => Self::record_locomotor(obj, key, value, filename, create_overrides)?,
+            other => {
+                if !Self::apply_draw_field(obj, blocks, other, value) {
+                    Self::apply_object_field(obj, key, other, value);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_condition_declaration(
+        obj: &mut ObjectDefinition,
+        blocks: &mut ObjectBlocks,
+        key: &str,
+        value: &str,
+    ) {
+        let state = if key.eq_ignore_ascii_case("DefaultConditionState") {
+            DrawConditionStateDefinition::default_state()
+        } else if key.eq_ignore_ascii_case("ConditionState") {
+            DrawConditionStateDefinition::condition_state(Self::condition_tokens(value))
+        } else if key.eq_ignore_ascii_case("AliasConditionState") {
+            Self::append_draw_condition_alias(
+                obj,
+                blocks.draw_module,
+                Self::condition_tokens(value),
+            );
+            return;
+        } else {
+            debug_assert!(key.eq_ignore_ascii_case("TransitionState"));
+            DrawConditionStateDefinition::transition_state(Self::condition_tokens(value))
+        };
+        blocks.condition_state = Self::start_draw_condition_state(obj, blocks.draw_module, state);
+    }
+
+    fn apply_draw_field(
+        obj: &mut ObjectDefinition,
+        blocks: &ObjectBlocks,
+        lower_key: &str,
+        value: &str,
+    ) -> bool {
+        let active_draw_module = blocks.draw_module;
+        let active_condition_state = blocks.condition_state;
+        match lower_key {
+            "model" | "modelname" | "w3dmodel" => {
+                Self::assign_model_name(obj, value);
+                Self::assign_draw_condition_model(
+                    obj,
+                    active_draw_module,
+                    active_condition_state,
+                    value,
+                );
+            }
+            "animation" => Self::assign_draw_condition_animation(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                false,
+            ),
+            "idleanimation" => Self::assign_draw_condition_animation(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                true,
+            ),
+            "animationspeedfactorrange" => {
+                if let Some(state) = active_draw_module
+                    .and_then(|module| obj.draw_modules.get_mut(module))
+                    .and_then(|module| {
+                        active_condition_state
+                            .and_then(|state| module.condition_states.get_mut(state))
+                    })
+                {
+                    let values = value
+                        .split_whitespace()
+                        .map(str::parse::<f32>)
+                        .collect::<std::result::Result<Vec<_>, _>>();
+                    state.animation_speed_range_bits = Some(match values {
+                        Ok(values) if values.len() == 2 => {
+                            [values[0].to_bits(), values[1].to_bits()]
+                        }
+                        _ => [f32::NAN.to_bits(); 2],
+                    });
+                }
+            }
+            "animationmode" => Self::assign_draw_condition_animation_mode(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+            ),
+            "transitionkey" => Self::assign_draw_condition_transition_key(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+            ),
+            "waitforstatetofinishifpossible" => Self::assign_draw_condition_allow_to_finish_key(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+            ),
+            "flags" => Self::assign_draw_condition_flags(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+            ),
+            "showsubobject" => Self::assign_draw_condition_subobject_visibility(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                false,
+            ),
+            "hidesubobject" => Self::assign_draw_condition_subobject_visibility(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                true,
+            ),
+
+            _ => return Self::apply_draw_module_field(obj, blocks, lower_key, value),
+        }
+        true
+    }
+
+    fn apply_draw_module_field(
+        obj: &mut ObjectDefinition,
+        blocks: &ObjectBlocks,
+        lower_key: &str,
+        value: &str,
+    ) -> bool {
+        let active_draw_module = blocks.draw_module;
+        let active_condition_state = blocks.condition_state;
+        match lower_key {
+            // These four fields belong to C++
+            // W3DModelDrawModuleData, rather than any nested
+            // ModelConditionInfo. Retain them on the exact Draw
+            // module before freezing its selected state.
+            "initialrecoilspeed" => Self::assign_draw_module_recoil_kinematics(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                DrawRecoilKinematicField::InitialSpeed,
+            ),
+            "maxrecoildistance" => Self::assign_draw_module_recoil_kinematics(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                DrawRecoilKinematicField::MaxDistance,
+            ),
+            "recoildamping" => Self::assign_draw_module_recoil_kinematics(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                DrawRecoilKinematicField::Damping,
+            ),
+            "recoilsettlespeed" => Self::assign_draw_module_recoil_kinematics(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                DrawRecoilKinematicField::SettleSpeed,
+            ),
+            // C++ W3DModelDrawModuleData owns this bit mask,
+            // outside every ModelConditionInfo.  Do not promote a
+            // nested spelling into module-wide clip feedback.
+            "projectilebonefeedbackenabledslots" => {
+                Self::assign_draw_module_projectile_bone_feedback(
+                    obj,
+                    active_draw_module,
+                    active_condition_state,
+                    value,
+                )
+            }
+            // C++ W3DModelDrawModuleData::m_animationsRequirePower.
+            "animationsrequirepower" => Self::assign_draw_module_animations_require_power(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+            ),
+            "attachtoboneinanothermodule" if active_condition_state.is_none() => {
+                if let Some(module) =
+                    active_draw_module.and_then(|index| obj.draw_modules.get_mut(index))
+                {
+                    module.attach_to_drawable_bone = value
+                        .split_whitespace()
+                        .next()
+                        .filter(|name| !name.eq_ignore_ascii_case("none"))
+                        .map(str::to_ascii_lowercase);
+                }
+            }
+
+            _ => return Self::apply_draw_bindings(obj, blocks, lower_key, value),
+        }
+        true
+    }
+
+    fn apply_draw_bindings(
+        obj: &mut ObjectDefinition,
+        blocks: &ObjectBlocks,
+        lower_key: &str,
+        value: &str,
+    ) -> bool {
+        let active_draw_module = blocks.draw_module;
+        let active_condition_state = blocks.condition_state;
+        match lower_key {
+            // C++ W3DModelDraw stores the primary `m_turrets[0]`
+            // binding on every ModelConditionInfo. These fields
+            // are presentation-only but must survive the exact
+            // DefaultConditionState inheritance boundary before
+            // the active HLOD collector may use them.
+            "turret" => Self::assign_draw_condition_primary_turret_bone(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                true,
+            ),
+            "turretpitch" => Self::assign_draw_condition_primary_turret_bone(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                false,
+            ),
+            "turretartangle" => Self::assign_draw_condition_primary_turret_art(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                true,
+            ),
+            "turretartpitch" => Self::assign_draw_condition_primary_turret_art(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                false,
+            ),
+            // Preserve whether C++ has an active second turret
+            // slot. The bounded Main renderer deliberately does
+            // not route primary gameplay angles into it.
+            "altturret" => Self::assign_draw_condition_alternate_turret_bone(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                true,
+            ),
+            "altturretpitch" => Self::assign_draw_condition_alternate_turret_bone(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                false,
+            ),
+            // C++ W3DModelDraw retains four independent
+            // WeaponSlotType-indexed base names on each selected
+            // ModelConditionInfo. They delimit barrel topology;
+            // do not collapse them to the currently visible
+            // recoil/muzzle pair.
+            "particlesysbone" => Self::assign_draw_condition_particle_sys_bone(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+            ),
+            "weaponfirefxbone" => Self::assign_draw_condition_weapon_bone(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                DrawWeaponBoneField::FireFx,
+            ),
+            "weaponrecoilbone" => Self::assign_draw_condition_weapon_bone(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                DrawWeaponBoneField::Recoil,
+            ),
+            "weaponmuzzleflash" => Self::assign_draw_condition_weapon_bone(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                DrawWeaponBoneField::MuzzleFlash,
+            ),
+            "weaponlaunchbone" => Self::assign_draw_condition_weapon_bone(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                DrawWeaponBoneField::Launch,
+            ),
+            "weaponhideshowbone" => Self::assign_draw_condition_weapon_bone(
+                obj,
+                active_draw_module,
+                active_condition_state,
+                value,
+                DrawWeaponBoneField::HideShow,
+            ),
+            // C++ m_turrets[1] retains AltTurretArtAngle /
+            // AltTurretArtPitch via parseAngleReal. Keep them in
+            // the alternate slot only; never as primary values.
+            "altturretartangle" | "altturretartpitch" => {
+                let is_yaw = lower_key == "altturretartangle";
+                if let Some(state) = active_draw_module
+                    .and_then(|index| obj.draw_modules.get_mut(index))
+                    .and_then(|module| {
+                        active_condition_state
+                            .and_then(|index| module.condition_states.get_mut(index))
+                    })
+                {
+                    state
+                        .primary_turret
+                        .set_alternate_art_angle_degrees(value, is_yaw);
+                }
+            }
+
+            _ => return false,
+        }
+        true
+    }
+
+    fn apply_object_field(obj: &mut ObjectDefinition, key: &str, lower_key: &str, value: &str) {
+        match lower_key {
+            "type" => obj.object_type = value.to_string(),
+            "displayname" => {
+                obj.display_name = object_display_label(value);
+            }
+            "armortype" => obj.armor_type = Some(value.to_string()),
+            "subdualdamagecap" => {
+                obj.subdual_damage_cap = value
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|cap| cap.is_finite());
+            }
+            "subdualdamagehealrate" => {
+                obj.subdual_heal_rate_frames = Self::parse_subdual_heal_rate_frames(value);
+            }
+            "subdualdamagehealamount" => {
+                obj.subdual_heal_amount = value
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|amount| amount.is_finite());
+            }
+            "hitpoints" | "health" | "maxhealth" => {
+                obj.hit_points = value
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|health| health.is_finite());
+            }
+            "scale" => {
+                if let Ok(scale) = value.trim().parse::<f32>() {
+                    obj.scale = scale;
+                    obj.scale_was_specified = true;
+                }
+            }
+            "owner" => obj.owner = Some(value.to_string()),
+            // Object INI: Weapon = PRIMARY / SECONDARY / TERTIARY Name.
+            // Each slot is independent; later lines must not wipe a
+            // different slot's declaration.
+            "weapon" => {
+                let mut parts = value.split_whitespace();
+                if let Some(slot) = parts.next() {
+                    if let Some(wname) = parts.next() {
+                        if !wname.eq_ignore_ascii_case("None") {
+                            if slot.eq_ignore_ascii_case("PRIMARY") {
+                                obj.primary_weapon = Some(wname.to_string());
+                            } else if slot.eq_ignore_ascii_case("SECONDARY") {
+                                obj.secondary_weapon = Some(wname.to_string());
+                            } else if slot.eq_ignore_ascii_case("TERTIARY") {
+                                obj.tertiary_weapon = Some(wname.to_string());
+                            }
+                        }
+                    }
+                }
+                // Keep raw attribute for diagnostics; last "Weapon =" wins in attributes map.
+                obj.attributes.insert(key.to_string(), value.to_string());
+            }
+            // W3DModelDraw reads this Object field when allocating its
+            // shadow; it is not a texture on the model's material.
+            "shadowtexture" => {
+                obj.attributes.insert(key.to_string(), value.to_string());
+            }
+            // Texture references (various formats used in C&C)
+            _ if lower_key.contains("texture") => {
+                obj.textures.insert(key.to_string(), value.to_string());
+            }
+            // Store other attributes
+            _ => {
+                obj.attributes.insert(key.to_string(), value.to_string());
+            }
+        }
+    }
+
+    fn record_locomotor(
+        obj: &mut ObjectDefinition,
+        key: &str,
+        value: &str,
+        filename: &str,
+        create_overrides: bool,
+    ) -> Result<()> {
+        let mut fields = value.split_whitespace();
+        let Some(set_name) = fields.next() else {
+            return Err(anyhow::anyhow!(
+                "missing Locomotor set token in {}",
+                filename
+            ));
+        };
+        if !matches!(
+            set_name.to_ascii_uppercase().as_str(),
+            "SET_NORMAL"
+                | "SET_NORMAL_UPGRADED"
+                | "SET_FREEFALL"
+                | "SET_WANDER"
+                | "SET_PANIC"
+                | "SET_TAXIING"
+                | "SET_SUPERSONIC"
+                | "SET_SLUGGISH"
+        ) {
+            return Err(anyhow::anyhow!(
+                "invalid Locomotor set token '{}' in {}",
+                set_name,
+                filename
+            ));
+        }
+        let locomotor_names = fields
+            .filter(|name| !name.eq_ignore_ascii_case("none") && !name.is_empty())
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        if let Some(previous) = obj
+            .locomotor_sets
+            .iter()
+            .position(|row| row.set_name.eq_ignore_ascii_case(set_name))
+        {
+            if !row_is_empty(&obj.locomotor_sets[previous]) && !create_overrides {
+                return Err(anyhow::anyhow!(
+                    "duplicate Locomotor set '{}' in {}",
+                    set_name,
+                    filename
+                ));
+            }
+            obj.locomotor_sets.remove(previous);
+        }
+        obj.locomotor_sets.push(LocomotorSetDefinition {
+            set_name: set_name.to_string(),
+            locomotor_names,
+        });
+        // Preserve the legacy last-row view for old
+        // consumers, but all behavior-sensitive callers
+        // must use `locomotor_sets` above.
+        obj.attributes.insert(key.to_string(), value.to_string());
+
+        Ok(())
     }
 
     pub(crate) fn is_object_header(line: &str) -> bool {

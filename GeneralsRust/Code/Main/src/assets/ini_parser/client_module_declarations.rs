@@ -1,5 +1,50 @@
 //! Ordered native client module-data capture and copied-parent resolution.
 use super::*;
+use game_engine::common::system::kind_of::KindOfMask;
+use game_engine::common::thing::thing_template::CopiedModulePolicy;
+
+impl ClientModuleParseContext {
+    pub(super) fn apply_kind_of(&mut self, value: &str) {
+        if let Ok(updated) = KindOfMask::parse_ini(self.kind_of, value) {
+            self.kind_of = updated;
+        }
+    }
+
+    /// ThingTemplate.cpp:382–455 uses the flags at this declaration for both
+    /// behavior and client modules. Each caller first matches its own interfaces.
+    pub(super) fn retains_copied_module(
+        self,
+        policy: CopiedModulePolicy<'_>,
+        incoming: &str,
+    ) -> bool {
+        let immune = KindOfMask::AIRCRAFT
+            | KindOfMask::SHRUBBERY
+            | KindOfMask::OPTIMIZED_TREE
+            | KindOfMask::STRUCTURE
+            | KindOfMask::DRAWABLE_ONLY
+            | KindOfMask::MOB_NEXUS
+            | KindOfMask::IGNORED_IN_GUI
+            | KindOfMask::CLEARED_BY_BUILD
+            | KindOfMask::DEFENSIVE_WALL
+            | KindOfMask::BALLISTIC_MISSILE
+            | KindOfMask::SUPPLY_SOURCE
+            | KindOfMask::BOAT
+            | KindOfMask::INERT
+            | KindOfMask::BRIDGE
+            | KindOfMask::LANDMARK_BRIDGE
+            | KindOfMask::BRIDGE_TOWER;
+        let candidates = KindOfMask::SCORE
+            | KindOfMask::VEHICLE
+            | KindOfMask::INFANTRY
+            | KindOfMask::PORTABLE_STRUCTURE;
+        policy.survives_override(
+            incoming,
+            self.trainable,
+            self.kind_of.intersects(immune),
+            self.kind_of.intersects(candidates),
+        )
+    }
+}
 
 impl ObjectDefinition {
     pub(super) fn capture_client_modules(
@@ -81,11 +126,8 @@ impl ObjectDefinition {
     pub(crate) fn resolve_client_modules(
         &mut self,
         parent: &[ClientModuleDeclaration],
-        context: ClientModuleParseContext,
+        mut context: ClientModuleParseContext,
     ) {
-        use game_engine::common::system::kind_of::KindOfMask;
-        let mut kind_of = context.kind_of;
-        let mut trainable = context.trainable;
         let mut resolved = parent
             .iter()
             .cloned()
@@ -93,14 +135,8 @@ impl ObjectDefinition {
             .collect::<Vec<_>>();
         for operation in &self.client_module_operations {
             match operation {
-                ClientModuleOperation::KindOf(value) => {
-                    if let Ok(updated) = KindOfMask::parse_ini(kind_of, value) {
-                        kind_of = updated;
-                    }
-                }
-                ClientModuleOperation::Trainable(value) => {
-                    trainable = *value;
-                }
+                ClientModuleOperation::KindOf(value) => context.apply_kind_of(value),
+                ClientModuleOperation::Trainable(value) => context.trainable = *value,
                 ClientModuleOperation::Remove(tag) => {
                     resolved.retain(|(module, _)| module.module_tag.as_ref() != Some(tag))
                 }
@@ -109,56 +145,55 @@ impl ObjectDefinition {
                     clear_copied,
                 } => {
                     if *clear_copied {
-                        let tokens = kind_of.to_string_list();
-                        let has = |name: &str| {
-                            tokens.iter().any(|token| token.eq_ignore_ascii_case(name))
-                        };
-                        let disallowed = [
-                            "AIRCRAFT",
-                            "SHRUBBERY",
-                            "OPTIMIZED_TREE",
-                            "STRUCTURE",
-                            "DRAWABLE_ONLY",
-                            "MOB_NEXUS",
-                            "IGNORED_IN_GUI",
-                            "CLEARED_BY_BUILD",
-                            "DEFENSIVE_WALL",
-                            "BALLISTIC_MISSILE",
-                            "SUPPLY_SOURCE",
-                            "BOAT",
-                            "INERT",
-                            "BRIDGE",
-                            "LANDMARK_BRIDGE",
-                            "BRIDGE_TOWER",
-                        ]
-                        .iter()
-                        .any(|name| has(name));
-                        let candidate = ["SCORE", "VEHICLE", "INFANTRY", "PORTABLE_STRUCTURE"]
-                            .iter()
-                            .any(|name| has(name));
                         resolved.retain(|(module, copied)| {
                             if !copied || module.kind != declaration.kind {
                                 return true;
                             }
-                            game_engine::common::thing::thing_template::CopiedModulePolicy {
+                            let policy = CopiedModulePolicy {
                                 name: &module.class_name,
                                 tag: module.module_tag.as_deref().unwrap_or(""),
                                 inheritable: module.inheritable,
                                 overrideable_by_like_kind: module.overrideable_by_like_kind,
-                            }
-                            .survives_override(
-                                &declaration.class_name,
-                                trainable,
-                                disallowed,
-                                candidate,
-                            )
+                            };
+                            context.retains_copied_module(policy, &declaration.class_name)
                         });
                     }
                     resolved.push((declaration.clone(), false));
                 }
             }
         }
-        self.client_module_parse_context = ClientModuleParseContext { kind_of, trainable };
+        self.client_module_parse_context = context;
         self.client_modules = resolved.into_iter().map(|(module, _)| module).collect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copied_module_mask_tracks_incremental_high_bit_exclusions() {
+        let mut context = ClientModuleParseContext::default();
+        let survives = |context: ClientModuleParseContext| {
+            context.retains_copied_module(
+                CopiedModulePolicy {
+                    name: "StealthUpdate",
+                    tag: "ModuleTag_DefaultStealthUpdate",
+                    inheritable: false,
+                    overrideable_by_like_kind: true,
+                },
+                "LifetimeUpdate",
+            )
+        };
+        context.apply_kind_of("PORTABLE_STRUCTURE");
+        assert!(survives(context));
+        context.apply_kind_of("+OPTIMIZED_TREE");
+        assert!(!survives(context));
+        context.apply_kind_of("-OPTIMIZED_TREE +BALLISTIC_MISSILE");
+        assert!(!survives(context));
+        context.apply_kind_of("-BALLISTIC_MISSILE");
+        assert!(survives(context));
+        context.apply_kind_of("NONE");
+        assert!(!survives(context));
     }
 }

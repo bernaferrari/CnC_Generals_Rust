@@ -136,9 +136,8 @@ impl ObjectDefinition {
         parent_modules: &[BehaviorModuleDefinition],
         copied_modules: &[CopiedDefaultBehaviorModule],
         operations: &[BehaviorModuleOperation],
-        initial_context: ClientModuleParseContext,
+        mut context: ClientModuleParseContext,
     ) -> Vec<CopiedDefaultBehaviorModule> {
-        use game_engine::common::system::kind_of::KindOfMask;
         use game_engine::common::thing::module::{ModuleInterfaceType, ModuleType};
         use game_engine::common::thing::module_factory::ModuleFactory;
         use game_engine::common::thing::thing_template::CopiedModulePolicy;
@@ -159,16 +158,10 @@ impl ObjectDefinition {
             return surviving;
         }
 
-        let mut kind_of = initial_context.kind_of;
-        let mut trainable = initial_context.trainable;
         for operation in operations {
             match operation {
-                BehaviorModuleOperation::KindOf(value) => {
-                    if let Ok(updated) = KindOfMask::parse_ini(kind_of, value) {
-                        kind_of = updated;
-                    }
-                }
-                BehaviorModuleOperation::Trainable(value) => trainable = *value,
+                BehaviorModuleOperation::KindOf(value) => context.apply_kind_of(value),
+                BehaviorModuleOperation::Trainable(value) => context.trainable = *value,
                 BehaviorModuleOperation::Remove(tag) => {
                     surviving.retain(|copied| !copied.module_tag.eq_ignore_ascii_case(tag));
                 }
@@ -186,34 +179,6 @@ impl ObjectDefinition {
                     if incoming_mask == ModuleInterfaceType::NONE {
                         continue;
                     }
-                    let tokens = kind_of.to_string_list();
-                    let has = |name: &str| {
-                        tokens.iter().any(|token| token.eq_ignore_ascii_case(name))
-                    };
-                    let disallowed = [
-                        "AIRCRAFT",
-                        "SHRUBBERY",
-                        "OPTIMIZED_TREE",
-                        "STRUCTURE",
-                        "DRAWABLE_ONLY",
-                        "MOB_NEXUS",
-                        "IGNORED_IN_GUI",
-                        "CLEARED_BY_BUILD",
-                        "DEFENSIVE_WALL",
-                        "BALLISTIC_MISSILE",
-                        "SUPPLY_SOURCE",
-                        "BOAT",
-                        "INERT",
-                        "BRIDGE",
-                        "LANDMARK_BRIDGE",
-                        "BRIDGE_TOWER",
-                    ]
-                    .iter()
-                    .any(|name| has(name));
-                    let candidate = ["SCORE", "VEHICLE", "INFANTRY", "PORTABLE_STRUCTURE"]
-                        .iter()
-                        .any(|name| has(name));
-
                     surviving.retain(|copied| {
                         let Some(module) = parent_modules.iter().find(|module| {
                             module
@@ -230,18 +195,13 @@ impl ObjectDefinition {
                         if copied_mask.0 & incoming_mask.0 == 0 {
                             return true;
                         }
-                        CopiedModulePolicy {
+                        let policy = CopiedModulePolicy {
                             name: &module.class_name,
                             tag: &copied.module_tag,
                             inheritable: copied.inheritable,
                             overrideable_by_like_kind: copied.overrideable_by_like_kind,
-                        }
-                        .survives_override(
-                            &declaration.class_name,
-                            trainable,
-                            disallowed,
-                            candidate,
-                        )
+                        };
+                        context.retains_copied_module(policy, &declaration.class_name)
                     });
                 }
             }
