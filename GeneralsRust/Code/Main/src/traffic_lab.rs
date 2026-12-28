@@ -10,6 +10,7 @@
 //! during travel, final separation and the same p95 target
 //! (one logic tick, or LAB_MAX_P95_MS on a calibrated runner). Use
 //! --stress to report all three mass crossings
+//! --battle [n] for two armies of n units fighting each other,
 //! or --pileup for 1,000 to 2,000 infantry spawned on the exact same point.
 
 use crate::command_executor::CommandExecutor;
@@ -19,6 +20,7 @@ use game_engine::common::fast_hash::FxHashMap;
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use std::time::Instant;
 
+mod battle;
 mod diagnostics;
 mod metrics;
 mod scenes;
@@ -80,6 +82,10 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
             }
         }
         return Ok("Pileup contact checks complete.".into());
+    }
+    if name == "--battle" {
+        let each = picture.and_then(|n| n.parse().ok()).unwrap_or(500);
+        return battle::run(&definitions, each);
     }
     if name == "--stress" {
         for scene in CROSSINGS {
