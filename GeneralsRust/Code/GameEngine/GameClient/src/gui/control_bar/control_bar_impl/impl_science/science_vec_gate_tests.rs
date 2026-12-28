@@ -147,25 +147,41 @@ fn promotion_fade_finishes_even_when_every_frame_refreshes_the_context() {
             manager.init_with_transition_ini_for_test(
                 "WindowTransition GenExpFade\nWindow\nWinName = GeneralsExpPoints.wnd:GenExpParent\nStyle = WINFADE\nFrameDelay = 0\nEND\nFireOnce = Yes\nEND",
             );
-            bar.toggle_purchase_science_receiving(false, manager, effects);
-            for frame in 1..=9 {
-                bar.mark_ui_dirty();
-                bar.evaluate_context_ui(manager, effects).unwrap();
-                manager.update(effects);
-                assert_eq!(leftover_window_is_hidden(GEN_EXP_PARENT, manager), frame < 9);
-            }
-            bar.toggle_purchase_science_receiving(false, manager, effects);
-            assert!(leftover_window_is_hidden(GEN_EXP_PARENT, manager));
-            assert!(!bar.science_state.is_visible);
+            // GameWindowTransitions.h:486-496 and FadeTransition::update:
+            // init hides at 0, frames 1..=9 draw the fade, END (10) reveals.
+            for opening in 0..2 {
+                bar.toggle_purchase_science_receiving(false, manager, effects);
+                assert!(leftover_window_is_hidden(GEN_EXP_PARENT, manager));
+                for frame in 1..=10 {
+                    bar.mark_ui_dirty();
+                    bar.evaluate_context_ui(manager, effects).unwrap();
+                    manager.update(effects);
+                    assert!(bar.science_state.is_visible);
+                    assert_eq!(
+                        leftover_window_is_hidden(GEN_EXP_PARENT, manager),
+                        frame < 10,
+                        "opening {opening}, frame {frame}"
+                    );
+                }
+                bar.toggle_purchase_science_receiving(false, manager, effects);
+                assert!(leftover_window_is_hidden(GEN_EXP_PARENT, manager));
+                assert!(!bar.science_state.is_visible);
 
-            bar.toggle_purchase_science_receiving(false, manager, effects);
-            manager.update(effects);
-            bar.toggle_purchase_science_receiving(false, manager, effects);
-            for _ in 0..10 {
-                manager.update(effects);
+                if opening == 0 {
+                    // Interrupt an opening just before END. Its final update
+                    // must not reopen the panel or consume the next opening.
+                    bar.toggle_purchase_science_receiving(false, manager, effects);
+                    for _ in 1..=9 {
+                        manager.update(effects);
+                    }
+                    bar.toggle_purchase_science_receiving(false, manager, effects);
+                    for _ in 0..10 {
+                        manager.update(effects);
+                        assert!(leftover_window_is_hidden(GEN_EXP_PARENT, manager));
+                        assert!(!bar.science_state.is_visible);
+                    }
+                }
             }
-            assert!(leftover_window_is_hidden(GEN_EXP_PARENT, manager));
-            assert!(!bar.science_state.is_visible);
         });
     });
 }

@@ -94,16 +94,26 @@ struct ResolvedHlodAggregateRenderObject {
 /// HMODEL connections. Both C++ paths call `Set_Transform` with a transform
 /// local to their owning HTree; only their source ownership differs.
 #[derive(Debug, Clone)]
-struct RigidAttachmentPose {
-    name: String,
+struct RigidAttachmentPose<'a> {
+    name: &'a str,
     parent_transform: Mat4,
     visible: bool,
 }
 
-impl From<&W3dHlodAggregatePose> for RigidAttachmentPose {
-    fn from(pose: &W3dHlodAggregatePose) -> Self {
+impl<'a> RigidAttachmentPose<'a> {
+    fn at_root(name: &'a str) -> Self {
         Self {
-            name: pose.name.clone(),
+            name,
+            parent_transform: Mat4::IDENTITY,
+            visible: true,
+        }
+    }
+}
+
+impl<'a> From<&'a W3dHlodAggregatePose> for RigidAttachmentPose<'a> {
+    fn from(pose: &'a W3dHlodAggregatePose) -> Self {
+        Self {
+            name: &pose.name,
             parent_transform: pose.parent_transform,
             visible: pose.visible,
         }
@@ -200,14 +210,12 @@ where
 {
     let mut output = Vec::new();
     let mut ancestor_prototype_names = HashSet::new();
-    let parent_attachment_poses = parent_attachment_poses
-        .iter()
-        .map(RigidAttachmentPose::from)
-        .collect::<Vec<_>>();
     collect_hlod_aggregate_render_items_recursive(
         parent_item,
         parent_world_matrix,
-        &parent_attachment_poses,
+        &mut parent_attachment_poses
+            .iter()
+            .map(RigidAttachmentPose::from),
         camera_position,
         0,
         &mut ancestor_prototype_names,
@@ -218,10 +226,10 @@ where
 }
 
 #[allow(clippy::too_many_arguments)]
-fn collect_hlod_aggregate_render_items_recursive<F>(
+fn collect_hlod_aggregate_render_items_recursive<'a, F>(
     parent_item: &RenderItem,
     parent_world_matrix: Mat4,
-    parent_attachment_poses: &[RigidAttachmentPose],
+    parent_attachment_poses: &mut dyn Iterator<Item = RigidAttachmentPose<'a>>,
     camera_position: Vec3,
     depth: usize,
     ancestor_prototype_names: &mut HashSet<String>,
@@ -246,13 +254,31 @@ fn collect_hlod_aggregate_render_items_recursive<F>(
             continue;
         }
 
-        let Some(resolved) = resolve(&pose.name) else {
+        let Some(resolved) = resolve(pose.name) else {
             // One missing prototype must not hide the parent or a sibling.
             continue;
         };
-        if !resolved.prototype_name.eq_ignore_ascii_case(&pose.name) {
+        if !resolved.prototype_name.eq_ignore_ascii_case(pose.name) {
             continue;
         }
+
+        // Collection, aggregate and distance LOD children use the attachment
+        // root directly. Their names stay borrowed until the descent returns.
+        let source = &resolved.source_model;
+        let mut visit_root_children = |names: &mut dyn Iterator<Item = &str>| {
+            if depth < MAX_HLOD_AGGREGATE_RENDER_DEPTH {
+                collect_hlod_aggregate_render_items_recursive(
+                    parent_item,
+                    attachment_world,
+                    &mut names.map(RigidAttachmentPose::at_root),
+                    camera_position,
+                    depth + 1,
+                    ancestor_prototype_names,
+                    resolve,
+                    output,
+                );
+            }
+        };
 
         match resolved.kind {
             W3dRenderObjectPrototypeKind::Mesh { mesh_index } => {
@@ -296,31 +322,15 @@ fn collect_hlod_aggregate_render_items_recursive<F>(
                 // strict resolver and recursion guard as a top-level
                 // aggregate, rather than borrowing the source file's meshes.
                 if depth < MAX_HLOD_AGGREGATE_RENDER_DEPTH {
-                    let selected_lod_children = topology
+                    let mut children = topology
                         .selected_lod_children
                         .iter()
-                        .map(RigidAttachmentPose::from)
-                        .collect::<Vec<_>>();
+                        .chain(&topology.additional_models)
+                        .map(RigidAttachmentPose::from);
                     collect_hlod_aggregate_render_items_recursive(
                         parent_item,
                         attachment_world,
-                        &selected_lod_children,
-                        camera_position,
-                        depth + 1,
-                        ancestor_prototype_names,
-                        resolve,
-                        output,
-                    );
-
-                    let additional_models = topology
-                        .additional_models
-                        .iter()
-                        .map(RigidAttachmentPose::from)
-                        .collect::<Vec<_>>();
-                    collect_hlod_aggregate_render_items_recursive(
-                        parent_item,
-                        attachment_world,
-                        &additional_models,
+                        &mut children,
                         camera_position,
                         depth + 1,
                         ancestor_prototype_names,
@@ -349,21 +359,16 @@ fn collect_hlod_aggregate_render_items_recursive<F>(
                     if let Some(child_poses) =
                         resolved.source_model.hmodel_rigid_node_poses(hmodel_index)
                     {
-                        let child_poses = child_poses
-                            .into_iter()
-                            .map(|pose| RigidAttachmentPose {
-                                name: pose.name,
-                                parent_transform: pose.parent_transform,
-                                // A freshly constructed HMODEL HTree has no
-                                // selected HAnim; its valid rigid nodes are
-                                // visible in the default pose.
-                                visible: true,
-                            })
-                            .collect::<Vec<_>>();
+                        // A fresh HMODEL HTree has no HAnim hiding rigid nodes.
+                        let mut children = child_poses.iter().map(|pose| RigidAttachmentPose {
+                            name: &pose.name,
+                            parent_transform: pose.parent_transform,
+                            visible: true,
+                        });
                         collect_hlod_aggregate_render_items_recursive(
                             parent_item,
                             attachment_world,
-                            &child_poses,
+                            &mut children,
                             camera_position,
                             depth + 1,
                             ancestor_prototype_names,
@@ -432,94 +437,30 @@ fn collect_hlod_aggregate_render_items_recursive<F>(
                 ancestor_prototype_names.remove(&prototype_key);
             }
             W3dRenderObjectPrototypeKind::Collection { collection_index } => {
-                let Some(collection) = resolved.source_model.collections.get(collection_index)
-                else {
-                    continue;
-                };
-                if depth >= MAX_HLOD_AGGREGATE_RENDER_DEPTH {
-                    continue;
+                if let Some(collection) = source.collections.get(collection_index) {
+                    visit_root_children(&mut collection.object_names.iter().map(String::as_str));
                 }
-                let child_poses = collection
-                    .object_names
-                    .iter()
-                    .map(|name| RigidAttachmentPose {
-                        name: name.clone(),
-                        parent_transform: Mat4::IDENTITY,
-                        visible: true,
-                    })
-                    .collect::<Vec<_>>();
-                collect_hlod_aggregate_render_items_recursive(
-                    parent_item,
-                    attachment_world,
-                    &child_poses,
-                    camera_position,
-                    depth + 1,
-                    ancestor_prototype_names,
-                    resolve,
-                    output,
-                );
             }
             W3dRenderObjectPrototypeKind::Aggregate { aggregate_index } => {
-                let Some(aggregate) = resolved.source_model.aggregates.get(aggregate_index) else {
-                    continue;
-                };
-                if depth >= MAX_HLOD_AGGREGATE_RENDER_DEPTH {
-                    continue;
+                if let Some(aggregate) = source.aggregates.get(aggregate_index) {
+                    let base = aggregate.base_model_name.as_str();
+                    let mut names = (!base.is_empty()).then_some(base).into_iter().chain(
+                        aggregate
+                            .subobjects
+                            .iter()
+                            .map(|sub| sub.subobject_name.as_str()),
+                    );
+                    visit_root_children(&mut names);
                 }
-                let mut names = Vec::new();
-                if !aggregate.base_model_name.is_empty() {
-                    names.push(aggregate.base_model_name.clone());
-                }
-                names.extend(
-                    aggregate
-                        .subobjects
-                        .iter()
-                        .map(|sub| sub.subobject_name.clone()),
-                );
-                let child_poses = names
-                    .into_iter()
-                    .map(|name| RigidAttachmentPose {
-                        name,
-                        parent_transform: Mat4::IDENTITY,
-                        visible: true,
-                    })
-                    .collect::<Vec<_>>();
-                collect_hlod_aggregate_render_items_recursive(
-                    parent_item,
-                    attachment_world,
-                    &child_poses,
-                    camera_position,
-                    depth + 1,
-                    ancestor_prototype_names,
-                    resolve,
-                    output,
-                );
             }
             W3dRenderObjectPrototypeKind::DistLod { dist_lod_index } => {
-                let Some(dist_lod) = resolved.source_model.dist_lods.get(dist_lod_index) else {
-                    continue;
-                };
-                let Some(first) = dist_lod.lods.first() else {
-                    continue;
-                };
-                if depth >= MAX_HLOD_AGGREGATE_RENDER_DEPTH {
-                    continue;
+                if let Some(first) = source
+                    .dist_lods
+                    .get(dist_lod_index)
+                    .and_then(|dist| dist.lods.first())
+                {
+                    visit_root_children(&mut std::iter::once(first.render_obj_name.as_str()));
                 }
-                let child_poses = vec![RigidAttachmentPose {
-                    name: first.render_obj_name.clone(),
-                    parent_transform: Mat4::IDENTITY,
-                    visible: true,
-                }];
-                collect_hlod_aggregate_render_items_recursive(
-                    parent_item,
-                    attachment_world,
-                    &child_poses,
-                    camera_position,
-                    depth + 1,
-                    ancestor_prototype_names,
-                    resolve,
-                    output,
-                );
             }
             W3dRenderObjectPrototypeKind::Box { box_index } => {
                 // CLASSID_OBBOX BOUNDINGBOX is instantiated but never drawn.
@@ -828,6 +769,70 @@ mod tests {
             kind,
             source_model,
         }
+    }
+
+    #[test]
+    fn collection_preserves_aggregate_base_then_children_and_first_distance_lod() {
+        use crate::assets::{
+            W3dAggregateProto, W3dAggregateSubobject, W3dCollectionProto, W3dDistLodEntry,
+            W3dDistLodProto,
+        };
+        use W3dRenderObjectPrototypeKind as Kind;
+
+        let parent = parent_item();
+        let root = W3dHlodAggregatePose {
+            name: "Group".into(),
+            bone_index: 0,
+            parent_transform: Mat4::from_translation(Vec3::X * 3.),
+            visible: true,
+        };
+        let mut source = direct_mesh_model("Actors", "Body");
+        source.collections.push(W3dCollectionProto {
+            name: "Group".into(),
+            version: 1,
+            object_names: vec!["Set".into(), "Distance".into(), "Tail".into()],
+        });
+        source.aggregates.push(W3dAggregateProto {
+            name: "Set".into(),
+            version: 1,
+            base_model_name: "Base".into(),
+            subobjects: vec![W3dAggregateSubobject {
+                subobject_name: "Child".into(),
+                bone_name: String::new(),
+            }],
+        });
+        source.dist_lods.push(W3dDistLodProto {
+            name: "Distance".into(),
+            version: 1,
+            lods: ["Near", "Far"]
+                .map(|name| W3dDistLodEntry {
+                    render_obj_name: name.into(),
+                    lod_min: 0.,
+                    lod_max: 100.,
+                })
+                .to_vec(),
+        });
+        let mut resolve = |name: &str| {
+            let kind = match name {
+                "Group" => Kind::Collection {
+                    collection_index: 0,
+                },
+                "Set" => Kind::Aggregate { aggregate_index: 0 },
+                "Distance" => Kind::DistLod { dist_lod_index: 0 },
+                _ => Kind::Mesh { mesh_index: 0 },
+            };
+            Some(resolved(name, name, kind, source.clone()))
+        };
+        let items = collect_hlod_aggregate_render_items_with_resolver(
+            &parent,
+            parent.world_matrix,
+            &[root],
+            Vec3::ZERO,
+            &mut resolve,
+        );
+        let names: Vec<_> = items.iter().map(|item| item.model_name.as_str()).collect();
+        assert_eq!(names, ["Base", "Child", "Near", "Tail"]);
+        assert!(items.iter().all(|item| item.world_matrix.w_axis.x == 8.));
     }
 
     #[test]

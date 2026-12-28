@@ -383,7 +383,7 @@ impl ControlBar {
             return;
         }
         // During the opening fade the parent is temporarily hidden. Finish
-        // the transition before hiding it or frame nine will reopen the panel.
+        // the transition before hiding it or frame ten will reopen the panel.
         if self.science_state.is_visible {
             receiving_manager.transition_remove("GenExpFade", false, None);
         }

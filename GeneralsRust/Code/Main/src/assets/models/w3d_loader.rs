@@ -447,6 +447,31 @@ impl W3DLoader {
         }
     }
 
+    /// A recognized prototype owns its payload even if the decoder rejects
+    /// it. Only unknown containers fall through to recursive chunk scanning.
+    fn append_prototype_chunk(model: &mut W3DModel, kind: u32, data: &[u8]) -> bool {
+        use super::{w3d_collection_aggregate as groups, w3d_primitive_protos as primitives};
+
+        match kind {
+            W3D_CHUNK_EMITTER => model
+                .emitters
+                .extend(super::w3d_emitter_loader::parse_emitter_chunk(data)),
+            W3D_CHUNK_DAZZLE => model
+                .dazzles
+                .extend(super::w3d_dazzle_loader::parse_dazzle_chunk(data)),
+            W3D_CHUNK_BOX => model.boxes.extend(primitives::parse_box_chunk(data)),
+            W3D_CHUNK_RING => model.rings.extend(primitives::parse_ring_chunk(data)),
+            W3D_CHUNK_SPHERE => model.spheres.extend(primitives::parse_sphere_chunk(data)),
+            W3D_CHUNK_NULL_OBJECT => model.nulls.extend(primitives::parse_null_chunk(data)),
+            W3D_CHUNK_COLLECTION => model
+                .collections
+                .extend(groups::parse_collection_chunk(data)),
+            W3D_CHUNK_AGGREGATE => model.aggregates.extend(groups::parse_aggregate_chunk(data)),
+            _ => return false,
+        }
+        true
+    }
+
     /// Parse W3D binary data using the legacy chunk parser path for strict C++ parity.
     pub(super) fn parse_w3d_data(&self, data: &[u8], model_name: String) -> Result<W3DModel> {
         self.parse_w3d_data_legacy(data, model_name, false)
@@ -802,56 +827,7 @@ impl W3DLoader {
                         }
                     }
                 }
-                W3D_CHUNK_EMITTER => {
-                    if let Some(emitter) =
-                        super::w3d_emitter_loader::parse_emitter_chunk(chunk_data)
-                    {
-                        model.emitters.push(emitter);
-                    }
-                }
-                W3D_CHUNK_DAZZLE => {
-                    if let Some(dazzle) = super::w3d_dazzle_loader::parse_dazzle_chunk(chunk_data) {
-                        model.dazzles.push(dazzle);
-                    }
-                }
-                W3D_CHUNK_BOX => {
-                    if let Some(box_proto) =
-                        super::w3d_primitive_protos::parse_box_chunk(chunk_data)
-                    {
-                        model.boxes.push(box_proto);
-                    }
-                }
-                W3D_CHUNK_RING => {
-                    if let Some(ring) = super::w3d_primitive_protos::parse_ring_chunk(chunk_data) {
-                        model.rings.push(ring);
-                    }
-                }
-                W3D_CHUNK_SPHERE => {
-                    if let Some(sphere) =
-                        super::w3d_primitive_protos::parse_sphere_chunk(chunk_data)
-                    {
-                        model.spheres.push(sphere);
-                    }
-                }
-                W3D_CHUNK_NULL_OBJECT => {
-                    if let Some(null) = super::w3d_primitive_protos::parse_null_chunk(chunk_data) {
-                        model.nulls.push(null);
-                    }
-                }
-                W3D_CHUNK_COLLECTION => {
-                    if let Some(collection) =
-                        super::w3d_collection_aggregate::parse_collection_chunk(chunk_data)
-                    {
-                        model.collections.push(collection);
-                    }
-                }
-                W3D_CHUNK_AGGREGATE => {
-                    if let Some(aggregate) =
-                        super::w3d_collection_aggregate::parse_aggregate_chunk(chunk_data)
-                    {
-                        model.aggregates.push(aggregate);
-                    }
-                }
+                _ if Self::append_prototype_chunk(&mut model, chunk_type, chunk_data) => {}
                 _ => {
                     debug!("Unknown W3D chunk type: 0x{:08X}", chunk_type);
                     // If it's a container chunk, try to parse it recursively
@@ -1026,56 +1002,7 @@ impl W3DLoader {
                         }
                     }
                 }
-                W3D_CHUNK_EMITTER => {
-                    if let Some(emitter) =
-                        super::w3d_emitter_loader::parse_emitter_chunk(chunk_data)
-                    {
-                        model.emitters.push(emitter);
-                    }
-                }
-                W3D_CHUNK_DAZZLE => {
-                    if let Some(dazzle) = super::w3d_dazzle_loader::parse_dazzle_chunk(chunk_data) {
-                        model.dazzles.push(dazzle);
-                    }
-                }
-                W3D_CHUNK_BOX => {
-                    if let Some(box_proto) =
-                        super::w3d_primitive_protos::parse_box_chunk(chunk_data)
-                    {
-                        model.boxes.push(box_proto);
-                    }
-                }
-                W3D_CHUNK_RING => {
-                    if let Some(ring) = super::w3d_primitive_protos::parse_ring_chunk(chunk_data) {
-                        model.rings.push(ring);
-                    }
-                }
-                W3D_CHUNK_SPHERE => {
-                    if let Some(sphere) =
-                        super::w3d_primitive_protos::parse_sphere_chunk(chunk_data)
-                    {
-                        model.spheres.push(sphere);
-                    }
-                }
-                W3D_CHUNK_NULL_OBJECT => {
-                    if let Some(null) = super::w3d_primitive_protos::parse_null_chunk(chunk_data) {
-                        model.nulls.push(null);
-                    }
-                }
-                W3D_CHUNK_COLLECTION => {
-                    if let Some(collection) =
-                        super::w3d_collection_aggregate::parse_collection_chunk(chunk_data)
-                    {
-                        model.collections.push(collection);
-                    }
-                }
-                W3D_CHUNK_AGGREGATE => {
-                    if let Some(aggregate) =
-                        super::w3d_collection_aggregate::parse_aggregate_chunk(chunk_data)
-                    {
-                        model.aggregates.push(aggregate);
-                    }
-                }
+                _ if Self::append_prototype_chunk(model, chunk_type, chunk_data) => {}
                 W3D_CHUNK_LODMODEL => {
                     if let Some(dist_lod) =
                         super::w3d_collection_aggregate::parse_dist_lod_chunk(chunk_data)
@@ -1832,6 +1759,27 @@ mod companion_htree_tests {
         let copy_len = bytes.len().min(len);
         out[..copy_len].copy_from_slice(&bytes[..copy_len]);
         out
+    }
+
+    #[test]
+    fn prototype_dispatch_distinguishes_unknown_containers_from_malformed_prototypes() {
+        let null = |name: &str| {
+            let mut payload = vec![0; 16];
+            payload.extend(fixed_name(name, 32));
+            chunk(W3D_CHUNK_NULL_OBJECT, payload, false)
+        };
+        let mut data = null("ROOT");
+        data.extend(chunk(0x7fff_1234, null("NESTED"), true));
+        // A collection requires its own header. Its malformed payload must
+        // never become an independent NULL prototype through the fallback.
+        data.extend(chunk(W3D_CHUNK_COLLECTION, null("INVALID"), true));
+        data.extend(chunk(W3D_CHUNK_LODMODEL, null("IN_LOD"), true));
+        let model = W3DLoader::new()
+            .parse_w3d_data_legacy(&data, "dispatch".into(), false)
+            .unwrap();
+        let names: Vec<_> = model.nulls.iter().map(|node| node.name.as_str()).collect();
+        assert_eq!(names, ["ROOT", "NESTED", "IN_LOD"]);
+        assert!(model.collections.is_empty());
     }
 
     fn pivot(name: &str, parent: u32, translation: [f32; 3]) -> Vec<u8> {

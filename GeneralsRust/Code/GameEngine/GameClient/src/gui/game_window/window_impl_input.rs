@@ -108,47 +108,14 @@ impl GameWindow {
         }
     }
 
-    fn handle_widget_input_phase_inner(
-        &mut self,
+    fn widget_input_event(
         msg: WindowMessage,
         data1: WindowMsgData,
         data2: WindowMsgData,
-        owned_control_bar: bool,
-        owned_options: bool,
-        owned_replay: bool,
-        owned_restart: bool,
-        notification: &mut Option<ControlBarNotification>,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-        mut pending_control_bar_clicks: Option<&mut Vec<crate::helpers::LiveControlBarClick>>,
-    ) -> WindowMsgHandled {
-        self.sync_listbox_content_top_inset();
-        if matches!(self.widget, Some(WindowWidget::ComboBox(_)))
-            && msg == WindowMessage::LeftUp
-            && self.combobox_links.is_some()
-        {
-            effects.play_gui_sound("GUIClick");
-            self.toggle_combobox_dropdown(effects);
-            return WindowMsgHandled::Handled;
-        }
-
-        let Some(widget) = self.widget.as_mut() else {
-            return WindowMsgHandled::Ignored;
-        };
-
-        if matches!(widget, WindowWidget::ListBox(_))
-            && (msg == WindowMessage::WheelUp || msg == WindowMessage::WheelDown)
-        {
-            let delta = if msg == WindowMessage::WheelUp { -1 } else { 1 };
-            if let WindowWidget::ListBox(listbox) = widget {
-                listbox.scroll_by(delta);
-            }
-            self.update_listbox_scrollbar(effects);
-            return WindowMsgHandled::Handled;
-        }
-
-        let cursor = self.cursor_pos.get();
-        let (x, y) = (cursor.x, cursor.y);
-        let event = match msg {
+        x: i32,
+        y: i32,
+    ) -> Option<InputEvent> {
+        match msg {
             WindowMessage::MousePos => Some(InputEvent::MouseMove { x, y }),
             WindowMessage::MouseEntering => Some(InputEvent::MouseEnter { x, y }),
             WindowMessage::MouseLeaving => Some(InputEvent::MouseLeave { x, y }),
@@ -198,41 +165,74 @@ impl GameWindow {
                 button: MouseButton::Right,
             }),
             WindowMessage::Char => char_input_event(data1, data2),
-            WindowMessage::ImeChar => None,
             _ => None,
+        }
+    }
+
+    fn handle_widget_input_phase_inner(
+        &mut self,
+        msg: WindowMessage,
+        data1: WindowMsgData,
+        data2: WindowMsgData,
+        owned_control_bar: bool,
+        owned_options: bool,
+        owned_replay: bool,
+        owned_restart: bool,
+        notification: &mut Option<ControlBarNotification>,
+        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+        mut pending_control_bar_clicks: Option<&mut Vec<crate::helpers::LiveControlBarClick>>,
+    ) -> WindowMsgHandled {
+        self.sync_listbox_content_top_inset();
+        if matches!(self.widget, Some(WindowWidget::ComboBox(_)))
+            && msg == WindowMessage::LeftUp
+            && self.combobox_links.is_some()
+        {
+            effects.play_gui_sound("GUIClick");
+            self.toggle_combobox_dropdown(effects);
+            return WindowMsgHandled::Handled;
+        }
+
+        let Some(widget) = self.widget.as_mut() else {
+            return WindowMsgHandled::Ignored;
         };
 
-        if msg == WindowMessage::ImeChar {
-            if let WindowWidget::TextEntry(entry) = widget {
-                if let Some(ch) = char::from_u32((data1 as u32) & 0xffff) {
-                    entry.apply_ime_char(ch);
-                    if ch == '\r' || ch == '\n' {
-                        if !self.owner_is_self {
-                            if let Some(owner) = self.get_owner() {
-                                let _ = owner.borrow_mut().send_system_message(
-                                    WindowMessage::User(GEM_EDIT_DONE),
-                                    self.id as WindowMsgData,
-                                    0,
-                                    effects,
-                                );
-                            }
-                        }
-                    } else if ch != '\0' {
-                        if !self.owner_is_self {
-                            if let Some(owner) = self.get_owner() {
-                                let _ = owner.borrow_mut().send_system_message(
-                                    WindowMessage::User(GEM_UPDATE_TEXT),
-                                    self.id as WindowMsgData,
-                                    0,
-                                    effects,
-                                );
-                            }
-                        }
-                    }
-                }
-                return WindowMsgHandled::Handled;
+        if matches!(widget, WindowWidget::ListBox(_))
+            && (msg == WindowMessage::WheelUp || msg == WindowMessage::WheelDown)
+        {
+            let delta = if msg == WindowMessage::WheelUp { -1 } else { 1 };
+            if let WindowWidget::ListBox(listbox) = widget {
+                listbox.scroll_by(delta);
             }
-            return WindowMsgHandled::Ignored;
+            self.update_listbox_scrollbar(effects);
+            return WindowMsgHandled::Handled;
+        }
+
+        let cursor = self.cursor_pos.get();
+        let event = Self::widget_input_event(msg, data1, data2, cursor.x, cursor.y);
+        if msg == WindowMessage::ImeChar {
+            let WindowWidget::TextEntry(entry) = widget else {
+                return WindowMsgHandled::Ignored;
+            };
+            if let Some(ch) = char::from_u32((data1 as u32) & 0xffff) {
+                entry.apply_ime_char(ch);
+                if ch != '\0'
+                    && !self.owner_is_self
+                    && let Some(owner) = self.get_owner()
+                {
+                    let code = if matches!(ch, '\r' | '\n') {
+                        GEM_EDIT_DONE
+                    } else {
+                        GEM_UPDATE_TEXT
+                    };
+                    let _ = owner.borrow_mut().send_system_message(
+                        WindowMessage::User(code),
+                        self.id as WindowMsgData,
+                        0,
+                        effects,
+                    );
+                }
+            }
+            return WindowMsgHandled::Handled;
         }
 
         if matches!(widget, WindowWidget::TextEntry(_))
@@ -269,17 +269,14 @@ impl GameWindow {
             };
         }
 
-        let mut slider_thumb_hilite_handled = false;
         if matches!(
             self.widget,
             Some(WindowWidget::HorizontalSlider(_)) | Some(WindowWidget::VerticalSlider(_))
         ) {
             if matches!(event, InputEvent::MouseEnter { .. }) {
                 self.set_slider_thumb_hilite_state(true);
-                slider_thumb_hilite_handled = true;
             } else if matches!(event, InputEvent::MouseLeave { .. }) {
                 self.set_slider_thumb_hilite_state(false);
-                slider_thumb_hilite_handled = true;
             }
             self.update_slider_thumb();
         }
@@ -303,8 +300,6 @@ impl GameWindow {
             }
         }
 
-        let mut handled = slider_thumb_hilite_handled;
-        let gadget_consumed_input = !messages.is_empty();
         let is_checkbox_message = matches!(self.widget, Some(WindowWidget::CheckBox(_)));
         let is_radio_message = matches!(self.widget, Some(WindowWidget::RadioButton(_)));
         // C++ gadget callbacks address winGetOwner() directly. An explicit
@@ -329,14 +324,13 @@ impl GameWindow {
                 // winSetFocus delivers GWM_INPUT_FOCUS to the gadget itself;
                 // its system callback then sends GGM_FOCUS_CHANGE to the owner.
                 // Sending raw InputFocus to the owner skips that C++ sequence.
-                let result = self.send_system_message(
+                let _ = self.send_system_message(
                     WindowMessage::InputFocus,
                     if has_focus { 1 } else { 0 },
                     0,
                     effects,
                 );
 
-                handled |= result.is_handled();
                 continue;
             }
             let (msg, data1, data2) = match message {
@@ -467,36 +461,23 @@ impl GameWindow {
                 ),
                 GadgetMessage::FocusChanged { .. } => unreachable!(),
                 GadgetMessage::Custom { data, .. } => {
-                    if data == "tab_next" {
+                    if data == "tab_next" || data == "tab_prev" {
+                        let direction = if data == "tab_next" {
+                            TabDirection::Next
+                        } else {
+                            TabDirection::Previous
+                        };
                         effects.with_manager(|manager, effects| {
-                            manager.navigate_tab_with_selected(
-                                TabDirection::Next,
-                                effects,
-                                Some(self),
-                            )
+                            manager.navigate_tab_with_selected(direction, effects, Some(self))
                         });
-                        handled = true;
-                        continue;
-                    }
-                    if data == "tab_prev" {
-                        effects.with_manager(|manager, effects| {
-                            manager.navigate_tab_with_selected(
-                                TabDirection::Previous,
-                                effects,
-                                Some(self),
-                            )
-                        });
-                        handled = true;
                         continue;
                     }
                     if data == "input_handled" {
-                        handled = true;
                         continue;
                     }
                     if data == "lone_window" {
                         // C++ GadgetComboBox.cpp:134 / 618 winSetLoneWindow
                         self.claim_combobox_lone_window(effects);
-                        handled = true;
                         continue;
                     }
                     if is_listbox_message && data == "double_click" {
@@ -702,7 +683,7 @@ impl GameWindow {
                     return WindowMsgHandled::Handled;
                 }
             }
-            let result = if let Some(owner) = target_owner.as_ref() {
+            let _ = if let Some(owner) = target_owner.as_ref() {
                 effects.with_lent_window(self, |effects| {
                     owner
                         .borrow_mut()
@@ -711,22 +692,11 @@ impl GameWindow {
             } else {
                 self.send_system_message(msg, data1, data2, effects)
             };
-            if result.is_handled() {
-                handled = true;
-            }
         }
 
-        // C++ gadget input returns MSG_HANDLED when the widget consumed the
-        // click even if the owner system callback ignores GadgetSelected.
-        if gadget_consumed_input {
-            handled = true;
-        }
-
-        if handled {
-            WindowMsgHandled::Handled
-        } else {
-            WindowMsgHandled::Ignored
-        }
+        // Empty message batches returned above. A gadget that consumed input
+        // stays handled even when its owner ignores the notification.
+        WindowMsgHandled::Handled
     }
 
     pub(crate) fn unselect_radio_peers_by_group(&mut self, group_id: u32) {
@@ -826,571 +796,26 @@ impl GameWindow {
             }
         }
 
-        if matches!(self.widget, Some(WindowWidget::ComboBox(_))) {
-            if msg == WindowMessage::Destroy {
-                effects.with_manager(|manager, effects| {
-                    manager.set_lone_window_with_selected(None, effects, Some(self))
-                });
-                return WindowMsgHandled::Handled;
-            }
-
-            if let WindowMessage::User(code) = msg {
-                match code {
-                    GCM_GET_TEXT => {
-                        let text = gadget_combo_box_get_text(self);
-                        let _ = replace_payload(effects, data2, WindowMsgPayload::Text(text));
-                        return WindowMsgHandled::Handled;
-                    }
-                    GCM_SET_TEXT => {
-                        if let Some(text) = payload_text(effects, data1) {
-                            let mut set_child = false;
-                            if let Some(links) = self.combobox_links {
-                                if let Some(edit_box) = self.find_child_by_id(links.edit_box) {
-                                    if let Some(WindowWidget::TextEntry(entry)) =
-                                        edit_box.borrow_mut().widget_mut()
-                                    {
-                                        entry.set_text(text.clone());
-                                        set_child = true;
-                                    }
-                                }
-                            }
-                            if !set_child {
-                                if let Some(WindowWidget::ComboBox(combo)) = self.widget.as_mut() {
-                                    combo.set_text(text);
-                                }
-                            }
-                        }
-                        return WindowMsgHandled::Handled;
-                    }
-                    GCM_ADD_ENTRY => {
-                        let added_index = if let Some(text) = payload_text(effects, data1) {
-                            gadget_combo_box_add_entry(
-                                self,
-                                &text,
-                                shell_color_from_packed_arg(data2),
-                                effects,
-                            )
-                        } else {
-                            -1
-                        };
-                        return WindowMsgHandled::Value(added_index as WindowMsgData);
-                    }
-                    GCM_DEL_ALL => {
-                        if let Some(WindowWidget::ComboBox(combo)) = self.widget.as_mut() {
-                            combo.clear();
-                        }
-                        if let Some(links) = self.combobox_links {
-                            if let Some(list_box) = self.find_child_by_id(links.list_box) {
-                                if let Some(WindowWidget::ListBox(listbox)) =
-                                    list_box.borrow_mut().widget_mut()
-                                {
-                                    listbox.clear();
-                                }
-                                list_box.borrow_mut().update_listbox_scrollbar(effects);
-                            }
-                            if let Some(edit_box) = self.find_child_by_id(links.edit_box) {
-                                if let Some(WindowWidget::TextEntry(entry)) =
-                                    edit_box.borrow_mut().widget_mut()
-                                {
-                                    entry.set_text(String::new());
-                                }
-                            }
-                        }
-                        return WindowMsgHandled::Handled;
-                    }
-                    GCM_DEL_ENTRY => {
-                        return WindowMsgHandled::Handled;
-                    }
-                    GGM_CLOSE => {
-                        self.hide_combobox_list(effects);
-                        return WindowMsgHandled::Handled;
-                    }
-                    GCM_SET_SELECTION => {
-                        let selected = data1 as i32;
-                        if let Some(links) = self.combobox_links {
-                            if let Some(list_box) = self.find_child_by_id(links.list_box) {
-                                if !list_box.borrow().is_hidden() && data2 != 0 {
-                                    if let Some(WindowWidget::ComboBox(combo)) =
-                                        self.widget.as_mut()
-                                    {
-                                        combo.set_dont_hide_next(true);
-                                    }
-                                }
-                                if let Some(WindowWidget::ListBox(listbox)) =
-                                    list_box.borrow_mut().widget_mut()
-                                {
-                                    if selected < 0 {
-                                        listbox.set_selected_indices(&[]);
-                                    } else {
-                                        let _ = listbox
-                                            .select_index(selected as usize, KeyModifiers::none());
-                                    }
-                                }
-                                list_box.borrow_mut().update_listbox_scrollbar(effects);
-                                return self.handle_combobox_list_selection(
-                                    links, &list_box, selected, effects,
-                                );
-                            }
-                        }
-                        return WindowMsgHandled::Handled;
-                    }
-                    GCM_GET_SELECTION => {
-                        let selected = if let Some(links) = self.combobox_links {
-                            self.find_child_by_id(links.list_box)
-                                .and_then(|list_box| {
-                                    list_box.borrow().widget().and_then(|widget| match widget {
-                                        WindowWidget::ListBox(listbox) => listbox
-                                            .selected_indices()
-                                            .first()
-                                            .copied()
-                                            .map(|index| index as i32),
-                                        _ => None,
-                                    })
-                                })
-                                .unwrap_or(-1)
-                        } else {
-                            -1
-                        };
-                        let _ = replace_payload(effects, data2, WindowMsgPayload::Int(selected));
-                        return WindowMsgHandled::Handled;
-                    }
-                    GCM_SET_ITEM_DATA => {
-                        if let Some(WindowWidget::ComboBox(combo)) = self.widget.as_mut() {
-                            let index = data1 as i32;
-                            if index >= 0 {
-                                let _ = combo.set_item_data_raw(index as usize, data2);
-                            }
-                        }
-                        return WindowMsgHandled::Handled;
-                    }
-                    GCM_GET_ITEM_DATA => {
-                        let data = if let Some(WindowWidget::ComboBox(combo)) = self.widget.as_ref()
-                        {
-                            let index = data1 as i32;
-                            if index >= 0 {
-                                combo.item_data_raw(index as usize).unwrap_or(0)
-                            } else {
-                                0
-                            }
-                        } else {
-                            0
-                        };
-                        let _ = replace_payload(effects, data2, WindowMsgPayload::UInt(data));
-                        return WindowMsgHandled::Handled;
-                    }
-                    _ => {}
-                }
-            }
-
-            if let Some(links) = self.combobox_links {
-                if msg == WindowMessage::GadgetSelected && data1 == links.drop_down as WindowMsgData
-                {
-                    effects.play_gui_sound("GUIClick");
-                    self.toggle_combobox_dropdown(effects);
-                    return WindowMsgHandled::Handled;
-                }
-
-                if msg == WindowMessage::GadgetValueChanged
-                    && data1 == links.list_box as WindowMsgData
-                {
-                    if let Some(list_box) = self.find_child_by_id_with_lent(links.list_box, &effects.lent_windows) {
-                        let selected = effects.with_window_mut(&list_box, |window| {
-                            window.list_box_mut()
-                                .and_then(|list| list.selected_indices().first().copied())
-                                .map_or(-1, |index| index as i32)
-                        });
-                        return self
-                            .handle_combobox_list_selection(links, &list_box, selected, effects);
-                    }
-                }
-
-                if msg == WindowMessage::User(GLM_SELECTED)
-                    && data1 == links.list_box as WindowMsgData
-                {
-                    if let Some(list_box) = self.find_child_by_id_with_lent(links.list_box, &effects.lent_windows) {
-                        return self.handle_combobox_list_selection(
-                            links,
-                            &list_box,
-                            data2 as i32,
-                            effects,
-                        );
-                    }
-                }
-
-                if msg == WindowMessage::GadgetValueChanged
-                    && data1 == links.edit_box as WindowMsgData
-                {
-                    if !self.owner_is_self {
-                        if let Some(owner) = self.get_owner() {
-                            let _ = owner.borrow_mut().send_system_message(
-                                WindowMessage::User(GCM_UPDATE_TEXT),
-                                self.id as WindowMsgData,
-                                0,
-                                effects,
-                            );
-                        }
-                    }
-                    if let Some(WindowWidget::ComboBox(combo)) = self.widget.as_mut() {
-                        combo.clear_selection();
-                    }
-                    if let Some(list_box) = self.find_child_by_id(links.list_box) {
-                        if let Some(WindowWidget::ListBox(listbox)) =
-                            list_box.borrow_mut().widget_mut()
-                        {
-                            listbox.set_selected_indices(&[]);
-                        }
-                    }
-                    self.hide_combobox_list(effects);
-                    return WindowMsgHandled::Handled;
-                }
-
-                if msg == WindowMessage::GadgetEditDone && data1 == links.edit_box as WindowMsgData
-                {
-                    if let Some(edit_box) = self.find_child_by_id(links.edit_box) {
-                        let edit_text =
-                            edit_box.borrow().widget().and_then(|widget| match widget {
-                                WindowWidget::TextEntry(entry) => {
-                                    Some(entry.displayed_text().to_string())
-                                }
-                                _ => None,
-                            });
-                        if let (Some(text), Some(WindowWidget::ComboBox(combo))) =
-                            (edit_text, self.widget.as_mut())
-                        {
-                            combo.set_text(&text);
-                        }
-                        self.hide_combobox_list(effects);
-                        if !self.owner_is_self {
-                            if let Some(owner) = self.get_owner() {
-                                let id = self.id;
-                                effects.with_lent_window(self, |effects| {
-                                    let _ = effects.send_system_message_to_rc(
-                                        &owner, WindowMessage::User(GCM_SELECTED), id as WindowMsgData, 0,
-                                    );
-                                });
-                            }
-                        }
-                        return WindowMsgHandled::Handled;
-                    }
-                }
-            }
+        // Radios and static labels have distinct GWM_INPUT_FOCUS rules.
+        if msg == WindowMessage::InputFocus
+            && !matches!(
+                self.widget,
+                Some(WindowWidget::RadioButton(_) | WindowWidget::StaticText(_))
+            )
+        {
+            return self.handle_widget_focus(data1, data2, effects);
         }
-
-        if matches!(self.widget, Some(WindowWidget::ListBox(_))) {
-            if let WindowMessage::User(code) = msg {
-                match code {
-                    GLM_ADD_ENTRY => {
-                        let mut added_index = -1;
-                        if let Some(WindowMsgPayload::AddEntry(entry)) = payload(effects, data1) {
-                            if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
-                                added_index = listbox.add_entry(entry);
-                            }
-                        }
-                        self.update_listbox_scrollbar(effects);
-                        return WindowMsgHandled::Value(added_index as WindowMsgData);
-                    }
-                    GLM_DEL_ALL => {
-                        if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
-                            listbox.clear();
-                        }
-                        self.update_listbox_scrollbar(effects);
-                        return WindowMsgHandled::Handled;
-                    }
-                    GLM_DEL_ENTRY => {
-                        if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
-                            let _ = listbox.remove_item(data1);
-                        }
-                        self.update_listbox_scrollbar(effects);
-                        return WindowMsgHandled::Handled;
-                    }
-                    GLM_SET_SELECTION => {
-                        if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
-                            if listbox.selection_mode() == SelectionMode::Multiple {
-                                if let Some(WindowMsgPayload::IntList(select_list)) =
-                                    payload(effects, data1)
-                                {
-                                    let indices = select_list
-                                        .iter()
-                                        .take_while(|&&index| index >= 0)
-                                        .filter_map(|&index| {
-                                            (index as usize)
-                                                .lt(&listbox.items().len())
-                                                .then_some(index as usize)
-                                        })
-                                        .collect::<Vec<_>>();
-                                    listbox.set_selected_indices(&indices);
-                                } else {
-                                    let select_index = data1 as i32;
-                                    if select_index < 0
-                                        || select_index as usize >= listbox.items().len()
-                                    {
-                                        listbox.set_selected_indices(&[]);
-                                    } else {
-                                        let _ = listbox.select_index(
-                                            select_index as usize,
-                                            KeyModifiers::none(),
-                                        );
-                                    }
-                                }
-                            } else {
-                                let select_index = data1 as i32;
-                                if select_index < 0
-                                    || select_index as usize >= listbox.items().len()
-                                {
-                                    listbox.set_selected_indices(&[]);
-                                } else {
-                                    let _ = listbox
-                                        .select_index(select_index as usize, KeyModifiers::none());
-                                }
-                            }
-                        }
-                        self.update_listbox_scrollbar(effects);
-                        if !self.owner_is_self {
-                            if let Some(owner) = self.get_owner() {
-                                let selected = self
-                                    .list_box_mut()
-                                    .and_then(|listbox| listbox.selected_indices().first().copied())
-                                    .map(|index| index as i32)
-                                    .unwrap_or(-1);
-                                // PopupReplay reads the selected row synchronously
-                                // while copying its name into the text entry.
-                                let id = self.id;
-                                effects.with_lent_window(self, |effects| {
-                                    let _ = effects.send_system_message_to_rc(
-                                        &owner, WindowMessage::User(GLM_SELECTED),
-                                        id as WindowMsgData, selected as WindowMsgData,
-                                    );
-                                });
-                            }
-                        }
-                        return WindowMsgHandled::Handled;
-                    }
-                    GLM_GET_SELECTION => {
-                        if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_ref() {
-                            let selection = match listbox.get_selection() {
-                                ListBoxSelection::Single(index) => WindowMsgPayload::Int(index),
-                                ListBoxSelection::Multiple(indices) => {
-                                    WindowMsgPayload::IntList(indices)
-                                }
-                            };
-                            let _ = replace_payload(effects, data2, selection);
-                        }
-                        return WindowMsgHandled::Handled;
-                    }
-                    GLM_TOGGLE_MULTI_SELECTION => {
-                        if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
-                            let _ = listbox.toggle_multi_selection(data1 as i32);
-                        }
-                        return WindowMsgHandled::Handled;
-                    }
-                    GLM_GET_TEXT => {
-                        if let Some(WindowMsgPayload::CellPosition(pos)) = payload(effects, data1) {
-                            if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
-                                let _ = replace_payload(
-                                    effects,
-                                    data2,
-                                    WindowMsgPayload::TextAndColor(
-                                        listbox.get_text_and_color(pos.y, pos.x),
-                                    ),
-                                );
-                            }
-                        }
-                        return WindowMsgHandled::Handled;
-                    }
-                    GLM_SET_UP_BUTTON => {
-                        let mut links = self.listbox_links.unwrap_or_default();
-                        links.up_button = data1 as WindowId;
-                        self.listbox_links = Some(links);
-                        return WindowMsgHandled::Handled;
-                    }
-                    GLM_SET_DOWN_BUTTON => {
-                        let mut links = self.listbox_links.unwrap_or_default();
-                        links.down_button = data1 as WindowId;
-                        self.listbox_links = Some(links);
-                        return WindowMsgHandled::Handled;
-                    }
-                    GLM_SET_SLIDER => {
-                        let mut links = self.listbox_links.unwrap_or_default();
-                        links.slider = data1 as WindowId;
-                        self.listbox_links = Some(links);
-                        self.update_listbox_scrollbar(effects);
-                        return WindowMsgHandled::Handled;
-                    }
-                    GLM_SCROLL_BUFFER => {
-                        if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
-                            let _ = listbox.scroll_buffer(data1);
-                        }
-                        self.update_listbox_scrollbar(effects);
-                        return WindowMsgHandled::Handled;
-                    }
-                    GLM_UPDATE_DISPLAY => {
-                        if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
-                            listbox.set_top_visible_entry(data1 as i32);
-                        }
-                        self.update_listbox_scrollbar(effects);
-                        return WindowMsgHandled::Handled;
-                    }
-                    GLM_GET_ITEM_DATA => {
-                        if let Some(WindowMsgPayload::CellPosition(pos)) = payload(effects, data1) {
-                            if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
-                                let _ = replace_payload(
-                                    effects,
-                                    data2,
-                                    WindowMsgPayload::ItemDataOpt(
-                                        listbox.get_item_data_at(pos.y, pos.x).cloned(),
-                                    ),
-                                );
-                            }
-                        }
-                        return WindowMsgHandled::Handled;
-                    }
-                    GLM_SET_ITEM_DATA => {
-                        if let Some(WindowMsgPayload::CellPosition(pos)) = payload(effects, data1) {
-                            if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
-                                let data = match payload(effects, data2) {
-                                    Some(WindowMsgPayload::ItemData(data)) => Some(data),
-                                    Some(WindowMsgPayload::ItemDataOpt(data)) => data,
-                                    _ => None,
-                                };
-                                let _ = listbox.set_item_data_at(pos.y, pos.x, data);
-                            }
-                        }
-                        return WindowMsgHandled::Handled;
-                    }
-                    _ => {}
-                }
+        match self.widget.as_ref() {
+            Some(WindowWidget::ComboBox(_)) => {
+                return self.handle_combo_system(msg, data1, data2, effects);
             }
-
-            if let Some(links) = self.listbox_links {
-                if msg == WindowMessage::GadgetSelected && data1 == links.up_button as WindowMsgData
-                {
-                    if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
-                        listbox.scroll_by(-1);
-                    }
-                    self.update_listbox_scrollbar(effects);
-                    return WindowMsgHandled::Handled;
-                }
-
-                if msg == WindowMessage::GadgetSelected
-                    && data1 == links.down_button as WindowMsgData
-                {
-                    if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
-                        listbox.scroll_by(1);
-                    }
-                    self.update_listbox_scrollbar(effects);
-                    return WindowMsgHandled::Handled;
-                }
-
-                if (msg == WindowMessage::GadgetValueChanged
-                    || msg == WindowMessage::User(GSM_SLIDER_TRACK))
-                    && data1 == links.slider as WindowMsgData
-                {
-                    let max_offset = self
-                        .list_box_mut()
-                        .map(|listbox| {
-                            let item_height = listbox.item_height().max(1) as usize;
-                            let visible = (listbox.bounds().height as usize / item_height).max(1);
-                            listbox.items().len().saturating_sub(visible)
-                        })
-                        .unwrap_or(0);
-                    let slider_value = if msg == WindowMessage::User(GSM_SLIDER_TRACK) {
-                        data2 as i32
-                    } else if let Some(slider) =
-                        self.find_child_by_id_with_lent(links.slider, &effects.lent_windows)
-                    {
-                        effects.with_window_mut(&slider, |slider| slider.slider_value().unwrap_or(0))
-                    } else {
-                        0
-                    };
-                    let slider_value = slider_value.clamp(0, max_offset as i32) as usize;
-                    if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
-                        listbox.set_scroll_offset(max_offset.saturating_sub(slider_value));
-                    }
-                    self.update_listbox_scrollbar(effects);
-                    return WindowMsgHandled::Handled;
-                }
+            Some(WindowWidget::ListBox(_)) => {
+                return self.handle_list_system(msg, data1, data2, effects);
             }
-        }
-
-        if matches!(
-            self.widget,
-            Some(WindowWidget::HorizontalSlider(_)) | Some(WindowWidget::VerticalSlider(_))
-        ) {
-            if let WindowMessage::User(code) = msg {
-                match code {
-                    GGM_LEFT_DRAG => {
-                        return self.handle_slider_left_drag(data2, effects);
-                    }
-
-                    GSM_SET_SLIDER => {
-                        let new_pos = data1 as i32;
-                        let mut update_thumb = false;
-                        match self.widget.as_mut() {
-                            Some(WindowWidget::HorizontalSlider(slider)) => {
-                                let (min_val, max_val) = slider.range();
-                                if (min_val..=max_val).contains(&new_pos) {
-                                    slider.set_value(new_pos);
-                                    update_thumb = true;
-                                }
-                            }
-                            Some(WindowWidget::VerticalSlider(slider)) => {
-                                let (min_val, max_val) = slider.range();
-                                if (min_val..=max_val).contains(&new_pos) {
-                                    slider.set_value(new_pos);
-                                    update_thumb = true;
-                                }
-                            }
-                            _ => {}
-                        }
-                        if update_thumb {
-                            self.update_slider_thumb();
-                        }
-                        return WindowMsgHandled::Handled;
-                    }
-                    GSM_SET_MIN_MAX => {
-                        let min_val = data1 as i32;
-                        let max_val = data2 as i32;
-                        match self.widget.as_mut() {
-                            Some(WindowWidget::HorizontalSlider(slider)) => {
-                                slider.set_range(min_val, max_val);
-                                slider.set_value(min_val);
-                            }
-                            Some(WindowWidget::VerticalSlider(slider)) => {
-                                slider.set_range(min_val, max_val);
-                                slider.set_value(min_val);
-                            }
-                            _ => {}
-                        }
-                        self.update_slider_thumb();
-                        return WindowMsgHandled::Handled;
-                    }
-                    GGM_RESIZED => {
-                        if let Some(thumb_id) = self.slider_thumb {
-                            if let Some(thumb) = self.find_child_by_id(thumb_id) {
-                                match self.widget.as_ref() {
-                                    Some(WindowWidget::HorizontalSlider(_)) => {
-                                        let _ = thumb.borrow_mut().set_size(
-                                            GADGET_SIZE,
-                                            data2 as i32,
-                                            effects,
-                                        );
-                                    }
-                                    Some(WindowWidget::VerticalSlider(_)) => {
-                                        let _ = thumb.borrow_mut().set_size(
-                                            data1 as i32,
-                                            GADGET_SIZE,
-                                            effects,
-                                        );
-                                    }
-                                    _ => {}
-                                }
-                            }
-                        }
-                        return WindowMsgHandled::Handled;
-                    }
-                    _ => {}
-                }
+            Some(WindowWidget::HorizontalSlider(_) | WindowWidget::VerticalSlider(_)) => {
+                return self.handle_slider_system(msg, data1, data2, effects);
             }
+            _ => {}
         }
 
         if matches!(self.widget, Some(WindowWidget::RadioButton(_))) {
@@ -1402,16 +827,7 @@ impl GameWindow {
                     if data1 == 0 {
                         self.set_hilite_state(false);
                     }
-                    if !self.owner_is_self {
-                        if let Some(owner) = self.get_owner() {
-                            let _ = effects.send_system_message_to_rc(
-                                &owner,
-                                WindowMessage::User(GGM_FOCUS_CHANGE),
-                                data1,
-                                self.id as WindowMsgData,
-                            );
-                        }
-                    }
+                    self.notify_focus_owner(data1, effects);
                     let _ = write_bool_payload(effects, data2, true);
                     return WindowMsgHandled::Handled;
                 }
@@ -1487,71 +903,614 @@ impl GameWindow {
             }
         }
 
-        if matches!(self.widget, Some(WindowWidget::TabPane))
-            && matches!(
+        let forward = match self.widget.as_ref() {
+            Some(WindowWidget::TabPane) => matches!(
                 msg,
                 WindowMessage::GadgetSelected
                     | WindowMessage::GadgetRightClick
                     | WindowMessage::GadgetMouseEntering
                     | WindowMessage::GadgetMouseLeaving
                     | WindowMessage::GadgetEditDone
-            )
-        {
-            if let Some(parent) = self.get_parent() {
-                return parent
-                    .borrow_mut()
-                    .send_system_message(msg, data1, data2, effects);
-            }
+            ),
+            Some(WindowWidget::TabControl(_)) => msg == WindowMessage::GadgetSelected,
+            _ => false,
+        };
+        if forward && let Some(parent) = self.get_parent() {
+            return parent
+                .borrow_mut()
+                .send_system_message(msg, data1, data2, effects);
+        }
+        WindowMsgHandled::Ignored
+    }
+
+    fn handle_combo_system(
+        &mut self,
+        msg: WindowMessage,
+        data1: WindowMsgData,
+        data2: WindowMsgData,
+        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) -> WindowMsgHandled {
+        if msg == WindowMessage::Destroy {
+            effects.with_manager(|manager, effects| {
+                manager.set_lone_window_with_selected(None, effects, Some(self))
+            });
+            return WindowMsgHandled::Handled;
         }
 
-        if matches!(self.widget, Some(WindowWidget::TabControl(_)))
-            && msg == WindowMessage::GadgetSelected
-        {
-            if let Some(parent) = self.get_parent() {
-                return parent
-                    .borrow_mut()
-                    .send_system_message(msg, data1, data2, effects);
-            }
-        }
-
-        if msg == WindowMessage::InputFocus {
-            let focused = data1 != 0;
-            let _ = write_bool_payload(effects, data2, focused);
-            let event = if focused {
-                InputEvent::FocusGained
-            } else {
-                InputEvent::FocusLost
-            };
-            let messages = if let Some(widget) = self.widget.as_mut() {
-                widget.handle_input(&event)
-            } else {
-                Vec::new()
-            };
-            if matches!(self.widget, Some(WindowWidget::TextEntry(_))) {
-                if focused {
-                    self.inst_data
-                        .state
-                        .insert(WindowState::SELECTED | WindowState::HILITED);
-                } else {
-                    self.inst_data
-                        .state
-                        .remove(WindowState::SELECTED | WindowState::HILITED);
+        if let WindowMessage::User(code) = msg {
+            match code {
+                GCM_GET_TEXT => {
+                    let text = gadget_combo_box_get_text(self);
+                    let _ = replace_payload(effects, data2, WindowMsgPayload::Text(text));
+                    return WindowMsgHandled::Handled;
                 }
-                let window_id = self.id;
-                // Look the focused window up without with_manager: an outer
-                // with_manager may already hold the only &mut manager loan.
-                if let Some(ime) = effects.ime.as_deref_mut() {
-                    let lent: Vec<&GameWindow> =
-                        effects.lent_windows.iter().map(|window| &**window).collect();
-                    let window = if let Some(manager) = effects.manager.as_deref() {
-                        manager.win_get_window_from_id_with_lent(
-                            None,
-                            window_id,
-                            Some(self),
-                            &lent,
+                GCM_SET_TEXT => {
+                    if let Some(text) = payload_text(effects, data1) {
+                        let mut set_child = false;
+                        if let Some(links) = self.combobox_links {
+                            if let Some(edit_box) = self.find_child_by_id(links.edit_box) {
+                                if let Some(WindowWidget::TextEntry(entry)) =
+                                    edit_box.borrow_mut().widget_mut()
+                                {
+                                    entry.set_text(text.clone());
+                                    set_child = true;
+                                }
+                            }
+                        }
+                        if !set_child {
+                            if let Some(WindowWidget::ComboBox(combo)) = self.widget.as_mut() {
+                                combo.set_text(text);
+                            }
+                        }
+                    }
+                    return WindowMsgHandled::Handled;
+                }
+                GCM_ADD_ENTRY => {
+                    let added_index = if let Some(text) = payload_text(effects, data1) {
+                        gadget_combo_box_add_entry(
+                            self,
+                            &text,
+                            shell_color_from_packed_arg(data2),
+                            effects,
                         )
                     } else {
-                        effects.window_manager_owner.and_then(|owner| {
+                        -1
+                    };
+                    return WindowMsgHandled::Value(added_index as WindowMsgData);
+                }
+                GCM_DEL_ALL => {
+                    if let Some(WindowWidget::ComboBox(combo)) = self.widget.as_mut() {
+                        combo.clear();
+                    }
+                    if let Some(links) = self.combobox_links {
+                        if let Some(list_box) = self.find_child_by_id(links.list_box) {
+                            if let Some(WindowWidget::ListBox(listbox)) =
+                                list_box.borrow_mut().widget_mut()
+                            {
+                                listbox.clear();
+                            }
+                            list_box.borrow_mut().update_listbox_scrollbar(effects);
+                        }
+                        if let Some(edit_box) = self.find_child_by_id(links.edit_box) {
+                            if let Some(WindowWidget::TextEntry(entry)) =
+                                edit_box.borrow_mut().widget_mut()
+                            {
+                                entry.set_text(String::new());
+                            }
+                        }
+                    }
+                    return WindowMsgHandled::Handled;
+                }
+                GCM_DEL_ENTRY => {
+                    return WindowMsgHandled::Handled;
+                }
+                GGM_CLOSE => {
+                    self.hide_combobox_list(effects);
+                    return WindowMsgHandled::Handled;
+                }
+                GCM_SET_SELECTION => {
+                    let selected = data1 as i32;
+                    if let Some(links) = self.combobox_links {
+                        if let Some(list_box) = self.find_child_by_id(links.list_box) {
+                            if !list_box.borrow().is_hidden() && data2 != 0 {
+                                if let Some(WindowWidget::ComboBox(combo)) = self.widget.as_mut() {
+                                    combo.set_dont_hide_next(true);
+                                }
+                            }
+                            if let Some(WindowWidget::ListBox(listbox)) =
+                                list_box.borrow_mut().widget_mut()
+                            {
+                                if selected < 0 {
+                                    listbox.set_selected_indices(&[]);
+                                } else {
+                                    let _ = listbox
+                                        .select_index(selected as usize, KeyModifiers::none());
+                                }
+                            }
+                            list_box.borrow_mut().update_listbox_scrollbar(effects);
+                            return self.handle_combobox_list_selection(
+                                links, &list_box, selected, effects,
+                            );
+                        }
+                    }
+                    return WindowMsgHandled::Handled;
+                }
+                GCM_GET_SELECTION => {
+                    let selected = if let Some(links) = self.combobox_links {
+                        self.find_child_by_id(links.list_box)
+                            .and_then(|list_box| {
+                                list_box.borrow().widget().and_then(|widget| match widget {
+                                    WindowWidget::ListBox(listbox) => listbox
+                                        .selected_indices()
+                                        .first()
+                                        .copied()
+                                        .map(|index| index as i32),
+                                    _ => None,
+                                })
+                            })
+                            .unwrap_or(-1)
+                    } else {
+                        -1
+                    };
+                    let _ = replace_payload(effects, data2, WindowMsgPayload::Int(selected));
+                    return WindowMsgHandled::Handled;
+                }
+                GCM_SET_ITEM_DATA => {
+                    if let Some(WindowWidget::ComboBox(combo)) = self.widget.as_mut() {
+                        let index = data1 as i32;
+                        if index >= 0 {
+                            let _ = combo.set_item_data_raw(index as usize, data2);
+                        }
+                    }
+                    return WindowMsgHandled::Handled;
+                }
+                GCM_GET_ITEM_DATA => {
+                    let data = if let Some(WindowWidget::ComboBox(combo)) = self.widget.as_ref() {
+                        let index = data1 as i32;
+                        if index >= 0 {
+                            combo.item_data_raw(index as usize).unwrap_or(0)
+                        } else {
+                            0
+                        }
+                    } else {
+                        0
+                    };
+                    let _ = replace_payload(effects, data2, WindowMsgPayload::UInt(data));
+                    return WindowMsgHandled::Handled;
+                }
+                _ => {}
+            }
+        }
+
+        if let Some(links) = self.combobox_links {
+            if msg == WindowMessage::GadgetSelected && data1 == links.drop_down as WindowMsgData {
+                effects.play_gui_sound("GUIClick");
+                self.toggle_combobox_dropdown(effects);
+                return WindowMsgHandled::Handled;
+            }
+
+            if matches!(
+                msg,
+                WindowMessage::GadgetValueChanged | WindowMessage::User(GLM_SELECTED)
+            ) && data1 == links.list_box as WindowMsgData
+                && let Some(list_box) =
+                    self.find_child_by_id_with_lent(links.list_box, &effects.lent_windows)
+            {
+                let selected = if msg == WindowMessage::User(GLM_SELECTED) {
+                    data2 as i32
+                } else {
+                    effects.with_window_mut(&list_box, |window| {
+                        window
+                            .list_box_mut()
+                            .and_then(|list| list.selected_indices().first().copied())
+                            .map_or(-1, |index| index as i32)
+                    })
+                };
+                return self.handle_combobox_list_selection(links, &list_box, selected, effects);
+            }
+
+            if msg == WindowMessage::GadgetValueChanged && data1 == links.edit_box as WindowMsgData
+            {
+                if !self.owner_is_self {
+                    if let Some(owner) = self.get_owner() {
+                        let _ = owner.borrow_mut().send_system_message(
+                            WindowMessage::User(GCM_UPDATE_TEXT),
+                            self.id as WindowMsgData,
+                            0,
+                            effects,
+                        );
+                    }
+                }
+                if let Some(WindowWidget::ComboBox(combo)) = self.widget.as_mut() {
+                    combo.clear_selection();
+                }
+                if let Some(list_box) = self.find_child_by_id(links.list_box) {
+                    if let Some(WindowWidget::ListBox(listbox)) = list_box.borrow_mut().widget_mut()
+                    {
+                        listbox.set_selected_indices(&[]);
+                    }
+                }
+                self.hide_combobox_list(effects);
+                return WindowMsgHandled::Handled;
+            }
+
+            if msg == WindowMessage::GadgetEditDone && data1 == links.edit_box as WindowMsgData {
+                if let Some(edit_box) = self.find_child_by_id(links.edit_box) {
+                    let edit_text = edit_box.borrow().widget().and_then(|widget| match widget {
+                        WindowWidget::TextEntry(entry) => Some(entry.displayed_text().to_string()),
+                        _ => None,
+                    });
+                    if let (Some(text), Some(WindowWidget::ComboBox(combo))) =
+                        (edit_text, self.widget.as_mut())
+                    {
+                        combo.set_text(&text);
+                    }
+                    self.hide_combobox_list(effects);
+                    if !self.owner_is_self {
+                        if let Some(owner) = self.get_owner() {
+                            let id = self.id;
+                            effects.with_lent_window(self, |effects| {
+                                let _ = effects.send_system_message_to_rc(
+                                    &owner,
+                                    WindowMessage::User(GCM_SELECTED),
+                                    id as WindowMsgData,
+                                    0,
+                                );
+                            });
+                        }
+                    }
+                    return WindowMsgHandled::Handled;
+                }
+            }
+        }
+        WindowMsgHandled::Ignored
+    }
+
+    fn handle_list_system(
+        &mut self,
+        msg: WindowMessage,
+        data1: WindowMsgData,
+        data2: WindowMsgData,
+        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) -> WindowMsgHandled {
+        if let WindowMessage::User(code) = msg {
+            match code {
+                GLM_ADD_ENTRY => {
+                    let mut added_index = -1;
+                    if let Some(WindowMsgPayload::AddEntry(entry)) = payload(effects, data1) {
+                        if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
+                            added_index = listbox.add_entry(entry);
+                        }
+                    }
+                    self.update_listbox_scrollbar(effects);
+                    return WindowMsgHandled::Value(added_index as WindowMsgData);
+                }
+                GLM_DEL_ALL => {
+                    if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
+                        listbox.clear();
+                    }
+                    self.update_listbox_scrollbar(effects);
+                    return WindowMsgHandled::Handled;
+                }
+                GLM_DEL_ENTRY => {
+                    if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
+                        let _ = listbox.remove_item(data1);
+                    }
+                    self.update_listbox_scrollbar(effects);
+                    return WindowMsgHandled::Handled;
+                }
+                GLM_SET_SELECTION => {
+                    if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
+                        if listbox.selection_mode() == SelectionMode::Multiple {
+                            if let Some(WindowMsgPayload::IntList(select_list)) =
+                                payload(effects, data1)
+                            {
+                                let indices = select_list
+                                    .iter()
+                                    .take_while(|&&index| index >= 0)
+                                    .filter_map(|&index| {
+                                        (index as usize)
+                                            .lt(&listbox.items().len())
+                                            .then_some(index as usize)
+                                    })
+                                    .collect::<Vec<_>>();
+                                listbox.set_selected_indices(&indices);
+                            } else {
+                                let select_index = data1 as i32;
+                                if select_index < 0
+                                    || select_index as usize >= listbox.items().len()
+                                {
+                                    listbox.set_selected_indices(&[]);
+                                } else {
+                                    let _ = listbox
+                                        .select_index(select_index as usize, KeyModifiers::none());
+                                }
+                            }
+                        } else {
+                            let select_index = data1 as i32;
+                            if select_index < 0 || select_index as usize >= listbox.items().len() {
+                                listbox.set_selected_indices(&[]);
+                            } else {
+                                let _ = listbox
+                                    .select_index(select_index as usize, KeyModifiers::none());
+                            }
+                        }
+                    }
+                    self.update_listbox_scrollbar(effects);
+                    if !self.owner_is_self {
+                        if let Some(owner) = self.get_owner() {
+                            let selected = self
+                                .list_box_mut()
+                                .and_then(|listbox| listbox.selected_indices().first().copied())
+                                .map(|index| index as i32)
+                                .unwrap_or(-1);
+                            // PopupReplay reads the selected row synchronously
+                            // while copying its name into the text entry.
+                            let id = self.id;
+                            effects.with_lent_window(self, |effects| {
+                                let _ = effects.send_system_message_to_rc(
+                                    &owner,
+                                    WindowMessage::User(GLM_SELECTED),
+                                    id as WindowMsgData,
+                                    selected as WindowMsgData,
+                                );
+                            });
+                        }
+                    }
+                    return WindowMsgHandled::Handled;
+                }
+                GLM_GET_SELECTION => {
+                    if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_ref() {
+                        let selection = match listbox.get_selection() {
+                            ListBoxSelection::Single(index) => WindowMsgPayload::Int(index),
+                            ListBoxSelection::Multiple(indices) => {
+                                WindowMsgPayload::IntList(indices)
+                            }
+                        };
+                        let _ = replace_payload(effects, data2, selection);
+                    }
+                    return WindowMsgHandled::Handled;
+                }
+                GLM_TOGGLE_MULTI_SELECTION => {
+                    if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
+                        let _ = listbox.toggle_multi_selection(data1 as i32);
+                    }
+                    return WindowMsgHandled::Handled;
+                }
+                GLM_GET_TEXT => {
+                    if let Some(WindowMsgPayload::CellPosition(pos)) = payload(effects, data1) {
+                        if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
+                            let _ = replace_payload(
+                                effects,
+                                data2,
+                                WindowMsgPayload::TextAndColor(
+                                    listbox.get_text_and_color(pos.y, pos.x),
+                                ),
+                            );
+                        }
+                    }
+                    return WindowMsgHandled::Handled;
+                }
+                GLM_SET_UP_BUTTON => {
+                    let mut links = self.listbox_links.unwrap_or_default();
+                    links.up_button = data1 as WindowId;
+                    self.listbox_links = Some(links);
+                    return WindowMsgHandled::Handled;
+                }
+                GLM_SET_DOWN_BUTTON => {
+                    let mut links = self.listbox_links.unwrap_or_default();
+                    links.down_button = data1 as WindowId;
+                    self.listbox_links = Some(links);
+                    return WindowMsgHandled::Handled;
+                }
+                GLM_SET_SLIDER => {
+                    let mut links = self.listbox_links.unwrap_or_default();
+                    links.slider = data1 as WindowId;
+                    self.listbox_links = Some(links);
+                    self.update_listbox_scrollbar(effects);
+                    return WindowMsgHandled::Handled;
+                }
+                GLM_SCROLL_BUFFER => {
+                    if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
+                        let _ = listbox.scroll_buffer(data1);
+                    }
+                    self.update_listbox_scrollbar(effects);
+                    return WindowMsgHandled::Handled;
+                }
+                GLM_UPDATE_DISPLAY => {
+                    if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
+                        listbox.set_top_visible_entry(data1 as i32);
+                    }
+                    self.update_listbox_scrollbar(effects);
+                    return WindowMsgHandled::Handled;
+                }
+                GLM_GET_ITEM_DATA => {
+                    if let Some(WindowMsgPayload::CellPosition(pos)) = payload(effects, data1) {
+                        if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
+                            let _ = replace_payload(
+                                effects,
+                                data2,
+                                WindowMsgPayload::ItemDataOpt(
+                                    listbox.get_item_data_at(pos.y, pos.x).cloned(),
+                                ),
+                            );
+                        }
+                    }
+                    return WindowMsgHandled::Handled;
+                }
+                GLM_SET_ITEM_DATA => {
+                    if let Some(WindowMsgPayload::CellPosition(pos)) = payload(effects, data1) {
+                        if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
+                            let data = match payload(effects, data2) {
+                                Some(WindowMsgPayload::ItemData(data)) => Some(data),
+                                Some(WindowMsgPayload::ItemDataOpt(data)) => data,
+                                _ => None,
+                            };
+                            let _ = listbox.set_item_data_at(pos.y, pos.x, data);
+                        }
+                    }
+                    return WindowMsgHandled::Handled;
+                }
+                _ => {}
+            }
+        }
+
+        if let Some(links) = self.listbox_links {
+            if msg == WindowMessage::GadgetSelected
+                && (data1 == links.up_button as WindowMsgData
+                    || data1 == links.down_button as WindowMsgData)
+            {
+                let delta = if data1 == links.up_button as WindowMsgData {
+                    -1
+                } else {
+                    1
+                };
+                if let Some(list) = self.list_box_mut() {
+                    list.scroll_by(delta);
+                }
+                self.update_listbox_scrollbar(effects);
+                return WindowMsgHandled::Handled;
+            }
+
+            if (msg == WindowMessage::GadgetValueChanged
+                || msg == WindowMessage::User(GSM_SLIDER_TRACK))
+                && data1 == links.slider as WindowMsgData
+            {
+                let max_offset = self
+                    .list_box_mut()
+                    .map(|listbox| {
+                        let item_height = listbox.item_height().max(1) as usize;
+                        let visible = (listbox.bounds().height as usize / item_height).max(1);
+                        listbox.items().len().saturating_sub(visible)
+                    })
+                    .unwrap_or(0);
+                let slider_value = if msg == WindowMessage::User(GSM_SLIDER_TRACK) {
+                    data2 as i32
+                } else if let Some(slider) =
+                    self.find_child_by_id_with_lent(links.slider, &effects.lent_windows)
+                {
+                    effects.with_window_mut(&slider, |slider| slider.slider_value().unwrap_or(0))
+                } else {
+                    0
+                };
+                let slider_value = slider_value.clamp(0, max_offset as i32) as usize;
+                if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
+                    listbox.set_scroll_offset(max_offset.saturating_sub(slider_value));
+                }
+                self.update_listbox_scrollbar(effects);
+                return WindowMsgHandled::Handled;
+            }
+        }
+        WindowMsgHandled::Ignored
+    }
+
+    fn handle_slider_system(
+        &mut self,
+        msg: WindowMessage,
+        data1: WindowMsgData,
+        data2: WindowMsgData,
+        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) -> WindowMsgHandled {
+        match msg {
+            WindowMessage::User(GGM_LEFT_DRAG) => {
+                return self.handle_slider_left_drag(data2, effects);
+            }
+            WindowMessage::User(GSM_SET_SLIDER) => {
+                let (min, max) = match self.widget.as_ref() {
+                    Some(WindowWidget::HorizontalSlider(slider)) => slider.range(),
+                    Some(WindowWidget::VerticalSlider(slider)) => slider.range(),
+                    _ => return WindowMsgHandled::Ignored,
+                };
+                let value = data1 as i32;
+                if (min..=max).contains(&value) {
+                    self.apply_slider_value(value);
+                }
+            }
+            WindowMessage::User(GSM_SET_MIN_MAX) => {
+                let (min, max) = (data1 as i32, data2 as i32);
+                match self.widget.as_mut() {
+                    Some(WindowWidget::HorizontalSlider(slider)) => slider.set_range(min, max),
+                    Some(WindowWidget::VerticalSlider(slider)) => slider.set_range(min, max),
+                    _ => return WindowMsgHandled::Ignored,
+                }
+                self.apply_slider_value(min);
+            }
+            WindowMessage::User(GGM_RESIZED) => {
+                if let Some(thumb) = self.slider_thumb.and_then(|id| self.find_child_by_id(id)) {
+                    let (width, height) =
+                        if matches!(self.widget, Some(WindowWidget::HorizontalSlider(_))) {
+                            (GADGET_SIZE, data2 as i32)
+                        } else {
+                            (data1 as i32, GADGET_SIZE)
+                        };
+                    let _ = thumb.borrow_mut().set_size(width, height, effects);
+                }
+            }
+            _ => return WindowMsgHandled::Ignored,
+        }
+        WindowMsgHandled::Handled
+    }
+
+    fn notify_focus_owner(
+        &self,
+        data1: WindowMsgData,
+        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) {
+        if !self.owner_is_self
+            && let Some(owner) = self.get_owner()
+        {
+            let _ = effects.send_system_message_to_rc(
+                &owner,
+                WindowMessage::User(GGM_FOCUS_CHANGE),
+                data1,
+                self.id as WindowMsgData,
+            );
+        }
+    }
+
+    fn handle_widget_focus(
+        &mut self,
+        data1: WindowMsgData,
+        data2: WindowMsgData,
+        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) -> WindowMsgHandled {
+        let focused = data1 != 0;
+        let _ = write_bool_payload(effects, data2, focused);
+        let event = if focused {
+            InputEvent::FocusGained
+        } else {
+            InputEvent::FocusLost
+        };
+        let messages = if let Some(widget) = self.widget.as_mut() {
+            widget.handle_input(&event)
+        } else {
+            Vec::new()
+        };
+        if matches!(self.widget, Some(WindowWidget::TextEntry(_))) {
+            if focused {
+                self.inst_data
+                    .state
+                    .insert(WindowState::SELECTED | WindowState::HILITED);
+            } else {
+                self.inst_data
+                    .state
+                    .remove(WindowState::SELECTED | WindowState::HILITED);
+            }
+            let window_id = self.id;
+            // Look the focused window up without with_manager: an outer
+            // with_manager may already hold the only &mut manager loan.
+            if let Some(ime) = effects.ime.as_deref_mut() {
+                let lent: Vec<&GameWindow> = effects
+                    .lent_windows
+                    .iter()
+                    .map(|window| &**window)
+                    .collect();
+                let window = if let Some(manager) = effects.manager.as_deref() {
+                    manager.win_get_window_from_id_with_lent(None, window_id, Some(self), &lent)
+                } else {
+                    effects
+                        .window_manager_owner
+                        .and_then(|owner| {
                             owner.try_with_manager_ref(|manager| {
                                 manager.win_get_window_from_id_with_lent(
                                     None,
@@ -1562,79 +1521,56 @@ impl GameWindow {
                             })
                         })
                         .flatten()
-                    };
-                    if let Some(window) = window {
-                        crate::gui::ime_manager::attach_or_detach_for_focus(ime, window, focused);
-                    }
+                };
+                if let Some(window) = window {
+                    crate::gui::ime_manager::attach_or_detach_for_focus(ime, window, focused);
                 }
-            } else if matches!(
-                self.widget,
-                Some(WindowWidget::PushButton(_))
-                    | Some(WindowWidget::CheckBox(_))
-                    | Some(WindowWidget::VerticalSlider(_))
-                    | Some(WindowWidget::HorizontalSlider(_))
-                    | Some(WindowWidget::ListBox(_))
-                    | Some(WindowWidget::ComboBox(_))
-            ) {
-                // These gadget system callbacks change WIN_STATE_HILITED on
-                // GWM_INPUT_FOCUS in C++. USER windows (including Skirmish's
-                // SubParent) do not; their hilite draw data may be a solid
-                // debug color rather than the normal panel background.
-                self.set_hilite_state(focused);
             }
-            if matches!(self.widget, Some(WindowWidget::ComboBox(_))) {
-                if !self.owner_is_self {
-                    if let Some(owner) = self.get_owner() {
-                        let _ = effects.send_system_message_to_rc(
-                            &owner,
-                            WindowMessage::User(GGM_FOCUS_CHANGE),
-                            data1,
-                            self.id as WindowMsgData,
-                        );
-                    }
-                }
-                if let Some(links) = self.combobox_links {
-                    if let Some(edit_box) = self.find_child_by_id(links.edit_box) {
-                        let _ = with_payload(
-                            effects,
-                            WindowMsgPayload::Bool(false),
-                            |effects, token| {
-                                // Edit-child focus looks the child up on the
-                                // manager and walks this combo parent; lend self
-                                // so the lookup does not re-borrow the RefCell.
-                                effects.with_lent_window(self, |effects| {
-                                    edit_box.borrow_mut().send_system_message(
-                                        WindowMessage::InputFocus,
-                                        data1,
-                                        token,
-                                        effects,
-                                    )
-                                })
-                            },
-                        );
-                    }
-                }
-                let _ = write_bool_payload(effects, data2, true);
-                return WindowMsgHandled::Handled;
-            }
-
-            if !self.owner_is_self {
-                if let Some(owner) = self.get_owner() {
-                    let _ = effects.send_system_message_to_rc(
-                        &owner,
-                        WindowMessage::User(GGM_FOCUS_CHANGE),
-                        data1,
-                        self.id as WindowMsgData,
+        } else if matches!(
+            self.widget,
+            Some(WindowWidget::PushButton(_))
+                | Some(WindowWidget::CheckBox(_))
+                | Some(WindowWidget::VerticalSlider(_))
+                | Some(WindowWidget::HorizontalSlider(_))
+                | Some(WindowWidget::ListBox(_))
+                | Some(WindowWidget::ComboBox(_))
+        ) {
+            // These gadget system callbacks change WIN_STATE_HILITED on
+            // GWM_INPUT_FOCUS in C++. USER windows (including Skirmish's
+            // SubParent) do not; their hilite draw data may be a solid
+            // debug color rather than the normal panel background.
+            self.set_hilite_state(focused);
+        }
+        let is_combo = matches!(self.widget, Some(WindowWidget::ComboBox(_)));
+        self.notify_focus_owner(data1, effects);
+        if is_combo {
+            if let Some(links) = self.combobox_links {
+                if let Some(edit_box) = self.find_child_by_id(links.edit_box) {
+                    let _ =
+                        with_payload(effects, WindowMsgPayload::Bool(false), |effects, token| {
+                            // Edit-child focus looks the child up on the
+                            // manager and walks this combo parent; lend self
+                            // so the lookup does not re-borrow the RefCell.
+                            effects.with_lent_window(self, |effects| {
+                                edit_box.borrow_mut().send_system_message(
+                                    WindowMessage::InputFocus,
+                                    data1,
+                                    token,
+                                    effects,
+                                )
+                            })
+                        },
                     );
                 }
             }
-            return if messages.is_empty() {
-                WindowMsgHandled::Ignored
-            } else {
-                WindowMsgHandled::Handled
-            };
+            let _ = write_bool_payload(effects, data2, true);
+            return WindowMsgHandled::Handled;
         }
 
-        WindowMsgHandled::Ignored
+        if messages.is_empty() {
+            WindowMsgHandled::Ignored
+        } else {
+            WindowMsgHandled::Handled
+        }
     }
 }

@@ -1,7 +1,6 @@
 use super::*;
 
 impl ForwardPass {
-    #[allow(unused_assignments)]
     pub(in super::super) fn render(
         &mut self,
         graphics_system: &mut GraphicsSystem,
@@ -138,75 +137,25 @@ impl ForwardPass {
             .and_then(|terrain| terrain.sea_mirror_targets(view_proj));
         #[cfg(feature = "game_client")]
         let mut reflected_meshes = Vec::new();
-        let mut queued_count_total = 0usize;
-        let mut queue_error_total = 0usize;
 
-        // When sprite-stacking is enabled, run slicing & disk cache lookups OUTSIDE the
-        // `renderer_handle` mutex lock so CPU/IO work never holds the 3D renderer lock.
-        // Only effects and locked filter items require their native passes.
-        let mut sprite_stack_handled: Vec<bool> = Vec::new();
-        if !skip_scene {
-            if let Some(sprite_stack) = self.sprite_stack.as_mut() {
-                sprite_stack.begin_frame();
-                sprite_stack_handled.resize(render_items.len(), false);
-                let device = Arc::clone(&self.device);
-                let queue = Arc::clone(&self.queue);
-                let assets = self.application_assets.clone();
-                let mut decode_tex = |name: &str| {
-                    crate::graphics::sprite_stack::decode_archive_texture_for_slicer(&assets, name)
-                };
-                for (idx, item) in render_items.iter().enumerate() {
-                    if item.sea_mirror_only
-                        || item.presentation_opacity <= 0.0
-                        || !matches!(
-                            item.render_pass,
-                            RenderPass::ForwardOpaque
-                                | RenderPass::ForwardTransparent
-                                | RenderPass::Ghost
-                        )
-                    {
-                        continue;
-                    }
-                    let is_ghost =
-                        item.render_pass == RenderPass::Ghost || item.ghost_render_state.is_some();
-                    if !is_ghost && item.fow_visibility.visibility_alpha <= 0.01 {
-                        continue;
-                    }
-                    if filter_scene::is_locked_filter_item(item, locked_binding) {
-                        continue;
-                    }
-                    let Some(model) = graphics_system.get_model(&item.model_name) else { continue };
-                    let Some(mesh) = model.meshes.get(item.mesh_index) else { continue };
-                    let pose = if let Some(palette) = &item.admitted_skin {
-                        Some(Arc::clone(palette.palette()))
-                    } else if mesh.vertex_influences.is_some() {
-                        Self::sample_bone_palette_for_item_with_model_resolver(item, |name| {
-                            graphics_system.get_model(name).map(Arc::as_ref)
-                        }).map(Arc::new)
-                    } else {
-                        None
-                    };
-                    sprite_stack_handled[idx] = sprite_stack.queue_item(
-                        &device, &queue, mesh, item, &mut decode_tex, pose.as_deref().map(Vec::as_slice),
-                        || sample_resolved_hierarchy_bind_pose_palette(model),
-                        || self.field_models.replacement(mesh, item.house_color,
-                            model.hierarchy_for_sampled_hlod_or_legacy()),
-                    );
-                }
-            }
-        }
+        let sprite_stack_handled = if skip_scene {
+            Vec::new()
+        } else {
+            self.queue_frame_sprites(graphics_system, render_items, locked_binding)
+        };
 
-        // Scope to ensure mutex lock is released before end_frame
-
-        // Scope to ensure mutex lock is released before end_frame
-        {
+        // Release the mesh queue lock before end_frame.
+        let (queued_count_total, queue_error_total) = {
             let renderer_handle = self.renderer.renderer_handle();
             let mut renderer = match renderer_handle.try_lock() {
                 Ok(guard) => guard,
-                Err(std::sync::TryLockError::Poisoned(_)) => {
-                    // C++ winRepaint still runs after a 3D fault. End the
-                    // WW3D frame so pending_frame is not leaked and the UI
-                    // overlay still flushes.
+                Err(error) => {
+                    let poisoned = matches!(error, std::sync::TryLockError::Poisoned(_));
+                    drop(error);
+                    if !poisoned {
+                        warn!("WW3D renderer handle already locked - skipping mesh queue");
+                    }
+                    // C++ winRepaint still draws the UI after a scene fault.
                     let mut overlay = |frame: &mut ww3d_engine::RenderFrame| {
                         if let Some(ui) = ui_overlay.as_deref_mut() {
                             ui(frame, native_radar_frame.as_ref())
@@ -214,29 +163,15 @@ impl ForwardPass {
                             Ok(())
                         }
                     };
+                    let cause = if poisoned { "poison" } else { "contention" };
                     self.renderer
                         .end_frame_with_post_render(Some(&mut overlay))
-                        .map_err(|error| {
-                            anyhow::anyhow!("WW3D frame completion after queue poison: {error}")
-                        })?;
-                    return Err(anyhow::anyhow!(
-                        "WW3D renderer handle poisoned - another thread panicked while holding the lock"
-                    ));
-                }
-                Err(std::sync::TryLockError::WouldBlock) => {
-                    warn!("WW3D renderer handle already locked - skipping mesh queue");
-                    let mut overlay = |frame: &mut ww3d_engine::RenderFrame| {
-                        if let Some(ui) = ui_overlay.as_deref_mut() {
-                            ui(frame, native_radar_frame.as_ref())
-                        } else {
-                            Ok(())
-                        }
-                    };
-                    self.renderer
-                        .end_frame_with_post_render(Some(&mut overlay))
-                        .map_err(|error| {
-                            anyhow::anyhow!("WW3D frame completion after queue contention: {error}")
-                        })?;
+                        .map_err(|error| anyhow::anyhow!("WW3D frame completion after queue {cause}: {error}"))?;
+                    if poisoned {
+                        return Err(anyhow::anyhow!(
+                            "WW3D renderer handle poisoned - another thread panicked while holding the lock"
+                        ));
+                    }
                     return Ok(());
                 }
             };
@@ -311,22 +246,15 @@ impl ForwardPass {
             #[cfg(not(feature = "game_client"))]
             let mirror_height = None;
             for (idx, item) in render_items.iter().enumerate() {
-                if item.presentation_opacity <= 0.0
-                    || !matches!(
-                        item.render_pass,
-                        RenderPass::ForwardOpaque
-                            | RenderPass::ForwardTransparent
-                            | RenderPass::Ghost
-                    )
-                {
-                    continue;
-                }
-                let is_ghost =
-                    item.render_pass == RenderPass::Ghost || item.ghost_render_state.is_some();
-                if !is_ghost && item.fow_visibility.visibility_alpha <= 0.01 {
-                    hidden_count += 1;
-                    continue;
-                }
+                let is_ghost = match forward_visibility(item) {
+                    ForwardVisibility::Excluded => continue,
+                    ForwardVisibility::Hidden => {
+                        hidden_count += 1;
+                        continue;
+                    }
+                    ForwardVisibility::Ghost => true,
+                    ForwardVisibility::Visible => false,
+                };
                 let casts_shadow = super::super::ruins::casts_volume_shadow(item);
                 if item.shadow_only {
                     if casts_shadow && let Ok(Some(mesh)) = self.prepare_mesh_instance(graphics_system, item, lighting) {
@@ -535,43 +463,11 @@ impl ForwardPass {
                 error_count,
                 hidden_count
             );
-            queued_count_total = queued_count;
-            queue_error_total = error_count;
-        } // Mutex lock released here
+            (queued_count, error_count)
+        };
 
         if !skip_scene {
-            if let Some(sprite_stack) = self.sprite_stack.as_mut() {
-                let sun_dir = lighting
-                    .and_then(|l| l.sun_direction)
-                    .map(Vec3::from_array)
-                    .unwrap_or_else(|| Vec3::new(-0.4, -0.8, -0.4))
-                    .normalize_or_zero();
-                let sun_color = lighting
-                    .and_then(|l| l.sun_color)
-                    .map(Vec3::from_array)
-                    .unwrap_or(Vec3::new(0.95, 0.92, 0.86));
-                let ambient_color = lighting
-                    .and_then(|l| l.ambient_color)
-                    .map(Vec3::from_array)
-                    .unwrap_or(Vec3::new(0.45, 0.48, 0.54));
-                if let Some(prepared) = sprite_stack.finish_frame(
-                    self.device.as_ref(),
-                    self.queue.as_ref(),
-                    view_proj,
-                    sun_dir,
-                    sun_color,
-                    ambient_color,
-                ) {
-                    let viewport = self.tactical_viewport;
-                    self.renderer
-                        .enqueue_frame_work(FramePhase::OccludedStencil, move |frame| {
-                            let size = frame.size();
-                            let rect = viewport.attachment_rect(size);
-                            prepared.record(frame.scene_pass(), rect, size);
-                            Ok(())
-                        });
-                }
-            }
+            self.finish_frame_sprites(view_proj, lighting);
         }
 
         if let Some(occlusion) = occlusion {
@@ -747,5 +643,106 @@ impl ForwardPass {
         }
 
         Ok(())
+    }
+
+    /// Slicing and texture decoding must not hold the renderer mutex.
+    fn queue_frame_sprites(
+        &mut self,
+        graphics_system: &GraphicsSystem,
+        render_items: &[RenderItem],
+        locked_binding: Option<FrozenDirectDrawableSceneCandidate>,
+    ) -> Vec<bool> {
+        let Some(sprite_stack) = self.sprite_stack.as_mut() else { return Vec::new() };
+        sprite_stack.begin_frame();
+        let mut handled = vec![false; render_items.len()];
+        let device = Arc::clone(&self.device);
+        let queue = Arc::clone(&self.queue);
+        let assets = self.application_assets.clone();
+        let mut decode_tex = |name: &str| {
+            crate::graphics::sprite_stack::decode_archive_texture_for_slicer(&assets, name)
+        };
+        for (idx, item) in render_items.iter().enumerate() {
+            if item.sea_mirror_only
+                || matches!(forward_visibility(item), ForwardVisibility::Excluded | ForwardVisibility::Hidden)
+                || filter_scene::is_locked_filter_item(item, locked_binding)
+            {
+                continue;
+            }
+            let Some(model) = graphics_system.get_model(&item.model_name) else { continue };
+            let Some(mesh) = model.meshes.get(item.mesh_index) else { continue };
+            let pose = if let Some(palette) = &item.admitted_skin {
+                Some(Arc::clone(palette.palette()))
+            } else if mesh.vertex_influences.is_some() {
+                Self::sample_bone_palette_for_item_with_model_resolver(item, |name| {
+                    graphics_system.get_model(name).map(Arc::as_ref)
+                }).map(Arc::new)
+            } else {
+                None
+            };
+            handled[idx] = sprite_stack.queue_item(
+                &device, &queue, mesh, item, &mut decode_tex, pose.as_deref().map(Vec::as_slice),
+                || sample_resolved_hierarchy_bind_pose_palette(model),
+                || self.field_models.replacement(mesh, item.house_color,
+                    model.hierarchy_for_sampled_hlod_or_legacy()),
+            );
+        }
+        handled
+    }
+
+    fn finish_frame_sprites(&mut self, view_proj: Mat4, lighting: Option<&CachedLighting>) {
+        let Some(sprite_stack) = self.sprite_stack.as_mut() else { return };
+        let sun_dir = lighting
+            .and_then(|l| l.sun_direction)
+            .map(Vec3::from_array)
+            .unwrap_or_else(|| Vec3::new(-0.4, -0.8, -0.4))
+            .normalize_or_zero();
+        let sun_color = lighting
+            .and_then(|l| l.sun_color)
+            .map(Vec3::from_array)
+            .unwrap_or(Vec3::new(0.95, 0.92, 0.86));
+        let ambient_color = lighting
+            .and_then(|l| l.ambient_color)
+            .map(Vec3::from_array)
+            .unwrap_or(Vec3::new(0.45, 0.48, 0.54));
+        if let Some(prepared) = sprite_stack.finish_frame(
+            self.device.as_ref(),
+            self.queue.as_ref(),
+            view_proj,
+            sun_dir,
+            sun_color,
+            ambient_color,
+        ) {
+            let viewport = self.tactical_viewport;
+            self.renderer
+                .enqueue_frame_work(FramePhase::OccludedStencil, move |frame| {
+                    let size = frame.size();
+                    let rect = viewport.attachment_rect(size);
+                    prepared.record(frame.scene_pass(), rect, size);
+                    Ok(())
+                });
+        }
+    }
+}
+
+enum ForwardVisibility {
+    Excluded,
+    Hidden,
+    Ghost,
+    Visible,
+}
+
+/// Ghost draws survive shroud fading. Sprite slicing and mesh submission
+/// must admit the same items, even when a model falls back to a mesh.
+fn forward_visibility(item: &RenderItem) -> ForwardVisibility {
+    if item.presentation_opacity <= 0.
+        || !matches!(item.render_pass, RenderPass::ForwardOpaque | RenderPass::ForwardTransparent | RenderPass::Ghost)
+    {
+        ForwardVisibility::Excluded
+    } else if item.render_pass == RenderPass::Ghost || item.ghost_render_state.is_some() {
+        ForwardVisibility::Ghost
+    } else if item.fow_visibility.visibility_alpha <= 0.01 {
+        ForwardVisibility::Hidden
+    } else {
+        ForwardVisibility::Visible
     }
 }

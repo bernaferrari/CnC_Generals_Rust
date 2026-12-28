@@ -297,6 +297,47 @@ impl RenderPipeline {
                 deferred_model_load_budget,
             );
 
+            // A bridge submission may be a placement ghost without a game
+            // object. Keep that ownership distinction on every draw path.
+            let make_item =
+                |name: &str, mesh_index: usize, material: &W3DMaterial| match owner_object_id {
+                    Some(id) => RenderItem::new(
+                        crate::game_logic::ObjectId(id),
+                        name.to_owned(),
+                        mesh_index,
+                        world_position,
+                        world_matrix,
+                        material,
+                        render_pass,
+                    ),
+                    None => RenderItem::new_unbound_client_drawable(
+                        submission.drawable_id.0,
+                        name.to_owned(),
+                        mesh_index,
+                        world_position,
+                        world_matrix,
+                        material,
+                        render_pass,
+                    ),
+                };
+            let set_visibility = |item: &mut RenderItem| {
+                item.set_fow_visibility(fow_vis);
+                if let Some(state) = objectless_shroud {
+                    item.set_frozen_objectless_drawable_shroud(state);
+                }
+            };
+            let fallback_item = |graphics: &GraphicsSystem| {
+                if !Self::missing_model_debug_cubes_enabled() || real_w3d_name_resolved(model_name)
+                {
+                    return None;
+                }
+                let model = graphics.get_model_or_fallback("__fallback_cube__")?;
+                let mut item = make_item("__fallback_cube__", 0, &model.meshes.first()?.material);
+                item.distance = world_position.distance(camera_position);
+                set_visibility(&mut item);
+                Some(item)
+            };
+
             match load_result {
                 RenderModelLoadResult::Ready(w3d_model) => {
                     {
@@ -369,31 +410,9 @@ impl RenderPipeline {
                             if !transform_is_reasonable_for_mesh(mesh_local_transform) {
                                 continue;
                             }
-                            let mut item = match owner_object_id {
-                                Some(object_id) => RenderItem::new(
-                                    crate::game_logic::ObjectId(object_id),
-                                    model_name.clone(),
-                                    mesh_idx,
-                                    world_position,
-                                    world_matrix,
-                                    &mesh.material,
-                                    render_pass,
-                                ),
-                                None => RenderItem::new_unbound_client_drawable(
-                                    submission.drawable_id.0,
-                                    model_name.clone(),
-                                    mesh_idx,
-                                    world_position,
-                                    world_matrix,
-                                    &mesh.material,
-                                    render_pass,
-                                ),
-                            };
+                            let mut item = make_item(model_name, mesh_idx, &mesh.material);
                             item.distance = world_position.distance(camera_position);
-                            item.set_fow_visibility(fow_vis);
-                            if let Some(state) = objectless_shroud {
-                                item.set_frozen_objectless_drawable_shroud(state);
-                            }
+                            set_visibility(&mut item);
                             item.animation_frame = anim_frame;
                             item.animation_binding = animation_binding.clone();
                             item.capture_bone_controls = capture_bone_controls.clone();
@@ -431,26 +450,8 @@ impl RenderPipeline {
                                 .first()
                                 .map(|mesh| &mesh.material)
                                 .unwrap_or(&fallback_parent_material);
-                            let mut aggregate_parent_item = match owner_object_id {
-                                Some(object_id) => RenderItem::new(
-                                    crate::game_logic::ObjectId(object_id),
-                                    model_name.clone(),
-                                    0,
-                                    world_position,
-                                    world_matrix,
-                                    parent_material,
-                                    render_pass,
-                                ),
-                                None => RenderItem::new_unbound_client_drawable(
-                                    submission.drawable_id.0,
-                                    model_name.clone(),
-                                    0,
-                                    world_position,
-                                    world_matrix,
-                                    parent_material,
-                                    render_pass,
-                                ),
-                            };
+                            let mut aggregate_parent_item =
+                                make_item(model_name, 0, parent_material);
                             Self::attach_bridge_draw_metadata(
                                 &mut aggregate_parent_item,
                                 &submission,
@@ -465,10 +466,7 @@ impl RenderPipeline {
                                         .unwrap_or(""),
                                 );
                             }
-                            aggregate_parent_item.set_fow_visibility(fow_vis);
-                            if let Some(state) = objectless_shroud {
-                                aggregate_parent_item.set_frozen_objectless_drawable_shroud(state);
-                            }
+                            set_visibility(&mut aggregate_parent_item);
                             self.render_items.extend(
                                 super::super::hlod_aggregate_render::collect_cached_hlod_aggregate_render_items(
                                     self.forward_pass.application_assets.as_deref(),
@@ -489,82 +487,17 @@ impl RenderPipeline {
                         // absent through the cache-only collector above.
                         if w3d_model.meshes.is_empty()
                             && !has_source_aggregate_attachments
-                            && Self::missing_model_debug_cubes_enabled()
-                            && !real_w3d_name_resolved(model_name)
+                            && let Some(item) = fallback_item(graphics_system)
                         {
-                            if let Some(fallback_model) =
-                                graphics_system.get_model_or_fallback("__fallback_cube__")
-                            {
-                                if !fallback_model.meshes.is_empty() {
-                                    let mut item = match owner_object_id {
-                                        Some(object_id) => RenderItem::new(
-                                            crate::game_logic::ObjectId(object_id),
-                                            "__fallback_cube__".to_string(),
-                                            0,
-                                            world_position,
-                                            world_matrix,
-                                            &fallback_model.meshes[0].material,
-                                            render_pass,
-                                        ),
-                                        None => RenderItem::new_unbound_client_drawable(
-                                            submission.drawable_id.0,
-                                            "__fallback_cube__".to_string(),
-                                            0,
-                                            world_position,
-                                            world_matrix,
-                                            &fallback_model.meshes[0].material,
-                                            render_pass,
-                                        ),
-                                    };
-                                    item.distance = world_position.distance(camera_position);
-                                    item.set_fow_visibility(fow_vis);
-                                    if let Some(state) = objectless_shroud {
-                                        item.set_frozen_objectless_drawable_shroud(state);
-                                    }
-                                    self.render_items.push(item);
-                                }
-                            }
+                            self.render_items.push(item);
                         }
                         bridge_items_added += 1;
                     }
                 }
                 RenderModelLoadResult::SkippedByBudget | RenderModelLoadResult::Failed => {
-                    if Self::missing_model_debug_cubes_enabled()
-                        && !real_w3d_name_resolved(model_name)
-                    {
-                        if let Some(fallback_model) =
-                            graphics_system.get_model_or_fallback("__fallback_cube__")
-                        {
-                            if !fallback_model.meshes.is_empty() {
-                                let mut item = match owner_object_id {
-                                    Some(object_id) => RenderItem::new(
-                                        crate::game_logic::ObjectId(object_id),
-                                        "__fallback_cube__".to_string(),
-                                        0,
-                                        world_position,
-                                        world_matrix,
-                                        &fallback_model.meshes[0].material,
-                                        render_pass,
-                                    ),
-                                    None => RenderItem::new_unbound_client_drawable(
-                                        submission.drawable_id.0,
-                                        "__fallback_cube__".to_string(),
-                                        0,
-                                        world_position,
-                                        world_matrix,
-                                        &fallback_model.meshes[0].material,
-                                        render_pass,
-                                    ),
-                                };
-                                item.distance = world_position.distance(camera_position);
-                                item.set_fow_visibility(fow_vis);
-                                if let Some(state) = objectless_shroud {
-                                    item.set_frozen_objectless_drawable_shroud(state);
-                                }
-                                self.render_items.push(item);
-                                bridge_items_added += 1;
-                            }
-                        }
+                    if let Some(item) = fallback_item(graphics_system) {
+                        self.render_items.push(item);
+                        bridge_items_added += 1;
                     }
                 }
                 RenderModelLoadResult::Deferred => {}

@@ -427,30 +427,65 @@ pub(super) fn join_cells(bodies: &[GasBody], cell: f32, small: impl Fn(&GasBody)
     joined
 }
 
-/// Join bodies until the frame fits, always the two whose union shows least.
-/// Two puffs that nearly coincide look the same as one, so a crowd thins out
-/// without a jump when it grows or drifts. Large and rolling bodies always
-/// keep their shape.
-fn fit(bodies: &mut Vec<GasBody>, eye: Vec3) {
-    let mut cell = 12.;
-    while bodies.len() > MAX_BODIES && cell < 2_000. {
-        let small = |b: &GasBody| b.ring == 0. && !b.is_tube() && b.bound() <= cell * 2.5;
-        let key = |b: &GasBody| (Vec3::from(b.center) / cell).floor().as_ivec3();
-        let mut slots: HashMap<glam::IVec3, Vec<usize>> = HashMap::new();
-        for (i, b) in bodies.iter().enumerate().filter(|(_, b)| small(b)) {
+// A single explosion can put thousands of puffs in one cell. Limit the
+// expensive cost evaluations and candidate storage to this many per puff.
+const JOIN_NEIGHBORS: usize = 16;
+
+fn join_candidates(bodies: &[GasBody], eye: Vec3, cell: f32) -> Vec<(f32, usize, usize)> {
+    let key = |b: &GasBody| (Vec3::from(b.center) / cell).floor().as_ivec3();
+    let mut slots: HashMap<glam::IVec3, Vec<usize>> = HashMap::new();
+    for (i, b) in bodies.iter().enumerate() {
+        if b.ring == 0. && !b.is_tube() && b.bound() <= cell * 2.5 {
             slots.entry(key(b)).or_default().push(i);
         }
-        let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
-        for (i, a) in bodies.iter().enumerate().filter(|(_, b)| small(b)) {
-            let home = key(a);
-            for step in 0..27 {
-                let next = home + glam::IVec3::new(step % 3 - 1, step / 3 % 3 - 1, step / 9 - 1);
-                for &j in slots.get(&next).into_iter().flatten().filter(|j| **j > i) {
-                    let cost = a.change_if_joined(&bodies[j], eye);
-                    if cost.is_finite() { pairs.push((cost, i, j)); }
+    }
+
+    let mut pairs = Vec::new();
+    let mut nearby = Vec::new();
+    for &home in slots.keys() {
+        // Gather each cell's neighborhood once. A puff is in at most 27
+        // neighborhoods and starts a search only in its own cell.
+        nearby.clear();
+        for step in 0..27 {
+            let offset = glam::IVec3::new(step % 3 - 1, step / 3 % 3 - 1, step / 9 - 1);
+            if let Some(indices) = slots.get(&home.wrapping_add(offset)) {
+                nearby.extend_from_slice(indices);
+            }
+        }
+        // A consistent spatial order across cells visits each pair at most
+        // once. Sparse neighborhoods still consider every possible pair.
+        nearby.sort_unstable_by(|&i, &j| {
+            let [x, y, z] = bodies[i].center;
+            let [a, b, c] = bodies[j].center;
+            x.total_cmp(&a)
+                .then_with(|| y.total_cmp(&b))
+                .then_with(|| z.total_cmp(&c))
+                .then(i.cmp(&j))
+        });
+        for (start, &id) in nearby.iter().enumerate() {
+            if key(&bodies[id]) != home {
+                continue;
+            }
+            for &other in nearby[start + 1..].iter().take(JOIN_NEIGHBORS) {
+                // Cost uses the first body's eye distance. Preserve the
+                // original operand order even when the spatial order differs.
+                let (i, j) = (id.min(other), id.max(other));
+                let cost = bodies[i].change_if_joined(&bodies[j], eye);
+                if cost.is_finite() {
+                    pairs.push((cost, i, j));
                 }
             }
         }
+    }
+    pairs
+}
+
+/// Join the least visible candidate pairs until the frame fits. Rolling
+/// bodies and tubes keep their shape.
+fn fit(bodies: &mut Vec<GasBody>, eye: Vec3) {
+    let mut cell = 12.;
+    while bodies.len() > MAX_BODIES && cell < 2_000. {
+        let mut pairs = join_candidates(bodies, eye, cell);
         // Ties break by input order, never by hash order.
         pairs.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
         // A few at a time, so a tight knot joins again before anything
@@ -996,6 +1031,67 @@ mod tests {
             println!("{fires} fires, {most} puffs: changes {honest} a frame, drawn {flicker}");
             assert!(flicker < honest + slack, "{fires}: {flicker} against {honest}");
         }
+    }
+
+    #[test]
+    fn gas_candidates_preserve_sparse_pairs_across_cell_boundaries() {
+        let eye = Vec3::new(4., 0., 120.);
+        let puff = |x| GasBody {
+            density: 0.1,
+            ..GasBody::ball(Vec3::new(x, 0., 5.), 3., 3.)
+        };
+        let bodies = [
+            puff(12.5),
+            puff(-0.1),
+            puff(11.5),
+            puff(3.),
+            GasBody {
+                ring: 5.,
+                ..puff(2.)
+            },
+            GasBody::tube(Vec3::ZERO, Vec3::X, 1.),
+        ];
+        let mut pairs = join_candidates(&bodies, eye, 12.);
+        pairs.sort_unstable_by_key(|&(_, i, j)| (i, j));
+        let expected = [(0, 2), (0, 3), (1, 2), (1, 3), (2, 3)]
+            .map(|(i, j)| (bodies[i].change_if_joined(&bodies[j], eye), i, j));
+        assert_eq!(pairs, expected);
+    }
+
+    #[test]
+    fn dense_gas_candidate_budget_and_fit() {
+        let eye = Vec3::new(0., 0., 300.);
+        let puff = GasBody {
+            density: 0.1,
+            ..GasBody::ball(Vec3::splat(3.), 6., 6.)
+        };
+        let mut bodies = vec![puff; MAX_BODIES * 4];
+        let n = bodies.len();
+        let pairs = join_candidates(&bodies, eye, 12.);
+        assert_eq!(
+            pairs.len(),
+            JOIN_NEIGHBORS * n - JOIN_NEIGHBORS * (JOIN_NEIGHBORS + 1) / 2
+        );
+        assert!(
+            pairs
+                .iter()
+                .all(|&(_, i, j)| i < j && j - i <= JOIN_NEIGHBORS)
+        );
+        let before = n as f32 * puff.mass();
+        let mut again = bodies.clone();
+        let start = std::time::Instant::now();
+        fit(&mut bodies, eye);
+        println!(
+            "dense fit: {n} puffs, {} candidates vs {} exhaustive, {:?}",
+            pairs.len(),
+            n * (n - 1) / 2,
+            start.elapsed()
+        );
+        fit(&mut again, eye);
+        assert_eq!(bodies, again);
+        assert_eq!(bodies.len(), MAX_BODIES);
+        let after: f32 = bodies.iter().map(GasBody::mass).sum();
+        assert!((after / before - 1.).abs() < 0.001, "{before} -> {after}");
     }
 
     #[test]

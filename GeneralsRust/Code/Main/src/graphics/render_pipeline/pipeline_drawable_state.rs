@@ -936,6 +936,19 @@ impl RenderPipeline {
             state.loco_acceleration_roll_rate += impulse.loco_roll_delta();
         }
         let discharges = discharges.as_slice();
+        // Restore, bind pose and animated draws all consume the same discharges.
+        // Resolve lazily so rejected restores never populate the topology cache.
+        let recoil_controls = |state: &mut ObjectVisualState,
+                               cache: &mut FrameWeaponTopologyCache| {
+            let topology =
+                cached_frame_weapon_topology(cache, model, &draw_model.weapon_bone_bindings);
+            recoil_controls_for_topology(
+                state,
+                topology.as_deref(),
+                &draw_model.recoil_kinematics,
+                discharges,
+            )
+        };
 
         if let Some(saved) = pending_restore {
             if let Some(restored) = restore::restore_client_drawable_state(
@@ -954,21 +967,11 @@ impl RenderPipeline {
                         draw_model,
                     );
                 }
-                let topology = cached_frame_weapon_topology(
-                        frame_topology_cache,
-                        model,
-                        &draw_model.weapon_bone_bindings,
-                    );
-                let controls = recoil_controls_for_topology(
-                    state,
-                    topology.as_deref(),
-                    &draw_model.recoil_kinematics,
-                    &discharges,
-                );
+                let controls = recoil_controls(state, frame_topology_cache);
                 return (restored.binding, restored.frame, controls);
             }
             restore::reject_client_drawable_restore(state);
-            discard_unvisualizable_discharges(state, &discharges);
+            discard_unvisualizable_discharges(state, discharges);
             Self::notify_unplayable_transition_complete(
                 &mut native_draw_world.live_draw_playback,
                 completion_target,
@@ -978,17 +981,7 @@ impl RenderPipeline {
         }
 
         if state.force_bind_pose {
-            let topology = cached_frame_weapon_topology(
-                    frame_topology_cache,
-                    model,
-                    &draw_model.weapon_bone_bindings,
-                );
-            let controls = recoil_controls_for_topology(
-                state,
-                topology.as_deref(),
-                &draw_model.recoil_kinematics,
-                &discharges,
-            );
+            let controls = recoil_controls(state, frame_topology_cache);
             return (None, 0.0, controls);
         }
         let Some(expected) = identity.animation.as_ref() else {
@@ -999,31 +992,11 @@ impl RenderPipeline {
             if let Some((binding, frame)) =
                 state.advance_retained_motion_at_draw(self.animation_sync_ms, should_animate)
             {
-                let topology = cached_frame_weapon_topology(
-                        frame_topology_cache,
-                        model,
-                        &draw_model.weapon_bone_bindings,
-                    );
-                let controls = recoil_controls_for_topology(
-                    state,
-                    topology.as_deref(),
-                    &draw_model.recoil_kinematics,
-                    &discharges,
-                );
+                let controls = recoil_controls(state, frame_topology_cache);
                 return (Some(binding), frame, controls);
             }
             state.animation = None;
-            let topology = cached_frame_weapon_topology(
-                    frame_topology_cache,
-                    model,
-                    &draw_model.weapon_bone_bindings,
-                );
-            let controls = recoil_controls_for_topology(
-                state,
-                topology.as_deref(),
-                &draw_model.recoil_kinematics,
-                &discharges,
-            );
+            let controls = recoil_controls(state, frame_topology_cache);
             Self::notify_unplayable_transition_complete(
                 &mut native_draw_world.live_draw_playback,
                 completion_target,
@@ -1068,7 +1041,7 @@ impl RenderPipeline {
                 ) {
                     Some(binding) => binding,
                     None => {
-                        discard_unvisualizable_discharges(state, &discharges);
+                        discard_unvisualizable_discharges(state, discharges);
                         let topology = cached_frame_weapon_topology(
                             frame_topology_cache,
                             model,
@@ -1096,7 +1069,7 @@ impl RenderPipeline {
         }
         let Some((num_frames, frame_rate)) = model.animation_binding_metadata(&animation_binding)
         else {
-            discard_unvisualizable_discharges(state, &discharges);
+            discard_unvisualizable_discharges(state, discharges);
             let topology = cached_frame_weapon_topology(
                     frame_topology_cache,
                     model,
@@ -1201,18 +1174,7 @@ impl RenderPipeline {
             _ => {}
         }
         let current_frame = animation.current_frame;
-        let topology =
-            cached_frame_weapon_topology(
-                frame_topology_cache,
-                model,
-                &draw_model.weapon_bone_bindings,
-            );
-        let controls = recoil_controls_for_topology(
-            state,
-            topology.as_deref(),
-            &draw_model.recoil_kinematics,
-            &discharges,
-        );
+        let controls = recoil_controls(state, frame_topology_cache);
         (Some(animation_binding), current_frame, controls)
     }
 }

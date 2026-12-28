@@ -24,6 +24,38 @@ pub(super) struct RowScope<'a> {
     pub(super) skirmish_viewport: gpui::Size<gpui::Pixels>,
 }
 
+/// A row with one primary action and an optional right-click action.
+#[derive(Clone, Copy)]
+struct ActionRow<'a> {
+    control: &'a MenuControl,
+    event: &'a MenuAction,
+    alternate: Option<&'a MenuAction>,
+    text: &'a str,
+    enabled: bool,
+    selected: Option<bool>,
+}
+
+#[derive(Clone, Copy)]
+enum ActionHover {
+    Glass { lead: bool },
+    Reset,
+    Gold,
+    Destructive,
+    Primary,
+    Default,
+}
+
+fn gold_button(button: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
+    button
+        .bg(gpui::linear_gradient(
+            180.,
+            gpui::linear_color_stop(rgb(0xffda92), 0.),
+            gpui::linear_color_stop(rgb(0xdba553), 1.),
+        ))
+        .border_color(rgb(0xffdfa0))
+        .text_color(rgb(0x101d2c))
+}
+
 impl MenuView {
     fn render_checkbox(
         revision: u64,
@@ -252,24 +284,14 @@ impl MenuView {
     ) -> gpui::AnyElement {
         let RowScope {
             revision,
-            shell_screen,
-            command_rail,
             compact,
             alert_dialog,
-            destructive_dialog,
-            pause_menu,
-            file_browser,
-            replay_scroll,
             roster,
-            save_browser,
             loading_screen,
-            load_available,
-            score,
             score_tabs,
-            options,
-            skirmish_screen,
             colors,
             skirmish_viewport,
+            ..
         } = *scope;
         let text_fields = &self.text_fields;
 
@@ -494,6 +516,51 @@ impl MenuView {
             );
         }
 
+        self.render_menu_action(
+            scope,
+            index,
+            ActionRow {
+                control,
+                event,
+                alternate: alternate.as_ref(),
+                text,
+                enabled: *enabled,
+                selected: *selected,
+            },
+            cx,
+        )
+    }
+
+    fn render_menu_action(
+        &self,
+        scope: &RowScope<'_>,
+        index: usize,
+        row: ActionRow<'_>,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let RowScope {
+            shell_screen,
+            command_rail,
+            compact,
+            alert_dialog,
+            destructive_dialog,
+            pause_menu,
+            file_browser,
+            load_available,
+            score,
+            options,
+            skirmish_screen,
+            colors,
+            ..
+        } = *scope;
+        let ActionRow {
+            control,
+            event,
+            text,
+            enabled,
+            selected,
+            ..
+        } = row;
         let list_row = matches!(event, MenuAction::Select { .. });
         let radio_button = !list_row && selected.is_some();
         let map_filter = matches!(event, MenuAction::Press(name)
@@ -509,7 +576,7 @@ impl MenuView {
         let text = if report_button && matches!(button_short_name, "ButtonContinue" | "ButtonOk") {
             score::action_label(text)
         } else {
-            text.as_str()
+            text
         };
         let confirm_destructive = destructive_dialog
             && matches!(button_short_name, "ButtonYes" | "ButtonOk" | "ButtonOK");
@@ -596,7 +663,7 @@ impl MenuView {
             || (button_short_name == "ButtonSinglePlayer" && !self.frame.screen.controls.iter().any(|c|
                 matches!(c, MenuControl::Action { action: MenuAction::Press(name), .. } if name.ends_with(":ButtonContinue"))));
         let save_replay = report_button && button_short_name == "ButtonSaveReplay";
-        let gold_action = *enabled
+        let gold_action = enabled
             && !self.classic
             && primary_cta
             && (skirmish_action
@@ -604,6 +671,7 @@ impl MenuView {
                 || file_browser
                 || alert_dialog
                 || report_button);
+        let is_on = selected == Some(true);
         let label_content = if save_replay {
             div()
                 .flex()
@@ -621,7 +689,7 @@ impl MenuView {
             shell_style::command_label(
                 button_short_name,
                 text,
-                *enabled,
+                enabled,
                 self.frame.screen.continue_save.as_ref(),
                 self.frame
                     .screen
@@ -630,7 +698,7 @@ impl MenuView {
                     .map(PathBuf::as_path),
             )
         } else if (file_browser && list_row) || matches!(control, MenuControl::ReplayRow { .. }) {
-            self.file_row_label(scope, control, text, *selected == Some(true))
+            self.file_row_label(scope, control, text, is_on)
         } else if back {
             div()
                 .flex()
@@ -644,7 +712,6 @@ impl MenuView {
                 )
                 .child(SharedString::from(text.to_owned()))
         } else if radio_button && !map_filter {
-            let is_on = *selected == Some(true);
             div()
                 .relative()
                 .flex()
@@ -683,7 +750,7 @@ impl MenuView {
                 gpui::accesskit::Role::Button
             })
             .aria_label(Self::action_aria_label(control, text))
-            .when_some(*selected, |item, active| item.aria_selected(active))
+            .when_some(selected, |item, active| item.aria_selected(active))
             .flex()
             .items_center()
             .when(!list_row && !radio_button && !shell_command && !back, |d| {
@@ -737,12 +804,12 @@ impl MenuView {
                     .py_1()
                     .min_h(px(32.))
                     .border_1()
-                    .border_color(if *selected == Some(true) {
+                    .border_color(if is_on {
                         colors.primary
                     } else {
                         rgba(0x5268d855).into()
                     })
-                    .bg(if *selected == Some(true) {
+                    .bg(if is_on {
                         rgba(0x183254cc)
                     } else {
                         rgba(0x0b1628aa)
@@ -765,85 +832,11 @@ impl MenuView {
                         .when(destructive_cta, |button| button.text_color(rgb(0xffb2aa)))
                 },
             )
-            .when(gold_action, |button| {
-                button
-                    .bg(gpui::linear_gradient(
-                        180.,
-                        gpui::linear_color_stop(rgb(0xffda92), 0.),
-                        gpui::linear_color_stop(rgb(0xdba553), 1.),
-                    ))
-                    .border_color(rgb(0xffdfa0))
-                    .text_color(rgb(0x101d2c))
-            })
+            .when(gold_action, gold_button)
             .when(skirmish_action && !self.classic && !primary_cta, |button| {
                 button.bg(rgba(0x15293fe6)).border_color(rgba(0x6484a6bb))
-            })
-            .when(map_filter, |tab| {
-                tab.px(px(if f32::from(skirmish_viewport.width) < 920. {
-                    6.
-                } else {
-                    12.
-                }))
-                .py_2()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .rounded_none()
-                .border_0()
-                .border_b_2()
-                .border_color(if *selected == Some(true) {
-                    rgba(0x7acef5ff)
-                } else {
-                    rgba(0x00000000)
-                })
-                .bg(if *selected == Some(true) {
-                    rgba(0x1a315266)
-                } else {
-                    rgba(0x00000000)
-                })
-                .text_color(if *selected == Some(true) {
-                    colors.foreground
-                } else {
-                    colors.muted_foreground
-                })
-            })
-            .when(list_row, |row| {
-                row.w_full()
-                    .px_3()
-                    .py_2()
-                    .rounded_none()
-                    .text_sm()
-                    .text_left()
-                    .border_0()
-                    .border_l_2()
-                    .border_color(if *selected == Some(true) {
-                        rgba(0x7acef5ff)
-                    } else {
-                        rgba(0x00000000)
-                    })
-                    .bg(if *selected == Some(true) {
-                        rgba(0x1c384fff)
-                    } else {
-                        rgba(0x0b152540)
-                    })
-            })
-            .when(matches!(control, MenuControl::ReplayRow { .. }), |row| {
-                row.flex_shrink_0().min_h(px(54.))
-            })
-            .when(save_browser && list_row, |row| {
-                let new_save = matches!(control, MenuControl::SaveRow { new_save: true, .. });
-                row.flex_shrink_0()
-                    .min_h(px(if new_save { 64. } else { 48. }))
-                    .when(new_save, |row| {
-                        row.border_1()
-                            .border_l_2()
-                            .border_color(rgba(0xd4ac6977))
-                            .bg(if *selected == Some(true) {
-                                rgba(0x303139ff)
-                            } else {
-                                rgba(0x1b2230ff)
-                            })
-                    })
-            })
+            });
+        let action = Self::style_selectable_row(action, scope, row, map_filter, list_row)
             .when(shell_command, |button| {
                 // Console keys: black lip over teal glass, the lead entry in gold.
                 button
@@ -873,16 +866,7 @@ impl MenuView {
             .when(pause_menu && !self.classic, |button| {
                 button
                     .rounded_none()
-                    .when(lead, |button| {
-                        button
-                            .bg(gpui::linear_gradient(
-                                180.,
-                                gpui::linear_color_stop(rgb(0xffda92), 0.),
-                                gpui::linear_color_stop(rgb(0xdba553), 1.),
-                            ))
-                            .border_color(rgb(0xffdfa0))
-                            .text_color(rgb(0x101d2c))
-                    })
+                    .when(lead, gold_button)
                     .when(!lead, |button| {
                         button.bg(rgba(0x13263b80)).border_color(rgba(0x6083a145))
                     })
@@ -904,7 +888,7 @@ impl MenuView {
                     .group(menu_button::GROUP)
                     .bg(rgba(0x00000000))
                     .border_color(rgba(0x00000000))
-                    .child(artwork.render(*enabled))
+                    .child(artwork.render(enabled))
             })
             .when(console_key, |key| {
                 key.w_full()
@@ -912,14 +896,9 @@ impl MenuView {
                     .min_h(px(34.))
                     .py_1()
                     .flex_shrink_0()
-                    .rounded(px(2.))
-                    .border_1()
-                    .border_color(rgba(0x000000e0))
-                    .bg(super::console::glass(false))
                     .text_sm()
-                    .text_color(rgba(super::console::TEXT))
             })
-            .when(footer_key, |key| {
+            .when(console_key || footer_key, |key| {
                 key.rounded(px(2.))
                     .border_1()
                     .border_color(rgba(0x000000e0))
@@ -941,15 +920,144 @@ impl MenuView {
             })
             .child(label_content);
 
-        if *enabled {
+        let hover = if shell_command && !modern_pause {
+            ActionHover::Glass { lead }
+        } else if footer_key || console_key {
+            ActionHover::Glass { lead: false }
+        } else if reset_link {
+            ActionHover::Reset
+        } else if gold_action || (modern_pause && lead) {
+            ActionHover::Gold
+        } else if destructive_cta {
+            ActionHover::Destructive
+        } else if primary_cta {
+            ActionHover::Primary
+        } else {
+            ActionHover::Default
+        };
+        Self::bind_menu_action(action, scope, index, row, hover, button_art.is_some(), cx)
+    }
+
+    fn style_selectable_row(
+        action: gpui::Stateful<gpui::Div>,
+        scope: &RowScope<'_>,
+        row: ActionRow<'_>,
+        map_filter: bool,
+        list_row: bool,
+    ) -> gpui::Stateful<gpui::Div> {
+        let RowScope {
+            colors,
+            save_browser,
+            skirmish_viewport,
+            ..
+        } = *scope;
+        let control = row.control;
+        let is_on = row.selected == Some(true);
+        action
+            .when(map_filter, |tab| {
+                tab.px(px(if f32::from(skirmish_viewport.width) < 920. {
+                    6.
+                } else {
+                    12.
+                }))
+                .py_2()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .rounded_none()
+                .border_0()
+                .border_b_2()
+                .border_color(if is_on {
+                    rgba(0x7acef5ff)
+                } else {
+                    rgba(0x00000000)
+                })
+                .bg(if is_on {
+                    rgba(0x1a315266)
+                } else {
+                    rgba(0x00000000)
+                })
+                .text_color(if is_on {
+                    colors.foreground
+                } else {
+                    colors.muted_foreground
+                })
+            })
+            .when(list_row, |row| {
+                row.w_full()
+                    .px_3()
+                    .py_2()
+                    .rounded_none()
+                    .text_sm()
+                    .text_left()
+                    .border_0()
+                    .border_l_2()
+                    .border_color(if is_on {
+                        rgba(0x7acef5ff)
+                    } else {
+                        rgba(0x00000000)
+                    })
+                    .bg(if is_on {
+                        rgba(0x1c384fff)
+                    } else {
+                        rgba(0x0b152540)
+                    })
+            })
+            .when(matches!(control, MenuControl::ReplayRow { .. }), |row| {
+                row.flex_shrink_0().min_h(px(54.))
+            })
+            .when(save_browser && list_row, |row| {
+                let new_save = matches!(control, MenuControl::SaveRow { new_save: true, .. });
+                row.flex_shrink_0()
+                    .min_h(px(if new_save { 64. } else { 48. }))
+                    .when(new_save, |row| {
+                        row.border_1()
+                            .border_l_2()
+                            .border_color(rgba(0xd4ac6977))
+                            .bg(if is_on {
+                                rgba(0x303139ff)
+                            } else {
+                                rgba(0x1b2230ff)
+                            })
+                    })
+            })
+    }
+
+    fn bind_menu_action(
+        action: gpui::Stateful<gpui::Div>,
+        scope: &RowScope<'_>,
+        index: usize,
+        row: ActionRow<'_>,
+        hover: ActionHover,
+        has_art: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let RowScope {
+            revision,
+            replay_scroll,
+            colors,
+            ..
+        } = *scope;
+        let ActionRow {
+            control,
+            event,
+            alternate,
+            enabled,
+            ..
+        } = row;
+        if enabled {
+            let glass_edge = if matches!(hover, ActionHover::Glass { lead: true }) {
+                0xfff0b0ff
+            } else {
+                super::console::CYAN_EDGE
+            };
             let event = event.clone();
-            let alternate = alternate.clone();
+            let alternate = alternate.cloned();
             let replay_row =
                 replay_scroll.is_some() && matches!(control, MenuControl::ReplayRow { .. });
             action
                 .tab_index(index as isize)
                 .cursor_pointer()
-                .when(button_art.is_none(), |button| {
+                .when(!has_art, |button| {
                     button
                         .focus(|style| {
                             style
@@ -957,62 +1065,35 @@ impl MenuView {
                                 .text_color(rgb(0xffffff))
                                 .border_color(rgb(0xf5f8ff))
                         })
-                        .when(console_key, |key| {
-                            key.focus(|style| style.border_color(rgba(super::console::CYAN_EDGE)))
-                        })
-                        .when(reset_link, |link| {
+                        .when(matches!(hover, ActionHover::Reset), |link| {
                             link.focus(|style| style.text_color(rgba(super::console::CYAN_EDGE)))
                         })
-                        .when(footer_key, |key| {
-                            key.focus(|style| style.border_color(rgba(super::console::CYAN_EDGE)))
+                        .when(matches!(hover, ActionHover::Glass { .. }), |key| {
+                            key.focus(move |style| style.border_color(rgba(glass_edge)))
                         })
-                        .when(shell_command && !modern_pause, |key| {
-                            key.focus(move |style| {
-                                style.border_color(rgba(if lead {
-                                    0xfff0b0ff
-                                } else {
-                                    super::console::CYAN_EDGE
-                                }))
-                            })
-                        })
-                        .hover(move |style| {
-                            if shell_command && !modern_pause {
-                                style
-                                    .border_color(rgba(if lead {
-                                        0xfff0b0ff
-                                    } else {
-                                        super::console::CYAN_EDGE
-                                    }))
-                                    .bg(super::console::glass_hot(lead))
-                            } else if footer_key {
-                                style
-                                    .border_color(rgba(super::console::CYAN_EDGE))
-                                    .bg(super::console::glass_hot(false))
-                            } else if reset_link {
-                                style.text_color(rgba(0xff9a8aff))
-                            } else if console_key {
-                                style
-                                    .border_color(rgba(super::console::CYAN_EDGE))
-                                    .bg(super::console::glass_hot(false))
-                            } else if gold_action || (modern_pause && lead) {
-                                style
-                                    .bg(rgb(0xffdf9e))
-                                    .text_color(rgb(0x101d2c))
-                                    .border_color(rgb(0xffebc5))
-                            } else if destructive_cta {
+                        .hover(move |style| match hover {
+                            ActionHover::Glass { lead } => style
+                                .border_color(rgba(glass_edge))
+                                .bg(super::console::glass_hot(lead)),
+                            ActionHover::Reset => style.text_color(rgba(0xff9a8aff)),
+                            ActionHover::Gold => style
+                                .bg(rgb(0xffdf9e))
+                                .text_color(rgb(0x101d2c))
+                                .border_color(rgb(0xffebc5)),
+                            ActionHover::Destructive => {
                                 style.bg(rgba(0x521d24ee)).border_color(rgba(0xe06c75ff))
-                            } else if primary_cta {
-                                style
-                                    .bg(rgba(0x1e4a7aee))
-                                    .text_color(rgb(0xffffff))
-                                    .border_color(rgba(0xf2cd85ff))
-                            } else {
+                            }
+                            ActionHover::Primary => style
+                                .bg(rgba(0x1e4a7aee))
+                                .text_color(rgb(0xffffff))
+                                .border_color(rgba(0xf2cd85ff)),
+                            ActionHover::Default => {
                                 style.bg(colors.accent).border_color(colors.primary)
                             }
                         })
                         .active(|style| style.bg(rgba(0x1a3f66ff)).text_color(rgb(0xffffff)))
                 })
-                .when(button_art.is_some(), |button| {
+                .when(has_art, |button| {
                     button
                         .focus(|style| {
                             style
@@ -1050,7 +1131,7 @@ impl MenuView {
         } else {
             action
                 .opacity(0.55)
-                .text_color(if button_art.is_some() {
+                .text_color(if has_art {
                     rgb(0x6b708f).into()
                 } else {
                     colors.muted_foreground
