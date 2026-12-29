@@ -362,14 +362,8 @@ impl CnCGameEngine {
         if !self.game_logic.is_simulating()
             && !matches!(self.transition.current_state, GameState::Loading | GameState::Menu)
         {
-            // Production presentation consumer: when a post-logic snapshot exists,
-            // GameUIState is built from PresentationFrame only (no live object walks).
-            // Render UI presentation consumer via host helper.
-            let mut ui_state = self.host_build_render_ui_state_from_presentation();
-            // radar/script/clock/diag overlays via host helper.
-            self.host_apply_render_ui_presentation_overlays(&mut ui_state);
+            let ui_state = self.host_build_render_ui_state_from_presentation();
             self.process_ui_events().map_err(anyhow::Error::msg)?;
-            // minimap/radar/victory UI residual via host helper.
             self.host_finalize_render_ui_state(ui_state);
         }
 

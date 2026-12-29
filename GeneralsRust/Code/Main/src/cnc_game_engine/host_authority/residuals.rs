@@ -1,28 +1,6 @@
 use super::*;
 
 impl CnCGameEngine {
-    #[inline]
-    pub(in crate::cnc_game_engine) fn host_update_ui_state(&mut self, player_id: u32) -> crate::ui::GameUIState {
-        // Prefer last presentation UI residual when freeze installed.
-        if let Some(ui) = self.control.last_ui_state.clone() {
-            let _ = player_id;
-            return ui;
-        }
-        // Rebuild UI residual from presentation freeze without live dual-read.
-        if let Some(pres) = self.last_presentation_frame.clone() {
-            let mut ui = crate::ui::GameUIState::default();
-            pres.apply_to_ui_state(&mut ui);
-            self.control.last_ui_state = Some(ui.clone());
-            let _ = player_id;
-            return ui;
-        }
-        // Fail-closed boot default (no dual-read). Stamp empty residual.
-        let _ = player_id;
-        let ui = crate::ui::GameUIState::default();
-        self.control.last_ui_state = Some(ui.clone());
-        ui
-    }
-
     /// Host shell-map probe (`isInShellGame`).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_is_in_shell_game(&self) -> bool {

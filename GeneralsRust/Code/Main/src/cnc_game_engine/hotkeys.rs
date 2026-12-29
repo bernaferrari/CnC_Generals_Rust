@@ -1641,7 +1641,7 @@ impl CnCGameEngine {
             .iter()
             .find(|x| x.id == self.current_player_id)
             .map(|x| x.team);
-        for p in &players {
+        for p in players {
             let status = if p.is_alive {
                 DiplomacyPlayerStatus::Active
             } else {
