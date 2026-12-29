@@ -367,34 +367,33 @@ fn fs_main(@location(0) vertex_color: vec4<f32>) -> @location(0) vec4<f32> {
 
 #[derive(Default)]
 struct SelectionDynamicBuffers {
-    world_vertices: Option<(wgpu::Buffer, u64)>,
-    world_indices: Option<(wgpu::Buffer, u64)>,
+    world_vertices: Option<wgpu::Buffer>,
+    world_indices: Option<wgpu::Buffer>,
     last_view_proj: Option<[f32; 16]>,
-    overlays: std::collections::HashMap<&'static str, (wgpu::Buffer, u64)>,
+    overlays: std::collections::HashMap<&'static str, Option<wgpu::Buffer>>,
 }
 
 impl SelectionDynamicBuffers {
     fn upload<'a>(
-        slot: &'a mut Option<(wgpu::Buffer, u64)>,
+        slot: &'a mut Option<wgpu::Buffer>,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         usage: wgpu::BufferUsages,
         label: &'static str,
         bytes: &[u8],
     ) -> &'a wgpu::Buffer {
-        let required = (bytes.len() as u64).max(4);
-        let needs_alloc = slot.as_ref().is_none_or(|(_, cap)| *cap < required);
-        if needs_alloc {
-            let cap = required.next_power_of_two().max(256);
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        let required = bytes.len() as u64;
+        if slot.as_ref().is_some_and(|buffer| buffer.size() < required) {
+            *slot = None;
+        }
+        let buffer = slot.get_or_insert_with(|| {
+            device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
-                size: cap,
+                size: required.next_power_of_two().max(256),
                 usage: usage | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
-            });
-            *slot = Some((buffer, cap));
-        }
-        let (buffer, _) = slot.as_ref().expect("buffer allocated");
+            })
+        });
         queue.write_buffer(buffer, 0, bytes);
         buffer
     }
@@ -693,24 +692,15 @@ impl SelectionRenderer {
         }
 
         let bytes: &[u8] = bytemuck::cast_slice(vertices);
-        let required = (bytes.len() as u64).max(4);
         let mut bufs = self.buffers.lock();
-        let needs_alloc = bufs
-            .overlays
-            .get(label)
-            .is_none_or(|(_, cap)| *cap < required);
-        if needs_alloc {
-            let cap = required.next_power_of_two().max(256);
-            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: cap,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            bufs.overlays.insert(label, (buffer, cap));
-        }
-        let (vertex_buffer, _) = bufs.overlays.get(label).expect("overlay buffer allocated");
-        self.queue.write_buffer(vertex_buffer, 0, bytes);
+        let vertex_buffer = SelectionDynamicBuffers::upload(
+            bufs.overlays.entry(label).or_default(),
+            &self.device,
+            &self.queue,
+            wgpu::BufferUsages::VERTEX,
+            label,
+            bytes,
+        );
 
         render_pass.set_pipeline(&self.drag_rect_pipeline);
         render_pass.set_vertex_buffer(0, vertex_buffer.slice(0..bytes.len() as u64));
@@ -969,7 +959,7 @@ fn resolve_show_object_health(parsed: Option<bool>, retail_game_data_source_pres
 
 /// Cached probe: 0 unresolved, 1 a GameData INI source resolves on this
 /// install, 2 none resolves.
-
+///
 /// Whether any boot GameData INI source (`Data/INI/GameData.ini` or
 /// `Data/INI/Default/GameData.ini`, the `bootstrap_global_data_from_ini`
 /// pair) resolves from this install's extracted disk roots.
@@ -1022,11 +1012,8 @@ fn log_show_object_health_gate_once(open: bool) {
 /// inside the tactical frustum (View::worldToScreen).
 fn pack_health_bar_quads(
     frame: &crate::presentation_frame::PresentationFrame,
-    view_matrix: &Mat4,
-    projection_matrix: &Mat4,
+    view: SelectionView,
     tactical_viewport: (f32, f32, f32, f32),
-    display_size: (f32, f32),
-    camera_zoom: f32,
     hovered_id: Option<u32>,
     interp: &super::order_lines::InterpPoint<'_>,
 ) -> (Vec<f32>, usize) {
@@ -1034,6 +1021,11 @@ fn pack_health_bar_quads(
         MC_BIT_DAMAGED, MC_BIT_REALLYDAMAGED, host_model_condition_has,
     };
 
+    let SelectionView {
+        view_proj,
+        display_size,
+        camera_zoom,
+    } = view;
     // C++ gate: TheGlobalData->m_showObjectHealth (`Drawable.cpp:3834`).
     // The parsed INI value leads; when this install never parsed a GameData
     // block the retail default (`ShowObjectHealth = Yes`, GameData.ini:25 /
@@ -1053,7 +1045,6 @@ fn pack_health_bar_quads(
     }
 
     let viewport = Vec2::new(display_size.0.max(1.0), display_size.1.max(1.0));
-    let view_proj = *projection_matrix * *view_matrix;
     let (vp_x, vp_y, vp_w, vp_h) = tactical_viewport;
     let mut vertices = Vec::new();
     let mut selected_bars = 0;
@@ -1224,43 +1215,73 @@ fn push_open_rect(
     );
 }
 
-pub fn enqueue_selection_render(
-    pipeline: &mut crate::graphics::render_pipeline::RenderPipeline,
-    view_matrix: &Mat4,
-    projection_matrix: &Mat4,
-    drag_rect: Option<DragSelectRect>,
-    rmb_scroll_anchor: Option<RmbScrollAnchorOverlay>,
-    presentation: Option<&crate::presentation_frame::PresentationFrame>,
-    native_shadows: bool,
-    use_shadow_decals: bool,
-    // Placement ghost / special-power radius / guard area residual circles.
-    ground_markers: Vec<GroundCircle>,
-    show_move_lines: bool,
-    show_attack_lines: bool,
-    // Full window pixel size, for screen-space health-bar clip conversion.
-    display_size: (f32, f32),
-    camera_zoom: f32,
-    hovered_drawable: Option<u32>,
-) {
-    let view_proj = *projection_matrix * *view_matrix;
+#[derive(Clone, Copy)]
+pub(crate) struct SelectionView {
+    pub view_proj: Mat4,
+    pub display_size: (f32, f32),
+    pub camera_zoom: f32,
+}
 
+pub(crate) struct SelectionInput {
+    pub drag_rect: Option<DragSelectRect>,
+    pub rmb_scroll_anchor: Option<RmbScrollAnchorOverlay>,
+    pub hovered_drawable: Option<u32>,
+    pub ground_markers: Vec<GroundCircle>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BlobShadows {
+    Off,
+    FootprintsOnly,
+    FootprintsAndDecals,
+}
+
+pub(crate) struct SelectionOptions {
+    pub shadows: BlobShadows,
+    pub show_move_lines: bool,
+    pub show_attack_lines: bool,
+}
+
+pub(crate) fn enqueue_selection_render(
+    pipeline: &mut crate::graphics::render_pipeline::RenderPipeline,
+    presentation: Option<&crate::presentation_frame::PresentationFrame>,
+    view: SelectionView,
+    input: SelectionInput,
+    options: SelectionOptions,
+) {
+    let SelectionInput {
+        drag_rect,
+        rmb_scroll_anchor,
+        hovered_drawable,
+        mut ground_markers,
+    } = input;
+    let view_proj = view.view_proj;
     // `-interpolate`: overlay anchors ride the same blended pose as the
     // corrected meshes; an absent flag leaves every point unchanged.
     let interp = |id: crate::game_logic::ObjectId, p: glam::Vec3| -> glam::Vec3 {
         pipeline.interpolate_object_point(id, p)
     };
 
-    let mut ground_circles = presentation
-        .filter(|_| use_shadow_decals)
-        .map(|frame| collect_remaining_blob_shadows(frame, native_shadows, &interp))
-        .unwrap_or_default();
-    ground_circles.extend(ground_markers.into_iter().map(|mut marker| {
-        let p = &mut marker.position;
-        if let Some(y) = presentation.and_then(|frame| frame.world_env.sample_height(p.x, p.z)) {
-            p.y = y;
+    if let Some(frame) = presentation {
+        for marker in &mut ground_markers {
+            let p = &mut marker.position;
+            if let Some(y) = frame.world_env.sample_height(p.x, p.z) {
+                p.y = y;
+            }
         }
-        marker
-    }));
+    }
+    let ground_circles = match presentation {
+        Some(frame) if options.shadows != BlobShadows::Off => {
+            let mut shadows = collect_remaining_blob_shadows(
+                frame,
+                options.shadows == BlobShadows::FootprintsOnly,
+                &interp,
+            );
+            shadows.append(&mut ground_markers);
+            shadows
+        }
+        _ => ground_markers,
+    };
 
     // C++ Drawable::drawIconUI health bars for the selected set (Drawable.cpp
     // 2738-2754 / 3825-3937), packed for the 2D overlay pass.
@@ -1268,11 +1289,8 @@ pub fn enqueue_selection_render(
         .map(|frame| {
             pack_health_bar_quads(
                 frame,
-                view_matrix,
-                projection_matrix,
+                view,
                 pipeline.tactical_viewport_pixel_rect(),
-                display_size,
-                camera_zoom,
                 hovered_drawable,
                 &interp,
             )
@@ -1283,13 +1301,16 @@ pub fn enqueue_selection_render(
     if let Some(frame) = presentation {
         order_line_vertices = super::order_lines::pack_order_lines(
             &frame.objects,
-            show_move_lines,
-            show_attack_lines,
+            options.show_move_lines,
+            options.show_attack_lines,
             &interp,
         );
         // Ground overlays used to sit at sea level even on raised terrain.
         for vertex in order_line_vertices.as_chunks_mut::<7>().0 {
-            vertex[1] = frame.world_env.sample_height(vertex[0], vertex[2]).unwrap_or(0.0);
+            vertex[1] = frame
+                .world_env
+                .sample_height(vertex[0], vertex[2])
+                .unwrap_or(0.0);
         }
     }
     pipeline.debug_last_selection_indicators = selected_bars;

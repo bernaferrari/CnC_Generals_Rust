@@ -650,21 +650,34 @@ impl CnCGameEngine {
                 .filter(|id| *id != 0);
             #[cfg(not(feature = "game_client"))]
             let hovered_drawable = None;
-            crate::graphics::selection_renderer::enqueue_selection_render(
+            use crate::graphics::selection_renderer::{
+                BlobShadows, SelectionInput, SelectionOptions, SelectionView,
+                enqueue_selection_render,
+            };
+            let shadows = match (use_shadow_decals, native_shadows) {
+                (false, _) => BlobShadows::Off,
+                (true, true) => BlobShadows::FootprintsOnly,
+                (true, false) => BlobShadows::FootprintsAndDecals,
+            };
+            enqueue_selection_render(
                 &mut self.render.render_pipeline,
-                &view_matrix,
-                &projection_matrix,
-                drag_rect,
-                rmb_scroll_anchor,
                 self.last_presentation_frame.as_deref(),
-                native_shadows,
-                use_shadow_decals,
-                ground_markers,
-                self.overlays.show_move_lines,
-                self.overlays.show_attack_lines,
-                (display_w as f32, display_h as f32),
-                camera_zoom,
-                hovered_drawable,
+                SelectionView {
+                    view_proj: projection_matrix * view_matrix,
+                    display_size: (display_w as f32, display_h as f32),
+                    camera_zoom,
+                },
+                SelectionInput {
+                    drag_rect,
+                    rmb_scroll_anchor,
+                    hovered_drawable,
+                    ground_markers,
+                },
+                SelectionOptions {
+                    shadows,
+                    show_move_lines: self.overlays.show_move_lines,
+                    show_attack_lines: self.overlays.show_attack_lines,
+                },
             );
             let outline_units = self.modern_camera_enabled();
             crate::graphics::occlusion_bridge::stage_occluded_player_color_pass(

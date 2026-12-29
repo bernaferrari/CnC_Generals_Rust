@@ -478,11 +478,12 @@ fn health_bar_disabled_colors_follow_cpp_held_mask() {
         assert!(!older.disables.held, "missing held fact defaults inactive");
         let (packed, selected_bars) = pack_health_bar_quads(
             &frame,
-            &view,
-            &proj,
+            SelectionView {
+                view_proj: proj * view,
+                display_size: (640.0, 480.0),
+                camera_zoom: 1.0,
+            },
             (0.0, 0.0, 640.0, 384.0),
-            (640.0, 480.0),
-            1.0,
             None,
             &|_, p| p,
         );
@@ -546,11 +547,12 @@ fn health_bar_packs_cpp_quads_when_gate_open() {
     let pack = |snap: &PresentationFrame, hover| {
         pack_health_bar_quads(
             snap,
-            &view,
-            &proj,
+            SelectionView {
+                view_proj: proj * view,
+                display_size: (640.0, 480.0),
+                camera_zoom: 1.0,
+            },
             (0.0, 0.0, 640.0, 384.0),
-            (640.0, 480.0),
-            1.0,
             hover,
             &|_, p| p,
         )
@@ -576,11 +578,12 @@ fn health_bar_packs_cpp_quads_when_gate_open() {
     // translate every vertex once, preserving bar dimensions and color.
     let (shifted, _) = pack_health_bar_quads(
         &snap,
-        &view,
-        &proj,
+        SelectionView {
+            view_proj: proj * view,
+            display_size: (768.0, 480.0),
+            camera_zoom: 1.0,
+        },
         (128.0, 0.0, 640.0, 384.0),
-        (768.0, 480.0),
-        1.0,
         None,
         &|_, p| p,
     );
@@ -614,11 +617,12 @@ fn health_bar_packs_cpp_quads_when_gate_open() {
     for zoom in [0.5, 1.0, 1.3] {
         let (packed, selected_bars) = pack_health_bar_quads(
             &snap,
-            &view,
-            &proj,
+            SelectionView {
+                view_proj: proj * view,
+                display_size: (640.0, 480.0),
+                camera_zoom: zoom,
+            },
             (0.0, 0.0, 640.0, 384.0),
-            (640.0, 480.0),
-            zoom,
             None,
             &|_, p| p,
         );
