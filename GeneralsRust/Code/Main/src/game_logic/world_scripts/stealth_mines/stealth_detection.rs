@@ -138,6 +138,220 @@ mod detector_scan_index_tests {
     }
 }
 
+struct StealthBefore {
+    id: ObjectId,
+    stealthed: bool,
+    detected: bool,
+}
+
+/// Capture one awake-roster order before any StealthUpdate changes visibility.
+#[derive(Default)]
+struct StealthFrame {
+    before: Vec<StealthBefore>,
+    modules: Vec<ObjectId>,
+    mines: Vec<ObjectId>,
+    detectors: Vec<ObjectId>,
+    refresh_look: bool,
+}
+
+impl StealthFrame {
+    fn capture(world: &GameLogic) -> Self {
+        use crate::game_logic::host_radar_stealth_vision::is_mine_stealth_kind;
+        let mut work = Self::default();
+        for (&id, obj) in world.objects.awake() {
+            if !obj.is_alive() {
+                continue;
+            }
+            let module = obj.stealth_update_data().is_some();
+            let mine = is_mine_stealth_kind(
+                obj.is_kind_of(KindOf::Mine),
+                obj.is_kind_of(KindOf::DemoTrap),
+                obj.effects.mine_data.is_some(),
+            );
+            if module {
+                work.modules.push(id);
+            }
+            if mine {
+                work.mines.push(id);
+            }
+            if module || mine || obj.status.stealthed || obj.status.detected || obj.status.disguised
+            {
+                work.before.push(StealthBefore {
+                    id,
+                    stealthed: obj.status.stealthed,
+                    detected: obj.status.detected,
+                });
+                work.refresh_look = true;
+            } else if !work.refresh_look {
+                work.refresh_look = obj.sensors.disguise.shown_template.is_some()
+                    || obj.sensors.disguise.pending_template.is_some()
+                    || obj.display.appearance.camo_stealth_look != 0
+                    || obj.drawable_is_effectively_hidden()
+                    || obj.status.masked;
+            }
+            if DetectorScan::due(obj, world.timing.frame) {
+                work.detectors.push(id);
+            }
+        }
+        work
+    }
+}
+
+struct DetectorOwner {
+    team: Team,
+    player: Option<u32>,
+}
+
+impl DetectorOwner {
+    fn of(obj: &Object) -> Self {
+        Self {
+            team: obj.team,
+            player: obj.owner_player_id,
+        }
+    }
+
+    // PartitionFilterRelationship allows enemies and neutrals. Team alone
+    // cannot distinguish same-faction opponents or cross-faction allies.
+    fn can_reveal(&self, world: &GameLogic, target: &Object) -> bool {
+        match (self.player, target.owner_player_id) {
+            (Some(a), Some(b)) => {
+                world.player_relationship(a, b)
+                    != game_engine::common::game_common::Relationship::Allies
+            }
+            _ => self.team != target.team,
+        }
+    }
+}
+
+struct DetectorScan {
+    id: ObjectId,
+    owner: DetectorOwner,
+    position: Vec3,
+    range: f32,
+    off_map: bool,
+    rate: u32,
+    required: u128,
+    forbidden: u128,
+    found: bool,
+}
+
+impl DetectorScan {
+    fn due(obj: &Object, frame: u32) -> bool {
+        obj.sensors.detector.enabled
+            && !obj.status.under_construction
+            && !obj.status.destroyed
+            && !obj.status.sold
+            && obj.sensors.detector.scan_due(frame)
+    }
+
+    fn can_scan_from(world: &GameLogic, obj: &Object) -> bool {
+        if !obj.is_contained() {
+            return true;
+        }
+        let garrison = obj
+            .transit
+            .contained_by
+            .and_then(|id| world.objects.get(&id))
+            .is_some_and(|c| {
+                c.thing().template.transport.garrison_contain_max.is_some()
+                    || (c.is_kind_of(KindOf::Structure) && c.work.building_data.is_some())
+            });
+        obj.authored_stealth_detector().is_some_and(|data| {
+            generals_sim::stealth_detector::detector_can_scan_while_contained(
+                true,
+                garrison,
+                data.can_detect_while_garrisoned,
+                data.can_detect_while_transported,
+            )
+        })
+    }
+
+    /// StealthDetectorUpdate.cpp:139–166. A blocked passenger still sleeps
+    /// for DetectionRate, but cannot generate a ping or reveal a target.
+    fn wake(world: &mut GameLogic, id: ObjectId, frame: u32) -> Option<Self> {
+        let obj = world.objects.get(&id)?;
+        if !Self::due(obj, frame) || !obj.is_alive() || !obj.stealth_or_detector_update_processes()
+        {
+            return None;
+        }
+        let range = obj.effective_detection_range();
+        if range <= 0.0 {
+            return None;
+        }
+        let detector = &obj.sensors.detector;
+        let scan = Self::can_scan_from(world, obj).then(|| Self {
+            id,
+            owner: DetectorOwner::of(obj),
+            position: obj.get_position(),
+            range,
+            off_map: obj.status.off_map,
+            rate: detector.rate_frames,
+            required: detector.required_kinds,
+            forbidden: detector.forbidden_kinds,
+            found: false,
+        });
+        if world
+            .objects
+            .get_mut(&id)?
+            .sensors
+            .detector
+            .complete_scan(frame)
+        {
+            #[cfg(test)]
+            {
+                let count = &mut world.observations.combat.stealth_detector_rate_scans;
+                *count = count.saturating_add(1);
+            }
+        }
+        scan
+    }
+}
+
+/// Both direct and garrison scans filter a spatial candidate. For garrisons
+/// these facts belong to the building, while allegiance belongs to each rider.
+struct DetectionSite {
+    position: Vec3,
+    off_map: bool,
+    kinds: u128,
+}
+
+impl DetectionSite {
+    fn of(obj: &Object) -> Self {
+        Self {
+            position: obj.get_position(),
+            off_map: obj.status.off_map,
+            kinds: obj.kind_of_cpp_mask(),
+        }
+    }
+}
+
+struct DetectorSweep {
+    scans: Vec<DetectorScan>,
+    index: DetectorScanIndex,
+}
+
+impl DetectorSweep {
+    fn for_each_in_range(
+        &mut self,
+        site: &DetectionSite,
+        mut visit: impl FnMut(&mut DetectorScan),
+    ) {
+        self.index.for_each_candidate(site.position, |index| {
+            let scan = &mut self.scans[index];
+            if scan.off_map == site.off_map
+                && Object::stealth_detector_distance_2d(scan.position, site.position) <= scan.range
+                && generals_sim::stealth_detector::detector_accepts_kindof(
+                    site.kinds,
+                    scan.required,
+                    scan.forbidden,
+                )
+            {
+                visit(scan);
+            }
+        });
+    }
+}
+
 impl GameLogic {
     /// C++ StealthUpdate + StealthDetectorUpdate for one logic frame.
     ///
@@ -151,454 +365,212 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_radar_stealth_vision::{
-            MINE_STEALTH_OPACITY, is_mine_stealth_kind,
-        };
+        use crate::game_logic::host_radar_stealth_vision::MINE_STEALTH_OPACITY;
         let frame = self.timing.frame;
-        // Single read pass to snapshot stealth-capable actors, detect whether any
-        // authored StealthUpdate or mine exists, collect detectors due to scan
-        // on this frame, and check whether local stealth look needs updating.
-        let mut stealth_snap: Vec<(ObjectId, bool, bool)> = Vec::new();
-        let mut stealth_module_ids: Vec<ObjectId> = Vec::new();
-        let mut mine_ids: Vec<ObjectId> = Vec::new();
-        let mut due_detector_ids: Vec<ObjectId> = Vec::new();
-        let mut has_local_stealth_look = false;
-        for (&id, o) in self.objects.awake() {
-            if !o.is_alive() {
-                continue;
-            }
-            let has_stealth_mod = o.stealth_update_data().is_some();
-            let is_mine = is_mine_stealth_kind(
-                o.is_kind_of(KindOf::Mine),
-                o.is_kind_of(KindOf::DemoTrap),
-                o.effects.mine_data.is_some(),
-            );
-            if has_stealth_mod {
-                stealth_module_ids.push(id);
-            }
-            if is_mine {
-                mine_ids.push(id);
-            }
-            if o.status.stealthed
-                || o.status.detected
-                || o.status.disguised
-                || has_stealth_mod
-                || is_mine
-            {
-                stealth_snap.push((id, o.status.stealthed, o.status.detected));
-                has_local_stealth_look = true;
-            } else if !has_local_stealth_look
-                && (o.sensors.disguise.shown_template.is_some()
-                    || o.sensors.disguise.pending_template.is_some()
-                    || o.display.appearance.camo_stealth_look != 0
-                    || o.drawable_is_effectively_hidden()
-                    || o.status.masked)
-            {
-                has_local_stealth_look = true;
-            }
-            if o.sensors.detector.enabled
-                && !o.status.under_construction
-                && !o.status.destroyed
-                && !o.status.sold
-                && o.sensors.detector.scan_due(frame)
-            {
-                due_detector_ids.push(id);
-            }
-        }
-
-        // C++ StealthUpdate::update for every authored module.
-        if !stealth_module_ids.is_empty() {
-            self.update_stealth_update_modules_for_ids(&stealth_module_ids, frame)?;
-        }
-
-        // Mines / demo traps / charges: InnateStealth + 0 opacity
-        // (C++ StealthUpdate.cpp mine setEffectiveOpacity(0,0)).
-        for mid in mine_ids {
-            let Some(obj) = self.objects.get_mut(&mid) else {
+        let work = StealthFrame::capture(self);
+        self.update_stealth_update_modules_for_ids(&work.modules, frame)?;
+        for id in work.mines {
+            let Some(obj) = self.objects.get_mut(&id) else {
                 continue;
             };
             if !obj.status.stealthed {
                 obj.apply_mine_innate_stealth();
             } else {
                 obj.apply_mine_no_attack_from_ai();
-                if (obj.display.appearance.camo_friendly_opacity - MINE_STEALTH_OPACITY).abs() > 1e-4 {
-                    obj.display.appearance.camo_friendly_opacity = MINE_STEALTH_OPACITY;
+                let opacity = &mut obj.display.appearance.camo_friendly_opacity;
+                if (*opacity - MINE_STEALTH_OPACITY).abs() > 1e-4 {
+                    *opacity = MINE_STEALTH_OPACITY;
                 }
             }
         }
-        // The batched StealthUpdate work precedes detector scans. Its
-        // setStealthLook material command must also precede the detector's
-        // setSecondMaterialPassOpacity(1), just as in those native updates.
-        if has_local_stealth_look {
+        // setStealthLook must precede the detector's second material pass.
+        if work.refresh_look {
             self.apply_local_stealth_look_and_heat_vision(effects);
         }
-
-        if due_detector_ids.is_empty() {
-            if !stealth_snap.is_empty() {
-                self.play_stealth_transition_sounds(&stealth_snap);
-            }
-            return Ok(());
-        }
-
-        // Collect active detectors (alive, not under construction) that are due
-        // for a StealthDetectorUpdate DetectionRate scan.
-        use generals_sim::stealth_detector::{detector_can_scan_while_contained, detection_hold_frames};
-        #[derive(Clone, Copy)]
-        struct DetFlags {
-            extra_required: u128,
-            extra_forbidden: u128,
-        }
-        let mut detectors: Vec<(ObjectId, Team, Option<u32>, Vec3, f32, DetFlags, u32, bool)> =
-            Vec::with_capacity(due_detector_ids.len());
-        let mut scanned_detector_ids: Vec<ObjectId> = Vec::with_capacity(due_detector_ids.len());
-        for &id in &due_detector_ids {
-            let Some(o) = self.objects.get(&id) else {
-                continue;
-            };
-            if !(o.sensors.detector.enabled
-                && o.is_alive()
-                && !o.status.under_construction
-                && !o.status.destroyed
-                && !o.status.sold)
-            {
-                continue;
-            }
-            if !o.stealth_or_detector_update_processes() {
-                continue;
-            }
-            let range = o.effective_detection_range();
-            if range <= 0.0 {
-                continue;
-            }
-            if !o.sensors.detector.scan_due(frame) {
-                continue;
-            }
-            // C++ StealthDetectorUpdate.cpp:139-166 — contained detectors
-            // sleep unless CanDetectWhileGarrisoned / CanDetectWhileTransported.
-            if o.is_contained() {
-                let garrisonable = o
-                    .transit.contained_by
-                    .and_then(|cid| self.objects.get(&cid))
-                    .map(|c| {
-                        c.thing().template.transport.garrison_contain_max.is_some()
-                            || (c.is_kind_of(KindOf::Structure) && c.work.building_data.is_some())
-                    })
-                    .unwrap_or(false);
-                // C++ StealthDetectorUpdate.cpp:147-160 reads the authored
-                // module data on every scan. Legacy residual detectors keep
-                // constructor defaults (both false); authored modules may opt in.
-                let (can_garrison, can_contained) = o
-                    .authored_stealth_detector()
-                    .map(|d| (d.can_detect_while_garrisoned, d.can_detect_while_transported))
-                    .unwrap_or_default();
-                if !detector_can_scan_while_contained(
-                    true,
-                    garrisonable,
-                    can_garrison,
-                    can_contained,
-                ) {
-                    scanned_detector_ids.push(id);
-                    continue;
-                }
-            }
-            let flags = DetFlags {
-                extra_required: o.sensors.detector.required_kinds,
-                extra_forbidden: o.sensors.detector.forbidden_kinds,
-            };
-            detectors.push((
-                id,
-                o.team,
-                o.owner_player_id,
-                o.get_position(),
-                range,
-                flags,
-                o.sensors.detector.rate_frames,
-                o.status.off_map,
-            ));
-            scanned_detector_ids.push(id);
-        }
-
-        // Advance DetectionRate residual sleep for every detector that scanned
-        // this tick (C++ returns UPDATE_SLEEP(m_updateRate) after each wake).
-        for det_id in &scanned_detector_ids {
-            if self.objects.get_mut(det_id)
-                .is_some_and(|obj| obj.sensors.detector.complete_scan(frame))
-            {
-                #[cfg(test)] {
-                self.observations.combat.stealth_detector_rate_scans =
-                    self.observations.combat.stealth_detector_rate_scans.saturating_add(1);
-                }
-            }
-        }
-
-        if detectors.is_empty() {
-            if !stealth_snap.is_empty() {
-                self.play_stealth_transition_sounds(&stealth_snap);
-            }
-            return Ok(());
-        }
-
-        // Collect stealthed targets from the pre-filtered stealth-capable
-        // snapshot instead of re-scanning the full object roster. C++
-        // StealthDetectorUpdate.cpp:175-190 requires `them->getStealth()` before
-        // a STEALTHED object can count as a found direct target. (DISGUISED is
-        // the existing disguise residual boundary and remains untouched here.)
-        let stealthed_ids: Vec<ObjectId> = stealth_snap
-            .iter()
-            .filter_map(|&(id, _, _)| {
-                let o = self.objects.get(&id)?;
-                (o.is_alive()
-                    && ((o.status.stealthed && o.stealth_update_data().is_some())
-                        || o.status.disguised))
-                    .then_some(id)
-            })
+        let scans: Vec<_> = work
+            .detectors
+            .into_iter()
+            .filter_map(|id| DetectorScan::wake(self, id, frame))
             .collect();
-        let mut spotted_detectors: game_engine::common::fast_hash::FxHashSet<ObjectId> =
-            game_engine::common::fast_hash::FxHashSet::default();
-        let scan_index = DetectorScanIndex::new(
-            detectors.iter().map(|d| (d.3, d.4)),
-            stealthed_ids.len(),
-        );
-
-        for sid in stealthed_ids {
-            let Some((s_team, s_owner, s_pos, already_detected, s_kind, s_off_map)) =
-                self.objects.get(&sid).map(|o| {
-                    (
-                        o.team,
-                        o.owner_player_id,
-                        o.get_position(),
-                        o.status.detected,
-                        o.kind_of_cpp_mask(),
-                        o.status.off_map,
-                    )
+        if !scans.is_empty() {
+            // StealthDetectorUpdate.cpp:175–190. Test cloak AFTER updates.
+            // Direct targets require a StealthUpdate unless disguised.
+            let targets: Vec<_> = work
+                .before
+                .iter()
+                .filter_map(|before| {
+                    let obj = self.objects.get(&before.id)?;
+                    (obj.is_alive()
+                        && ((obj.status.stealthed && obj.stealth_update_data().is_some())
+                            || obj.status.disguised))
+                        .then_some(before.id)
                 })
-            else {
-                continue;
-            };
-
-            // C++ markAsDetected(updateRate + 1); take max hold among detecting scanners.
-            let mut best_expires: u32 = 0;
-            let mut spotting_detectors: Vec<ObjectId> = Vec::new();
-            scan_index.for_each_candidate(s_pos, |index| {
-                let (id, det_team, det_owner, det_pos, range, flags, rate, det_off_map) = &detectors[index];
-                // StealthDetectorUpdate.cpp:179–180 FROM_CENTER_2D.
-                // Reject distant pairs before checking team relations.
-                let within_distance =
-                    Object::stealth_detector_distance_2d(*det_pos, s_pos) <= *range;
-                if !within_distance {
-                    return;
-                }
-                // C++ PartitionFilterSameMapStatus compares the detector's and
-                // candidate's owned OFF_MAP bits; it is not a containment test.
-                if *det_off_map != s_off_map {
-                    return;
-                }
-                // C++ PartitionFilterRelationship ALLOW_ENEMIES|ALLOW_NEUTRAL.
-                let rel_ok = match (*det_owner, s_owner) {
-                    (Some(a), Some(b)) => {
-                        use game_engine::common::game_common::Relationship;
-                        matches!(
-                            self.player_relationship(a, b),
-                            Relationship::Enemies | Relationship::Neutral
-                        )
-                    }
-                    _ => *det_team != s_team,
-                };
-                // C++ PartitionFilterAcceptByKindOf ExtraRequired/ForbiddenKindOf.
-                let kind_ok = generals_sim::stealth_detector::detector_accepts_kindof(
-                    s_kind,
-                    flags.extra_required,
-                    flags.extra_forbidden,
-                );
-                if rel_ok && kind_ok {
-                    spotting_detectors.push(*id);
-                    let hold = detection_hold_frames(*rate);
-                    best_expires = best_expires.max(frame.saturating_add(hold));
-                }
-            });
-
-            if !spotting_detectors.is_empty() {
-                for id in &spotting_detectors {
-                    spotted_detectors.insert(*id);
-                }
-                // Residual bookkeeping: count reveals by drone detector kinds
-                // (declared counters were never incremented anywhere).
-                for det_id in &spotting_detectors {
-                    match self.objects.get(det_id).map(|d| d.identity.template_name.as_str()) {
-                        Some(name)
-                            if crate::game_logic::host_sentry_drone::is_sentry_drone_template(name) =>
-                        {
-                            #[cfg(test)] {
-                            self.observations.combat.sentry_drone_detects =
-                                self.observations.combat.sentry_drone_detects.saturating_add(1);
-                            }
-                        }
-                        Some(name)
-                            if crate::game_logic::host_slave_drones::is_scout_drone_template(name) =>
-                        {
-                            #[cfg(test)] {
-                            self.observations.combat.scout_drone_detects =
-                                self.observations.combat.scout_drone_detects.saturating_add(1);
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                self.mark_stealth_detected(sid, best_expires.wrapping_sub(frame));
-                if let Some(obj) = self.objects.get_mut(&sid) {
-                    obj.apply_detected_heat_vision_second_pass();
-                }
-                // `mark_stealth_detected` performs the idle-enemy wake walk.
-                if !already_detected {
-                    // C++ StealthDetectorUpdate.cpp:199-260 radar/audio/message.
-                    // Hero Enemy*/Own* EVA is inside doFeedback (tryEvent 10s).
-                    self.fire_stealth_discover_feedback(sid, &spotting_detectors);
-                }
-                // C++ creates one independent grid system per direct target
-                // on every scan, even if the target was already detected.
-                #[cfg(feature = "game_client")]
-                for &det_id in &spotting_detectors {
-                    self.spawn_detector_ir_grid_at(s_pos, det_id, effects);
-                }
-            }
-        }
-
-        // C++ PartitionFilterStealthedOrStealthGarrisoned + occupant
-        // markAsDetected(updateRate+2) (StealthDetectorUpdate.cpp:105-117, :311-333).
-        {
-            use crate::game_logic::host_radar_stealth_vision::spotter_mark_detected_garrison_rider_frames;
-            let buildings: Vec<ObjectId> = self
-                .objects
-                .registered()
-                .filter(|(_, o)| {
-                    o.is_alive() && o.is_garrison_contain() && !o.contained_unit_ids().is_empty()
-                })
-                .map(|(id, _)| *id)
                 .collect();
-            for bid in buildings {
-                let Some((b_pos, occupants, b_kind, b_off_map)) = self
-                    .objects
-                    .get(&bid)
-                    .map(|b| {
-                        (
-                            b.get_position(),
-                            b.contained_unit_ids(),
-                            b.kind_of_cpp_mask(),
-                            b.status.off_map,
-                        )
-                    })
-                else {
-                    continue;
-                };
-                // C++ PartitionFilterStealthedOrStealthGarrisoned admits the
-                // container through OpenContain::m_stealthUnitsContained, which
-                // counts KINDOF_STEALTH_GARRISON riders rather than the riders'
-                // current STEALTHED bits (OpenContain.cpp:342-350). The scan
-                // then tests every contained rider with a StealthUpdate module
-                // (StealthDetectorUpdate.cpp:311-333), again without checking
-                // the rider's current STEALTHED bit.
-                let has_stealth_garrison_rider = occupants.iter().any(|id| {
-                    self.objects
-                        .get(id)
-                        .is_some_and(|o| o.is_kind_of(KindOf::StealthGarrison))
-                });
-                if !has_stealth_garrison_rider {
-                    continue;
-                }
-                let stealth_riders: Vec<ObjectId> = occupants
-                    .iter()
-                    .copied()
-                    .filter(|id| {
-                        self.objects
-                            .get(id)
-                            .is_some_and(|o| o.is_alive() && o.stealth_update_data().is_some())
-                    })
-                    .collect();
-                if stealth_riders.is_empty() {
-                    continue;
-                }
-                scan_index.for_each_candidate(b_pos, |index| {
-                    let (_id, det_team, det_owner, det_pos, range, flags, rate, det_off_map) = &detectors[index];
-                    if Object::stealth_detector_distance_2d(*det_pos, b_pos) > *range {
-                        return;
-                    }
-                    // The same-map filter admits or rejects the container candidate
-                    // (`them`) before C++ inspects any contained rider.
-                    if *det_off_map != b_off_map {
-                        return;
-                    }
-                    // C++ applies PartitionFilterAcceptByKindOf to the container `them`.
-                    if !generals_sim::stealth_detector::detector_accepts_kindof(
-                        b_kind,
-                        flags.extra_required,
-                        flags.extra_forbidden,
-                    ) {
-                        return;
-                    }
-
-                    // C++ sets foundSomeone as soon as any rider owns
-                    // StealthUpdate, before the rider-specific relationship gate.
-                    spotted_detectors.insert(*_id);
-                    let hold = spotter_mark_detected_garrison_rider_frames(*rate);
-                    for rid in &stealth_riders {
-                        let Some((r_team, r_owner)) =
-                            self.objects.get(rid).map(|o| (o.team, o.owner_player_id))
-                        else {
-                            continue;
-                        };
-                        let rel_ok = match (*det_owner, r_owner) {
-                            (Some(a), Some(b)) => {
-                                use game_engine::common::game_common::Relationship;
-                                matches!(
-                                    self.player_relationship(a, b),
-                                    Relationship::Enemies | Relationship::Neutral
-                                )
-                            }
-                            _ => *det_team != r_team,
-                        };
-                        if !rel_ok {
-                            continue;
-                        }
-                        self.mark_stealth_detected(*rid, hold);
-                    }
-                });
-            }
+            let index = DetectorScanIndex::new(
+                scans.iter().map(|scan| (scan.position, scan.range)),
+                targets.len(),
+            );
+            let mut sweep = DetectorSweep { scans, index };
+            self.detect_direct_targets(&mut sweep, targets, effects);
+            self.detect_garrison_riders(&mut sweep);
+            self.play_detector_ir_scan_fx(&sweep.scans, effects);
         }
-        let scanned: Vec<ObjectId> = detectors.iter().map(|d| d.0).collect();
-        self.play_detector_ir_scan_fx(&scanned, &spotted_detectors, effects);
-        self.play_stealth_transition_sounds(&stealth_snap);
+        if !work.before.is_empty() {
+            self.play_stealth_transition_sounds(&work.before);
+        }
         Ok(())
     }
 
+    fn detect_direct_targets(
+        &mut self,
+        sweep: &mut DetectorSweep,
+        targets: Vec<ObjectId>,
+        _effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) {
+        use generals_sim::stealth_detector::detection_hold_frames;
+        let frame = self.timing.frame;
+        let mut spotters = Vec::new();
+        for id in targets {
+            let Some(target) = self.objects.get(&id) else {
+                continue;
+            };
+            let site = DetectionSite::of(target);
+            let already_detected = target.status.detected;
+            spotters.clear();
+            let mut expires = frame;
+            sweep.for_each_in_range(&site, |scan| {
+                if scan.owner.can_reveal(self, target) {
+                    scan.found = true;
+                    spotters.push(scan.id);
+                    expires = expires.max(frame.saturating_add(detection_hold_frames(scan.rate)));
+                }
+            });
+            if spotters.is_empty() {
+                continue;
+            }
+            #[cfg(test)]
+            self.count_drone_detections(&spotters);
+            // Only one wake walk, using the longest hold of all spotters.
+            self.mark_stealth_detected(id, expires - frame);
+            if let Some(target) = self.objects.get_mut(&id) {
+                target.apply_detected_heat_vision_second_pass();
+            }
+            if !already_detected {
+                self.fire_stealth_discover_feedback(id, &spotters);
+            }
+            // One grid per direct contact per scan, even on a refresh.
+            #[cfg(feature = "game_client")]
+            for &detector in &spotters {
+                self.spawn_detector_ir_grid_at(site.position, detector, _effects);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn count_drone_detections(&mut self, spotters: &[ObjectId]) {
+        use crate::game_logic::{
+            host_sentry_drone::is_sentry_drone_template, host_slave_drones::is_scout_drone_template,
+        };
+        let stats = &mut self.observations.combat;
+        for id in spotters {
+            let Some(obj) = self.objects.get(id) else {
+                continue;
+            };
+            let name = obj.identity.template_name.as_str();
+            let count = if is_sentry_drone_template(name) {
+                &mut stats.sentry_drone_detects
+            } else if is_scout_drone_template(name) {
+                &mut stats.scout_drone_detects
+            } else {
+                continue;
+            };
+            *count = count.saturating_add(1);
+        }
+    }
+
+    fn detect_garrison_riders(&mut self, sweep: &mut DetectorSweep) {
+        use crate::game_logic::host_radar_stealth_vision::spotter_mark_detected_garrison_rider_frames;
+        let buildings: Vec<_> = self
+            .objects
+            .registered()
+            .filter(|(_, obj)| {
+                obj.is_alive() && obj.is_garrison_contain() && !obj.contained_unit_ids().is_empty()
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        let mut riders = Vec::new();
+        for id in buildings {
+            let Some(building) = self.objects.get(&id) else {
+                continue;
+            };
+            // OpenContain.cpp:342–350 admits a building by STEALTH_GARRISON.
+            // Then inspect every rider with a module, even if uncloaked.
+            let mut stealth_garrison = false;
+            riders.clear();
+            for &rider_id in building.contained_unit_ids() {
+                let Some(rider) = self.objects.get(&rider_id) else {
+                    continue;
+                };
+                stealth_garrison |= rider.is_kind_of(KindOf::StealthGarrison);
+                if rider.is_alive() && rider.stealth_update_data().is_some() {
+                    riders.push(rider_id);
+                }
+            }
+            if !stealth_garrison || riders.is_empty() {
+                continue;
+            }
+            let site = DetectionSite::of(building);
+            sweep.for_each_in_range(&site, |scan| {
+                // StealthDetectorUpdate.cpp:311–333 sets foundSomeone before
+                // checking rider allegiance and refreshes each detector separately.
+                scan.found = true;
+                let hold = spotter_mark_detected_garrison_rider_frames(scan.rate);
+                for &id in &riders {
+                    if self
+                        .objects
+                        .get(&id)
+                        .is_some_and(|rider| scan.owner.can_reveal(self, rider))
+                    {
+                        self.mark_stealth_detected(id, hold);
+                    }
+                }
+            });
+        }
+    }
+
     /// C++ StealthUpdate.cpp:725-780 SoundStealthOn / SoundStealthOff.
-    pub(super) fn play_stealth_transition_sounds(&mut self, before: &[(ObjectId, bool, bool)]) {
+    fn play_stealth_transition_sounds(&mut self, before: &[StealthBefore]) {
         use crate::game_logic::object::{SOUND_STEALTH_OFF, SOUND_STEALTH_ON};
         let local = self.local_player_id();
-        let mut events: Vec<(ObjectId, Vec3, &'static str)> = Vec::new();
-        for &(id, was_stealthed, was_detected) in before {
+        for prior in before {
+            let id = prior.id;
             let Some(obj) = self.objects.get(&id) else {
                 continue;
             };
             let pos = obj.get_position();
-            let local_ok =
-                crate::game_logic::source_is_locally_controlled(obj.owner_player_id, local);
-            if obj.status.stealthed != was_stealthed {
-                // Cloak and destalth both play StealthOn in retail.
-                events.push((id, pos, SOUND_STEALTH_ON));
+            // Retail plays StealthOn on both cloak transitions. Detection
+            // changes can add a second sound in the same frame.
+            let cloak = (obj.status.stealthed != prior.stealthed).then_some(SOUND_STEALTH_ON);
+            let detection = match (prior.detected, obj.status.detected) {
+                (false, true) => Some(SOUND_STEALTH_OFF),
+                (true, false)
+                    if crate::game_logic::source_is_locally_controlled(
+                        obj.owner_player_id,
+                        local,
+                    ) =>
+                {
+                    Some(SOUND_STEALTH_ON)
+                }
+                _ => None,
+            };
+            for name in [cloak, detection].into_iter().flatten() {
+                self.queue_audio_event(
+                    AudioEventRequest::new(name)
+                        .with_object(id)
+                        .with_position(pos)
+                        .with_priority(140),
+                );
             }
-            if obj.status.detected && !was_detected {
-                events.push((id, pos, SOUND_STEALTH_OFF));
-            } else if !obj.status.detected && was_detected && local_ok {
-                events.push((id, pos, SOUND_STEALTH_ON));
-            }
-        }
-        for (id, pos, name) in events {
-            self.queue_audio_event(
-                AudioEventRequest::new(name)
-                    .with_object(id)
-                    .with_position(pos)
-                    .with_priority(140),
-            );
         }
     }
 
@@ -606,13 +578,13 @@ impl GameLogic {
     /// beacon and audio to the receiving presentation after each scan.
     fn play_detector_ir_scan_fx(
         &mut self,
-        detector_ids: &[ObjectId],
-        spotted: &game_engine::common::fast_hash::FxHashSet<ObjectId>,
+        scans: &[DetectorScan],
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         #[cfg(not(feature = "game_client"))]
         let _ = effects;
-        for &id in detector_ids {
+        for scan in scans {
+            let id = scan.id;
             if !self.detector_ir_fx_visible_to_local(id) {
                 continue;
             }
@@ -622,7 +594,7 @@ impl GameLogic {
             let Some(authored) = object.authored_stealth_detector() else {
                 continue;
             };
-            let found = spotted.contains(&id);
+            let found = scan.found;
             let sound = if found {
                 &authored.loud_ping_sound
             } else {
@@ -851,8 +823,6 @@ impl GameLogic {
         let Some(target) = self.objects.get(&target_id) else {
             return;
         };
-        let t_team = target.team;
-        let t_owner = target.owner_player_id;
         let pos = target.get_position();
         let is_mine = target.is_kind_of(KindOf::Mine)
             || target.is_kind_of(KindOf::DemoTrap)
@@ -866,83 +836,62 @@ impl GameLogic {
 
         // C++ StealthDetectorUpdate.cpp:202-203 / :244-245:
         // local player == detector/victim controller, relationship != ALLIES.
-        let local_detector = detector_ids.iter().any(|id| {
-            if !self.is_object_locally_controlled(*id) {
-                return false;
-            }
-            let Some(d) = self.objects.get(id) else {
-                return false;
-            };
-            match (d.owner_player_id, t_owner) {
-                (Some(a), Some(b)) => {
-                    self.player_relationship(a, b) != game_engine::common::game_common::Relationship::Allies
-                }
-                _ => d.team != t_team,
-            }
-        });
         let local_victim = self.is_object_locally_controlled(target_id);
-        let enemy_detector = detector_ids.iter().any(|id| {
-            let Some(d) = self.objects.get(id) else {
-                return false;
+        let mut local_detector = false;
+        let mut enemy_detector = false;
+        for &id in detector_ids {
+            let Some(detector) = self.objects.get(&id) else {
+                continue;
             };
-            match (d.owner_player_id, t_owner) {
-                (Some(a), Some(b)) => {
-                    self.player_relationship(a, b) != game_engine::common::game_common::Relationship::Allies
+            if DetectorOwner::of(detector).can_reveal(self, target) {
+                enemy_detector = true;
+                if self.is_object_locally_controlled(id) {
+                    local_detector = true;
+                    break;
                 }
-                _ => d.team != t_team,
-            }
-        });
-
-        if local_detector {
-            let do_feedback = self
-                .radar_mut()
-                .try_event(RadarEventType::StealthDiscovered, &loc);
-            if do_feedback {
-                let msg = crate::localization::manager_in(&self.services.main_services)
-                    .read()
-                    .translate(SPOTTER_MESSAGE_STEALTH_DISCOVERED)
-                    .unwrap_or_else(|| "Stealth discovered".to_owned());
-                self.queue_radar_message_at(msg, pos, radar_notifications::RadarKind::Generic);
-                self.queue_audio_event(
-                    AudioEventRequest::new(SPOTTER_AUDIO_STEALTH_DISCOVERED)
-                        .with_object(target_id)
-                        .with_position(pos)
-                        .with_priority(160),
-                );
-                // C++ :233-237 EnemyDetectionEvaEvent inside doFeedback.
-                self.try_eva_hero_detected_kind(target_id, false);
             }
         }
 
-        if local_victim && enemy_detector {
-            let do_feedback = {
-                let radar = self.radar_mut();
-                if is_mine {
-                    radar.try_event(RadarEventType::StealthNeutralized, &loc)
-                } else {
-                    radar.create_event(
-                        &loc,
-                        RadarEventType::StealthNeutralized,
-                        crate::game_logic::host_radar_stealth_vision::RADAR_EVENT_DEFAULT_SECONDS_TO_LIVE,
-                    );
-                    true
-                }
-            };
-            if do_feedback {
-                let msg = crate::localization::manager_in(&self.services.main_services)
-                    .read()
-                    .translate(SPOTTER_MESSAGE_STEALTH_NEUTRALIZED)
-                    .unwrap_or_else(|| "Stealth neutralized".to_owned());
-                self.queue_radar_message_at(msg, pos, radar_notifications::RadarKind::Attack);
-                self.queue_audio_event(
-                    AudioEventRequest::new(SPOTTER_AUDIO_STEALTH_NEUTRALIZED)
-                        .with_object(target_id)
-                        .with_position(pos)
-                        .with_priority(160),
-                );
-                // C++ :269-274 OwnDetectionEvaEvent inside doFeedback.
-                self.try_eva_hero_detected_kind(target_id, true);
+        let events = [
+            local_detector.then_some(RadarEventType::StealthDiscovered),
+            (local_victim && enemy_detector).then_some(RadarEventType::StealthNeutralized),
+        ];
+        for event in events.into_iter().flatten() {
+            let own = event == RadarEventType::StealthNeutralized;
+            // C++ :233–237, :269–274. Only non-mine victim notifications
+            // bypass radar suppression. EVA, audio and text share its gate.
+            if own && !is_mine {
+                self.radar_mut().create_event(&loc, event, crate::game_logic::host_radar_stealth_vision::RADAR_EVENT_DEFAULT_SECONDS_TO_LIVE);
+            } else if !self.radar_mut().try_event(event, &loc) {
+                continue;
             }
+            let (key, fallback, kind, audio) = if own {
+                (
+                    SPOTTER_MESSAGE_STEALTH_NEUTRALIZED,
+                    "Stealth neutralized",
+                    radar_notifications::RadarKind::Attack,
+                    SPOTTER_AUDIO_STEALTH_NEUTRALIZED,
+                )
+            } else {
+                (
+                    SPOTTER_MESSAGE_STEALTH_DISCOVERED,
+                    "Stealth discovered",
+                    radar_notifications::RadarKind::Generic,
+                    SPOTTER_AUDIO_STEALTH_DISCOVERED,
+                )
+            };
+            let message = crate::localization::manager_in(&self.services.main_services)
+                .read()
+                .translate(key)
+                .unwrap_or_else(|| fallback.to_owned());
+            self.queue_radar_message_at(message, pos, kind);
+            self.queue_audio_event(
+                AudioEventRequest::new(audio)
+                    .with_object(target_id)
+                    .with_position(pos)
+                    .with_priority(160),
+            );
+            self.try_eva_hero_detected_kind(target_id, own);
         }
     }
 }
@@ -1057,6 +1006,45 @@ End"
                 ..Default::default()
             })
             .unwrap();
+    }
+
+    #[test]
+    fn overlapping_detectors_keep_independent_scan_results_and_deadlines() {
+        use game_engine::common::system::kind_of::KindOfMask;
+        let (mut world, first, target) =
+            receiving("PingSound = QuietFixture\nLoudPingSound = LoudFixture\n");
+        let other = world
+            .create_object("ScanDetector", Team::USA, Vec3::ZERO)
+            .unwrap();
+        let detector = &mut world.host_object_mut(other).unwrap().sensors.detector;
+        detector.required_kinds = KindOfMask::VEHICLE.bits();
+        detector.rate_frames = 40;
+        detector.next_scan_frame = 2;
+        world
+            .host_object_mut(target)
+            .unwrap()
+            .apply_grant_stealth(2);
+        scan(
+            &mut world,
+            first,
+            2,
+            &mut ParticleSystemManager::new(),
+            None,
+        );
+
+        let pinged = |id, name: &str| {
+            world
+                .queued_audio_events
+                .iter()
+                .any(|event| event.object_id == Some(id) && event.event_type == name)
+        };
+        assert!(pinged(first, "LoudFixture"));
+        assert!(pinged(other, "QuietFixture"));
+        // Only the 15-frame scan accepted this infantry target.
+        let target = &world.objects[&target].sensors.stealth_update;
+        assert_eq!(target.detection_expires_frame, 18);
+        assert_eq!(world.objects[&first].sensors.detector.next_scan_frame, 17);
+        assert_eq!(world.objects[&other].sensors.detector.next_scan_frame, 42);
     }
 
     #[test]
