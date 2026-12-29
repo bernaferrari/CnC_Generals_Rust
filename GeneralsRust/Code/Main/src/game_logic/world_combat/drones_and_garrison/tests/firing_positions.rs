@@ -35,18 +35,19 @@ fn garrison_fire_points_switch_with_body_damage() {
     assert!((p2 - Vec3::new(50.0, 0.0, 20.0)).length() < 0.01);
 }
 
-#[test]
-fn garrison_fire_releases_old_firepoint_before_taking_closer() {
+fn bunker_with_gunner(offset: f32, range: f32, damage: f32) -> (GameLogic, ObjectId, ObjectId) {
     let mut logic = GameLogic::new();
     logic.definitions.templates.insert(
         "CivBunker".into(),
         garrison_template("CivBunker", false, true),
     );
     logic
-        .definitions.templates
+        .definitions
+        .templates
         .insert("AmericaRanger".into(), infantry_template("AmericaRanger"));
     logic
-        .definitions.templates
+        .definitions
+        .templates
         .insert("GLARebel".into(), infantry_template("GLARebel"));
     let bunker = logic
         .create_object("CivBunker", Team::USA, Vec3::ZERO)
@@ -54,7 +55,7 @@ fn garrison_fire_releases_old_firepoint_before_taking_closer() {
     {
         let b = logic.host_object_mut(bunker).unwrap();
         let mut bd = crate::game_logic::BuildingData::new(crate::game_logic::BuildingType::Bunker);
-        bd.garrison_fire_points = vec![Vec3::new(-20.0, 0.0, 0.0), Vec3::new(20.0, 0.0, 0.0)];
+        bd.garrison_fire_points = vec![Vec3::new(-offset, 0.0, 0.0), Vec3::new(offset, 0.0, 0.0)];
         bd.garrison_point_occupant = vec![None, None];
         bd.garrison_points_initialized = true;
         b.work.building_data = Some(Box::new(bd));
@@ -67,13 +68,13 @@ fn garrison_fire_releases_old_firepoint_before_taking_closer() {
         crate::fixture_content::arm_with_stats(
             r,
             crate::game_logic::Weapon {
-            damage: 40.0,
-            range: 200.0,
-            reload_time: 0.1,
-            last_fire_time: -10.0,
-            projectile_speed: 0.0, // WeaponSpeed 999999: instant hit
-            ..crate::game_logic::Weapon::default()
-        },
+                damage,
+                range,
+                reload_time: 0.1,
+                last_fire_time: -10.0,
+                projectile_speed: 0.0, // WeaponSpeed 999999: instant hit
+                ..crate::game_logic::Weapon::default()
+            },
         );
         r.set_contained_by_with_partition_owner(Some(bunker), true, fixture_partition_r);
         r.set_ai_state(
@@ -89,84 +90,68 @@ fn garrison_fire_releases_old_firepoint_before_taking_closer() {
             bd.garrison_point_occupant = vec![Some(ranger), None];
         }
     }
+    (logic, bunker, ranger)
+}
+
+fn bunker_windows(logic: &GameLogic, bunker: ObjectId) -> &[Option<ObjectId>] {
+    &logic
+        .host_object(bunker)
+        .unwrap()
+        .work
+        .building_data
+        .as_ref()
+        .unwrap()
+        .garrison_point_occupant
+}
+
+#[test]
+fn garrison_fire_releases_old_firepoint_before_taking_closer() {
+    let (mut logic, bunker, ranger) = bunker_with_gunner(20.0, 200.0, 40.0);
     let _enemy = logic
         .create_object("GLARebel", Team::GLA, Vec3::new(40.0, 0.0, 0.0))
         .unwrap();
     logic.set_current_frame(30);
     logic.try_garrison_fire(ranger);
-    let slots = logic
-        .host_object(bunker)
-        .and_then(|b| b.work.building_data.as_ref())
-        .map(|bd| bd.garrison_point_occupant.clone())
-        .unwrap_or_default();
+    let slots = bunker_windows(&logic, bunker);
     assert_eq!(
         slots,
-        vec![None, Some(ranger)],
+        [None, Some(ranger)],
         "C++ trackTargets frees the old FIREPOINT before taking the closer window: {slots:?}"
     );
 }
 
 #[test]
-fn garrison_fire_frees_firepoint_when_no_in_range_victim() {
-    let mut logic = GameLogic::new();
-    logic.definitions.templates.insert(
-        "CivBunker".into(),
-        garrison_template("CivBunker", false, true),
-    );
+fn garrison_fire_obeys_only_the_ordered_registered_target() {
+    let (mut logic, bunker, ranger) = bunker_with_gunner(8.0, 200.0, 10.0);
     logic
-        .definitions.templates
-        .insert("AmericaRanger".into(), infantry_template("AmericaRanger"));
-    let bunker = logic
-        .create_object("CivBunker", Team::USA, Vec3::ZERO)
+        .create_object("GLARebel", Team::GLA, Vec3::new(-20.0, 0.0, 0.0))
         .unwrap();
-    {
-        let b = logic.host_object_mut(bunker).unwrap();
-        let mut bd = crate::game_logic::BuildingData::new(crate::game_logic::BuildingType::Bunker);
-        bd.garrison_fire_points = vec![Vec3::new(-8.0, 0.0, 0.0), Vec3::new(8.0, 0.0, 0.0)];
-        bd.garrison_point_occupant = vec![None, None];
-        bd.garrison_points_initialized = true;
-        b.work.building_data = Some(Box::new(bd));
-    }
-    let ranger = logic
-        .create_object("AmericaRanger", Team::USA, Vec3::new(1.0, 0.0, 0.0))
-        .unwrap();
-    {
-        let (r, fixture_partition_r) = logic.host_object_and_partition_mut(ranger).unwrap();
-        crate::fixture_content::arm_with_stats(
-            r,
-            crate::game_logic::Weapon {
-            damage: 10.0,
-            range: 20.0,
-            reload_time: 0.1,
-            last_fire_time: -10.0,
-            projectile_speed: 0.0, // WeaponSpeed 999999: instant hit
-            ..crate::game_logic::Weapon::default()
-        },
-        );
-        r.set_contained_by_with_partition_owner(Some(bunker), true, fixture_partition_r);
-        r.set_ai_state(
-            AIState::Garrisoned,
-            0,
-            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
-        );
-    }
-    assert!(logic.host_object_mut(bunker).unwrap().add_occupant(ranger));
-    {
-        let b = logic.host_object_mut(bunker).unwrap();
-        if let Some(bd) = b.work.building_data.as_mut() {
-            bd.garrison_point_occupant = vec![Some(ranger), None];
-        }
-    }
+    let ordered = ObjectId(999);
+    let mut target = Object::new(infantry_template("GLARebel"), ordered, Team::GLA);
+    target.set_position(Vec3::new(70.0, 0.0, 0.0));
+    let receipt = logic.objects.admit_constructor_lookup(target).unwrap();
+    logic.host_object_mut(bunker).unwrap().targeting.target = Some(ordered);
     logic.set_current_frame(30);
     logic.try_garrison_fire(ranger);
-    let slots = logic
-        .host_object(bunker)
-        .and_then(|b| b.work.building_data.as_ref())
-        .map(|bd| bd.garrison_point_occupant.clone())
-        .unwrap_or_default();
+    assert_eq!(logic.garrison_fires(), 0);
+    assert_eq!(bunker_windows(&logic, bunker), [None, None]);
+
+    // The nearer enemy is on the left. Only the ordered one faces the right window.
+    logic.objects.register_constructor_lookup(&receipt).unwrap();
+    logic.try_garrison_fire(ranger);
+    assert_eq!(logic.garrison_fires(), 1);
+    assert_eq!(bunker_windows(&logic, bunker), [None, Some(ranger)]);
+}
+
+#[test]
+fn garrison_fire_frees_firepoint_when_no_in_range_victim() {
+    let (mut logic, bunker, ranger) = bunker_with_gunner(8.0, 20.0, 10.0);
+    logic.set_current_frame(30);
+    logic.try_garrison_fire(ranger);
+    let slots = bunker_windows(&logic, bunker);
     assert_eq!(
         slots,
-        vec![None, None],
+        [None, None],
         "C++ removeInvalid must free the window when no in-range victim: {slots:?}"
     );
 }

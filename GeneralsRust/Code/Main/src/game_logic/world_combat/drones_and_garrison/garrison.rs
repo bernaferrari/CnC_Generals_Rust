@@ -362,27 +362,46 @@ impl GameLogic {
         };
         let enclosing = container.is_enclosing_garrison_container();
 
-        // Keep registration order for equal distances. Evaluate each eligible
-        // victim at its own window without copying the roster for every gunner.
+        // A Fire Base gunner keeps the same STATION for every target. An
+        // enclosing bunker must choose its closest free window per target.
+        let mut station = None;
         let mut best = None;
-        for (&id, target) in self.objects.registered() {
-            if container.targeting.target.is_some_and(|ordered| id != ordered) || !target.is_alive() {
-                continue;
+        let mut consider = |id: ObjectId, target: &Object| {
+            if !target.is_alive() {
+                return;
             }
             let at = target.get_position();
-            let (point_index, fire_pos) = garrison_occupant_fire_point(container, garrisoned_id, at);
+            let origin = || garrison_occupant_fire_point(container, garrisoned_id, at);
+            let (point_index, fire_pos) = if enclosing {
+                origin()
+            } else {
+                *station.get_or_insert_with(origin)
+            };
             let dist = fire_pos.distance(at);
-            if dist > max_range || best.is_some_and(|(_, d, _, _, _)| dist >= d)
+            if dist > max_range
+                || best.is_some_and(|(_, d, _, _, _)| dist >= d)
                 || !self.passenger_can_target(attacker, target)
             {
-                continue;
+                return;
             }
-            let Some(slot) = self.select_receiving_combat_weapon_slot(attacker, target, current_time)
-            else {
-                continue;
-            };
-            if let Some(&Some(range)) = ranges.get(usize::from(slot)) && dist <= range {
+            if let Some(slot) =
+                self.select_receiving_combat_weapon_slot(attacker, target, current_time)
+                && let Some(&Some(range)) = ranges.get(usize::from(slot))
+                && dist <= range
+            {
                 best = Some((id, dist, slot, fire_pos, point_index));
+            }
+        };
+        if let Some(ordered) = container.targeting.target {
+            // An invalid order still reserves targeting. Never auto-acquire
+            // another victim or fire at a constructor-only lookup.
+            if let Some(target) = self.objects.get_registered(&ordered) {
+                consider(ordered, target);
+            }
+        } else {
+            // First registered candidate wins ties.
+            for (&id, target) in self.objects.registered() {
+                consider(id, target);
             }
         }
         let Some((target_id, _, slot, fire_pos, point_index)) = best else {

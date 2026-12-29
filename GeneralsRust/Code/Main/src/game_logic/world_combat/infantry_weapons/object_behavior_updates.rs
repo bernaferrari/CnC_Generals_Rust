@@ -2,9 +2,16 @@
 use super::*;
 
 impl GameLogic {
-    /// C++ BaseRegenerateUpdate (structure auto-heal after delay).
-    /// C++ EnemyNearUpdate (scan vision for enemies → ENEMYNEAR).
-    /// C++ AnimationSteeringUpdate (Battle Bus turn model conditions).
+    /// Activity skips known inactive rows. Newly changed rows still need
+    /// the live module check before their IDs enter this phase's work list.
+    fn live_module_ids(&self, mask: u64, eligible: impl Fn(&Object) -> bool) -> Vec<ObjectId> {
+        self.objects
+            .candidates(mask)
+            .filter(|(_, object)| object.is_alive() && eligible(object))
+            .map(|(&id, _)| id)
+            .collect()
+    }
+
     /// Apply the slaver's actual damage to the child's authored ProneUpdate.
     pub(in crate::game_logic) fn record_prone_go_if_needed(&mut self, id: ObjectId, damage: f32) {
         let Some(object) = self.objects.get_mut(&id) else {
@@ -49,7 +56,7 @@ impl GameLogic {
         let frame = self.timing.frame;
         let ids: Vec<_> = self
             .objects
-            .registered()
+            .candidates(Self::BIT_FLOAT)
             .filter(|(_, object)| object.is_alive() && object.display.collapse.float_update.is_some())
             .map(|(id, object)| {
                 (
@@ -194,12 +201,9 @@ impl GameLogic {
     pub(in super::super::super) fn update_radius_decal_update(&mut self) {
         let frame = self.timing.frame as u32;
         let draw_icon_ui = self.get_draw_icon_ui();
-        let ids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.is_alive() && o.display.appearance.radius_decal_update.is_some())
-            .map(|(id, _)| *id)
-            .collect();
+        let ids = self.live_module_ids(Self::BIT_RADIUS_DECAL, |object| {
+            object.display.appearance.radius_decal_update.is_some()
+        });
         for id in ids {
             let Some(obj) = self.objects.get_mut(&id) else {
                 continue;
@@ -221,12 +225,9 @@ impl GameLogic {
     }
 
     pub(in super::super::super) fn update_prone_update(&mut self) {
-        let ids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.is_alive() && o.display.collapse.prone_update.is_some())
-            .map(|(id, _)| *id)
-            .collect();
+        let ids = self.live_module_ids(Self::BIT_PRONE, |object| {
+            object.display.collapse.prone_update.is_some()
+        });
         for id in ids {
             let Some(obj) = self.objects.get_mut(&id) else {
                 continue;
@@ -248,39 +249,28 @@ impl GameLogic {
             } else if was_prone && !prone_now {
                 let _ = obj.apply_status_bits_upgrade_masks(&[], &["NO_ATTACK"]);
             }
-            if model_prone {
-                if let Some(bit) =
-                    crate::game_logic::host_enum_table_residual::model_condition_bit_name_index(
-                        "PRONE",
-                    )
-                {
-                    obj.model_condition_bits |= 1u128 << bit;
-                }
-            } else if recovered {
-                if let Some(bit) =
-                    crate::game_logic::host_enum_table_residual::model_condition_bit_name_index(
-                        "PRONE",
-                    )
-                {
-                    obj.model_condition_bits &= !(1u128 << bit);
+            if (model_prone || recovered)
+                && let Some(bit) =
+                    crate::game_logic::host_enum_table_residual::model_condition_bit_name_index("PRONE")
+            {
+                let mask = 1u128 << bit;
+                if model_prone {
+                    obj.model_condition_bits |= mask;
+                } else {
+                    obj.model_condition_bits &= !mask;
                 }
             }
         }
     }
 
+    /// C++ AnimationSteeringUpdate (Battle Bus turn model conditions).
     pub(in super::super::super) fn update_animation_steering(&mut self) {
         let frame = self.timing.frame;
-        let ids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, object)| {
-                object.display.collapse.animation_steering.is_some()
-                    && object.is_alive()
-                    && object.display.visuals.has_drawable
-                    && object.get_template().authors_behavior_module("PhysicsBehavior")
-            })
-            .map(|(id, _)| *id)
-            .collect();
+        let ids = self.live_module_ids(Self::BIT_ANIM_STEER, |object| {
+            object.display.collapse.animation_steering.is_some()
+                && object.display.visuals.has_drawable
+                && object.get_template().authors_behavior_module("PhysicsBehavior")
+        });
         for id in ids {
             let Some(obj) = self.objects.get_mut(&id) else {
                 continue;
@@ -295,6 +285,7 @@ impl GameLogic {
         }
     }
 
+    /// C++ EnemyNearUpdate (scan vision for enemies).
     pub(in super::super::super) fn update_enemy_near(&mut self) {
         if !self.objects.has_proximity_updates() {
             return;
@@ -359,17 +350,15 @@ impl GameLogic {
         )
     }
 
+    /// C++ BaseRegenerateUpdate (structure auto-heal after delay).
     pub(in super::super::super) fn update_base_regenerate_with_effects(
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let frame = self.timing.frame as u32;
-        let ids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.is_alive() && o.condition.healing.base_regenerate.is_some())
-            .map(|(id, _)| *id)
-            .collect();
+        let ids = self.live_module_ids(Self::BIT_BASE_REGEN, |object| {
+            object.condition.healing.base_regenerate.is_some()
+        });
         for id in ids {
             // The timer owns only scheduling. End both module and Object loans
             // before CPP BaseRenerateUpdate.cpp:118 attempts Healing on this
