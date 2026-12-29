@@ -316,6 +316,36 @@ fn startup_misses_report_only_recorded_requests_in_receiving_owner() {
 }
 
 #[test]
+fn prewarm_distinguishes_model_free_templates_from_explicit_mesh_keys() {
+    let mut assets = AssetManager::new().unwrap();
+    let mut parser = crate::assets::IniParser::new();
+    parser
+        .parse_ini_content(
+            "Object GenericBridge
+  Draw = W3DDefaultDraw ModuleTag_01
+  End
+End
+",
+            "bridge.ini",
+        )
+        .unwrap();
+    assets.admit_test_object_definition(parser.get_definition("GenericBridge").unwrap().clone());
+
+    let stats = assets.prewarm_object_models_blocking(["GenericBridge"]);
+    assert_eq!((stats.requested, stats.missing), (0, 0));
+    assert!(!assets.w3d_model_known_missing("GenericBridge"));
+
+    // An explicit Draw key bypasses template resolution, even if a
+    // template with that name has no mesh of its own.
+    assets.model_cache.insert(
+        "genericbridge".to_owned(),
+        W3DModel::new("GenericBridge".to_owned()),
+    );
+    let stats = assets.prewarm_exact_w3d_models_blocking(["GenericBridge", "genericbridge"]);
+    assert_eq!((stats.requested, stats.cache_hits), (1, 1));
+}
+
+#[test]
 fn clear_missing_model_cache_reenables_late_load_attempts() {
     let mut manager = AssetManager::new().expect("asset manager");
     let key = "zzz_late_provider_retry_probe";

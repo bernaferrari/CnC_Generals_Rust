@@ -336,27 +336,34 @@ impl RenderPipeline {
                 if candidates.len() >= limit { break; }
                 let name = name.trim();
                 if !name.is_empty() && !self.model_warmup.actors.contains(name)
-                    && Self::should_prewarm_startup_map_template(&assets, name)
+                    && assets.get_model_for_object(name).is_some()
                 {
                     candidates.push(name.to_owned());
                 }
             }
         }
         let stats = assets.prewarm_object_models_blocking(candidates.iter());
-        assets.prewarm_object_models_blocking(variants.iter());
+        assets.prewarm_exact_w3d_models_blocking(&variants);
         let mut textures = Vec::new();
         let mut seen = HashSet::new();
-        for name in candidates.iter().chain(&variants) {
-            let resolved = assets.get_model_for_object(name).unwrap_or_else(|| name.clone());
-            let Some(model) = assets.get_cached_model_ref(&resolved).or_else(|| assets.get_cached_model_ref(name)) else {
-                continue;
+        let mut cache = |name: &str, resolved: &str| {
+            let Some(model) = assets.get_cached_model_ref(resolved) else {
+                return;
             };
             for texture in model.texture_dependencies() {
                 if ForwardPass::is_valid_texture_name(texture) && seen.insert(texture.to_ascii_lowercase()) {
                     textures.push(texture.to_owned());
                 }
             }
-            graphics_system.cache_model_aliases(&resolved, name, model);
+            graphics_system.cache_model_aliases(resolved, name, model);
+        };
+        for name in &candidates {
+            if let Some(model) = assets.get_model_for_object(name) {
+                cache(name, &model);
+            }
+        }
+        for key in &variants {
+            cache(key, key);
         }
         drop(assets);
         if startup {

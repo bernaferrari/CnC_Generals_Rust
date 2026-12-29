@@ -140,43 +140,7 @@ impl AssetManager {
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        let mut stats = ModelPrewarmStats::default();
-        let mut requested = Vec::new();
-        let mut seen = HashSet::new();
-
-        for model_key in model_keys {
-            let model_key = model_key.as_ref().trim();
-            if model_key.is_empty() {
-                continue;
-            }
-            let normalized = model_key.to_ascii_lowercase();
-            if !seen.insert(normalized.clone()) {
-                continue;
-            }
-            stats.requested += 1;
-            if self.model_cache.contains_key(&normalized) {
-                stats.cache_hits += 1;
-            } else {
-                requested.push(model_key.to_string());
-            }
-        }
-
-        for model_key in requested {
-            match self.load_w3d_model(&model_key) {
-                Ok(_) => stats.resolved += 1,
-                Err(error) => {
-                    let resolved_name = self.resolve_available_model_name(&model_key);
-                    self.remember_missing_w3d_request(model_key.to_ascii_lowercase(), &resolved_name);
-                    warn!(
-                        "Failed to prewarm exact W3D model '{}' for cached barrel topology: {}",
-                        model_key, error
-                    );
-                    stats.missing += 1;
-                }
-            }
-        }
-
-        stats
+        self.prewarm_models(model_keys, |_, name| Some(name.to_owned()))
     }
 
     /// List available models
@@ -188,81 +152,63 @@ impl AssetManager {
             .list_available_models(&self.archive_system)
     }
 
-    /// Prewarm a set of object/template names into the internal model cache.
-    ///
-    /// Each name is resolved through the object-definition map when possible,
-    /// then loaded through the normal W3D path and aliased back to the original
-    /// request name so later lookups stay cheap.
-    pub fn prewarm_object_models_blocking<I, S>(&mut self, object_names: I) -> ModelPrewarmStats
+    /// Only authored models are assets. For example, the bridge system
+    /// renders the span while GenericBridge exists for damage tracking.
+    pub fn prewarm_object_models_blocking<I, S>(&mut self, names: I) -> ModelPrewarmStats
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        self.prewarm_models(names, Self::get_model_for_object)
+    }
+
+    fn prewarm_models<I, S>(
+        &mut self,
+        names: I,
+        resolve: impl Fn(&Self, &str) -> Option<String>,
+    ) -> ModelPrewarmStats
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
         let mut stats = ModelPrewarmStats::default();
         let mut seen = HashSet::new();
-        let mut requests: Vec<(String, String)> = Vec::new();
-
-        for object_name in object_names {
-            let object_name = object_name.as_ref().trim();
-            if object_name.is_empty() {
+        for name in names {
+            let name = name.as_ref().trim();
+            let key = name.to_ascii_lowercase();
+            if key.is_empty() || !seen.insert(key.clone()) {
                 continue;
             }
-
-            let object_key = object_name.to_ascii_lowercase();
-            if !seen.insert(object_key.clone()) {
+            let Some(model_name) = resolve(self, name) else {
                 continue;
-            }
-
-            let resolved_name = self
-                .get_model_for_object(object_name)
-                .unwrap_or_else(|| object_name.to_string());
-            let resolved_key = resolved_name.to_ascii_lowercase();
-
+            };
+            let model_key = model_name.to_ascii_lowercase();
             stats.requested += 1;
-            if self.model_cache.contains_key(&object_key)
-                || self.model_cache.contains_key(&resolved_key)
-            {
+            if let Some(model) = self.model_cache.get(&model_key) {
                 stats.cache_hits += 1;
-                if object_key != resolved_key {
-                    if let Some(model) = self.model_cache.get(&resolved_key).cloned() {
-                        self.model_cache.insert(object_key, model);
-                    }
+                if key != model_key && !self.model_cache.contains_key(&key) {
+                    self.model_cache.insert(key, model.clone());
                 }
                 continue;
             }
-
-            requests.push((object_name.to_string(), resolved_name));
-        }
-
-        for (object_name, resolved_name) in requests {
-            match self.load_w3d_model(&resolved_name) {
+            match self.load_w3d_model(&model_name) {
                 Ok(model) => {
-                    let object_key = object_name.to_ascii_lowercase();
-                    let resolved_key = resolved_name.to_ascii_lowercase();
-                    if object_key != resolved_key {
-                        self.model_cache.insert(object_key, model.clone());
+                    if key != model_key {
+                        self.model_cache.entry(key).or_insert(model);
                     }
                     stats.resolved += 1;
                 }
-                Err(err) => {
-                    let attempted_name = self.resolve_available_model_name(&resolved_name);
-                    self.remember_missing_w3d_request(
-                        resolved_name.to_ascii_lowercase(),
-                        &attempted_name,
-                    );
-                    self.remember_missing_w3d_request(
-                        object_name.to_ascii_lowercase(),
-                        &attempted_name,
-                    );
-                    warn!(
-                        "Failed to prewarm W3D model '{}' (resolved '{}'): {}",
-                        object_name, resolved_name, err
-                    );
+                Err(error) => {
+                    let attempted = self.resolve_available_model_name(&model_name);
+                    if key != model_key {
+                        self.remember_missing_w3d_request(key, &attempted);
+                    }
+                    self.remember_missing_w3d_request(model_key, &attempted);
+                    warn!("Failed to prewarm W3D model '{model_name}' for '{name}': {error}");
                     stats.missing += 1;
                 }
             }
         }
-
         stats
     }
 

@@ -33,36 +33,6 @@ impl RenderPipeline {
         )
     }
 
-    pub(super) fn should_prewarm_startup_map_template(
-        asset_manager: &crate::assets::AssetManager,
-        template: &str,
-    ) -> bool {
-        let template = template.trim();
-        if template.is_empty() {
-            return false;
-        }
-
-        if let Some(definition) = asset_manager.get_object_definition(template) {
-            return definition.model_name.is_some();
-        }
-
-        if asset_manager.get_model_for_object(template).is_some() {
-            return true;
-        }
-
-        let lower = template.to_ascii_lowercase();
-        if lower.starts_with("amb_")
-            || lower.starts_with("ambient")
-            || lower.starts_with("cin_")
-            || lower.starts_with("gc_")
-            || lower.starts_with("scorch")
-        {
-            return false;
-        }
-
-        false
-    }
-
     pub fn debug_render_item_count(&self) -> usize {
         self.render_items.len()
     }
