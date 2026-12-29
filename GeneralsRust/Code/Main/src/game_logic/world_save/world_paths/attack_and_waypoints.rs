@@ -393,7 +393,13 @@ impl GameLogic {
         state: AIState,
         ignore_obstacle: Option<ObjectId>,
     ) -> bool {
-        self.path_with_state_ignoring(object_id, goal, state, ignore_obstacle, false)
+        self.path_with_state_ignoring(
+            object_id,
+            goal,
+            state,
+            ignore_obstacle,
+            PathRequestKind::Move,
+        )
     }
 
     /// C++ `AIUpdateInterface::requestApproachPath` behavior for a dock's
@@ -406,19 +412,32 @@ impl GameLogic {
         goal: Vec3,
         state: AIState,
     ) -> bool {
-        // The dock asks on every tick. A new request would restart the wait for
-        // the route of the last one, and the collector would never set off.
-        let on_his_way = self.objects.lookup(&object_id).is_some_and(|unit| {
-            unit.ai_state() == state
-                && (unit.motion.navigation.waiting_for_path || unit.movement.path_cursor.current().is_some())
-                && unit.motion.navigation.requested_destination.is_some_and(|to| {
-                    (to.x - goal.x).hypot(to.z - goal.z) < crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL
+        // Polling the dock must not restart a queued approach. An ordinary
+        // request to the same point still needs the dock's closest-path search.
+        let underway = self.objects.lookup(&object_id).is_some_and(|unit| {
+            let nav = &unit.motion.navigation;
+            let active = if nav.waiting_for_path {
+                nav.is_approach_path
+            } else {
+                // Airborne doPathfind clears the approach flag on resolution.
+                unit.movement.path_cursor.current().is_some()
+            };
+            active
+                && unit.ai_state() == state
+                && unit.motion.blocking.ignored_obstacle_id.is_none()
+                && nav.requested_destination.is_some_and(|to| {
+                    (to.x - goal.x).hypot(to.z - goal.z)
+                        < crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL
                 })
         });
-        if on_his_way {
-            return true;
-        }
-        self.path_with_state_ignoring(object_id, goal, state, None, true)
+        underway
+            || self.path_with_state_ignoring(
+                object_id,
+                goal,
+                state,
+                None,
+                PathRequestKind::Approach,
+            )
     }
 
     fn path_with_state_ignoring(
@@ -427,70 +446,39 @@ impl GameLogic {
         goal: Vec3,
         state: AIState,
         ignore_obstacle: Option<ObjectId>,
-        approach_path: bool,
+        kind: PathRequestKind,
     ) -> bool {
         let state = self.mood_adjusted_move_state(object_id, state);
-
-        let ordinal = state.to_ordinal();
-        let attack_moving = matches!(state, AIState::AttackMoving);
-        let already = self
-            .objects
-            .lookup(&object_id)
-            .is_some_and(|obj| obj.ai_state() == state);
-        let mut assigned = false;
-        if self.assign_unit_path_ignoring(object_id, goal, &[], ignore_obstacle) {
-            if approach_path {
-                if let Some(obj) = self.objects.get_mut(&object_id) {
-                    // C++ AIUpdateInterface::requestApproachPath selects the
-                    // queued findClosestPath(..., 0.2) branch, not a normal
-                    // final-goal path. `begin_request_move_path` resets these
-                    // fields for requestPath, so write them after enqueueing.
-                    obj.motion.navigation.is_final_goal = true;
-                    obj.motion.navigation.is_approach_path = true;
-                    obj.motion.navigation.is_attack_path = false;
-                    obj.motion.navigation.is_safe_path = false;
-                    obj.motion.navigation.requested_victim_id = None;
-                }
+        // The request kind decides quick-path eligibility and the retry
+        // deadline before the search is queued (AIUpdate.cpp:525–545).
+        let assigned =
+            self.assign_unit_path_ignoring_kind(object_id, goal, &[], ignore_obstacle, kind);
+        let Some(unit) = self.objects.get_mut(&object_id) else {
+            return assigned;
+        };
+        let attack_moving = state == AIState::AttackMoving;
+        if unit.ai_state() != state {
+            unit.set_ai_state(
+                state,
+                self.timing.frame,
+                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+            );
+        }
+        if assigned {
+            if !unit.movement.path.is_empty() {
+                unit.set_status_moving(true);
             }
-            let already = self
-                .objects
-                .lookup(&object_id)
-                .is_some_and(|obj| obj.ai_state() == state);
-            {}
-            if let Some(obj) = self.objects.get_mut(&object_id) {
-                if !already {
-                    obj.set_ai_state(
-                        state.clone(),
-                        self.timing.frame,
-                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    );
-                }
-                if !obj.movement.path.is_empty() {
-                    obj.set_status_moving(true);
-                }
-                if let Some(id) = ignore_obstacle {
-                    obj.motion.blocking.ignored_obstacle_id = Some(id);
-                }
+            // Leaving Enter clears its old obstacle during the state change.
+            if let Some(id) = ignore_obstacle {
+                unit.motion.blocking.ignored_obstacle_id = Some(id);
             }
-            assigned = true;
-        } else if let Some(obj) = self.objects.get_mut(&object_id) {
-            if !already {
-                obj.set_ai_state(
-                    state,
-                    self.timing.frame,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                );
-            }
-            if obj.is_alive() && !obj.can_move() {
-                obj.motion.navigation.pending_move = Some(goal);
-                obj.movement.target_position = None;
-                obj.movement.clear_path();
-            }
+        } else if unit.is_alive() && !unit.can_move() {
+            unit.motion.navigation.pending_move = Some(goal);
+            unit.movement.target_position = None;
+            unit.movement.clear_path();
         }
         if attack_moving {
-            if let Some(obj) = self.objects.get_mut(&object_id) {
-                obj.motion.navigation.requested_destination = Some(goal);
-            }
+            unit.motion.navigation.requested_destination = Some(goal);
         }
         assigned
     }

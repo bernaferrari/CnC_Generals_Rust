@@ -196,6 +196,59 @@ fn multi_hop_search_installs_every_bridge_node_layer() {
 }
 
 #[test]
+fn dock_approach_replaces_a_queued_move_once_and_keeps_its_two_second_retry() {
+    use crate::game_logic::AIState;
+    use generals_sim::time::LOGIC_HZ;
+
+    let mut world = GameLogic::new();
+    let id = ObjectId(9640);
+    let goal = Vec3::new(85.0, 0.0, 45.0);
+    let mut worker = ranger_at(id.0, Vec3::new(15.0, 0.0, 45.0));
+    worker.motion.navigation.path_timestamp = 100;
+    world.objects.insert(id, worker);
+    world.timing.frame = 102;
+
+    // The next supply tick can reserve the same point an ordinary move requested.
+    assert!(world.path_approach_with_state(id, goal, AIState::Gathering));
+    let nav = &world.host_object(id).unwrap().motion.navigation;
+    assert!(!nav.is_approach_path);
+    assert_eq!(nav.queue_for_path_frame, 102 + LOGIC_HZ);
+
+    for frame in [102, 103, 104] {
+        world.timing.frame = frame;
+        assert!(world.dock_approach_with_state(id, goal, AIState::Gathering));
+        let worker = world.host_object(id).unwrap();
+        let nav = &worker.motion.navigation;
+        assert_eq!(worker.ai_state(), AIState::Gathering);
+        assert!(nav.is_approach_path && nav.is_final_goal && nav.waiting_for_path);
+        assert_eq!(nav.requested_destination, Some(goal));
+        assert_eq!(nav.queue_for_path_frame, 102 + 2 * LOGIC_HZ);
+    }
+}
+
+#[test]
+fn dock_approach_does_not_inherit_the_previous_obstacle_or_move_retry() {
+    use crate::game_logic::AIState;
+    use generals_sim::time::LOGIC_HZ;
+
+    let mut world = GameLogic::new();
+    let id = ObjectId(9641);
+    let mut worker = ranger_at(id.0, Vec3::new(15.0, 0.0, 45.0));
+    worker.motion.navigation.path_timestamp = 100;
+    worker.motion.blocking.ignored_obstacle_id = Some(ObjectId(9642));
+    world.objects.insert(id, worker);
+    world.timing.frame = 102;
+    let goal = Vec3::new(85.0, 0.0, 45.0);
+    assert!(world.dock_approach_with_state(id, goal, AIState::Gathering));
+    let worker = world.host_object(id).unwrap();
+    assert_eq!(worker.motion.blocking.ignored_obstacle_id, None);
+    assert_eq!(
+        worker.motion.navigation.queue_for_path_frame,
+        102 + 2 * LOGIC_HZ
+    );
+}
+
+#[test]
 fn fast_attack_approach_and_safe_repath_wait_two_seconds() {
     let mut attack = Object::new(ThingTemplate::new("Ranger"), ObjectId(9621), Team::USA);
     attack.set_locomotor_goal_position_explicit(Vec3::new(5.0, 0.0, 0.0));
