@@ -29,31 +29,37 @@ pub(super) fn first_shell_contact(
     start: Vec3,
     end: Vec3,
     ground: impl Fn(Vec3) -> f32,
-) -> Option<Vec3> {
+) -> Option<(f32, Vec3)> {
     // Sample inside a terrain cell even when both ends clear a narrow crest.
     // Allow a shot born at grade to lift away before accepting a crossing.
     let steps = (start.distance(end) / 2.5).ceil().clamp(1.0, 64.0) as usize;
     let at_grade = start.y <= ground(start);
     let mut low = start;
+    let mut low_time = 0.;
     for i in 1..=steps {
-        let mut high = start.lerp(end, i as f32 / steps as f32);
+        let mut high_time = i as f32 / steps as f32;
+        let mut high = start.lerp(end, high_time);
         let clear = high.y > ground(high);
         if i == 1 && at_grade && !clear {
-            return Some(Vec3::new(low.x, ground(low), low.z));
+            return Some((0., Vec3::new(low.x, ground(low), low.z)));
         }
         if !clear {
             for _ in 0..8 {
                 let mid = low.lerp(high, 0.5);
+                let time = (low_time + high_time) * 0.5;
                 if mid.y > ground(mid) {
+                    low_time = time;
                     low = mid;
                 } else {
+                    high_time = time;
                     high = mid;
                 }
             }
             high.y = ground(high);
-            return Some(high);
+            return Some((high_time, high));
         }
         low = high;
+        low_time = high_time;
     }
     None
 }
@@ -654,11 +660,16 @@ mod tests {
     #[test]
     fn artillery_stops_at_first_crest_and_can_leave_ground() {
         let ridge = |p: Vec3| 6.0 - (p.x - 10.0).abs();
-        let hit = first_shell_contact(Vec3::Y * 3.0, Vec3::new(30.0, 3.0, 0.0), ridge).unwrap();
+        let (time, hit) =
+            first_shell_contact(Vec3::Y * 3.0, Vec3::new(30.0, 3.0, 0.0), ridge).unwrap();
+        assert!((time * 30. - hit.x).abs() < 0.001);
         assert!((hit.x - 7.0).abs() < 0.02);
         assert_eq!(hit.y, ridge(hit));
         assert!(first_shell_contact(Vec3::ZERO, Vec3::Y, |_| 0.0).is_none());
-        assert_eq!(first_shell_contact(Vec3::ZERO, Vec3::X * 10.0, |_| 0.0), Some(Vec3::ZERO));
+        assert_eq!(
+            first_shell_contact(Vec3::ZERO, Vec3::X * 10.0, |_| 0.0),
+            Some((0., Vec3::ZERO))
+        );
     }
 
     #[test]

@@ -599,17 +599,14 @@ fn missile_calls_on_die_uses_receiving_definition_and_not_global_name_lookup() {
         CombatSystem::collect_virtual_projectile_death(&peer_projectile, None).is_none(),
             "missing receiving definitions fail closed"
     );
-    let impact = combat.prepare_projectile_impact_with_runtime(
+    let impact = combat.prepare_projectile_step(
         pid,
         ProjectileCallback::Update(1.0 / 30.0),
-        &mut objects,
+        ImpactWorld {
+            receiving_objects: Some(&receiving),
+            ..ImpactWorld::fixture(&mut objects, 0, &mut _ownership_output)
+        },
         None,
-        0,
-        None,
-        None,
-        &mut _ownership_output,
-        0,
-        Some(&receiving),
         &mut (),
     );
     combat.apply_damage_events(

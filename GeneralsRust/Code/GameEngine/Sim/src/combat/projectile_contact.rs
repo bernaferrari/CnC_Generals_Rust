@@ -33,6 +33,7 @@ pub struct VerticalExtents {
 }
 
 /// Weapon contact inputs shared by registered and virtual projectiles.
+#[derive(Clone, Copy)]
 pub struct ProjectileCollision {
     pub id: ObjectId,
     pub launcher: ObjectId,

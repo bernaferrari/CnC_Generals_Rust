@@ -21,8 +21,8 @@ pub(super) fn solid_obstacle(other: &Object, frame: u32) -> bool {
 impl GameLogic {
     // Weapons may target a bridge itself. The locomotor-only bridge
     // exception in solid_obstacle must not turn it into a projectile hole.
-    pub(in crate::game_logic) fn projectile_pair(&self, actor: &Object, other: &Object) -> bool {
-        other.is_alive() && collidable(other, self.frame) && pair_allowed(actor, other)
+    pub(in crate::game_logic) fn projectile_pair(frame: u32, actor: &Object, other: &Object) -> bool {
+        other.is_alive() && collidable(other, frame) && pair_allowed(actor, other)
     }
 }
 

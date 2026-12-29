@@ -43,7 +43,7 @@ impl FlightTerrainView<'_> {
         end: Vec3,
         launch_origin: Option<Vec3>,
         target_position: Vec3,
-    ) -> Option<Vec3> {
+    ) -> Option<(f32, Vec3)> {
         let seg = end - start;
         let seg_len_sq = seg.length_squared();
         if seg_len_sq < 1e-6 {
@@ -58,7 +58,7 @@ impl FlightTerrainView<'_> {
             launch_origin: Option<Vec3>,
             target_position: Vec3,
             mut sample_ground: impl FnMut(f32, f32) -> f32,
-        ) -> Option<Vec3> {
+        ) -> Option<(f32, Vec3)> {
             const TERRAIN_BURIAL_TOLERANCE: f32 = 1.5;
             for i in 1..=steps {
                 let t = i as f32 / steps as f32;
@@ -70,7 +70,7 @@ impl FlightTerrainView<'_> {
                 }
                 let ground_y = sample_ground(sample.x, sample.z);
                 if sample.y < ground_y - TERRAIN_BURIAL_TOLERANCE {
-                    return Some(Vec3::new(sample.x, ground_y, sample.z));
+                    return Some((t, Vec3::new(sample.x, ground_y, sample.z)));
                 }
             }
             None

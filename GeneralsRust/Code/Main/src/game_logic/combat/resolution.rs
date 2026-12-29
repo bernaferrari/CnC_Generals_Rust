@@ -1,7 +1,9 @@
 use generals_game_domain::math::PortableMath as _;
 #[path = "projectile_step.rs"]
 mod projectile_step;
-pub(in crate::game_logic) use projectile_step::accepts_owned_projectile_contact;
+pub(in crate::game_logic) use projectile_step::{
+    ImpactWorld, ProjectileScene, accepts_owned_projectile_contact,
+};
 
 /// The source of a projectile callback, in its receiving world's phase order.
 #[derive(Clone, Copy)]
@@ -578,18 +580,20 @@ impl CombatSystem {
         let mut countermeasures = countermeasures;
         let mut retired = Vec::new();
         for id in ids {
-            let (damage_events, removals) = self.prepare_projectile_impact(
+            let impact = self.prepare_projectile_step(
                 id,
-                dt,
-                objects,
-                countermeasures.as_deref_mut(),
-                frame,
-                terrain,
-                ownership_events,
-                limit,
+                ProjectileCallback::Update(dt),
+                ImpactWorld {
+                    countermeasures: countermeasures.as_deref_mut(),
+                    terrain,
+                    historic_damage_limit: limit,
+                    ..ImpactWorld::fixture(objects, frame, ownership_events)
+                },
+                None,
+                &mut (),
             );
             self.apply_damage_events(
-                &damage_events,
+                &impact.damage,
                 objects,
                 players,
                 team_factory,
@@ -597,7 +601,7 @@ impl CombatSystem {
                 health_events,
                 ownership_events,
             );
-            retired.extend(removals);
+            retired.extend(impact.retired);
         }
         self.retire_projectile_impacts(&retired);
         retired
@@ -621,18 +625,20 @@ impl CombatSystem {
         let mut events = Vec::new();
         let mut retired = Vec::new();
         for id in ids {
-            let (hits, removals) = self.prepare_projectile_impact(
+            let impact = self.prepare_projectile_step(
                 id,
-                dt,
-                objects,
-                countermeasures.as_deref_mut(),
-                frame,
-                terrain,
-                ownership_events,
-                limit,
+                ProjectileCallback::Update(dt),
+                ImpactWorld {
+                    countermeasures: countermeasures.as_deref_mut(),
+                    terrain,
+                    historic_damage_limit: limit,
+                    ..ImpactWorld::fixture(objects, frame, ownership_events)
+                },
+                None,
+                &mut (),
             );
-            events.extend(hits);
-            retired.extend(removals);
+            events.extend(impact.damage);
+            retired.extend(impact.retired);
         }
         (events, retired)
     }

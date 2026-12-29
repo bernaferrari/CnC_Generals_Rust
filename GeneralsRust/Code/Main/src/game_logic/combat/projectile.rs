@@ -40,7 +40,17 @@ impl ProjectilePresentationRuntime for () {
     }
 }
 
+/// The terrain pose may be snapped to ground height. Keep the actual
+/// flight segment for comparing two moving bodies in logic-frame time.
+#[derive(Clone, Copy)]
+struct GroundStrike {
+    start: Vec3,
+    end: Vec3,
+    fraction: f32,
+}
+
 struct ProjectileWorld<'borrow, 'terrain> {
+    ground_strike: Option<GroundStrike>,
     actor: Option<&'borrow mut Object>,
     terrain: Option<&'borrow crate::game_logic::game_logic::FlightTerrainView<'terrain>>,
     partition: Option<&'borrow mut crate::game_logic::partition_manager::PartitionManager>,
@@ -87,14 +97,21 @@ impl ProjectileFlightWorld for ProjectileWorld<'_, '_> {
         }
     }
 
-    fn shell_ground_hit(&self, start: Vec3, end: Vec3) -> Option<Vec3> {
+    fn shell_ground_hit(&mut self, start: Vec3, end: Vec3) -> Option<Vec3> {
         let actor = self.actor();
         if !missile_motion::is_artillery_locomotor(actor.cur_locomotor_name.as_deref()?) {
             return None;
         }
-        missile_motion::first_shell_contact(start, end, |point| {
-            self.terrain_height_at(point.x, point.z).unwrap_or(actor.ground_height)
-        })
+        let (fraction, point) = missile_motion::first_shell_contact(start, end, |point| {
+            self.terrain_height_at(point.x, point.z)
+                .unwrap_or(actor.ground_height)
+        })?;
+        self.ground_strike = Some(GroundStrike {
+            start,
+            end,
+            fraction,
+        });
+        Some(point)
     }
 
     fn advance_missile(
@@ -152,15 +169,21 @@ impl ProjectileFlightWorld for ProjectileWorld<'_, '_> {
     }
 
     fn terrain_segment_hit(
-        &self,
+        &mut self,
         start: Vec3,
         end: Vec3,
         launch_origin: Option<Vec3>,
         target_position: Vec3,
     ) -> Option<Vec3> {
-        self.terrain.and_then(|terrain| {
-            terrain.terrain_segment_hit(start, end, launch_origin, target_position)
-        })
+        let (fraction, point) =
+            self.terrain?
+                .terrain_segment_hit(start, end, launch_origin, target_position)?;
+        self.ground_strike = Some(GroundStrike {
+            start,
+            end,
+            fraction,
+        });
+        Some(point)
     }
 
     fn publish_pose(&mut self, projectile: &Projectile) {
@@ -189,43 +212,18 @@ fn advance_projectile_flight(
     world_frame: Option<u32>,
     presentation: &mut dyn ProjectilePresentationRuntime,
 ) -> ProjectileStep {
-    advance_projectile_flight_with_goal_facts(
-        projectile,
-        dt,
-        target_is_live,
-        kill_target,
-        None,
-        terrain,
-        actor,
-        partition,
-        world_frame,
-        presentation,
-    )
-}
-
-fn advance_projectile_flight_with_goal_facts(
-    projectile: &mut Projectile,
-    dt: f32,
-    target_is_live: bool,
-    kill_target: Option<MissileKillTarget>,
-    homing_goal_target: Option<generals_sim::combat::missile_goal::MissileGoalObjectFacts>,
-    terrain: Option<&crate::game_logic::game_logic::FlightTerrainView<'_>>,
-    actor: Option<&mut Object>,
-    partition: Option<&mut crate::game_logic::partition_manager::PartitionManager>,
-    world_frame: Option<u32>,
-    presentation: &mut dyn ProjectilePresentationRuntime,
-) -> ProjectileStep {
     projectile.advance_flight(
         dt,
         target_is_live,
         kill_target,
-        homing_goal_target,
+        None,
         world_frame,
         &mut ProjectileWorld {
             actor,
             terrain,
             partition,
             presentation,
+            ground_strike: None,
         },
     )
 }

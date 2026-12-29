@@ -387,16 +387,10 @@ fn owned_impact_ocl_inherits_the_projectile_owner_and_basis_before_retirement() 
 #[test]
 fn owned_impact_ocl_cannot_use_a_replacement_with_the_same_id() {
     let (mut world, id, pose) = world_with_owned_detonation_ocl();
-    let impact = world.combat_system.prepare_projectile_impact_with_runtime(
+    let impact = world.combat_system.prepare_projectile_step(
         id,
         ProjectileCallback::Update(1.0 / 30.0),
-        &mut world.objects,
-        None,
-        world.frame,
-        None,
-        None,
-        &mut world.ownership_events,
-        0,
+        ImpactWorld::fixture(&mut world.objects, world.frame, &mut world.ownership_events),
         None,
         &mut (),
     );
@@ -951,9 +945,7 @@ End
     }
 }
 
-#[test]
-fn registered_flights_cross_walls_and_aircraft_only_at_matching_times_and_heights() {
-    const INI: &str = r#"
+const SWEPT_FLIGHT_INI: &str = r#"
 Object SweptShooter
     KindOf = VEHICLE
     Body = ActiveBody BodyTag
@@ -1037,7 +1029,201 @@ Object SweptArcShell
 End
 "#;
 
-    // Same spatial crossing, different timing or altitude. Endpoint-only
+#[test]
+fn registered_shell_hits_cover_at_the_endpoint_or_before_a_ground_strike() {
+    // In both cases the first hull is the wall. One shot ends inside it.
+    // The other would cross the ground further downrange in the same tick.
+    for end in [Vec3::new(50., 4., 40.), Vec3::new(120., -4., 40.)] {
+        verify_swept_cover(ShellStep::Advance(end), None, true);
+    }
+}
+
+#[test]
+fn terrain_strike_does_not_stretch_the_projectile_clock() {
+    // x=20..120 in one tick, terrain sampled at x=57.5 (t=.375).
+    // A plane at x=40 crosses at .20 or .533. Only the former intercepts.
+    let end = Vec3::new(120., -12., 40.);
+    verify_swept_cover(ShellStep::Advance(end), Some((20., 120.)), true);
+    verify_swept_cover(ShellStep::Advance(end), Some((0., 75.)), false);
+}
+
+#[test]
+fn terminal_shell_cannot_intercept_an_aircraft_later_in_the_frame() {
+    // The shell explodes at x=40 before movement. A plane crosses its
+    // position at t=.5 and both endpoints are outside the blast.
+    for step in [ShellStep::Expired, ShellStep::Exhausted] {
+        verify_swept_cover(step, Some((0., 80.)), false);
+    }
+}
+
+#[derive(Debug, Copy, Clone)]
+enum ShellStep {
+    Advance(Vec3),
+    Expired,
+    Exhausted,
+}
+
+fn swept_shell_world() -> (GameLogic, ObjectId) {
+    let mut world = GameLogic::new();
+    world
+        .admit_object_ini_sources([("swept-cover.ini".into(), SWEPT_FLIGHT_INI.into())])
+        .unwrap();
+    super::tests::admit_flat_projectile_terrain(&mut world);
+    world.frame = 50;
+    world.add_player(Player::new(1, Team::USA, "Attacker", true));
+    world.add_player(Player::new(2, Team::GLA, "Defender", true));
+    let shooter = world
+        .create_object_for_player("SweptShooter", 1, Vec3::new(10., 0., 40.))
+        .unwrap();
+    world
+        .get_player_mut(1)
+        .unwrap()
+        .set_map_relationship(2, game_engine::common::game_common::Relationship::Enemies);
+    (world, shooter)
+}
+
+fn swept_shell(
+    world: &mut GameLogic,
+    shooter: ObjectId,
+    launch: Vec3,
+    step: ShellStep,
+) -> Projectile {
+    let id = world
+        .create_object_for_player("SweptFlatShell", 1, launch)
+        .unwrap();
+    let mut shot = Projectile::fired(
+        id,
+        launch,
+        Vec3::new(170., 0., 40.),
+        60.,
+        8.,
+        shooter,
+        None,
+        600.,
+        false,
+    );
+    shot.source_owner_player_id = Some(1);
+    shot.source_team = Team::USA;
+    shot.projectile_object_name = "SweptFlatShell".into();
+    shot.projectile_actor_birth = Some((
+        world.host_object(id).unwrap().visual_object_generation,
+        world.visual_world_epoch,
+    ));
+    shot.flight = Some(
+        world
+            .projectile_definitions
+            .get("SweptFlatShell")
+            .unwrap()
+            .flight
+            .clone(),
+    );
+    shot.flight_runtime.path = match step {
+        ShellStep::Advance(end) => vec![launch, end],
+        ShellStep::Expired => {
+            shot.projectile_lifecycle = Some(HostProjectileLifecycle::DumbProjectile {
+                max_lifespan_frames: 1,
+                detonate_calls_kill: false,
+            });
+            vec![launch, Vec3::new(80., 4., 40.)]
+        }
+        ShellStep::Exhausted => vec![launch],
+    };
+    shot.flight_runtime.step = 1;
+    shot.projectile_collides = crate::game_logic::weapon_bootstrap::PROJECTILE_COLLIDE_DEFAULT;
+    shot
+}
+
+#[test]
+fn later_projectile_can_intercept_a_live_shell_but_not_one_pending_destruction() {
+    let launch = Vec3::new(40., 4., 40.);
+    for step in [ShellStep::Advance(launch + Vec3::X), ShellStep::Expired] {
+        let (mut world, shooter) = swept_shell_world();
+        let mut first = swept_shell(&mut world, shooter, launch, step);
+        first.no_damage = true;
+        let mut interceptor = swept_shell(
+            &mut world,
+            shooter,
+            Vec3::new(20., 4., 40.),
+            ShellStep::Advance(Vec3::new(80., 4., 40.)),
+        );
+        interceptor.projectile_collides = generals_sim::weapon::WeaponCollideMask::PROJECTILE;
+        interceptor.no_damage = true;
+        let (first_id, interceptor_id) = (first.id, interceptor.id);
+        assert!(first_id < interceptor_id);
+        world
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
+        world
+            .combat_system
+            .projectiles
+            .insert_fixture(first_id, first);
+        world
+            .combat_system
+            .projectiles
+            .insert_fixture(interceptor_id, interceptor);
+
+        let retired = world.update_owned_projectile_impacts(1. / 30.).unwrap();
+        if matches!(step, ShellStep::Expired) {
+            assert_eq!(retired, vec![first_id]);
+            assert_eq!(
+                world.combat_system.get_projectiles()[&interceptor_id].position,
+                Vec3::new(80., 4., 40.)
+            );
+        } else {
+            assert_eq!(retired, vec![interceptor_id]);
+        }
+    }
+}
+
+fn verify_swept_cover(step: ShellStep, crossing: Option<(f32, f32)>, expected: bool) {
+    let (mut world, shooter) = swept_shell_world();
+    let (kind, at) = crossing.map_or(("SweptThinWall", Vec3::new(50., 0., 40.)), |(z, _)| {
+        ("CrossingAircraft", Vec3::new(40., 1., z))
+    });
+    let obstacle = world.create_object_for_player(kind, 2, at).unwrap();
+    let launch = match step {
+        ShellStep::Advance(_) => Vec3::new(20., 4., 40.),
+        ShellStep::Expired | ShellStep::Exhausted => Vec3::new(40., 4., 40.),
+    };
+    let shot = swept_shell(&mut world, shooter, launch, step);
+    let id = shot.id;
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
+    world.combat_system.projectiles.insert_fixture(id, shot);
+
+    let mut motion = crate::game_logic::game_logic::FrameTravel::default();
+    if let Some((_, z)) = crossing {
+        motion.observe(world.host_object(obstacle).unwrap());
+        world.objects.get_mut(&obstacle).unwrap().set_position_with_partition_owner(
+            at.with_z(z), world.frame, &mut Default::default(), &mut world.partition_manager,
+        );
+        motion.finish(&mut world.objects);
+    }
+    assert_eq!(
+        world
+            .update_travel_contacts(1. / 30., &mut Default::default(), &motion)
+            .unwrap(),
+        vec![id]
+    );
+    let hp = world.host_object(obstacle).unwrap().health.current;
+    assert_eq!(
+        hp < 500.,
+        expected,
+        "interception on {step:?} with {crossing:?}"
+    );
+    assert!(
+        world
+            .update_owned_projectile_impacts(1. / 30.)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(world.host_object(obstacle).unwrap().health.current, hp);
+}
+
+#[test]
+fn registered_flights_cross_walls_and_aircraft_only_at_matching_times_and_heights() {
+    // Same spatial crossing, different timing or altitude.
     // The flat step goes from -10 to +20. Only the first crossing
     // reaches x=z=0 at t=1/3. The slow flight moves one unit per tick.
     for (shell_name, path, expect_hit) in [
@@ -1054,7 +1240,7 @@ End
     ] {
         let mut owner = GameLogic::new();
         owner
-            .admit_object_ini_sources([("swept-tunnel.ini".into(), INI.into())])
+            .admit_object_ini_sources([("swept-tunnel.ini".into(), SWEPT_FLIGHT_INI.into())])
             .unwrap();
         owner.frame = 50;
         owner.add_player(Player::new(1, Team::USA, "Attacker", true));

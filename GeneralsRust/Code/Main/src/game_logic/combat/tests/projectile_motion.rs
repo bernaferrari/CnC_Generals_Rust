@@ -29,12 +29,15 @@ fn neutral_projectile_keeps_launch_ownership_across_reuse_and_restore() {
 
     for combat in [&mut original, &mut restored] {
         let id = combat.projectiles_snapshot()[0].id;
-        let (events, removed) = combat.prepare_projectile_impact(
-            id, 1.0, &mut objects, None, 1, None,
-            &mut crate::game_logic::host_owner_log::OwnershipEvents::default(), 0,
+        let impact = combat.prepare_projectile_step(
+            id,
+            ProjectileCallback::Update(1.0),
+            ImpactWorld::fixture(&mut objects, 1, &mut Default::default()),
+            None,
+            &mut (),
         );
-        assert_eq!(removed, vec![id]);
-        match &events[0] {
+        assert_eq!(impact.retired, vec![id]);
+        match &impact.damage[0] {
             DamageEvent::Area { shooter_team, shooter_owner_player_id, .. } => {
                 assert_eq!(*shooter_team, Team::Neutral);
                 assert_eq!(*shooter_owner_player_id, None);

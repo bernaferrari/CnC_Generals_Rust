@@ -1,4 +1,4 @@
-//! Projectile flight updates, object/swept-tunnel contacts, garrison-hit kills,
+//! Projectile flight updates, continuous contacts, garrison-hit kills,
 //! callback resolution, and detonation actor retirement.
 use super::*;
 use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
@@ -52,6 +52,12 @@ impl GameLogic {
                 travel,
             );
             if let Some(actor) = retirement {
+                // GameLogic.cpp:3951 marks destruction before physical removal.
+                // Later sweeps must skip spent shots even when expiry or terrain
+                // ended the flight without an object contact.
+                if matches!(actor, RetiredProjectileActor::Destroy) {
+                    self.disable_projectile_collisions(id, birth);
+                }
                 retired.push((id, birth, actor));
             }
             if let Err(callback_error) = result {
@@ -73,6 +79,15 @@ impl GameLogic {
             return Err(error);
         }
         Ok(retired.into_iter().map(|(id, _, _)| id).collect())
+    }
+
+    fn disable_projectile_collisions(&mut self, id: ObjectId, birth: Option<(u64, u64)>) {
+        if let Some((generation, epoch)) = birth
+            && self.spawn_identity_matches(id, generation, epoch)
+            && let Some(actor) = self.objects.get_mut(&id)
+        {
+            actor.status.no_collisions = true;
+        }
     }
 
     fn finish_owned_projectile_retirement(
@@ -128,7 +143,7 @@ impl GameLogic {
         if self.motion_rules.enhanced()
             && !objects
                 .lookup(&other)
-                .is_some_and(|target| self.projectile_pair(actor, target))
+                .is_some_and(|target| Self::projectile_pair(self.frame, actor, target))
         {
             return Ok(false);
         }
@@ -147,7 +162,6 @@ impl GameLogic {
         {
             return Ok(true);
         }
-        let dumb = shot.is_dumb_flight();
         let (retired, result) = self.resolve_owned_projectile_callback(
             projectile,
             crate::game_logic::combat::ProjectileCallback::ObjectContact {
@@ -160,13 +174,6 @@ impl GameLogic {
             &Default::default(),
         );
         if let Some(retirement) = retired {
-            if dumb && self.spawn_identity_matches(projectile, birth.0, birth.1) {
-                self.objects
-                    .get_mut(&projectile)
-                    .expect("validated projectile actor")
-                    .status
-                    .no_collisions = true;
-            }
             let cleanup = self.finish_owned_projectile_retirement(
                 projectile,
                 Some(birth),
@@ -178,84 +185,6 @@ impl GameLogic {
             result?;
         }
         Ok(true)
-    }
-
-    /// Leave endpoint overlaps to the ordinary partition callback. Sweep
-    /// intervening space using the same hulls and tick as moving units.
-    fn find_registered_projectile_swept_tunnel_contact(
-        &self,
-        id: ObjectId,
-        travel: &super::super::super::world_tick::FrameTravel,
-    ) -> Option<(f32, ObjectId, glam::Vec3)> {
-        let shot = self.combat_system.get_projectiles().get(&id)?;
-        let birth = shot.projectile_actor_birth?;
-        if !self.spawn_identity_matches(id, birth.0, birth.1)
-            || !shot.is_warhead_armed()
-            || shot.missile_drawable_hidden()
-        {
-            return None;
-        }
-        let prev = shot.previous_position?;
-        let curr = shot.position;
-        let actor = self.objects.lookup(&id)?;
-        if actor.status.no_collisions || actor.is_kind_of(KindOf::NoCollide) {
-            return None;
-        }
-        if !self.projectile_has_physics(shot) {
-            return None;
-        }
-
-        let (geom_a, angle_a) = super::super::super::world_tick::host_object_collide_geom(actor);
-        let pad = geom_a.get_bounding_circle_radius().max(1.) + 16. + travel.reach;
-        let reach = glam::Vec3::splat(pad);
-        let lo = prev.min(curr) - reach;
-        let hi = prev.max(curr) + reach;
-        let objects_view = self
-            .objects
-            .read()
-            .with_players(&self.players)
-            .with_team_factory(&self.team_factory);
-        let mut best: Option<(f32, ObjectId, glam::Vec3)> = None;
-
-        self.partition_manager
-            .visit_distinct_sweep_candidates(lo, hi, |raw_id| {
-                let other_id = ObjectId(raw_id);
-                if other_id == id || other_id == shot.shooter_id {
-                    return;
-                }
-                let Some(other) = self.objects.lookup(&other_id) else {
-                    return;
-                };
-                if !self.projectile_pair(actor, other) {
-                    return;
-                }
-                let Some(t) = travel.crossing(actor, prev, curr, other) else {
-                    return;
-                };
-                // Let normal PartitionManager handle contacts that already overlap at `curr`.
-                if super::super::super::world_tick::host_geom_collides_at_pos(
-                    curr, geom_a, angle_a, other,
-                )
-                .is_some()
-                {
-                    return;
-                }
-                if !crate::game_logic::combat::accepts_owned_projectile_contact(
-                    shot,
-                    objects_view,
-                    other_id,
-                    self.frame,
-                ) {
-                    return;
-                }
-                if best.is_none_or(|(time, old, _)| {
-                    t < time - 1e-5 || ((t - time).abs() <= 1e-5 && other_id.0 < old.0)
-                }) {
-                    best = Some((t, other_id, prev.lerp(curr, t)));
-                }
-            });
-
-        best
     }
 
     /// C++ DumbProjectileBehavior.cpp:463-494 / MissileAIUpdate.cpp:321-350.
@@ -392,12 +321,12 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         birth: Option<(u64, u64)>,
-        self_damage_on_detonation: bool,
+        sync_on_contact: bool,
         projectile_is_dumb: bool,
         detonation_pose: Option<Vec3>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        if !(self_damage_on_detonation || projectile_is_dumb) {
+        if !(sync_on_contact || projectile_is_dumb) {
             return;
         }
         let Some((generation, epoch)) = birth else {
@@ -477,120 +406,78 @@ impl GameLogic {
             }
         }
         self.apply_detonation_weapon_bonus(id);
+        let shot = self.combat_system.get_projectiles().get(&id);
+        let scene = crate::game_logic::combat::ProjectileScene {
+            travel,
+            players: &self.players,
+            team_factory: &self.team_factory,
+            air: self.motion_rules.enhanced().then_some(&self.atmosphere),
+            has_physics: birth.is_some()
+                && shot.is_some_and(|shot| self.projectile_has_physics(shot)),
+        };
+        // Only ignition can emit an immediate presentation effect during
+        // flight. Garrison, detonation and death FX run below on their own
+        // owners. Never scan every object to move a shell one frame.
         #[cfg(feature = "game_client")]
-        let player = self.local_player_id();
+        let ignition = matches!(
+            callback,
+            crate::game_logic::combat::ProjectileCallback::Update(_)
+        ) && shot.is_some_and(|shot| !shot.is_warhead_armed());
+        #[cfg(feature = "game_client")]
+        let environment = ignition.then(|| self.observe_object_fx_environment_for(id));
         let terrain = crate::game_logic::game_logic::FlightTerrainView {
             logical: Some(self.world_services.terrain().as_ref()),
             grid: &self.pathfinding_system.grid,
             terrain: self.terrain.as_ref(),
         };
+        let prepare = |view: &mut dyn crate::game_logic::combat::ProjectilePresentationRuntime| {
+            self.combat_system.prepare_projectile_step(
+                id,
+                callback,
+                crate::game_logic::combat::ImpactWorld {
+                    objects: &mut self.objects,
+                    countermeasures: Some(&mut self.countermeasures),
+                    frame: self.frame,
+                    terrain: Some(&terrain),
+                    partition: Some(&mut self.partition_manager),
+                    ownership_events: &mut self.ownership_events,
+                    historic_damage_limit,
+                    receiving_objects: self.receiving_object_definitions.as_ref(),
+                },
+                Some(scene),
+                view,
+            )
+        };
         #[cfg(feature = "game_client")]
-        let impact = {
-            let shroud = self.world_services.shroud();
-            let fx_operation_environment = self.observe_object_fx_environment();
+        let impact = if let Some(environment) = &environment {
             Self::with_object_fx_services(
                 &mut self.session_view,
                 &mut self.queued_audio_events,
-                player,
-                shroud,
+                environment.player,
+                self.world_services.shroud(),
                 effects,
-                &fx_operation_environment,
+                environment,
                 self.world_services.terrain(),
                 &self.pathfinding_system.grid,
                 &self.logic_random,
-                |view| {
-                    self.combat_system
-                        .prepare_projectile_impact_with_runtime_garrison_mode(
-                            id,
-                            callback,
-                            &mut self.objects,
-                            Some(&mut self.countermeasures),
-                            self.frame,
-                            Some(&terrain),
-                            Some(&mut self.partition_manager),
-                            &mut self.ownership_events,
-                            historic_damage_limit,
-                            self.receiving_object_definitions.as_ref(),
-                            true,
-                            self.motion_rules.enhanced().then_some(&self.atmosphere),
-                            view,
-                        )
-                },
+                |view| prepare(view),
             )
+        } else {
+            prepare(&mut ())
         };
         #[cfg(not(feature = "game_client"))]
-        let impact = self
-            .combat_system
-            .prepare_projectile_impact_with_runtime_garrison_mode(
-                id,
-                callback,
-                &mut self.objects,
-                Some(&mut self.countermeasures),
-                self.frame,
-                Some(&terrain),
-                Some(&mut self.partition_manager),
-                &mut self.ownership_events,
-                historic_damage_limit,
-                self.receiving_object_definitions.as_ref(),
-                true,
-                self.motion_rules.enhanced().then_some(&self.atmosphere),
-                &mut (),
-            );
+        let impact = prepare(&mut ());
 
         self.sync_projectile_actor_pose(
             id,
             birth,
-            self_damage_on_detonation,
+            self_damage_on_detonation || impact.contact_fraction.is_some(),
             projectile_is_dumb,
             impact.detonation_pose,
             effects,
         );
-        if matches!(
-            callback,
-            crate::game_logic::combat::ProjectileCallback::Update(_)
-        ) && impact.detonation_pose.is_none()
-            && impact.retired.is_empty()
-            && impact.garrison_hit_kill.is_none()
-            && let Some((fraction, target, hit_pos)) =
-                self.find_registered_projectile_swept_tunnel_contact(id, travel)
-        {
-            if let Some((generation, epoch)) = birth
-                && self.spawn_identity_matches(id, generation, epoch)
-            {
-                let actor = self
-                    .objects
-                    .get_mut(&id)
-                    .expect("validated projectile birth");
-                actor.set_position_with_partition_owner(
-                    hit_pos,
-                    self.frame,
-                    effects,
-                    &mut self.partition_manager,
-                );
-            }
-            let (tunnel_retirement, tunnel_result) = self.resolve_owned_projectile_callback(
-                id,
-                crate::game_logic::combat::ProjectileCallback::ObjectContact {
-                    target,
-                    pose: hit_pos,
-                    fraction,
-                },
-                historic_damage_limit,
-                effects,
-                travel,
-            );
-            if projectile_is_dumb
-                && tunnel_retirement.is_some()
-                && let Some((generation, epoch)) = birth
-                && self.spawn_identity_matches(id, generation, epoch)
-            {
-                self.objects
-                    .get_mut(&id)
-                    .expect("validated projectile birth")
-                    .status
-                    .no_collisions = true;
-            }
-            return (tunnel_retirement, tunnel_result);
+        if projectile_is_dumb && impact.contact_fraction.is_some() && impact.retired.contains(&id) {
+            self.disable_projectile_collisions(id, birth);
         }
 
         let mut retirement = impact
@@ -634,14 +521,10 @@ impl GameLogic {
                 }
                 // Damage and impulse must see the same instant as the collision.
                 // Never rewind live objects or change callback/registration order.
-                let applied = match (&event, callback) {
-                    (
-                        crate::game_logic::combat::DamageEvent::Area { .. },
-                        crate::game_logic::combat::ProjectileCallback::ObjectContact {
-                            fraction,
-                            ..
-                        },
-                    ) if fraction < 1. => {
+                let applied = match (&event, impact.contact_fraction.or(impact.terrain_fraction)) {
+                    (crate::game_logic::combat::DamageEvent::Area { .. }, Some(fraction))
+                        if fraction < 1. =>
+                    {
                         self.apply_owned_area_damage_with_effects(
                             &event, effects, false, Some((travel, fraction)),
                         )?

@@ -281,9 +281,19 @@ fn retarget_failure_detonates_before_advancing_when_grid_is_replaced() {
             world.rebuild_receiving_partition_terrain();
             move_target(&mut world);
             let before = world.combat_system.projectiles.as_map()[&id].position;
-            let impact = world.combat_system.prepare_projectile_impact_with_runtime(
-                id, ProjectileCallback::Update(1. / 30.), &mut world.objects, None, world.frame, None,
-                Some(&mut world.partition_manager), &mut world.ownership_events, 0, None, &mut (),
+            let impact = world.combat_system.prepare_projectile_step(
+                id,
+                ProjectileCallback::Update(1. / 30.),
+                ImpactWorld {
+                    partition: Some(&mut world.partition_manager),
+                    ..ImpactWorld::fixture(
+                        &mut world.objects,
+                        world.frame,
+                        &mut world.ownership_events,
+                    )
+                },
+                None,
+                &mut (),
             );
             assert_eq!(impact.retired, vec![id]);
             assert_eq!(world.combat_system.projectiles.as_map()[&id].position, before);

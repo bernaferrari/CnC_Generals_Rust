@@ -36,7 +36,7 @@ pub trait ProjectileFlightWorld {
     fn set_missile_position(&mut self, position: Vec3, frame: u32);
     /// Explosive shells can use the missile locomotor without its terrain
     /// recovery behavior. Return the first surface crossed during this tick.
-    fn shell_ground_hit(&self, _start: Vec3, _end: Vec3) -> Option<Vec3> {
+    fn shell_ground_hit(&mut self, _start: Vec3, _end: Vec3) -> Option<Vec3> {
         None
     }
     fn advance_missile(
@@ -59,7 +59,7 @@ pub trait ProjectileFlightWorld {
     /// projectiles. Hosts override this to acquire any terrain lock once per
     /// segment rather than per sample.
     fn terrain_segment_hit(
-        &self,
+        &mut self,
         start: Vec3,
         end: Vec3,
         launch_origin: Option<Vec3>,
