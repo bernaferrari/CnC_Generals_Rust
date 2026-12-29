@@ -337,7 +337,7 @@ fn authored_replace_removes_live_wall_footprint_before_source_retirement() {
 
     let splatted = world.host_object(victim).unwrap();
     assert_eq!(splatted.active_body_ledger.health.current, 0.0);
-    assert_eq!(splatted.status.death_type, HostDeathType::Splatted);
+    assert_eq!(splatted.status.death.kind, HostDeathType::Splatted);
     assert_eq!(splatted.condition.damage.last_damage_source, Some(victim));
     assert_eq!(world.host_object(ground).unwrap().active_body_ledger.health.current, 100.0);
     assert!(world.host_object(source).unwrap().status.destroyed);

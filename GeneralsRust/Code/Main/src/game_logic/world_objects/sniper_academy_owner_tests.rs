@@ -84,7 +84,7 @@ fn all_three_kill_pilot_vehicle_branches_update_actual_neutral_only() {
         assert_eq!(peer.host_object(victim).unwrap().active_body_ledger.health.current, 100.0);
         if !rider {
             let object = owner.host_object(victim).unwrap();
-            assert!(object.status.disabled_unmanned);
+            assert!(object.status.disabled.unmanned);
             assert_eq!(object.owner_player_id, Some(0));
             assert_eq!(object.active_body_ledger.health.current, 100.0);
         }
@@ -123,7 +123,7 @@ fn actual_neutron_unmanning_is_not_an_academy_sniper_event() {
         .apply_neutron_blast_at(Vec3::ZERO, Team::GLA, Some(caster), false)
         .unwrap();
     assert_eq!(unmanned, 1);
-    assert!(owner.host_object(victim).unwrap().status.disabled_unmanned);
+    assert!(owner.host_object(victim).unwrap().status.disabled.unmanned);
     assert_eq!(count(&owner, 0), 0);
     assert_eq!(count(&peer, 0), 0);
     assert_eq!(count(&owner, 9), 0);

@@ -516,7 +516,7 @@ fn subdual_passenger_idle_uses_receiving_world_entry() {
     {
         let container = world.host_object_mut(container_id).unwrap();
         assert!(container.add_occupant(passenger_id));
-        container.status.pending_subdual_passenger_idle = true;
+        container.status.passengers.subdual_passenger_idle = true;
     }
     world.set_fixture_object_contained_by(passenger_id, Some(container_id));
 

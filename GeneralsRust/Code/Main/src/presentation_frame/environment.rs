@@ -546,7 +546,7 @@ impl WorldEnvironment {
             use super::surface_contact::TickSource;
             use crate::game_logic::host_enum_table_residual::{aflame_model_bit, smoldering_model_bit};
             use generals_sim::surface_motion::Interaction;
-            let bit = |b: u32| o.model_condition_bits & (1u128 << b) != 0;
+            let bit = |b: u32| o.visual.model_condition_bits & (1u128 << b) != 0;
             let burning = bit(aflame_model_bit());
             if burning || bit(smoldering_model_bit()) {
                 let heat = TickSource::Heat {
@@ -719,8 +719,8 @@ mod tests {
         walker.position = glam::Vec3::new(32., 0., 32.);
         walker.terrain.ground_height = 0.;
         walker.motion.velocity = glam::Vec3::X * 20.;
-        walker.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
-        walker.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
+        walker.vision.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
+        walker.vision.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
         walker.stealth.effectively_stealthed = true;
         let mut env = WorldEnvironment::default();
         let p = Vec2::splat(32.);
@@ -949,16 +949,16 @@ End
         house.kind_of = vec![KindOf::Structure].into();
         house.position = glam::Vec3::new(64., 0., 64.);
         house.bounds.selection_radius = 20.;
-        house.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
-        house.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
-        house.model_condition_bits |= 1u128 << aflame_model_bit();
+        house.vision.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
+        house.vision.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
+        house.visual.model_condition_bits |= 1u128 << aflame_model_bit();
         let mut env = WorldEnvironment::default();
         let p = Vec2::splat(64.);
         frame.frame.0 = 1;
         env.observe(&frame, &world, |_| Material::Turf);
         let burning = env.ground().sample(p);
         assert!(burning.scorch > 0.15 && burning.heat > 0., "{burning:?}");
-        frame.objects[0].model_condition_bits = 0;
+        frame.objects[0].visual.model_condition_bits = 0;
         frame.frame.0 += 30;
         env.observe(&frame, &world, |_| unreachable!());
         let after = env.ground().sample(p);

@@ -663,15 +663,15 @@ fn mob_member_catch_up_crisis_bail_uses_exact_scan_count_threshold() {
         owner.update_angry_mob_member_follow();
         if expected < 3 {
             assert_eq!(member_module(&owner, mid).state.catch_up_crisis_timer, expected);
-            assert!(!owner.host_object(mid).unwrap().status.on_die_started);
+            assert!(!owner.host_object(mid).unwrap().status.death.started);
             clear_test_member_motion(&mut owner, mid);
             owner.set_fixture_object_position(mid, glam::Vec3::new(200.0, 0.0, 0.0));
         }
     }
     let member = owner.host_object(mid).unwrap();
-    assert!(member.status.on_die_started, "third scan exceeds bail time 2");
-    assert_eq!(member.status.death_type, crate::game_logic::host_usa_pilot::HostDeathType::Normal);
-    assert!(!peer.host_object(mid).unwrap().status.on_die_started);
+    assert!(member.status.death.started, "third scan exceeds bail time 2");
+    assert_eq!(member.status.death.kind, crate::game_logic::host_usa_pilot::HostDeathType::Normal);
+    assert!(!peer.host_object(mid).unwrap().status.death.started);
 }
 
 #[test]
@@ -685,9 +685,9 @@ fn mob_member_missing_master_suicides_through_kill_not_direct_destroy() {
 
     owner.update_angry_mob_member_follow();
     let member = owner.host_object(mid).expect("member death starts before physical removal");
-    assert!(member.status.on_die_started);
-    assert_eq!(member.status.death_type, crate::game_logic::host_usa_pilot::HostDeathType::Normal);
+    assert!(member.status.death.started);
+    assert_eq!(member.status.death.kind, crate::game_logic::host_usa_pilot::HostDeathType::Normal);
     assert!(peer.host_object(mid).is_some_and(|object| {
-        object.is_alive() && !object.status.on_die_started
+        object.is_alive() && !object.status.death.started
     }));
 }

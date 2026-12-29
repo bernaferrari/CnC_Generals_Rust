@@ -188,7 +188,7 @@ fn explicit_attack_before_first_mood_tick(f: &mut Fixture, target: ObjectId) {
     assert_eq!(center.turrets.turret_ai.turret_target_id, Some(target));
     assert_eq!(center.attack_substate(), AttackSubState::AimAtTarget);
     assert_eq!(center.turrets.turret_ai.turret_substate, TurretSubState::Aim);
-    assert!(center.status.attacking && center.status.is_aiming_weapon);
+    assert!(center.status.attacking && center.status.weapon.aiming);
     assert!(!center.turrets.turret_ai.turret_mood_target);
     assert_eq!(center.weapon_discharge_marker().sequence, 0);
 }
@@ -266,8 +266,8 @@ fn observe(f: &mut Fixture, target: ObjectId, label: &str) -> Outcome {
                 "target":center.targeting.target.map(|id|id.0),"turret_target":center.turrets.turret_ai.turret_target_id.map(|id|id.0),
                 "ai":format!("{:?}",center.ai_state()),"attack_substate":format!("{:?}",center.attack_substate()),
                 "turret_substate":format!("{:?}",center.turrets.turret_ai.turret_substate),
-                "attacking":center.status.attacking,"aiming":center.status.is_aiming_weapon,
-                "firing":center.status.is_firing_weapon,"disabled":center.is_disabled(),
+                "attacking":center.status.attacking,"aiming":center.status.weapon.aiming,
+                "firing":center.status.weapon.firing,"disabled":center.is_disabled(),
                 "enabled":center.turrets.turret_ai.turret_enabled,"can_attack":center.can_attack(),
                 "slot":center.armament.selected_slot(),"weapon":center.armament.weapon.as_ref().map(|w|json!({
                     "damage":w.damage,"minimum":w.min_range,"range":w.range,"last_fire":w.last_fire_time,
@@ -719,7 +719,7 @@ fn generic_aim_control(mode: GenericAimControl) {
     assert_eq!(admitted.ai_state(), AIState::Attacking);
     assert_eq!(admitted.attack_substate(), AttackSubState::AimAtTarget);
     assert_eq!(admitted.targeting.target, Some(victim));
-    assert!(admitted.status.is_aiming_weapon);
+    assert!(admitted.status.weapon.aiming);
     assert!(!logic.out_of_weapon_range_object(attacker, victim));
     let authored_rate = admitted.turrets.turret_ai.turret_turn_rate_rad.to_degrees();
     let mut prior_yaw = admitted.turrets.turret_ai.turret_angle_deg;

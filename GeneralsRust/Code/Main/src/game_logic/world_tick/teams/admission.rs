@@ -33,7 +33,7 @@ impl ObjectDeathNotificationHost for OwnedObjectDeathNotificationHost<'_, '_, '_
         Some(ObjectDeathNotificationFacts {
             current_team: object.identity.team_instance_id,
             exact_instance_live,
-            on_die_started: direct_boundary || object.status.on_die_started,
+            on_die_started: direct_boundary || object.status.death.started,
         })
     }
 

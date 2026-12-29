@@ -124,14 +124,14 @@ fn assert_instant_die(world: &GameLogic, id: ObjectId) {
         .host_object(id)
         .expect("kill queues physical retirement");
     assert_eq!(object.active_body_ledger.health.current, 0.0);
-    assert!(object.status.on_die_started, "actual Body dispatches onDie");
+    assert!(object.status.death.started, "actual Body dispatches onDie");
     assert!(
         object.status.destroyed,
         "authored InstantDeath queues deletion"
     );
     assert_eq!(object.active_body_ledger.last_damage_timestamp, Some(40));
     assert_eq!(
-        object.status.death_type,
+        object.status.death.kind,
         crate::game_logic::host_usa_pilot::HostDeathType::Normal
     );
     assert_eq!(
@@ -183,7 +183,7 @@ fn authored_airfield_sell_dispatches_ordered_die_callbacks_without_flushing_othe
     assert_eq!(world.observations.construction.sell_parked_units_killed, 3);
     let slow = world.host_object(slots[1]).unwrap();
     assert_eq!(slow.active_body_ledger.health.current, 0.0);
-    assert!(slow.status.on_die_started);
+    assert!(slow.status.death.started);
     assert!(!slow.status.destroyed, "SlowDeath retains its dead body");
     let delay = slow
         .life.slow_death
@@ -199,14 +199,14 @@ fn authored_airfield_sell_dispatches_ordered_die_callbacks_without_flushing_othe
         world.host_object(unrelated).is_some(),
         "sale is not a removal phase"
     );
-    assert!(!world.host_object(unrelated).unwrap().status.on_die_started);
+    assert!(!world.host_object(unrelated).unwrap().status.death.started);
     assert!(queued(&peer).is_empty());
     assert_eq!(peer.observations.construction.sell_parked_units_killed, 0);
     assert!(!peer.host_object(peer_rack).unwrap().status.sold);
     for id in peer_slots {
         let object = peer.host_object(id).unwrap();
         assert_eq!(object.active_body_ledger.health.current, 100.0);
-        assert!(!object.status.on_die_started);
+        assert!(!object.status.death.started);
         assert!(object.life.slow_death.is_none());
         assert!(peer.airfield_has_reserved_space(peer_rack, id));
     }
@@ -266,7 +266,7 @@ fn authored_airfield_sell_uses_height_above_ground_and_actual_takeoff_landing_fl
         } else {
             let object = world.host_object(id).unwrap();
             assert_eq!(object.active_body_ledger.health.current, 100.0, "{label}");
-            assert!(!object.status.on_die_started, "{label}");
+            assert!(!object.status.death.started, "{label}");
             assert!(world.airfield_has_reserved_space(rack, id), "{label}");
             assert_eq!(object.work.producer_id, Some(rack), "{label}");
             assert_eq!(world.aircraft_parking_stall(id), Some(0), "{label}");
@@ -310,13 +310,13 @@ fn authored_airfield_sell_does_not_treat_containment_links_as_parking_reservatio
     assert_eq!(queued(&world), vec![reserved]);
     let object = world.host_object(unrostered).unwrap();
     assert_eq!(object.active_body_ledger.health.current, 100.0);
-    assert!(!object.status.on_die_started);
+    assert!(!object.status.death.started);
     assert!(!object.status.destroyed);
     assert_eq!(object.transit.contained_by, Some(rack));
     let object = world.host_object(inactive).unwrap();
     assert_eq!(object.active_body_ledger.health.current, 0.0);
     assert!(
-        !object.status.on_die_started,
+        !object.status.death.started,
         "effectively dead is skipped, not killed again"
     );
     assert!(!object.status.destroyed);
@@ -336,7 +336,7 @@ fn authored_airfield_sell_keeps_the_reservation_when_the_actual_body_rejects_kil
     assert!(world.start_sell_object(rack).unwrap());
     let object = world.host_object(id).unwrap();
     assert_eq!(object.active_body_ledger.health.current, 100.0);
-    assert!(!object.status.on_die_started);
+    assert!(!object.status.death.started);
     assert!(!object.status.destroyed);
     assert_eq!(object.work.producer_id, Some(rack));
     assert_eq!(world.aircraft_parking_stall(id), Some(0));
@@ -407,7 +407,7 @@ fn authored_airfield_sell_does_not_eject_real_docked_aircraft_through_nonexisten
     assert_eq!(queued(&world), vec![dying]);
     let live = world.host_object(survivor).unwrap();
     assert_eq!(live.active_body_ledger.health.current, 100.0);
-    assert!(!live.status.on_die_started);
+    assert!(!live.status.death.started);
     assert_eq!(live.active_body_ledger.last_damage_info_type, None);
     assert_eq!(
         live.get_position(),

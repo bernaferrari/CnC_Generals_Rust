@@ -305,7 +305,7 @@ impl GameLogic {
                         transport_template.as_ref().is_some_and(|template| {
                             object.get_template().is_equivalent_to(template)
                         }),
-                        object.status.disabled_held,
+                        object.status.disabled.held,
                         object.has_ai_update_interface(),
                     )
                 }) else {

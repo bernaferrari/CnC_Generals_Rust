@@ -28,7 +28,7 @@ impl GameLogic {
             .collect();
         for object_id in scuttles_due {
             if let Some(object) = self.objects.get_mut(&object_id) {
-                object.status.death_type =
+                object.status.death.kind =
                     crate::game_logic::host_usa_pilot::HostDeathType::Toppled;
             }
             self.mark_destroyed_authority_aware(object_id, None);

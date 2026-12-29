@@ -90,7 +90,7 @@ fn visit_nearby(
             && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
     };
     let air = |o: &RenderableObject| {
-        o.object_type == PresentationObjectType::Aircraft || o.kind_of.contains(&KindOf::Aircraft)
+        o.commands.object_type == PresentationObjectType::Aircraft || o.kind_of.contains(&KindOf::Aircraft)
     };
     if !eligible(anchor) {
         return;

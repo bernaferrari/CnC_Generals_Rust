@@ -266,7 +266,7 @@ fn angry_mob_spawns_member_objects_on_nexus() {
     assert!(
         logic
             .host_object(mid)
-            .is_some_and(|o| o.status.on_die_started),
+            .is_some_and(|o| o.status.death.started),
         "missing master must start Object::kill semantics on the member"
     );
 }

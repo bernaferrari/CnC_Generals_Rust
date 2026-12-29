@@ -82,16 +82,16 @@ fn upgrades_object_type_freeze_from_host() {
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let o = frame.objects.iter().find(|r| r.id == id).expect("o");
-    assert_eq!(o.object_type, PresentationObjectType::Vehicle);
+    assert_eq!(o.commands.object_type, PresentationObjectType::Vehicle);
     assert!(PresentationFrame::object_has_upgrade(
         o,
         "Upgrade_ChinaChainGuns"
     ));
     assert!(o.applied_upgrades.contains(&"Upgrade_Nationalism".into()));
     assert!(o.applied_upgrades.windows(2).all(|w| w[0] <= w[1]));
-    assert!(o.weapon_set.has_secondary_weapon);
-    assert!((o.weapon_set.secondary_weapon_range - 150.0).abs() < 0.01);
-    assert!((o.weapon_set.secondary_weapon_damage - 8.0).abs() < 0.01);
+    assert!(o.weapon.set.has_secondary_weapon);
+    assert!((o.weapon.set.secondary_weapon_range - 150.0).abs() < 0.01);
+    assert!((o.weapon.set.secondary_weapon_damage - 8.0).abs() < 0.01);
     assert!(o.explosives.has_mine);
     assert_eq!(frame.upgraded_objects().len(), 1);
     assert_eq!(frame.mine_objects().len(), 1);
@@ -260,17 +260,17 @@ fn weapon_and_stealth_freeze_from_host() {
     assert!((u.stealth.disguise_transition_opacity - 1.0).abs() < 0.01);
     // DISGUISED model condition residual bit 116.
     use crate::game_logic::host_enum_table_residual::MC_BIT_DISGUISED;
-    assert_ne!(u.model_condition_bits & (1u128 << MC_BIT_DISGUISED), 0);
+    assert_ne!(u.visual.model_condition_bits & (1u128 << MC_BIT_DISGUISED), 0);
     // C++ StealthUpdate::changeVisualDisguise (StealthUpdate.cpp:991-1007):
     // controlling player is ALLIES with the local player → true colors;
     // neutrals and enemies see the disguise team color instead. The freeze
     // resolves the local house (player roster or default local house), so the
     // USA-owned disguised unit shows its true USA tint to the local viewer.
-    assert_eq!(u.team_color, Team::USA.get_color());
+    assert_eq!(u.visual.team_color, Team::USA.get_color());
     let e = frame.objects.iter().find(|o| o.id == eid).expect("e");
     assert!(e.stealth.disguised);
     assert_eq!(
-        e.team_color,
+        e.visual.team_color,
         Team::China.get_color(),
         "enemy view uses disguise color"
     );
@@ -502,6 +502,13 @@ fn production_queue_freezes_from_building_data() {
     assert!(frame.unit_render_inputs().iter().all(|input| input.template_name != "RallyPointMarker"));
     let markers = frame.rally_point_marker_inputs();
     assert_eq!(markers.len(), 1);
-    assert_eq!(markers[0].position, glam::Vec3::new(12.0, 0.0, 3.0));
-    assert!(!markers[0].drawable_shroud.lifetime.is_direct_host_object());
+    let marker = &markers[0];
+    assert_eq!(marker.id.0, 0xC000_0000 | id.0);
+    assert_eq!(marker.template_name, "RallyPointMarker");
+    assert!(!marker.selected);
+    assert!(marker.contained_by.is_none());
+    assert!(marker.receiving_draw_models.is_none());
+    assert!(marker.draw_playback_identity.is_none());
+    assert_eq!(marker.position, glam::Vec3::new(12.0, 0.0, 3.0));
+    assert!(!marker.drawable_shroud.lifetime.is_direct_host_object());
 }

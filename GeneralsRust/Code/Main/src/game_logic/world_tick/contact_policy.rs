@@ -199,7 +199,7 @@ impl TravelRules {
             && !o.is_kind_of(KindOf::Aircraft)
             && o.is_alive()
             && o.motion.collision.crusher_level > 0
-            && !o.status.disabled_unmanned
+            && !o.status.disabled.unmanned
             && !o.is_disabled();
         Self {
             airborne,

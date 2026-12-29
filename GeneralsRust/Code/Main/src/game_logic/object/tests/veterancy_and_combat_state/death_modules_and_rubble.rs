@@ -200,7 +200,7 @@ fn defection_timer_expires_and_blows_on_fire() {
 
     o.begin_undetected_defection(0, DEFAULT_DEFECTION_PROTECTION_FRAMES, true);
     assert!(o.is_undetected_defector());
-    o.status.is_firing_weapon = true;
+    o.status.weapon.firing = true;
     let _ = o.tick_defection_helper(5, true);
     assert!(!o.is_undetected_defector());
 }
@@ -399,7 +399,7 @@ fn keep_object_die_leaves_rubble() {
         10,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert!(o.status.keep_as_rubble);
+    assert!(o.status.death.keep_as_rubble);
     assert!(o.status.effectively_dead);
     assert!(!o.status.destroyed);
     assert!(!o.is_alive());
@@ -661,7 +661,7 @@ fn crush_die_queues_sound_on_crushed_death() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Infantry);
     let mut o = Object::new(t, ObjectId(4), Team::USA);
-    o.status.death_type = HostDeathType::Crushed;
+    o.status.death.kind = HostDeathType::Crushed;
     o.active_body_ledger.front_crushed = true;
     o.active_body_ledger.back_crushed = true;
     o.fire_crush_die();
@@ -680,7 +680,7 @@ fn crush_die_zero_flags_defaults_to_total() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Infantry);
     let mut o = Object::new(t, ObjectId(5), Team::USA);
-    o.status.death_type = HostDeathType::Crushed;
+    o.status.death.kind = HostDeathType::Crushed;
     assert!(!o.active_body_ledger.front_crushed && !o.active_body_ledger.back_crushed);
     o.fire_crush_die();
     assert!(o.active_body_ledger.front_crushed && o.active_body_ledger.back_crushed);
@@ -701,7 +701,7 @@ fn crush_die_recomputes_front_from_crusher_pose() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Infantry);
     let mut o = Object::new(t, ObjectId(6), Team::USA);
-    o.status.death_type = HostDeathType::Crushed;
+    o.status.death.kind = HostDeathType::Crushed;
     o.set_position(glam::Vec3::new(0.0, 0.0, 0.0));
     o.set_orientation(0.0);
     let mut geometry = *o.geometry_info();
@@ -1138,7 +1138,7 @@ fn topple_falls_and_dies() {
     assert!(died);
     assert!(tree.status.destroyed);
     assert_eq!(
-        tree.status.death_type,
+        tree.status.death.kind,
         crate::game_logic::host_usa_pilot::HostDeathType::Toppled
     );
 }

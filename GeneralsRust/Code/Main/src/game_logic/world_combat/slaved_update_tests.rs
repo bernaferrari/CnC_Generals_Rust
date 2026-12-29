@@ -218,8 +218,8 @@ fn missing_master_stops_slave_effects_before_unmanned_idle() {
         .expect("valid slaved fixture");
     let owner = game.host_object(drone).unwrap();
     assert!(!owner.status.unselectable);
-    assert!(!owner.status.disabled_held);
-    assert!(owner.status.disabled_unmanned);
+    assert!(!owner.status.disabled.held);
+    assert!(owner.status.disabled.unmanned);
     assert_eq!(owner.ai_state(), crate::game_logic::AIState::Idle);
     assert_eq!(owner.squad.slaved_update.as_ref().unwrap().master, None);
     assert_eq!(
@@ -253,7 +253,7 @@ fn missing_master_unmanned_debits_live_power_before_the_next_tick() {
     owner.update_owned_slaved_object(drone).unwrap();
 
     let slave = owner.host_object(drone).unwrap();
-    assert!(slave.status.disabled_unmanned);
+    assert!(slave.status.disabled.unmanned);
     assert!(slave.squad.slaved_update.as_ref().unwrap().master.is_none());
     assert_eq!(slave.ai_state(), crate::game_logic::AIState::Idle);
     assert_eq!(owner.get_player(0).unwrap().power_produced, 0);
@@ -263,7 +263,7 @@ fn missing_master_unmanned_debits_live_power_before_the_next_tick() {
     let cues = owner.feedback.health_events.take_disable_audio();
     assert!(cues.iter().any(|cue| cue.object == drone && cue.token == "SplatterVehiclePilotsBrain"));
     assert_eq!(peer.get_player(0).unwrap().power_produced, 20);
-    assert!(!peer.host_object(peer_drone).unwrap().status.disabled_unmanned);
+    assert!(!peer.host_object(peer_drone).unwrap().status.disabled.unmanned);
 }
 
 #[test]
@@ -355,7 +355,7 @@ fn normal_encoded_save_preserves_exact_repair_wait_and_resumed_body_healing() {
             .master,
         Some(master)
     );
-    assert!(!lost.host_object(drone).unwrap().status.disabled_unmanned);
+    assert!(!lost.host_object(drone).unwrap().status.disabled.unmanned);
     lost.update_owned_slaved_object(drone)
         .expect("valid slaved fixture");
     assert_eq!(
@@ -367,7 +367,7 @@ fn normal_encoded_save_preserves_exact_repair_wait_and_resumed_body_healing() {
             .master,
         None
     );
-    assert!(lost.host_object(drone).unwrap().status.disabled_unmanned);
+    assert!(lost.host_object(drone).unwrap().status.disabled.unmanned);
 }
 
 #[test]

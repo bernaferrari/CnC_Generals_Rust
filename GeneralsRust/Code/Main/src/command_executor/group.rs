@@ -352,7 +352,7 @@ impl<'a> CommandExecutor<'a> {
             };
             if !o.is_alive()
                 || o.transit.contained_by.is_some()
-                || o.status.disabled_held
+                || o.status.disabled.held
                 || !Self::member_has_ai_update(o)
             {
                 continue;
@@ -375,7 +375,7 @@ impl<'a> CommandExecutor<'a> {
             let Some(o) = self.game_logic.host_object(id) else {
                 continue;
             };
-            if !o.is_alive() || o.transit.contained_by.is_some() || o.status.disabled_held {
+            if !o.is_alive() || o.transit.contained_by.is_some() || o.status.disabled.held {
                 continue;
             }
             if !Self::member_has_ai_update(o) {
@@ -436,7 +436,7 @@ impl<'a> CommandExecutor<'a> {
                 };
                 if !o.is_alive()
                     || o.transit.contained_by.is_some()
-                    || o.status.disabled_held
+                    || o.status.disabled.held
                     || !Self::member_has_ai_update(o)
                     || o.is_kind_of(KindOf::Aircraft)
                 {
@@ -501,7 +501,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
             // C++ sums AI members first. Held riders are skipped here and below.
-            if o.transit.contained_by.is_some() || o.status.disabled_held || !Self::member_has_ai_update(o)
+            if o.transit.contained_by.is_some() || o.status.disabled.held || !Self::member_has_ai_update(o)
             {
                 continue;
             }
@@ -525,7 +525,7 @@ impl<'a> CommandExecutor<'a> {
                 let Some(o) = self.game_logic.host_object(id) else {
                     continue;
                 };
-                if !o.is_alive() || o.status.disabled_held || o.transit.contained_by.is_some() {
+                if !o.is_alive() || o.status.disabled.held || o.transit.contained_by.is_some() {
                     continue;
                 }
                 let p = o.get_position();
@@ -671,7 +671,7 @@ impl<'a> CommandExecutor<'a> {
             }
             let pos = unit.get_position();
             ai_members.push((unit_id, pos));
-            if unit.status.disabled_held {
+            if unit.status.disabled.held {
                 continue; // riders don't count toward the center or the id test
             }
             if counted == 0 {

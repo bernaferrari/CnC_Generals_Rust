@@ -494,15 +494,15 @@ fn connected_construction_movement_combat_save_continues_without_peer_interferen
             source.timing.frame,
             source.host_object(unit).map(|o| (
                 format!("{:?}", o.attack_substate()),
-                o.status.is_aiming_weapon,
-                o.status.is_firing_weapon,
+                o.status.weapon.aiming,
+                o.status.weapon.firing,
                 o.armament.firing.fire_intent_count,
                 format!("{:?}", o.armament.weapon)
             )),
             receiver.host_object(unit).map(|o| (
                 format!("{:?}", o.attack_substate()),
-                o.status.is_aiming_weapon,
-                o.status.is_firing_weapon,
+                o.status.weapon.aiming,
+                o.status.weapon.firing,
                 o.armament.firing.fire_intent_count,
                 format!("{:?}", o.armament.weapon)
             )),

@@ -1009,7 +1009,7 @@ mod tests {
                 .host_object_mut(id)
                 .unwrap()
                 .status
-                .disabled_underpowered = true;
+                .disabled.underpowered = true;
             (logic, id)
         }
         let (mut playing, id) = world();

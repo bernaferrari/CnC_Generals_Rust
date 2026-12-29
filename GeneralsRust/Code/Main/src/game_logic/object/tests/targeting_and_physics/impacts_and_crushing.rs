@@ -260,7 +260,7 @@ fn crush_overlap_collision_kills_infantry() {
     assert!(tank.check_for_overlap_collision(0, &mut inf, false, &mut health_events));
     assert!(inf.status.destroyed || inf.active_body_ledger.health.current <= 0.0);
     if inf.status.destroyed {
-        assert_eq!(inf.status.death_type, HostDeathType::Crushed);
+        assert_eq!(inf.status.death.kind, HostDeathType::Crushed);
     }
     // Allies do not crush.
     let mut a = Object::new(
@@ -410,7 +410,7 @@ fn squish_module_crushes_default_crushable_level() {
     let inf = logic.objects.get(&ObjectId(522)).unwrap();
     assert!(inf.status.destroyed || inf.active_body_ledger.health.current <= 0.0);
     if inf.status.destroyed {
-        assert_eq!(inf.status.death_type, HostDeathType::Crushed);
+        assert_eq!(inf.status.death.kind, HostDeathType::Crushed);
     }
 }
 

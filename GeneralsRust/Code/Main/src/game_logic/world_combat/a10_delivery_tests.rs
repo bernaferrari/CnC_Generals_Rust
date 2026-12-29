@@ -529,7 +529,7 @@ fn actual_delivery_killed_before_any_payload_or_strafe_cancels_without_synthetic
         .expect("kill completes")
         .expect("real receiving Body accepts kill");
     assert!(killed.destroyed);
-    assert!(world.host_object(jet).unwrap().status.on_die_started);
+    assert!(world.host_object(jet).unwrap().status.death.started);
     // This minimal receiving Body has no authored DestroyDie. Complete the
     // distinct destructor phase explicitly, after proving real Body death.
     let _ = world.destroy_object_with_effects(jet, &mut effects);
@@ -1051,7 +1051,7 @@ fn encoded_world_snapshot_continues_live_missiles_after_transport_death() {
         .unwrap()
         .expect("real receiving Body accepts kill");
     assert!(killed.destroyed);
-    assert!(source.host_object(jet).unwrap().status.on_die_started);
+    assert!(source.host_object(jet).unwrap().status.death.started);
     // This minimal receiving Body has no authored DestroyDie. Complete the
     // distinct destructor phase explicitly, after proving real Body death.
     let _ = source.destroy_object_with_effects(jet, &mut effects);

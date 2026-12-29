@@ -329,14 +329,14 @@ fn admit_source(logic: &mut GameLogic, case: Case) {
                 .host_object_mut(ObjectId(1))
                 .unwrap()
                 .status
-                .disabled_held = true
+                .disabled.held = true
         }
         Control::DisabledConsumer => {
             logic
                 .host_object_mut(ObjectId(2))
                 .unwrap()
                 .status
-                .disabled_held = true
+                .disabled.held = true
         }
         Control::IncompleteProducer => {
             let object = logic.host_object_mut(ObjectId(1)).unwrap();
@@ -509,7 +509,7 @@ fn observe(logic: &GameLogic) -> Value {
         "faction":format!("{:?}",object.team),"alive":object.is_alive(),
         "constructed":object.is_constructed(),"disabled":object.is_disabled(),
         "health":object.active_body_ledger.health.current,"under_construction":object.status.under_construction,
-        "disabled_held":object.status.disabled_held,
+        "disabled_held":object.status.disabled.held,
         "construction_percent":object.work.construction.percent,"provided":object.work.production.power_provided,
         "consumed":object.work.production.power_consumed,"target":object.targeting.target.map(|id|id.0),
         "discharge":object.weapon_discharge_marker().sequence,"fire_intents":object.armament.firing.fire_intent_count,
@@ -604,7 +604,7 @@ fn violations(logic: &GameLogic, case: Case, updates: u32, restored: bool) -> Ve
             "preserved object health/completion/disabled eligibility",
         );
         require(
-            object.status.disabled_held == held && object.status.under_construction == incomplete,
+            object.status.disabled.held == held && object.status.under_construction == incomplete,
             "preserved detailed disabled/construction status",
         );
         require(

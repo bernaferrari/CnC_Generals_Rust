@@ -3,6 +3,57 @@
 
 use super::*;
 
+/// The frozen mesh, material, and draw conditions consumed by the renderer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderVisual {
+    /// Actual receiving condition table, retained through diagnostic overlays.
+    /// Runtime-only content is rebound by building a frame from its session.
+    pub(crate) receiving_draw_models:
+        Option<std::sync::Arc<crate::game_logic::thing::ReceivingDrawModels>>,
+    /// Runtime-only handle to this Main world's drawable playback state.
+    /// Serialized/frozen replay records do not retain live completion targets.
+    pub(crate) draw_playback_identity: Option<crate::assets::LiveDrawPlaybackIdentity>,
+    #[cfg(feature = "game_client")]
+    pub(crate) native_emp_update: bool,
+    /// C++ `TheKey_objectWeather` (0 follow map, 1 force normal, 2 force snow).
+    pub object_weather: i32,
+    /// C++ `TheKey_objectTime` (0 follow map, 1 force day, 2 force night).
+    pub object_time: i32,
+    /// Team tint for presentation-only draw (RGBA 0..1), mirrors Object::team_color.
+    pub team_color: [f32; 4],
+    /// C++ ModelConditionFlags (ALLOW_SURRENDER-off bit layout, low 128).
+    pub model_condition_bits: u128,
+    /// Host model-condition USER_1.
+    pub user_1: bool,
+    /// Host model-condition USER_2.
+    pub user_2: bool,
+    /// C++ EnemyNearUpdate model_enemy_near.
+    pub enemy_near: bool,
+    /// C++ SubObjectsUpgrade show/hide (Bombload / BombWing).
+    /// Reveal halfpoint `forceRefreshSubObjectUpgradeStatus` rebuilds this
+    /// after the disguise drawable discarded the previous W3D children.
+    pub sub_object_visibility: crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility,
+    /// W3D / mesh resolve key (template model name). Snapshot-owned so the unit
+    /// mesh pass does not re-read live ThingTemplate during GPU collect.
+    pub model_key: Option<String>,
+    /// Exact source-authored W3D models selected from every active Object INI
+    /// Draw module, in declaration order.  The primary `model_key` above is
+    /// retained for snapshot compatibility and UI/prewarm callers; rendering
+    /// submits this whole list without deduplicating same-name modules.
+    pub draw_models: std::sync::Arc<[crate::assets::AuthoredDrawModel]>,
+    /// Mesh scale (Object INI Scale; common combat units retail **1.0**).
+    /// Snapshot-owned so the unit mesh pass does not re-read live template Scale.
+    /// Fail-closed: not full draw-scale bone / animation scale matrix.
+    pub mesh_scale: f32,
+    /// True when bridged to GameEngine ObjectFactory (retired host dual-id).
+    /// Presentation-owned so the unit mesh pass can skip double-draw without
+    /// locking live GameLogic for identity.
+    pub engine_bridged: bool,
+    pub shadow: RenderShadow,
+    pub decal: RenderTerrainDecal,
+    pub opacity: RenderOpacity,
+}
+
 /// Water-surface motion and sinking interval from FloatUpdate.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderBuoyancy {
@@ -62,6 +113,16 @@ pub struct RenderTerrainDecal {
 /// Current action and targets used by the command overlays.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderOrders {
+    /// C++ AIUpdateInterface::setSurrendered.
+    pub is_surrendered: bool,
+    /// C++ OBJECT_STATUS_DEPLOYED.
+    pub is_deployed: bool,
+    /// C++ HackInternetAIInterface::isHackingPackingOrUnpacking.
+    pub hacking_packing_or_unpacking: bool,
+    /// Host ObjectStatus::repulsor.
+    pub repulsor: bool,
+    /// C++ loco/AI panicking.
+    pub is_panicking: bool,
     /// Current movement order destination (host Movement::target_position).
     pub move_destination: Option<Vec3>,
     /// Host Object::target_location (script/order point).
@@ -89,6 +150,14 @@ pub struct RenderOrders {
 /// Overhead healing icons, emotes and other timed feedback.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderIndicators {
+    /// Receiving live beacon state; preserves explicitly entered captions,
+    /// including captions equal to the object's template name.
+    pub beacon_caption: Option<String>,
+    /// Captured from the receiving player's authored BeaconName definition.
+    pub is_beacon: bool,
+    pub display_name: String,
+    /// C++ DefectionHelper selection flash.
+    pub defector_flash: bool,
     /// Whether Drawable::drawHealing would show the icon this frame.
     pub show_healing: bool,
     pub healing_icon_type: u8,
@@ -107,6 +176,13 @@ pub struct RenderIndicators {
 /// Locomotor, formation and parachute animation samples.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderMotion {
+    /// Host Object::crusher_level.
+    pub crusher_level: u8,
+    /// Host Object::crushable_level.
+    pub crushable_level: u8,
+    pub buoyancy: RenderBuoyancy,
+    pub collapse: RenderCollapse,
+    pub shock: RenderShock,
     /// C++ OBJECT_STATUS_PARACHUTING.
     pub parachuting: bool,
     /// C++ parachute open (false + parachuting => FREEFALL).
@@ -160,6 +236,8 @@ pub struct RenderTerrainContact {
 /// Factory queue, control permissions and output location.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderProduction {
+    /// Host BuildingType residual when structure has building_data.
+    pub building_type: Option<PresentationBuildingType>,
     /// producer/slaver residual for IgnoredInGui mouseover remap.
     pub producer_id: Option<ObjectId>,
     /// Structure production queue (empty for non-buildings).
@@ -299,6 +377,22 @@ pub struct RenderSpecialPower {
 /// Selection rules and the active selection flash.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderSelection {
+    /// C++ KINDOF_UNATTACKABLE victim override.  This deliberately lives
+    /// outside the compact 32-bit KindOf mirror so the existing bit layout
+    /// remains snapshot-compatible while weapon-target picking stays exact.
+    pub unattackable: bool,
+    /// C++ `KINDOF_FORCEATTACKABLE` frozen outside the compact 32-bit KindOf
+    /// bank. Force-attack and hover pick civ fences / cargo planes that are
+    /// not Selectable.
+    pub is_force_attackable: bool,
+    /// C++ `KINDOF_CRATE` frozen outside the compact 32-bit KindOf bank.
+    /// Physical crate-click routing uses this instead of a template name.
+    pub is_crate: bool,
+    /// C++ `Object::isSalvageCrate` / host money-crate salvage.
+    pub is_salvage_crate: bool,
+    /// C++ faction-structure distinction used by normal Enter's non-owner
+    /// gate.  This is not inferred from a presentation template spelling.
+    pub is_faction_structure: bool,
     /// C++ Drawable selection flash envelope residual frames.
     pub flash_remaining: u32,
     /// C++ `flashAsSelected(&myHouseColor)` envelope RGB. `None` is white default.
@@ -415,6 +509,10 @@ pub struct RenderDisables {
 /// Concealment, detection, disguise and friendly opacity.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderStealth {
+    /// C++ UNDETECTED_DEFECTOR.
+    pub undetected_defector: bool,
+    /// Host ObjectStatus::masked.
+    pub masked: bool,
     /// Host ObjectStatus::ignoring_stealth.
     pub ignoring_stealth: bool,
     /// C++ OBJECT_STATUS_STEALTHED.
@@ -461,6 +559,9 @@ pub struct RenderStealth {
 /// Active weapon performance, firing, ammunition and target eligibility.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderWeapon {
+    pub set: RenderWeaponSet,
+    pub turret: RenderTurret,
+    pub bonuses: RenderCombatBonuses,
     /// Whether the actor has a flame weapon in its current WeaponSet.
     pub(crate) has_flame_weapon: bool,
     /// Host ObjectStatus::attacking.
@@ -589,6 +690,16 @@ pub struct RenderTurret {
 /// Sight, active radar and shroud-clearing range.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderVision {
+    /// C++ `Object::m_safeOcclusionFrame`. Behind-building silhouettes wait.
+    pub safe_occlusion_frame: u32,
+    /// FOW visibility for `PresentationFrame.local_player_id` at snapshot time.
+    /// Unit mesh pass applies alpha / never-explored skip from this only — no
+    /// live shroud re-query mid-render.
+    pub fow_visibility: ObjectVisibility,
+    /// Exact C++ direct-object shroud input frozen with this object.  This is
+    /// separate from scalar `fow_visibility`: it retains raw ordinal status,
+    /// effective-death, and whether host drawable lifetime facts exist.
+    pub drawable_shroud: PresentationDrawableShroudFacts,
     /// C++ RadarUpdate m_radarActive.
     pub radar_active: bool,
     /// C++ RadarUpdate m_extendComplete.
@@ -690,6 +801,10 @@ pub struct RenderOpacity {
 /// Command-set overrides and single-use command availability.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderCommands {
+    /// Host ObjectType (UI / command set feed).
+    pub object_type: PresentationObjectType,
+    /// C++ `ThingTemplate::m_upgradeCameoUpgradeNames` (`UpgradeCameo1..5`).
+    pub upgrade_cameo_names: std::sync::Arc<[String; 5]>,
     /// C++ `Object::m_singleUseCommandUsed` — leftover strip Restricted after first click.
     pub single_use_command_used: bool,
     /// Host Object::command_set_override (empty = template default).

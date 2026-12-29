@@ -458,7 +458,7 @@ impl AIPlayer {
                 source_recruitable: override_recruitable,
                 source_default_team: Self::source_is_default_team(game_logic, object),
                 object_ai_recruitable: object.orders.is_recruitable,
-                disabled_held: object.status.disabled_held,
+                disabled_held: object.status.disabled.held,
                 planar_x: pos.x,
                 planar_y: pos.z,
             });

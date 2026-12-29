@@ -158,7 +158,7 @@ fn team_discovery_and_status_use_live_ordered_membership() {
             "partial clear counts on the receiving roster"
         );
         assert!(!peer.owned_script_condition_for_test(discover.clone()));
-        first.host_object_mut(member).unwrap().status.disabled_held = true;
+        first.host_object_mut(member).unwrap().status.disabled.held = true;
         assert!(!first.owned_script_condition_for_test(discover));
 
         let mut status = Parameter::new(ParameterType::ObjectStatus);

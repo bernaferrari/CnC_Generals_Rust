@@ -238,9 +238,9 @@ fn write_object_crc(crc: &mut WordCrc, object: &Object) {
 
     let status_flags = pack_status_flags(&object.status);
     crc.write_u32(status_flags);
-    crc.write_u32(object.status.disabled_hacked_until_frame);
-    crc.write_u32(object.status.disabled_emp_until_frame);
-    crc.write_u32(object.status.disabled_paralyzed_until_frame);
+    crc.write_u32(object.status.disabled.until.hacked);
+    crc.write_u32(object.status.disabled.until.emp);
+    crc.write_u32(object.status.disabled.until.paralyzed);
 
     crc.write_f32(object.work.construction.percent);
 
@@ -368,29 +368,29 @@ fn write_player_crc(
 fn pack_status_flags(status: &ObjectStatus) -> u32 {
     let bits = [
         status.destroyed,
-        status.on_die_started,
-        status.keep_as_rubble,
+        status.death.started,
+        status.death.keep_as_rubble,
         status.under_construction,
         status.sold,
         status.reconstructing,
         status.deployed,
         status.moving,
         status.attacking,
-        status.is_firing_weapon,
-        status.is_aiming_weapon,
+        status.weapon.firing,
+        status.weapon.aiming,
         status.using_ability,
         status.airborne_target,
         status.stealthed,
         status.detected,
-        status.disabled_underpowered,
-        status.disabled_default,
-        status.disabled_unmanned,
-        status.disabled_hacked,
-        status.disabled_emp,
-        status.disabled_paralyzed,
-        status.disabled_subdued,
-        status.disabled_freefall,
-        status.weapons_jammed,
+        status.disabled.underpowered,
+        status.disabled.default,
+        status.disabled.unmanned,
+        status.disabled.hacked,
+        status.disabled.emp,
+        status.disabled.paralyzed,
+        status.disabled.subdued,
+        status.disabled.freefall,
+        status.weapon.jammed,
         status.is_carbomb,
         status.hijacked,
         status.disguised,

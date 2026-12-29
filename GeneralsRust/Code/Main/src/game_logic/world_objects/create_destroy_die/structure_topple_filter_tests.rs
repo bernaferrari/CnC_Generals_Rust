@@ -127,9 +127,9 @@ fn actual_on_die_reads_death_type_from_its_same_id_owner() {
             );
             let rejected = owner.host_object(id).unwrap();
             assert_eq!(rejected.active_body_ledger.health.current, 0.0);
-            assert!(rejected.status.on_die_started);
+            assert!(rejected.status.death.started);
             assert_eq!(
-                rejected.status.death_type,
+                rejected.status.death.kind,
                 crate::game_logic::host_usa_pilot::HostDeathType::Normal
             );
             assert!(
@@ -158,9 +158,9 @@ fn actual_on_die_reads_death_type_from_its_same_id_owner() {
             );
             let admitted = peer.host_object(peer_id).unwrap();
             assert_eq!(admitted.active_body_ledger.health.current, 0.0);
-            assert!(admitted.status.on_die_started);
+            assert!(admitted.status.death.started);
             assert_eq!(
-                admitted.status.death_type,
+                admitted.status.death.kind,
                 crate::game_logic::host_usa_pilot::HostDeathType::Crushed
             );
             assert_eq!(effects.try_iter().count(), 1);

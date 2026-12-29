@@ -45,8 +45,8 @@ fn ordinary_free_will_vehicle_spawn_moves_in_its_own_world() {
     let (peer, peer_child) = session(&path);
     assert_eq!(child, peer_child);
     let initial = owner.host_object(child).unwrap().get_position();
-    assert!(!owner.host_object(child).unwrap().status.disabled_held);
-    assert!(!peer.host_object(peer_child).unwrap().status.disabled_held);
+    assert!(!owner.host_object(child).unwrap().status.disabled.held);
+    assert!(!peer.host_object(peer_child).unwrap().status.disabled.held);
     for _ in 0..120 {
         owner.update_with_dt(1.0 / 30.0);
     }
@@ -100,7 +100,7 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
             let snapshot = SnapshotBuilder::new().create_world_snapshot(&game).unwrap();
             let child = snapshot.objects[&parent].spawn_behavior.as_deref().unwrap()
                 .children[0].child_id;
-            assert!(!game.host_object(child).unwrap().status.disabled_held);
+            assert!(!game.host_object(child).unwrap().status.disabled.held);
             children.push(child);
         }
         let target = game

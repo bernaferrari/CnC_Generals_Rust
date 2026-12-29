@@ -126,7 +126,7 @@ fn deletion_phase_scene(recrew: bool) {
 }
                 ).expect("result"), true);
                 assert_eq!(world.unmanned_reclaim_count_for_test(), 1);
-                assert!(!world.objects[&vehicle].status.disabled_unmanned);
+                assert!(!world.objects[&vehicle].status.disabled.unmanned);
                 assert!(world.objects[&vehicle].is_private_captured());
                 assert_eq!(world.objects[&vehicle].identity.name, "RecrewNamedInfantry");
             } else {

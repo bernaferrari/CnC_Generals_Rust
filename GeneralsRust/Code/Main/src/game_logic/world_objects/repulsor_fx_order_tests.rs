@@ -42,7 +42,7 @@ fn lethal_damage_observes_repulsor_policy_after_actual_fx_callback() {
             &DamageHitContext::default(), None, |world, victim| {
                 observed = true;
                 let victim = &world.objects[&victim];
-                assert!(victim.status.on_die_started, "onDie precedes DamageFX");
+                assert!(victim.status.death.started, "onDie precedes DamageFX");
                 assert_eq!(victim.active_body_ledger.last_damage_fx_done, Some(crate::game_logic::combat::DamageType::Melee));
                 assert!(!victim.status.repulsor, "repulsor mutation follows the FX callback");
                 assert!(crate::game_logic::host_transition_damage_fx::take_dispatched_armor_damage_fx()

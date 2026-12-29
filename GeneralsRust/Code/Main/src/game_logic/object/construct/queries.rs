@@ -3,7 +3,7 @@ use super::*;
 impl Object {
     #[inline]
     pub fn is_alive(&self) -> bool {
-        if self.status.destroyed || self.status.effectively_dead || self.status.keep_as_rubble {
+        if self.status.destroyed || self.status.effectively_dead || self.status.death.keep_as_rubble {
             return false;
         }
         // C++ body health and lifetime flags belong to this object.
@@ -224,47 +224,47 @@ impl Object {
 
     /// C++ DISABLED_FREEFALL.
     pub fn is_freefall_disabled(&self) -> bool {
-        self.status.disabled_freefall
+        self.status.disabled.freefall
     }
 
     /// C++ DISABLED_UNMANNED (Jarmen Kell kill-pilot snipe).
     pub fn is_unmanned(&self) -> bool {
-        self.status.disabled_unmanned
+        self.status.disabled.unmanned
     }
 
     /// C++ DISABLED_HACKED (Black Lotus DisableVehicleHack).
     pub fn is_hacked_disabled(&self) -> bool {
-        self.status.disabled_hacked
+        self.status.disabled.hacked
     }
 
     /// C++ DISABLED_EMP (EMPUpdate / SuperweaponEMPPulse).
     pub fn is_emp_disabled(&self) -> bool {
-        self.status.disabled_emp
+        self.status.disabled.emp
     }
 
     /// C++ PUC live-beam abort: UNDERPOWERED / EMP / SUBDUED / HACKED.
     pub fn puc_live_beam_abort_disabled(&self) -> bool {
         crate::game_logic::special_power_strikes::puc_disabled_aborts_live_beam(
-            self.status.disabled_underpowered,
-            self.status.disabled_emp,
-            self.status.disabled_subdued,
-            self.status.disabled_hacked,
+            self.status.disabled.underpowered,
+            self.status.disabled.emp,
+            self.status.disabled.subdued,
+            self.status.disabled.hacked,
         )
     }
 
     /// C++ DISABLED_PARALYZED (BattlePlanChangeParalyzeTime).
     pub fn is_paralyzed_disabled(&self) -> bool {
-        self.status.disabled_paralyzed
+        self.status.disabled.paralyzed
     }
 
     /// Fire-only residual: weapons cannot fire. Does not halt movement.
     pub fn is_weapons_jammed(&self) -> bool {
-        self.status.weapons_jammed
+        self.status.weapon.jammed
     }
 
     /// C++ DISABLED_SUBDUED (ECM vehicle / Microwave building).
     pub fn is_subdued_disabled(&self) -> bool {
-        self.status.disabled_subdued
+        self.status.disabled.subdued
     }
 
     /// Apply / clear fire-only weapons-jam.

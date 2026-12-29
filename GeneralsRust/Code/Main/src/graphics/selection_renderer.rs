@@ -1063,8 +1063,8 @@ fn pack_health_bar_quads(
     // A hint can survive a camera jump or loss of vision by one frame.
     // Apply the same privacy checks to both the indexed and full-frame paths.
     let visible = |o: &RenderableObject| {
-        !o.drawable_hidden && !o.destroyed && !o.construction.sold && !o.masked && o.occupants.contained_by.is_none()
-            && !o.fow_visibility.fully_obscures_drawable()
+        !o.drawable_hidden && !o.destroyed && !o.construction.sold && !o.stealth.masked && o.occupants.contained_by.is_none()
+            && !o.vision.fow_visibility.fully_obscures_drawable()
             && !frame.local_viewer_hides_stealthed(o)
     };
     let candidates = if frame.scene.health_bars == HealthBars::Hover {
@@ -1110,8 +1110,8 @@ fn pack_health_bar_quads(
         }
         let ratio = (object.health_current / object.health_max).clamp(0.0, 1.0);
         let really_damaged =
-            host_model_condition_has(object.model_condition_bits, MC_BIT_REALLYDAMAGED);
-        let damaged = host_model_condition_has(object.model_condition_bits, MC_BIT_DAMAGED);
+            host_model_condition_has(object.visual.model_condition_bits, MC_BIT_REALLYDAMAGED);
+        let damaged = host_model_condition_has(object.visual.model_condition_bits, MC_BIT_DAMAGED);
         // C++ `isDisabled() && !isDisabledByType(DISABLED_HELD)` (`:3872`);
         let disabled_not_held = object.disables.disabled && !object.disables.held;
         let (fill, outline) = generals_presentation::hud::health_bar_colors(

@@ -79,7 +79,7 @@ impl generals_sim::object::collision_avoidance::CollisionProcessHost
         // Shipped host form of TEST_SQUISH_ONLY for this branch: relationship,
         // unmanned state, crusher level, and the victim-side squish module.
         !self.obstacle_sees_actor_as_ally
-            && !self.obstacle.status.disabled_unmanned
+            && !self.obstacle.status.disabled.unmanned
             && self.obstacle.motion.collision.crusher_level > 0
             && self.obstacle.motion.collision.has_squish_collide
     }
@@ -1194,7 +1194,7 @@ impl Object {
         let gait_eligible = self.is_alive() && self.transit.contained_by.is_none()
             && !self.is_shock_stunned() && !self.is_significantly_above_terrain();
         let planted = self.status.attacking
-            && (self.status.is_aiming_weapon || self.status.is_firing_weapon)
+            && (self.status.weapon.aiming || self.status.weapon.firing)
             && measured <= 0.27 * max;
         let stepping = enhanced && self.display.visuals.gait_sample.is_some() && stationary == 0
             && measured <= 1.5 * max && !planted && gait_eligible;
@@ -1209,7 +1209,7 @@ impl Object {
             && !self.is_significantly_above_terrain() && measured <= 1.5 * max
             && let Some(last) = self.display.visuals.gait_sample
         {
-            let aiming = self.status.is_aiming_weapon || self.status.is_firing_weapon
+            let aiming = self.status.weapon.aiming || self.status.weapon.firing
                 || (self.status.attacking && !stepping);
             let desired = if stepping && !aiming && !self.motion.locomotor.moving_backwards {
                 let delta = feet - last.feet;
@@ -1252,7 +1252,7 @@ impl Object {
     pub(crate) fn visually_moving(&self) -> bool {
         self.display.visuals.gait_sample.map_or(self.status.moving, |sample| {
             if sample.enhanced && (!self.is_alive() || self.is_shock_stunned()
-                || (self.status.attacking && (self.status.is_aiming_weapon || self.status.is_firing_weapon)
+                || (self.status.attacking && (self.status.weapon.aiming || self.status.weapon.firing)
                     && sample.speed <= 0.27 * self.movement.max_speed))
             {
                 return false;
@@ -1274,8 +1274,8 @@ impl Object {
             || (self.status.attacking
                 && (!self.display.visuals.gait_sample.is_some_and(|s| s.enhanced)
                     || self.visually_moving()
-                    || self.status.is_aiming_weapon
-                    || self.status.is_firing_weapon
+                    || self.status.weapon.aiming
+                    || self.status.weapon.firing
                     || matches!(
                         self.armament.firing.weapon_fire_status,
                         crate::game_logic::WeaponFireStatus::PreAttack
@@ -1356,7 +1356,7 @@ impl Object {
 
     /// C++ DISABLED_HELD: garrisoned / parachute-cargo / prison / Battle Bus hulk.
     pub fn is_physics_held(&self) -> bool {
-        self.transit.contained_by.is_some() || self.status.disabled_held
+        self.transit.contained_by.is_some() || self.status.disabled.held
     }
 
     /// C++ deckTaxiing: DECK_HEIGHT_OFFSET && AI && curSet == LOCOMOTORSET_TAXIING.

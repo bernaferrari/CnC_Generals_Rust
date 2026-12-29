@@ -425,7 +425,7 @@ fn retaliation_keeps_new_attacker_pending_while_chasing() {
     );
     // The C++ condition also checks isAbleToAttack before acquiring a source.
     builder.restore_from_snapshot(&snapshot, &mut peer).unwrap();
-    peer.host_object_mut(actor).unwrap().status.weapons_jammed = true;
+    peer.host_object_mut(actor).unwrap().status.weapon.jammed = true;
     peer.tick_guard_retaliate_states().unwrap();
     assert_eq!(
         peer.host_object(actor).unwrap().guard_retaliate_victim(),

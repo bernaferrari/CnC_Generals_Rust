@@ -76,9 +76,9 @@ impl RenderPipeline {
         let Some(frame) = frame else { return String::new() };
         let mut eligible = std::collections::BTreeSet::new();
         for o in frame.objects.iter().filter(|o| {
-            !o.destroyed && !o.masked && !o.drawable_hidden && !o.stealth.effectively_stealthed
+            !o.destroyed && !o.stealth.masked && !o.drawable_hidden && !o.stealth.effectively_stealthed
                 && !o.construction.sold && o.health_current > 0. && o.occupants.contained_by.is_none()
-                && frame.is_owned_by_local(o) && !o.fow_visibility.fully_obscures_drawable()
+                && frame.is_owned_by_local(o) && !o.vision.fow_visibility.fully_obscures_drawable()
                 && (o.kind_of.contains(&KindOf::Infantry) || o.kind_of.contains(&KindOf::Vehicle))
         }).take(128) {
             eligible.insert(o.id.0);

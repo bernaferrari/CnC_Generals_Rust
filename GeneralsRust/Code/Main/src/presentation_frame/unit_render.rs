@@ -301,9 +301,9 @@ impl MeshPose {
         if old_pose.is_none()
             && object_pose.is_none()
             && orientation == old.orientation
-            && local_lean == old.collapse.local_lean
+            && local_lean == old.motion.collapse.local_lean
             && topple_lean_radians == 0.
-            && old.collapse.lean_radians == 0.
+            && old.motion.collapse.lean_radians == 0.
         {
             return glam::Mat4::from_translation(position - old.position);
         }
@@ -320,11 +320,11 @@ impl MeshPose {
         let anchor = Self {
             position: old.position,
             orientation: old.orientation,
-            local_lean: old.collapse.local_lean,
+            local_lean: old.motion.collapse.local_lean,
             object_pose: old_pose,
-            topple_lean_radians: old.collapse.lean_radians,
-            topple_dir_x: old.collapse.dir_x,
-            topple_dir_y: old.collapse.dir_y,
+            topple_lean_radians: old.motion.collapse.lean_radians,
+            topple_dir_x: old.motion.collapse.dir_x,
+            topple_dir_y: old.motion.collapse.dir_y,
         };
         now.matrix(1., None, None) * anchor.matrix(1., None, None).inverse()
     }
@@ -337,14 +337,14 @@ impl MeshPose {
         let scale = direct
             .map(|row| row.visual_mesh_scale)
             .filter(|value| value.is_finite())
-            .unwrap_or(object.mesh_scale);
+            .unwrap_or(object.visual.mesh_scale);
         Self {
             position: object.position,
             orientation: object.orientation,
-            topple_lean_radians: object.collapse.lean_radians,
-            topple_dir_x: object.collapse.dir_x,
-            topple_dir_y: object.collapse.dir_y,
-            local_lean: object.collapse.local_lean,
+            topple_lean_radians: object.motion.collapse.lean_radians,
+            topple_dir_x: object.motion.collapse.dir_x,
+            topple_dir_y: object.motion.collapse.dir_y,
+            local_lean: object.motion.collapse.local_lean,
             object_pose,
         }
         .matrix(scale, None, None)
@@ -478,17 +478,55 @@ impl UnitRenderInput {
         // name here; that would render a pristine proxy instead. Older saved
         // presentation frames only carry `model_key`, so synthesize one module
         // for that back-compatible representation.
-        let draw_models = match ro.model_key.as_deref() {
-            Some(model_key) if ro.draw_models.is_empty() && !model_key.trim().is_empty() => {
+        let draw_models = match ro.visual.model_key.as_deref() {
+            Some(model_key) if ro.visual.draw_models.is_empty() && !model_key.trim().is_empty() => {
                 std::sync::Arc::from([crate::assets::AuthoredDrawModel {
                     module_index: 0,
                     model_key: model_key.to_owned(),
                     ..Default::default()
                 }])
             }
-            _ => std::sync::Arc::clone(&ro.draw_models),
+            _ => std::sync::Arc::clone(&ro.visual.draw_models),
         };
         Self::with_draw_models(ro, draw_models)
+    }
+
+    pub(super) const RALLY_POINT_MARKER: &str = "RallyPointMarker";
+
+    /// Project the source once, then select only the marker's own models. The
+    /// marker has no host drawable, containment, or playback identity.
+    pub(super) fn rally_point_marker(
+        frame: &PresentationFrame,
+        base: &RenderableObject,
+        draw_id: u32,
+        position: Vec3,
+    ) -> Self {
+        let mut input = Self::with_draw_models(base, Default::default());
+        input.id = ObjectId(0xC000_0000 | draw_id);
+        input.position = position;
+        input.rests_on_ground = Self::grounded(base, position.y, false);
+        input.selected = false;
+        input.contained_by = None;
+        input.draw_playback_identity = None;
+        input.drawable_shroud = Default::default();
+        input.conditions.destroyed = false;
+        input.conditions.world_is_snow = frame.world_env.is_snow;
+        input.conditions.world_is_night = frame.world_env.night_model_condition;
+        input.conditions.logic_frame = frame.frame.0;
+        input.resolve_draw_models_for_template(
+            frame.scene.asset_owner.0.as_deref(),
+            Self::RALLY_POINT_MARKER,
+            &[],
+        );
+        input
+    }
+
+    fn grounded(ro: &RenderableObject, y: f32, contained: bool) -> bool {
+        relief_grounding::rests_on_ground(
+            ro.terrain.ground_height_from_terrain.then_some(ro.terrain.ground_height),
+            y,
+            ro.is_structure || ro.orders.airborne_target || ro.motion.parachuting || contained,
+        )
     }
 
     fn with_draw_models(
@@ -500,65 +538,61 @@ impl UnitRenderInput {
             .map(|model| model.model_key.clone())
             .unwrap_or_default();
         Self {
-            receiving_draw_models: ro.receiving_draw_models.clone(),
+            receiving_draw_models: ro.visual.receiving_draw_models.clone(),
             id: ro.id,
             conditions: DrawConditionFacts::from_snapshot(ro),
             template_name: ro.template_name.clone(),
             model_key,
             draw_models,
-            draw_playback_identity: ro.draw_playback_identity.clone(),
+            draw_playback_identity: ro.visual.draw_playback_identity.clone(),
             #[cfg(feature = "game_client")]
-            native_emp_update: ro.native_emp_update,
+            native_emp_update: ro.visual.native_emp_update,
             draw_animation_completion_targets: Vec::new(),
             physics_visual_local: None,
             object_pose: None,
             #[cfg(feature = "game_client")]
             specialized_draw: None,
             projectile_clip_statuses: ro.weapon.projectile_clip_statuses,
-            mesh_scale: if ro.mesh_scale.is_finite() {
-                ro.mesh_scale
+            mesh_scale: if ro.visual.mesh_scale.is_finite() {
+                ro.visual.mesh_scale
             } else {
                 1.0
             },
             team: ro.team,
-            team_color: ro.team_color,
+            team_color: ro.visual.team_color,
             position: ro.position,
             orientation: ro.orientation,
-            float_yaw: ro.buoyancy.yaw,
-            float_pitch: ro.buoyancy.pitch,
-            float_enabled: ro.buoyancy.enabled,
-            rests_on_ground: relief_grounding::rests_on_ground(
-                ro.terrain.ground_height_from_terrain.then_some(ro.terrain.ground_height),
-                ro.position.y,
-                ro.is_structure || ro.orders.airborne_target || ro.motion.parachuting || ro.occupants.contained_by.is_some(),
-            ),
-            float_sink_since: ro.buoyancy.sink_since,
-            float_sink_until: ro.buoyancy.sink_until,
-            ash: ro.collapse.ash,
-            topple_dir_x: ro.collapse.dir_x,
-            topple_dir_y: ro.collapse.dir_y,
-            local_lean: ro.collapse.local_lean,
-            shadows_enabled: ro.shadow.enabled,
-            shadow_type_bits: ro.shadow.type_bits,
-            shadow_size_x: ro.shadow.size_x,
-            shadow_ground_y: ro.shadow.receiver.layer_height.unwrap_or(ro.terrain.ground_height),
+            float_yaw: ro.motion.buoyancy.yaw,
+            float_pitch: ro.motion.buoyancy.pitch,
+            float_enabled: ro.motion.buoyancy.enabled,
+            rests_on_ground: Self::grounded(ro, ro.position.y, ro.occupants.contained_by.is_some()),
+            float_sink_since: ro.motion.buoyancy.sink_since,
+            float_sink_until: ro.motion.buoyancy.sink_until,
+            ash: ro.motion.collapse.ash,
+            topple_dir_x: ro.motion.collapse.dir_x,
+            topple_dir_y: ro.motion.collapse.dir_y,
+            local_lean: ro.motion.collapse.local_lean,
+            shadows_enabled: ro.visual.shadow.enabled,
+            shadow_type_bits: ro.visual.shadow.type_bits,
+            shadow_size_x: ro.visual.shadow.size_x,
+            shadow_ground_y: ro.visual.shadow.receiver.layer_height.unwrap_or(ro.terrain.ground_height),
             shadow: UnitShadow::default(),
-            terrain_decal_type: ro.decal.kind,
-            terrain_decal_size: ro.decal.size,
-            terrain_decal_opacity: ro.decal.opacity,
-            turret_angle_deg: ro.turret.angle_deg,
-            turret_pitch_deg: ro.turret.pitch_deg,
-            alt_turret_angle_deg: ro.turret.alt_turret_angle_deg,
-            alt_turret_pitch_deg: ro.turret.alt_turret_pitch_deg,
+            terrain_decal_type: ro.visual.decal.kind,
+            terrain_decal_size: ro.visual.decal.size,
+            terrain_decal_opacity: ro.visual.decal.opacity,
+            turret_angle_deg: ro.weapon.turret.angle_deg,
+            turret_pitch_deg: ro.weapon.turret.pitch_deg,
+            alt_turret_angle_deg: ro.weapon.turret.alt_turret_angle_deg,
+            alt_turret_pitch_deg: ro.weapon.turret.alt_turret_pitch_deg,
             selection_flash_color: ro.selection.flash_color,
 
             selected: ro.selected,
             selection_radius: ro.bounds.selection_radius.max(5.0),
             selection_flash_remaining: ro.selection.flash_remaining,
-            shock_was_airborne: ro.shock.was_airborne,
-            shock_allow_bounce: ro.shock.allow_bounce,
+            shock_was_airborne: ro.motion.shock.was_airborne,
+            shock_allow_bounce: ro.motion.shock.allow_bounce,
             poison_tinted: ro.damage.poison_tinted,
-            defector_flash: ro.defector_flash,
+            defector_flash: ro.indicators.defector_flash,
             effectively_stealthed: ro.stealth.effectively_stealthed,
             max_height_above_position: ro.bounds.max_height_above_position,
 
@@ -567,8 +601,8 @@ impl UnitRenderInput {
             veterancy: ro.experience.veterancy,
 
             death_type_name: ro.damage.death_type_name.clone(),
-            engine_bridged: ro.engine_bridged,
-            fow_visibility: ro.fow_visibility,
+            engine_bridged: ro.visual.engine_bridged,
+            fow_visibility: ro.vision.fow_visibility,
             presentation_opacity: 1.0,
             second_material_pass_opacity: 0.0,
             status_tint: ro.status_tint,
@@ -584,8 +618,8 @@ impl UnitRenderInput {
             } else {
                 0
             },
-            drawable_shroud: ro.drawable_shroud,
-            sub_object_visibility: ro.sub_object_visibility.clone(),
+            drawable_shroud: ro.vision.drawable_shroud,
+            sub_object_visibility: ro.visual.sub_object_visibility.clone(),
         }
     }
 
@@ -600,7 +634,7 @@ impl UnitRenderInput {
         world_is_night: bool,
         logic_frame: u32,
     ) -> Self {
-        let mut input = if ro.receiving_draw_models.is_some() {
+        let mut input = if ro.visual.receiving_draw_models.is_some() {
             // The authored selector fills the final models after stamping
             // the environment. No prior Draw selection needs to be copied.
             Self::with_draw_models(ro, Default::default())
@@ -632,27 +666,35 @@ impl UnitRenderInput {
             .first_object_draw(self.model_condition_bits_with_combat_flags())
     }
 
+    fn refresh_model_key(&mut self) {
+        match self.draw_models.first() {
+            Some(model) => self.model_key.clone_from(&model.model_key),
+            None => self.model_key.clear(),
+        }
+    }
+
     pub(crate) fn resolve_draw_models_for_frozen_conditions(
         &mut self,
         asset_manager: Option<&std::sync::Mutex<crate::assets::AssetManager>>,
     ) {
         let bits = self.model_condition_bits_with_combat_flags();
-        let dest = match self.receiving_draw_models.as_deref() {
-            Some(models) => models.select(bits),
-            None => crate::assets::resolve_presentation_draw_models_for_conditions(
-                asset_manager,
-                &self.template_name,
-                &self.draw_models,
-                bits,
-            )
-            .into(),
-        };
-        self.draw_models = dest;
-        self.model_key = self
-            .draw_models
-            .first()
-            .map(|model| model.model_key.clone())
-            .unwrap_or_default();
+        if let Some(models) = &self.receiving_draw_models {
+            self.draw_models = models.select(bits);
+        } else if let Some(models) = crate::assets::manager::select_presentation_draw_models_for_conditions(
+            asset_manager,
+            &self.template_name,
+            bits,
+        ) {
+            self.draw_models = models.into();
+        } else if self.draw_models.iter().any(|model| model.model_key.trim().is_empty()) {
+            // An absent catalogue permits the frozen fallback. Keep its shared
+            // list unless a blank key actually needs filtering.
+            self.draw_models = self.draw_models.iter()
+                .filter(|model| !model.model_key.trim().is_empty())
+                .cloned()
+                .collect();
+        }
+        self.refresh_model_key();
     }
 
     pub(crate) fn resolve_draw_models_for_template(
@@ -672,11 +714,7 @@ impl UnitRenderInput {
         self.receiving_draw_models = None;
         self.template_name = template_name.to_owned();
         self.draw_models = dest.into();
-        self.model_key = self
-            .draw_models
-            .first()
-            .map(|model| model.model_key.clone())
-            .unwrap_or_default();
+        self.refresh_model_key();
     }
 
     pub(crate) fn apply_live_draw_transition_playback(
@@ -715,11 +753,7 @@ impl UnitRenderInput {
                 .map(|model| identity.completion_target(model.module_index))
                 .collect();
         }
-        self.model_key = self
-            .draw_models
-            .first()
-            .map(|model| model.model_key.clone())
-            .unwrap_or_default();
+        self.refresh_model_key();
     }
 
     pub(crate) fn draw_animation_completion_target(
@@ -896,7 +930,7 @@ impl PresentationFrame {
     fn freeze_drawable_status_tints(&mut self, owner: &mut crate::game_logic::DrawableTintEnvelopes) {
         for ro in &mut self.objects {
             // A fallen soldier keeps his colours. He is no scorched machine.
-            if ro.destroyed && ro.motion.stride_from_speed && matches!(ro.object_type, PresentationObjectType::Infantry) {
+            if ro.destroyed && ro.motion.stride_from_speed && matches!(ro.commands.object_type, PresentationObjectType::Infantry) {
                 ro.status_tint = [0.; 3];
                 continue;
             }
@@ -914,8 +948,8 @@ impl PresentationFrame {
                     ro.disables.script_underpowered,
                 ),
                 ro.damage.gaining_subdual,
-                ro.bonuses.frenzy,
-                matches!(ro.object_type, PresentationObjectType::Infantry),
+                ro.weapon.bonuses.frenzy,
+                matches!(ro.commands.object_type, PresentationObjectType::Infantry),
             );
             if !self.poses.object_poses.is_empty()
                 && matches!(self.poses.object_poses.get(&ro.id), Some(FrozenObjectPose::Wreck(_)))
@@ -926,6 +960,35 @@ impl PresentationFrame {
             }
         }
     }
+}
+
+#[test]
+fn missing_catalogue_shares_valid_models_and_filters_blank_keys() {
+    use crate::game_logic::{Object, ThingTemplate};
+    use std::sync::Arc;
+
+    let mut world = GameLogic::new();
+    let mut template = ThingTemplate::new("ModelFallback");
+    template.set_health(100.0);
+    world.add_object(Object::new(template, ObjectId(42), Team::USA));
+    let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    let mut row = frame.objects[0].clone();
+    row.visual.receiving_draw_models = None;
+    let model = |key: &str| crate::assets::AuthoredDrawModel {
+        model_key: key.into(),
+        ..Default::default()
+    };
+    row.visual.draw_models = Arc::from([model("Original")]);
+    let project = |row: &RenderableObject| {
+        UnitRenderInput::from_renderable_with_environment(None, row, false, false, 0)
+    };
+    let projected = project(&row);
+    assert!(Arc::ptr_eq(&row.visual.draw_models, &projected.draw_models));
+    row.visual.draw_models = Arc::from([model(" "), model("Second")]);
+    let filtered = project(&row);
+    assert_eq!(filtered.model_key, "Second");
+    assert_eq!(filtered.draw_models.len(), 1);
+    assert_eq!(row.visual.draw_models.len(), 2);
 }
 
 #[cfg(test)]

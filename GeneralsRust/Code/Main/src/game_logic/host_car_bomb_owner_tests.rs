@@ -60,8 +60,8 @@ fn same_name_same_id_car_capability_and_kind_are_owned_and_frozen_without_catalo
         .iter()
         .find(|object| object.id == pid)
         .unwrap();
-    assert!(a.weapon_set.authors_carbomb_weapon_set);
-    assert!(!b.weapon_set.authors_carbomb_weapon_set);
+    assert!(a.weapon.set.authors_carbomb_weapon_set);
+    assert!(!b.weapon.set.authors_carbomb_weapon_set);
     assert!(
         crate::presentation_frame::PresentationFrame::object_has_kind(a, KindOf::ForceAttackable)
     );
@@ -116,7 +116,7 @@ fn same_name_same_id_car_capability_and_kind_are_owned_and_frozen_without_catalo
     }
     assert!(!peer.host_object(pid).unwrap().authors_carbomb_weapon_set());
     assert!(
-        a.weapon_set.authors_carbomb_weapon_set,
+        a.weapon.set.authors_carbomb_weapon_set,
         "completed frame owns capability after reset"
     );
 }

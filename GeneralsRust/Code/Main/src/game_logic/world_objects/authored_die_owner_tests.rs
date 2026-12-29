@@ -127,7 +127,7 @@ End"
     assert_eq!(pilot.owner_player_id, Some(1));
     assert_eq!(pilot.get_position(), Vec3::new(32.0, 64.0, 48.0));
     assert_eq!(chute.get_position(), pilot.get_position());
-    assert_eq!(pilot.status.eject_invulnerable_until_frame, air.timing.frame + 30);
+    assert_eq!(pilot.status.ejection.until_frame, air.timing.frame + 30);
     assert_eq!(ground.objects.registered_values().count(), 1);
     let sounds = |world: &GameLogic| {
         world
@@ -159,7 +159,7 @@ End"
         .expect("the receiving ground list creates its own rider");
     assert_eq!(pilot.transit.contained_by, None);
     assert_eq!(pilot.get_position(), Vec3::new(30.0, 0.0, 45.0));
-    assert_eq!(pilot.status.eject_invulnerable_until_frame, 0);
+    assert_eq!(pilot.status.ejection.until_frame, 0);
 
     let (mut defeated, victim) = fixture(60.0);
     defeated.get_player_mut(1).unwrap().is_alive = false;
@@ -345,7 +345,7 @@ fn queued_destroy_keeps_later_authored_fx_and_receiving_camera() {
             assert!(owner.objects[&victim].status.destroyed);
             assert!(owner.view.session_view.impulse.intensity > 0.);
             assert_eq!(peer.view.session_view.impulse.intensity, 0.);
-            assert!(!peer.objects[&peer_id].status.on_die_started);
+            assert!(!peer.objects[&peer_id].status.death.started);
         },
     );
 }
@@ -499,7 +499,7 @@ fn retained_authored_die_receipts_survive_encoded_world_restore() {
                 restored.objects[&victim].life.native_die_runtime.completed,
                 owner.objects[&victim].life.native_die_runtime.completed
             );
-            assert!(restored.objects[&victim].status.on_die_started);
+            assert!(restored.objects[&victim].status.death.started);
             for world in [&mut owner, &mut restored] {
                 let _ = world.mark_object_for_destruction(victim, Some(Team::China));
                 assert!(
@@ -528,7 +528,7 @@ fn bridge_repair_starts_a_new_authored_die_episode() {
                 events.try_iter().collect::<Vec<_>>(),
                 vec![(FIRST, Some(source.0)), (SECOND, Some(source.0))]
             );
-            assert!(owner.objects[&victim].status.on_die_started);
+            assert!(owner.objects[&victim].status.death.started);
             assert!(
                 !owner.objects[&victim]
                     .life.native_die_runtime
@@ -543,7 +543,7 @@ fn bridge_repair_starts_a_new_authored_die_episode() {
             );
             owner.apply_owned_healing(victim, 100., None).unwrap();
             assert_eq!(owner.objects[&victim].active_body_ledger.health.current, 100.);
-            assert!(!owner.objects[&victim].status.on_die_started);
+            assert!(!owner.objects[&victim].status.death.started);
             assert!(!owner.objects[&victim].status.effectively_dead);
             assert!(
                 owner.objects[&victim]
@@ -726,7 +726,7 @@ fn actual_death_weapon_runs_after_kill_credit_before_outer_armor_fx() {
                     owner.objects.contains_key(&source),
                     "dead source remains installed until physical disposal"
                 );
-                assert_eq!(owner.objects[&source].status.on_die_started, blast == 200);
+                assert_eq!(owner.objects[&source].status.death.started, blast == 200);
                 assert_eq!(owner.objects[&source].status.destroyed, blast == 200);
                 assert_eq!(
                     owner

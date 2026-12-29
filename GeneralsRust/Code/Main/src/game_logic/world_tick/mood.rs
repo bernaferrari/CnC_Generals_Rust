@@ -342,11 +342,11 @@ impl GameLogic {
         let Some(eligible) = self.objects.get(&unit_id).map(|o| {
             let idle = matches!(o.ai_state(), AIState::Idle) && !o.status.attacking;
             let attack_moving = matches!(o.ai_state(), AIState::AttackMoving) || o.motion.navigation.is_attack_path;
-            let disabled_skip = o.status.disabled_paralyzed
-                || o.status.disabled_unmanned
-                || o.status.disabled_emp
-                || o.status.disabled_subdued
-                || o.status.disabled_hacked;
+            let disabled_skip = o.status.disabled.paralyzed
+                || o.status.disabled.unmanned
+                || o.status.disabled.emp
+                || o.status.disabled.subdued
+                || o.status.disabled.hacked;
             (idle || attack_moving) && o.targeting.target.is_none() && o.is_alive() && !disabled_skip
         }) else {
             return Ok(None);

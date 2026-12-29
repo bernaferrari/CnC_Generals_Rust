@@ -75,7 +75,7 @@ fn spawner_death_stops_surviving_child_slaved_effects_in_its_own_session() {
         let object = world.host_object(child).unwrap();
         assert!(object.is_kind_of(KindOf::Vehicle));
         assert!(object.status.unselectable, "onEnslave ran at creation");
-        assert!(!object.status.disabled_held, "an ordinary exit does not hold the child");
+        assert!(!object.status.disabled.held, "an ordinary exit does not hold the child");
     }
     let snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&owner)
@@ -88,15 +88,15 @@ fn spawner_death_stops_surviving_child_slaved_effects_in_its_own_session() {
     restored.apply_host_damage(parent, 1000.0).unwrap();
     let survivor = owner.host_object(child).unwrap();
     assert!(!survivor.status.unselectable);
-    assert!(!survivor.status.disabled_held);
+    assert!(!survivor.status.disabled.held);
     assert_eq!(survivor.work.producer_id, None);
     let restored_child = restored.host_object(child).unwrap();
     assert!(!restored_child.status.unselectable);
-    assert!(!restored_child.status.disabled_held);
+    assert!(!restored_child.status.disabled.held);
     assert_eq!(restored_child.work.producer_id, None);
     let peer_child = peer.host_object(child).unwrap();
     assert!(peer_child.status.unselectable);
-    assert!(!peer_child.status.disabled_held);
+    assert!(!peer_child.status.disabled.held);
     assert_eq!(peer_child.work.producer_id, Some(peer_parent));
 }
 

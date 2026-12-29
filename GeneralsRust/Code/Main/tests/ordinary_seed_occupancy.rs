@@ -60,7 +60,7 @@ fn ordinary_seed_uses_receiving_world_moving_and_crushable_occupants() {
         .host_object_mut(unmanned.2)
         .unwrap()
         .status
-        .disabled_unmanned = true;
+        .disabled.unmanned = true;
     let mut fixed_ally = fixture(true, true, 0);
     let mut ally_masks = [0u16; 16];
     ally_masks[0] = (1 << 0) | (1 << 1);

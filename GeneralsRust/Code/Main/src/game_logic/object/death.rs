@@ -24,7 +24,7 @@ impl Object {
                 .life.native_die_runtime
                 .completed
                 .contains(&declaration.source_index)
-                || !declaration.allows(self, self.status.death_type)
+                || !declaration.allows(self, self.status.death.kind)
             {
                 continue;
             }
@@ -511,7 +511,7 @@ impl Object {
         class_name: &str,
         kind_matches: impl Fn(&crate::game_logic::native_die_definition::NativeDieKind) -> bool,
     ) -> bool {
-        let death_type = self.status.death_type;
+        let death_type = self.status.death.kind;
         if let Some(declarations) = self.thing.template.modules.native_die_declarations.as_deref() {
             return declarations.iter().any(|declaration| {
                 kind_matches(&declaration.kind) && declaration.allows(self, death_type)
@@ -551,7 +551,7 @@ impl Object {
         }) {
             return false;
         }
-        if self.status.keep_as_rubble {
+        if self.status.death.keep_as_rubble {
             return true;
         }
         let mut data = crate::game_logic::host_keep_object_die::HostKeepObjectDieData::default();
@@ -561,7 +561,7 @@ impl Object {
             self.internal_change_health(-self.active_body_ledger.health.current);
         }
         self.status.effectively_dead = true;
-        self.status.keep_as_rubble = true;
+        self.status.death.keep_as_rubble = true;
         // C++ ActiveBody::setCorrectDamageState rubble: collapse Z +
         // OBJECT_STATUS_NO_COLLISIONS (ActiveBody.cpp:190-208).
         self.apply_structure_rubble_collision_effects();
@@ -609,7 +609,7 @@ impl Object {
             template.destruction.authored_slow_death.as_ref().and_then(|modules| {
                 crate::game_logic::host_slow_death::select_slow_death_ini(
                     modules,
-                    self.status.death_type,
+                    self.status.death.kind,
                     self.veterancy.experience.level,
                     self.object_status_mask_for_queries(),
                     overkill_fraction,
@@ -995,7 +995,7 @@ impl Object {
     pub fn fire_fx_list_die(&mut self) {
         self.ensure_fx_list_die();
         let upgrades: Vec<String> = self.armament.upgrades.applied_upgrades.iter().cloned().collect();
-        let death_type = self.status.death_type;
+        let death_type = self.status.death.kind;
         // C++ FXListDie::onDie → doFXObj when OrientToObject, else doFXPos.
         let killer = self.condition.damage.last_damage_source.map(|id| id.0);
         let pos = self.get_position();
@@ -1063,7 +1063,7 @@ impl Object {
         }
         let hits = fx.collect_applicable_mux_hits(
             &upgrades,
-            self.status.death_type,
+            self.status.death.kind,
             self.veterancy.experience.level,
             self.object_status_mask_for_queries(),
         );
@@ -1100,7 +1100,7 @@ impl Object {
     /// Missing dealer defaults to `TOTAL_CRUSH` when neither end is stamped.
     pub fn fire_crush_die_from_crusher(&mut self, crusher_xz: Option<(f32, f32)>) {
         if !matches!(
-            self.status.death_type,
+            self.status.death.kind,
             crate::game_logic::host_usa_pilot::HostDeathType::Crushed
         ) {
             return;
@@ -1161,7 +1161,7 @@ impl Object {
 
     /// C++ InstantDeathBehavior::onDie residual — queues FX/OCL/Weapon.
     pub fn fire_instant_death(&mut self, audio: &mut crate::game_logic::ObjectAudio<'_>) -> bool {
-        self.fire_instant_death_for(self.status.death_type, audio)
+        self.fire_instant_death_for(self.status.death.kind, audio)
     }
 
     pub(crate) fn fire_instant_death_for(
@@ -1521,7 +1521,7 @@ impl Object {
         if kill_now {
             self.internal_change_health(-self.active_body_ledger.health.current);
             self.status.destroyed = true;
-            self.status.death_type = crate::game_logic::host_usa_pilot::HostDeathType::Toppled;
+            self.status.death.kind = crate::game_logic::host_usa_pilot::HostDeathType::Toppled;
         }
         kill_now
     }
@@ -1561,7 +1561,7 @@ impl Object {
         // deathByToppling: UNRESISTABLE + DEATH_TOPPLED
         self.internal_change_health(-self.active_body_ledger.health.current);
         self.status.destroyed = true;
-        self.status.death_type = crate::game_logic::host_usa_pilot::HostDeathType::Toppled;
+        self.status.death.kind = crate::game_logic::host_usa_pilot::HostDeathType::Toppled;
         true
     }
 

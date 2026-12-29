@@ -702,7 +702,7 @@ impl GameLogic {
         let ground = &self.battle.environment.landscape.ground;
         for o in self.objects.registered_values() {
             let hulk = o.is_kind_of(KindOf::Hulk) && !o.status.no_collisions && !o.status.destroyed;
-            if (!o.is_alive() && !hulk && o.motion.loose.is_none()) || o.transit.contained_by.is_some() || o.status.disabled_held {
+            if (!o.is_alive() && !hulk && o.motion.loose.is_none()) || o.transit.contained_by.is_some() || o.status.disabled.held {
                 continue;
             }
             let at = o.get_position();

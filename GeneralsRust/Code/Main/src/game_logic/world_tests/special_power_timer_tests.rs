@@ -35,7 +35,7 @@ fn object_cooldown_ticks_and_emp_freezes_it() {
             .abilities.powers.special_power_cooldown_remaining,
         2.5
     );
-    logic.host_object_mut(oid).unwrap().status.disabled_emp = true;
+    logic.host_object_mut(oid).unwrap().status.disabled.emp = true;
     logic.host_object_mut(oid).unwrap().tick_timers(
         1.0,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),

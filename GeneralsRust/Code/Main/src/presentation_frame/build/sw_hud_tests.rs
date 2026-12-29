@@ -466,7 +466,7 @@ fn disabled_ready_puc_is_not_bold() {
         0.0,
     );
     if let Some(o) = logic.host_object_mut(id) {
-        o.status.disabled_underpowered = true;
+        o.status.disabled.underpowered = true;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let row = frame

@@ -261,8 +261,8 @@ fn draw_conditions_preserve_host_bits_and_match_cpp_model_condition_parity() {
         let mut world = receiving_world(0);
         let obj = world.host_object_mut(ObjectId(42)).unwrap();
         obj.status.attacking = true;
-        obj.status.is_firing_weapon = false;
-        obj.status.is_aiming_weapon = false;
+        obj.status.weapon.firing = false;
+        obj.status.weapon.aiming = false;
         obj.armament.firing.weapon_fire_status = WeaponFireStatus::ReadyToFire;
         let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
         assert_eq!(
@@ -272,7 +272,7 @@ fn draw_conditions_preserve_host_bits_and_match_cpp_model_condition_parity() {
         );
 
         let obj = world.host_object_mut(ObjectId(42)).unwrap();
-        obj.status.is_aiming_weapon = true;
+        obj.status.weapon.aiming = true;
         let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
         assert_ne!(
             live.condition_bits & (1u128 << using_weapon_a_model_bit()),
@@ -367,8 +367,8 @@ fn active_slot_shot_pose_overrides_reload_then_holds_through_ready_tick() {
         ..Default::default()
     }));
     obj.status.attacking = true;
-    obj.status.is_aiming_weapon = true;
-    obj.status.is_firing_weapon = true;
+    obj.status.weapon.aiming = true;
+    obj.status.weapon.firing = true;
     let fire = 1u128 << MC_BIT_FIRING_B;
     let reload = 1u128 << MC_BIT_RELOADING_B;
     let between = 1u128 << MC_BIT_BETWEEN_FIRING_SHOTS_B;
@@ -497,7 +497,7 @@ fn dying_infantry_cannot_reenter_a_weapon_clip_during_reload_coast() {
     soldier.active_body_ledger.health.current = 0.;
     soldier.status.attacking = true;
     soldier.status.moving = true;
-    soldier.status.is_aiming_weapon = true;
+    soldier.status.weapon.aiming = true;
     soldier.armament.firing.weapon_fire_status = WeaponFireStatus::ReloadingClip;
     soldier.armament.discharge.continuous_fire_coast_until_frame = 100;
     let stale = [MC_BIT_MOVING, MC_BIT_ATTACKING, MC_BIT_FIRING_A, MC_BIT_PREATTACK_B,

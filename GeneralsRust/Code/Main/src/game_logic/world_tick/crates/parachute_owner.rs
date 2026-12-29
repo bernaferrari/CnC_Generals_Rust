@@ -375,8 +375,8 @@ impl GameLogic {
             })?;
             let matrix = crate::game_logic::object::parachute_contain::sway_matrix(
                 cache.rider_sway_offset,
-                chute.status.parachute_pitch,
-                chute.status.parachute_roll,
+                chute.status.parachute().pitch,
+                chute.status.parachute().roll,
             );
             let source = self
                 .current_native_slave_source(rider_id, local_player_id)

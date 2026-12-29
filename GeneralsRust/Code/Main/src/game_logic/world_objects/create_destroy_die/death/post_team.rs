@@ -28,7 +28,7 @@ impl ObjectDeathLossNotificationHost for OwnedObjectDeathPostTeamHost<'_> {
         let controlling_player = self.world.player_owner_for_host_object(object);
         Some(ObjectDeathLossFacts {
             exact_instance_live: self.exact_instance_live(id),
-            on_die_started: object.status.on_die_started,
+            on_die_started: object.status.death.started,
             locally_controlled: controlling_player
                 .is_some_and(|player| self.world.is_local_player(player)),
             structure: object.is_kind_of(KindOf::Structure),
@@ -77,7 +77,7 @@ impl ObjectDeathIdleWorkerHost for OwnedObjectDeathPostTeamHost<'_> {
         let object = self.world.objects.get(&id)?;
         Some(ObjectDeathIdleWorkerFacts {
             exact_instance_live: self.exact_instance_live(id),
-            on_die_started: object.status.on_die_started,
+            on_die_started: object.status.death.started,
             controlling_player: self.world.player_owner_for_host_object(object),
         })
     }
@@ -93,7 +93,7 @@ impl ObjectDeathIdleWorkerHost for OwnedObjectDeathPostTeamHost<'_> {
         // that query; this is the same observable UI effect without a second
         // object registry.
         if let Some(object) = self.world.objects.get_mut(&ObjectId(object_id)) {
-            object.status.idle_worker_removed = true;
+            object.status.death.idle_worker_removed = true;
         }
     }
 }

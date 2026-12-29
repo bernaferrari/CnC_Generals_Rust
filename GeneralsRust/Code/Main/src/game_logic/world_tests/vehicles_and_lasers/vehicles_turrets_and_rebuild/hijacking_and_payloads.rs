@@ -491,7 +491,7 @@ fn deliver_payload_parachute_directly_arms_landing_override() {
         let c = logic.objects.get_mut(&crate_id).unwrap();
         c.open_eject_parachute();
         // Force open path for XZ step.
-        c.status.parachute_start_height = c.get_position().y + 200.0;
+        c.status.parachute_mut().start_height = c.get_position().y + 200.0;
     }
     let before = logic.objects[&crate_id].get_position();
     for _ in 0..10 {

@@ -398,7 +398,7 @@ fn script_held_and_attitude_survive_snapshot_restore() {
         .expect("restore");
     let loaded = restored.host_object(object_id).expect("restored object");
     assert!(
-        loaded.status.disabled_held,
+        loaded.status.disabled.held,
         "script DISABLED_HELD must survive load"
     );
     assert!(!loaded.can_move());

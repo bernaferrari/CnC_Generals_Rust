@@ -445,7 +445,7 @@ fn able_to_attack_stealth_blocks_unless_force() {
         logic.get_able_to_attack_specific_object(aid, vid, AbleToAttackType::NewTargetForced, true),
         CanAttackResult::NotPossible
     );
-    logic.objects.get_mut(&aid).unwrap().status.ignoring_stealth = true;
+    logic.objects.get_mut(&aid).unwrap().status.weapon.ignoring_stealth = true;
     assert_eq!(
         logic.get_able_to_attack_specific_object(aid, vid, AbleToAttackType::NewTarget, false),
         CanAttackResult::Possible

@@ -13,8 +13,9 @@
 //! - Generic apply API for future INI-driven module data
 
 use crate::game_logic::host_enum_table_residual::{
-    OBJECT_STATUS_BIT_NAME_LIST, OBJECT_STATUS_COUNT, object_status_bit_name_index,
+    OBJECT_STATUS_BIT_NAME_LIST, object_status_bit_name_index,
 };
+use crate::game_logic::host_types::host_contains_ascii_ci;
 use serde::{Deserialize, Serialize};
 
 /// One StatusBitsUpgrade module residual peel.
@@ -53,55 +54,28 @@ pub const STATUS_BITS_UPGRADE_PEELS: &[StatusBitsUpgradePeel] = &[
 /// Bit mask (bit N = OBJECT_STATUS_BIT_NAME_LIST[N]).
 pub type ObjectStatusBits = u64;
 
-pub fn object_status_bit(name: &str) -> Option<u32> {
-    object_status_bit_name_index(name).map(|i| i as u32)
+// The host mask includes NONE at index zero. The INI list parser below skips it.
+pub(crate) fn named_status_mask(name: &str) -> ObjectStatusBits {
+    object_status_bit_name_index(name).map_or(0, |index| 1u64 << index)
 }
 
-pub fn object_status_mask_from_names(names: &[&str]) -> ObjectStatusBits {
-    let mut mask: ObjectStatusBits = 0;
-    for name in names {
-        if let Some(idx) = object_status_bit(name) {
-            if idx < 64 {
-                mask |= 1u64 << idx;
-            }
-        }
-    }
-    mask
-}
-
-pub fn status_bits_set(bits: ObjectStatusBits, mask: ObjectStatusBits) -> ObjectStatusBits {
-    bits | mask
-}
-
-pub fn status_bits_clear(bits: ObjectStatusBits, mask: ObjectStatusBits) -> ObjectStatusBits {
-    bits & !mask
+pub fn object_status_mask_from_names(names: &[impl AsRef<str>]) -> ObjectStatusBits {
+    names
+        .iter()
+        .fold(0, |mask, name| mask | named_status_mask(name.as_ref()))
 }
 
 pub fn status_bits_has(bits: ObjectStatusBits, name: &str) -> bool {
-    object_status_bit(name)
-        .map(|idx| idx < 64 && (bits & (1u64 << idx)) != 0)
-        .unwrap_or(false)
+    bits & named_status_mask(name) != 0
 }
 
-/// Apply set/clear masks (C++ upgradeImplementation order: set then clear).
-pub fn apply_status_bits_upgrade(
+/// Apply set/clear masks in authored order, with clear winning ties.
+pub fn apply_status_bits_upgrade<S: AsRef<str>>(
     bits: ObjectStatusBits,
-    set_names: &[&str],
-    clear_names: &[&str],
+    set_names: &[S],
+    clear_names: &[S],
 ) -> ObjectStatusBits {
-    let set_m = object_status_mask_from_names(set_names);
-    let clear_m = object_status_mask_from_names(clear_names);
-    status_bits_clear(status_bits_set(bits, set_m), clear_m)
-}
-
-/// Owned StatusBitsUpgrade module parsed from INI `StatusToSet` / `StatusToClear`.
-///
-/// C++ `StatusBitsUpgradeModuleData::buildFieldParse` (StatusBitsUpgrade.cpp:58-59).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StatusBitsUpgradeIni {
-    pub triggered_by: String,
-    pub status_to_set: Vec<String>,
-    pub status_to_clear: Vec<String>,
+    (bits | object_status_mask_from_names(set_names)) & !object_status_mask_from_names(clear_names)
 }
 
 /// Parse an ObjectStatusMaskType INI token list (`StatusToSet` / `StatusToClear`).
@@ -110,37 +84,18 @@ pub struct StatusBitsUpgradeIni {
 /// optional `+` prefix. Unknown names are dropped.
 pub fn parse_status_mask_tokens(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for raw in text.split(|c: char| c.is_whitespace() || c == ',') {
-        let token = raw.trim().trim_start_matches('+');
-        if token.is_empty() || token == "=" {
-            continue;
-        }
-        if token.eq_ignore_ascii_case("NONE") {
-            continue;
-        }
-        let Some(idx) = object_status_bit_name_index(token) else {
+    let mut seen = 1u64; // NONE
+    for token in text.split(|c: char| c.is_whitespace() || c == ',') {
+        let Some(index) = object_status_bit_name_index(token.trim_start_matches('+')) else {
             continue;
         };
-        let canonical = OBJECT_STATUS_BIT_NAME_LIST[idx];
-        if !out.iter().any(|existing| existing == canonical) {
-            out.push(canonical.to_string());
+        let bit = 1u64 << index;
+        if seen & bit == 0 {
+            seen |= bit;
+            out.push(OBJECT_STATUS_BIT_NAME_LIST[index].to_owned());
         }
     }
     out
-}
-
-/// Build a parsed StatusBitsUpgrade module from INI field strings.
-#[cfg(test)]
-pub fn parse_status_bits_upgrade_fields(
-    triggered_by: &str,
-    status_to_set: &str,
-    status_to_clear: &str,
-) -> StatusBitsUpgradeIni {
-    StatusBitsUpgradeIni {
-        triggered_by: triggered_by.trim().to_string(),
-        status_to_set: parse_status_mask_tokens(status_to_set),
-        status_to_clear: parse_status_mask_tokens(status_to_clear),
-    }
 }
 
 /// `TriggeredBy` lists the upgrades that must be complete (token match).
@@ -150,22 +105,9 @@ pub fn triggered_by_lists_upgrade(triggered_by: &str, upgrade_name: &str) -> boo
     if want.is_empty() {
         return false;
     }
-    triggered_by.split_whitespace().any(|token| {
-        let have = normalize_upgrade_identity(token);
-        !have.is_empty() && have == want
-    })
-}
-
-/// Apply owned set/clear name lists (C++ set then clear).
-#[cfg(test)]
-pub fn apply_status_bits_upgrade_names(
-    bits: ObjectStatusBits,
-    set_names: &[String],
-    clear_names: &[String],
-) -> ObjectStatusBits {
-    let set: Vec<&str> = set_names.iter().map(String::as_str).collect();
-    let clear: Vec<&str> = clear_names.iter().map(String::as_str).collect();
-    apply_status_bits_upgrade(bits, &set, &clear)
+    triggered_by
+        .split_whitespace()
+        .any(|token| normalize_upgrade_identity(token) == want)
 }
 
 /// StatusBitsUpgrade modules authored on `template_name` that fire for `upgrade`.
@@ -233,42 +175,38 @@ pub fn collect_status_bits_for_upgrade(
         return ini;
     }
     peels_for_upgrade(upgrade_name)
-        .into_iter()
         .filter(|peel| peel_applies_to_template(peel, template_name))
         .map(|peel| {
             (
                 peel.status_to_set
                     .iter()
-                    .map(|s| (*s).to_string())
+                    .copied()
+                    .map(str::to_owned)
                     .collect(),
                 peel.status_to_clear
                     .iter()
-                    .map(|s| (*s).to_string())
+                    .copied()
+                    .map(str::to_owned)
                     .collect(),
             )
         })
         .collect()
 }
 
-/// Peels matching an upgrade name (case-insensitive contains/equality).
-pub fn peels_for_upgrade(upgrade_name: &str) -> Vec<&'static StatusBitsUpgradePeel> {
-    let u = upgrade_name.to_ascii_lowercase();
-    STATUS_BITS_UPGRADE_PEELS
-        .iter()
-        .filter(|p| {
-            let t = p.triggered_by.to_ascii_lowercase();
-            u == t || u.contains(&t) || t.contains(&u)
-        })
-        .collect()
+/// Retain the legacy bidirectional substring match, including the empty name.
+fn peels_for_upgrade(
+    upgrade_name: &str,
+) -> impl Iterator<Item = &'static StatusBitsUpgradePeel> + '_ {
+    STATUS_BITS_UPGRADE_PEELS.iter().filter(move |peel| {
+        upgrade_name.is_empty()
+            || host_contains_ascii_ci(upgrade_name, peel.triggered_by)
+            || host_contains_ascii_ci(peel.triggered_by, upgrade_name)
+    })
 }
 
 pub fn peel_applies_to_template(peel: &StatusBitsUpgradePeel, template_name: &str) -> bool {
-    match peel.template_contains {
-        None => true,
-        Some(sub) => template_name
-            .to_ascii_lowercase()
-            .contains(&sub.to_ascii_lowercase()),
-    }
+    peel.template_contains
+        .is_none_or(|sub| sub.is_empty() || host_contains_ascii_ci(template_name, sub))
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -310,39 +248,33 @@ mod tests {
 
     #[test]
     fn booby_trap_peel() {
-        let peels = peels_for_upgrade("Upgrade_GLABoobyTrap");
-        assert_eq!(peels.len(), 1);
-        let m = apply_status_bits_upgrade(0, peels[0].status_to_set, peels[0].status_to_clear);
+        let mut peels = peels_for_upgrade("Upgrade_GLABoobyTrap");
+        let peel = peels.next().unwrap();
+        assert!(peels.next().is_none());
+        let m = apply_status_bits_upgrade(0, peel.status_to_set, peel.status_to_clear);
         assert!(status_bits_has(m, "BOOBY_TRAPPED"));
     }
 
     #[test]
     fn template_filter_demo_trap() {
-        let peels = peels_for_upgrade("Upgrade_GLADemoTrap");
-        assert!(!peels.is_empty());
-        assert!(peel_applies_to_template(peels[0], "GLADemoTrap"));
-        assert!(!peel_applies_to_template(peels[0], "AmericaTankCrusader"));
+        let peel = peels_for_upgrade("Upgrade_GLADemoTrap").next().unwrap();
+        assert!(peel_applies_to_template(peel, "GLADemoTrap"));
+        assert!(!peel_applies_to_template(peel, "AmericaTankCrusader"));
     }
 
     #[test]
     fn parses_ini_status_to_set_and_clear() {
         // C++ StatusBitsUpgrade.cpp:58-59 ObjectStatusMaskType::parseFromINI
-        let parsed = parse_status_bits_upgrade_fields(
-            "Upgrade_GLABoobyTrap",
-            "BOOBY_TRAPPED CAN_STEALTH",
-            "+NO_ATTACK",
-        );
         assert!(triggered_by_lists_upgrade(
-            &parsed.triggered_by,
+            " Upgrade_GLABoobyTrap ",
             "Upgrade_GLABoobyTrap"
         ));
-        assert_eq!(
-            parsed.status_to_set,
-            vec!["BOOBY_TRAPPED".to_string(), "CAN_STEALTH".to_string()]
-        );
-        assert_eq!(parsed.status_to_clear, vec!["NO_ATTACK".to_string()]);
-        let bits =
-            apply_status_bits_upgrade_names(0, &parsed.status_to_set, &parsed.status_to_clear);
+        let set =
+            parse_status_mask_tokens("BOOBY_TRAPPED CAN_STEALTH, +booby_trapped NONE UNKNOWN");
+        let clear = parse_status_mask_tokens("+NO_ATTACK");
+        assert_eq!(set, ["BOOBY_TRAPPED", "CAN_STEALTH"]);
+        assert_eq!(clear, ["NO_ATTACK"]);
+        let bits = apply_status_bits_upgrade(named_status_mask("NO_ATTACK"), &set, &clear);
         assert!(status_bits_has(bits, "BOOBY_TRAPPED"));
         assert!(status_bits_has(bits, "CAN_STEALTH"));
         assert!(!status_bits_has(bits, "NO_ATTACK"));
@@ -352,12 +284,13 @@ mod tests {
     fn non_peel_upgrade_honors_parsed_status_lists() {
         // upgrades outside the 3 hardcoded peels must still apply
         // authored StatusToSet/StatusToClear.
-        assert!(peels_for_upgrade("Upgrade_DemoSuicideCarbomb").is_empty());
-        let parsed =
-            parse_status_bits_upgrade_fields("Upgrade_DemoSuicideCarbomb", "IS_CARBOMB", "");
-        assert!(!parsed.status_to_set.is_empty());
-        let bits =
-            apply_status_bits_upgrade_names(0, &parsed.status_to_set, &parsed.status_to_clear);
+        assert!(
+            peels_for_upgrade("Upgrade_DemoSuicideCarbomb")
+                .next()
+                .is_none()
+        );
+        let set = parse_status_mask_tokens("IS_CARBOMB");
+        let bits = apply_status_bits_upgrade(0, &set, &[]);
         assert!(status_bits_has(bits, "IS_CARBOMB"));
     }
 }

@@ -104,7 +104,7 @@ fn assert_body(world: &GameLogic, ids: [ObjectId; 2]) {
             generals_sim::object::BodyDamageType::ReallyDamaged
         );
         assert!(!object.status.effectively_dead);
-        assert!(!object.status.on_die_started);
+        assert!(!object.status.death.started);
         assert_eq!(object.active_body_ledger.last_damage_timestamp, None);
         assert_eq!(object.active_body_ledger.last_healing_timestamp, None);
     }
@@ -212,7 +212,7 @@ fn explicit_zero_initial_body_is_not_replaced_by_projectile_retail_health() {
         );
         // ActiveBody construction sets the damage state, not kill/death flags.
         assert!(!object.status.effectively_dead);
-        assert!(!object.status.on_die_started);
+        assert!(!object.status.death.started);
         assert_eq!(object.active_body_ledger.last_damage_timestamp, None);
         assert_eq!(object.active_body_ledger.last_healing_timestamp, None);
     }

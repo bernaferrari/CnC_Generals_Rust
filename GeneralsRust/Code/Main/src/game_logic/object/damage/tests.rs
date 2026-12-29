@@ -1140,7 +1140,7 @@ fn undead_second_life_restores_final_pristine_body_and_model_state() {
     assert_eq!(bus.model_condition_bits & body_bits, 0);
     assert!(!bus.status.destroyed);
     assert!(!bus.status.effectively_dead);
-    assert!(!bus.status.on_die_started);
+    assert!(!bus.status.death.started);
 }
 
 #[test]

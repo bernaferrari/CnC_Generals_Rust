@@ -28,7 +28,7 @@ fn direct_destroy_preserves_body_and_does_not_enter_die() {
     assert!(object.status.destroyed);
     assert!(!object.is_alive());
     assert!(
-        !object.status.on_die_started,
+        !object.status.death.started,
         "destroyObject never implicitly calls onDie"
     );
     assert_eq!(
@@ -117,7 +117,7 @@ fn frenzy_deletion_update_preserves_marker_hp_and_emits_no_damage() {
         object.active_body_ledger.health.current, hp,
         "DeletionUpdate explicitly destroys, not kills"
     );
-    assert!(!object.status.on_die_started);
+    assert!(!object.status.death.started);
     assert!(world.feedback.health_events.snapshot_damage().is_empty());
     world.process_destroy_list();
     assert!(world.host_object(id).is_none());
@@ -134,7 +134,7 @@ fn direct_destroy_queue_and_reset_do_not_touch_same_id_in_another_world() {
     first.process_destroy_list();
     let object = second.host_object(other).unwrap();
     assert_eq!(object.active_body_ledger.health.current, 73.0);
-    assert!(!object.status.destroyed && !object.status.on_die_started);
+    assert!(!object.status.destroyed && !object.status.death.started);
     second.destroy_object(other).unwrap();
     second.process_destroy_list();
     assert!(second.host_object(other).is_none());
@@ -181,7 +181,7 @@ fn snapshot_round_trips_a_pending_physical_removal_and_drains_it_once() {
             .host_object(queued_id)
             .expect("queued object remains installed");
         assert!(restored.status.destroyed);
-        assert!(!restored.status.on_die_started);
+        assert!(!restored.status.death.started);
         let source = world.host_object(queued_id).unwrap();
         assert!(source.active_body_ledger.health.current > 0.0);
         assert_eq!(restored.active_body_ledger.health.current, source.active_body_ledger.health.current);
@@ -212,7 +212,7 @@ fn victory_kill_commits_body_damage_before_owner_death() {
         "Team::killTeam uses Object::kill, not destroyObject"
     );
     assert_eq!(object.active_body_ledger.previous_health, 40.0);
-    assert!(object.status.on_die_started);
+    assert!(object.status.death.started);
     assert!(
         world
             .feedback.health_events
@@ -230,7 +230,7 @@ fn victory_kill_respects_indestructible_body_instead_of_directly_deleting_it() {
     let _ = world.kill_player_for_victory(0);
     let object = world.host_object(id).unwrap();
     assert_eq!(object.active_body_ledger.health.current, 40.0);
-    assert!(!object.status.destroyed && !object.status.on_die_started);
+    assert!(!object.status.destroyed && !object.status.death.started);
     world.process_destroy_list();
     assert!(world.host_object(id).is_some());
 }
@@ -271,7 +271,7 @@ fn local_open_contain_direct_delete_cascades_in_list_order_before_removal() {
     );
     for id in [second, child] {
         let object = world.host_object(id).unwrap();
-        assert!(object.status.destroyed && !object.status.on_die_started);
+        assert!(object.status.destroyed && !object.status.death.started);
         assert!(object.active_body_ledger.health.current > 0.0);
         assert_eq!(object.transit.contained_by, None);
     }
@@ -292,17 +292,17 @@ fn forced_penalty_kill_overrides_scalar_and_keeps_cpp_extra4_ordinal() {
     );
     let object = world.host_object(id).unwrap();
     assert_eq!((object.active_body_ledger.health.current, object.active_body_ledger.previous_health), (0.0, 80.0));
-    assert!(object.status.on_die_started);
-    assert_eq!(object.status.death_type.ordinal(), 15);
+    assert!(object.status.death.started);
+    assert_eq!(object.status.death.kind.ordinal(), 15);
     assert_eq!(
         crate::game_logic::host_usa_pilot::HostDeathType::from_ordinal(15),
-        object.status.death_type
+        object.status.death.kind
     );
     assert_eq!(
         crate::game_logic::host_usa_pilot::HostDeathType::from_store(
             generals_sim::damage::DeathType::Extra4
         ),
-        object.status.death_type
+        object.status.death.kind
     );
     let events = world.feedback.health_events.snapshot_damage();
     assert_eq!(events.len(), 1);
@@ -341,7 +341,7 @@ fn direct_tunnel_delete_remaps_then_directly_deletes_last_shared_pool() {
     assert_eq!(world.economy.infrastructure.tunnel_network.contain_count(key), 1);
     world.destroy_object(second).unwrap();
     let object = world.host_object(child).unwrap();
-    assert!(object.status.destroyed && !object.status.on_die_started);
+    assert!(object.status.destroyed && !object.status.death.started);
     assert_eq!(object.active_body_ledger.health.current, hp);
     assert_eq!(object.transit.contained_by, None);
     assert_eq!(world.economy.infrastructure.tunnel_network.contain_count(key), 0);
@@ -444,7 +444,7 @@ fn invalid_physics_motion_uses_receiving_direct_delete_without_body_death() {
                     (40.0, 50.0)
                 );
                 assert!(object.status.destroyed);
-                assert!(!object.status.on_die_started);
+                assert!(!object.status.death.started);
                 assert!(!object.status.effectively_dead);
                 assert_eq!(
                     object.get_position(),
@@ -463,7 +463,7 @@ fn invalid_physics_motion_uses_receiving_direct_delete_without_body_death() {
                 );
                 let other = peer.host_object(peer_id).unwrap();
                 assert_eq!((other.active_body_ledger.health.current, other.active_body_ledger.previous_health), (40.0, 50.0));
-                assert!(!other.status.destroyed && !other.status.on_die_started);
+                assert!(!other.status.destroyed && !other.status.death.started);
                 assert!(!peer.has_pending_object_removals());
                 world.process_destroy_list();
                 world.process_destroy_list();
@@ -516,7 +516,7 @@ fn invalid_physics_contact_runs_transport_delete_callbacks_before_physical_retir
             );
             for child in [second, first] {
                 let object = world.host_object(child).unwrap();
-                assert!(object.status.destroyed && !object.status.on_die_started);
+                assert!(object.status.destroyed && !object.status.death.started);
                 assert!(object.active_body_ledger.health.current > 0.0);
                 assert_eq!(object.transit.contained_by, None);
             }

@@ -179,7 +179,7 @@ impl Object {
     ) -> bool {
         type C = StealthForbiddenConditions;
         let flags = facts.flags;
-        let firing = self.status.is_firing_weapon;
+        let firing = self.status.weapon.firing;
         if flags.intersects(C::ATTACKING) && firing {
             return false;
         }

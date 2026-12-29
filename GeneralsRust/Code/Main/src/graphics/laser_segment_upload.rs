@@ -428,7 +428,7 @@ mod tests {
             .iter()
             .find(|o| o.id == ObjectId(77))
             .expect("debris object frozen");
-        assert_eq!(ro.shadow.type_bits, SHADOW_DECAL);
-        assert!(ro.shadow.enabled);
+        assert_eq!(ro.visual.shadow.type_bits, SHADOW_DECAL);
+        assert!(ro.visual.shadow.enabled);
     }
 }

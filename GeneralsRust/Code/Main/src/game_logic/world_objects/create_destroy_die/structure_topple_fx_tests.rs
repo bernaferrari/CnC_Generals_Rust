@@ -224,7 +224,7 @@ fn kill(world: &mut GameLogic, id: ObjectId) {
     );
     let object = world.host_object(id).unwrap();
     assert_eq!(object.active_body_ledger.health.current, 0.0);
-    assert!(object.status.on_die_started);
+    assert!(object.status.death.started);
     assert!(object.display.collapse.structure_topple_data.is_some());
 }
 fn foreign_core(
@@ -706,7 +706,7 @@ fn crushing_completes_actual_victim_on_die_before_point_fx_and_next_shot() {
             );
             let victim = owner.host_object(victim).unwrap();
             assert_eq!(victim.active_body_ledger.health.current, 0.0);
-            assert!(victim.status.on_die_started);
+            assert!(victim.status.death.started);
             assert!(
                 victim
                     .display.collapse.structure_topple_data

@@ -37,9 +37,7 @@ impl PresentationFrame {
         self.objects
             .iter()
             .filter(|object| object.selected || selected.contains(&object.id))
-            .filter(|object| {
-                !object.destroyed && !object.construction.sold && !object.selection.unselectable && !object.masked
-            })
+            .filter(|object| object.eligible_for_selection_ui())
             .filter_map(|object| {
                 let actual = content.admitted_template(&object.template_name)?;
                 if actual.show_portrait_when_controlled() && !self.is_owned_by_local(object) {

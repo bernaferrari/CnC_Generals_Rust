@@ -32,8 +32,8 @@ impl ScriptDisable {
 
     pub(in crate::game_logic) fn flag_mut(self, status: &mut ObjectStatus) -> &mut bool {
         match self {
-            Self::Disabled => &mut status.script_status_disabled,
-            Self::Underpowered => &mut status.script_status_underpowered,
+            Self::Disabled => &mut status.script.disabled,
+            Self::Underpowered => &mut status.script.underpowered,
         }
     }
 }
@@ -43,57 +43,48 @@ impl TimedDisable {
         matches!(self, Self::Emp | Self::Hacked | Self::Underpowered)
     }
 
-    fn state_mut(self, status: &mut ObjectStatus) -> (&mut bool, Option<&mut u32>) {
+    pub(super) fn state_mut(self, status: &mut ObjectStatus) -> (&mut bool, Option<&mut u32>) {
+        let d = &mut status.disabled;
         let (active, deadline) = match self {
-            Self::Emp => (
-                &mut status.disabled_emp,
-                &mut status.disabled_emp_until_frame,
-            ),
-            Self::Hacked => (
-                &mut status.disabled_hacked,
-                &mut status.disabled_hacked_until_frame,
-            ),
-            Self::Held => (
-                &mut status.disabled_held,
-                &mut status.disabled_held_until_frame,
-            ),
-            Self::Paralyzed => (
-                &mut status.disabled_paralyzed,
-                &mut status.disabled_paralyzed_until_frame,
-            ),
-            // The owned UNMANNED entry points use setDisabled (FOREVER).
-            Self::Unmanned => return (&mut status.disabled_unmanned, None),
-            Self::Underpowered => (
-                &mut status.disabled_underpowered,
-                &mut status.disabled_underpowered_until_frame,
-            ),
-            Self::Awestruck => (
-                &mut status.disabled_awestruck,
-                &mut status.disabled_awestruck_until_frame,
-            ),
-            Self::Brainwashed => (
-                &mut status.disabled_brainwashed,
-                &mut status.disabled_brainwashed_until_frame,
-            ),
-            Self::ScriptDisabled => (
-                &mut status.disabled_script_disabled,
-                &mut status.disabled_script_disabled_until_frame,
-            ),
-            Self::ScriptUnderpowered => (
-                &mut status.disabled_script_underpowered,
-                &mut status.disabled_script_underpowered_until_frame,
-            ),
+            Self::Emp => (&mut d.emp, &mut d.until.emp),
+            Self::Hacked => (&mut d.hacked, &mut d.until.hacked),
+            Self::Held => (&mut d.held, &mut d.until.held),
+            Self::Paralyzed => (&mut d.paralyzed, &mut d.until.paralyzed),
+            Self::Unmanned => return (&mut d.unmanned, None),
+            Self::Underpowered => (&mut d.underpowered, &mut d.until.underpowered),
+            Self::Awestruck => (&mut d.awestruck, &mut d.until.awestruck),
+            Self::Brainwashed => (&mut d.brainwashed, &mut d.until.brainwashed),
+            Self::ScriptDisabled => (&mut d.script_disabled, &mut d.until.script_disabled),
+            Self::ScriptUnderpowered => (&mut d.script_underpowered, &mut d.until.script_underpowered),
         };
         (active, Some(deadline))
+    }
+
+    // Old saves can carry these flags without an explicit deadline.
+    // Keep deadlines even for inactive bits to suppress duplicate commands.
+    fn state(self, status: &ObjectStatus) -> (bool, u32) {
+        use game_engine::common::game_common::{FOREVER, NEVER};
+
+        let d = &status.disabled;
+        let (active, deadline) = match self {
+            Self::Emp => return (d.emp, d.until.emp),
+            Self::Hacked => return (d.hacked, d.until.hacked),
+            Self::Paralyzed => return (d.paralyzed, d.until.paralyzed),
+            Self::Awestruck => return (d.awestruck, d.until.awestruck),
+            Self::Brainwashed => return (d.brainwashed, d.until.brainwashed),
+            Self::Held => (d.held, d.until.held),
+            Self::Unmanned => (d.unmanned, NEVER),
+            Self::Underpowered => (d.underpowered, d.until.underpowered),
+            Self::ScriptDisabled => (d.script_disabled, d.until.script_disabled),
+            Self::ScriptUnderpowered => (d.script_underpowered, d.until.script_underpowered),
+        };
+        (active, if active && deadline == NEVER { FOREVER } else { deadline })
     }
 }
 
 impl Object {
     pub(crate) fn is_power_style_disabled(&self) -> bool {
-        self.status.disabled_underpowered
-            || self.status.disabled_emp
-            || self.status.disabled_subdued
-            || self.status.disabled_hacked
+        self.status.disabled.power_interrupted()
     }
 
     /// C++ `Object::getTemplate` / `Thing::getTemplate`.
@@ -167,30 +158,22 @@ impl Object {
 
     /// Consume pending DAMAGE_KILL_GARRISONED occupant kill count.
     pub fn take_pending_kill_garrisoned(&mut self) -> u32 {
-        let v = self.status.pending_kill_garrisoned;
-        self.status.pending_kill_garrisoned = 0;
-        v
+        std::mem::take(&mut self.status.passengers.kill_garrisoned)
     }
 
     /// Consume GarrisonContain ReallyDamaged walk-out request.
     pub fn take_pending_garrison_really_damaged_eject(&mut self) -> bool {
-        let v = self.status.pending_garrison_really_damaged_eject;
-        self.status.pending_garrison_really_damaged_eject = false;
-        v
+        std::mem::take(&mut self.status.passengers.garrison_really_damaged_eject)
     }
 
     /// Consume C++ `orderAllPassengersToIdle` edge from `onSubdualChange`.
     pub fn take_pending_subdual_passenger_idle(&mut self) -> bool {
-        let v = self.status.pending_subdual_passenger_idle;
-        self.status.pending_subdual_passenger_idle = false;
-        v
+        std::mem::take(&mut self.status.passengers.subdual_passenger_idle)
     }
 
     /// Consume C++ IC `orderAllPassengersToHackInternet` un-subdual edge.
     pub fn take_pending_internet_center_resume_hack(&mut self) -> bool {
-        let v = self.status.pending_internet_center_resume_hack;
-        self.status.pending_internet_center_resume_hack = false;
-        v
+        std::mem::take(&mut self.status.passengers.internet_center_resume_hack)
     }
 
     /// Weapon.cpp:601–608 estimates DISARM damage for these authored kinds.
@@ -279,7 +262,7 @@ impl Object {
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) {
         if self.active_body_ledger.subdual_damage <= 0.0 {
-            if self.status.disabled_subdued && !self.is_emp_disabled() {
+            if self.status.disabled.subdued && !self.is_emp_disabled() {
                 // Keep subdued clear if no other disable source.
                 // Only clear subdual-driven disable when subdual healed out.
             }
@@ -322,7 +305,7 @@ impl Object {
     ) {
         if subdued {
             let already_power = self.is_power_style_disabled();
-            let becoming = !self.status.disabled_subdued;
+            let becoming = !self.status.disabled.subdued;
             if !already_power {
                 self.queue_power_disable_misc_audio(true, health_events);
             }
@@ -342,14 +325,14 @@ impl Object {
             if becoming && self.is_kind_of(KindOf::Projectile) {
                 self.projectile_now_jammed();
             } else if becoming && !self.is_kind_of(KindOf::Projectile) {
-                self.status.pending_subdual_passenger_idle = true;
+                self.status.passengers.subdual_passenger_idle = true;
             }
         } else {
-            let was = self.status.disabled_subdued;
+            let was = self.status.disabled.subdued;
             if was
-                && !(self.status.disabled_underpowered
-                    || self.status.disabled_emp
-                    || self.status.disabled_hacked)
+                && !(self.status.disabled.underpowered
+                    || self.status.disabled.emp
+                    || self.status.disabled.hacked)
             {
                 self.queue_power_disable_misc_audio(false, health_events);
             }
@@ -359,7 +342,7 @@ impl Object {
                 && !self.is_kind_of(KindOf::Projectile)
                 && self.is_kind_of(KindOf::FSInternetCenter)
             {
-                self.status.pending_internet_center_resume_hack = true;
+                self.status.passengers.internet_center_resume_hack = true;
             }
         }
     }
@@ -384,9 +367,9 @@ impl Object {
     ) {
         // Preserve original controller for same-player PartitionFilter.
         // Only snapshot on the edge into unmanned (refresh would overwrite Neutral).
-        if !self.status.disabled_unmanned {
-            self.status.unmanned_owner_team = Some(self.team);
-            self.status.unmanned_owner_player_id = self.owner_player_id;
+        if !self.status.disabled.unmanned {
+            self.status.crew.team = Some(self.team);
+            self.status.crew.player_id = self.owner_player_id;
             self.queue_unmanned_splatter_audio(health_events);
         }
         self.set_status_disabled_unmanned(true);
@@ -478,18 +461,18 @@ impl Object {
         self.require_partition_owner(partition.as_deref());
         use crate::game_logic::host_usa_pilot::{merged_recrew_veterancy, veterancy_rank};
 
-        if !self.status.disabled_unmanned {
+        if !self.status.disabled.unmanned {
             return false;
         }
         self.set_status_disabled_unmanned(false);
-        self.status.unmanned_owner_team = None;
-        self.status.unmanned_owner_player_id = None;
+        self.status.crew.team = None;
+        self.status.crew.player_id = None;
         self.set_status_disabled_hacked(false);
-        self.status.disabled_hacked_until_frame = 0;
+        self.status.disabled.until.hacked = 0;
         self.set_status_disabled_emp(false);
-        self.status.disabled_emp_until_frame = 0;
+        self.status.disabled.until.emp = 0;
         self.set_status_disabled_paralyzed(false);
-        self.status.disabled_paralyzed_until_frame = 0;
+        self.status.disabled.until.paralyzed = 0;
         self.status.attacking = false;
         self.set_status_moving(false);
         self.stop_moving(audio);
@@ -951,45 +934,7 @@ impl Object {
         &self,
         effect: TimedDisable,
     ) -> Option<u32> {
-        let (active, deadline) = match effect {
-            TimedDisable::Emp => (
-                self.status.disabled_emp,
-                self.status.disabled_emp_until_frame,
-            ),
-            TimedDisable::Hacked => (
-                self.status.disabled_hacked,
-                self.status.disabled_hacked_until_frame,
-            ),
-            TimedDisable::Held => (self.status.disabled_held, self.held_disable_deadline()),
-            TimedDisable::Paralyzed => (
-                self.status.disabled_paralyzed,
-                self.status.disabled_paralyzed_until_frame,
-            ),
-            TimedDisable::Unmanned => (
-                self.status.disabled_unmanned,
-                game_engine::common::game_common::FOREVER,
-            ),
-            TimedDisable::Underpowered => (
-                self.status.disabled_underpowered,
-                self.underpowered_disable_deadline(),
-            ),
-            TimedDisable::Awestruck => (
-                self.status.disabled_awestruck,
-                self.status.disabled_awestruck_until_frame,
-            ),
-            TimedDisable::Brainwashed => (
-                self.status.disabled_brainwashed,
-                self.status.disabled_brainwashed_until_frame,
-            ),
-            TimedDisable::ScriptDisabled => (
-                self.status.disabled_script_disabled,
-                self.script_disable_deadline(ScriptDisable::Disabled),
-            ),
-            TimedDisable::ScriptUnderpowered => (
-                self.status.disabled_script_underpowered,
-                self.script_disable_deadline(ScriptDisable::Underpowered),
-            ),
-        };
+        let (active, deadline) = effect.state(&self.status);
         active.then_some(deadline)
     }
 
@@ -1010,11 +955,11 @@ impl Object {
         effect: TimedDisable,
         health_events: &mut crate::game_logic::HostHealthEvents,
     ) {
-        let other_power_disable = (self.status.disabled_underpowered
+        let other_power_disable = (self.status.disabled.underpowered
             && effect != TimedDisable::Underpowered)
-            || self.status.disabled_subdued
-            || (self.status.disabled_emp && !matches!(effect, TimedDisable::Emp))
-            || (self.status.disabled_hacked && !matches!(effect, TimedDisable::Hacked));
+            || self.status.disabled.subdued
+            || (self.status.disabled.emp && !matches!(effect, TimedDisable::Emp))
+            || (self.status.disabled.hacked && !matches!(effect, TimedDisable::Hacked));
         if effect.is_power_style() && !other_power_disable {
             self.queue_power_disable_misc_audio(false, health_events);
         }
@@ -1035,31 +980,15 @@ impl Object {
     }
 
     pub(crate) fn underpowered_disable_deadline(&self) -> u32 {
-        use game_engine::common::game_common::{FOREVER, NEVER};
-        let deadline = self.status.disabled_underpowered_until_frame;
-        if deadline == NEVER && self.status.disabled_underpowered {
-            return FOREVER;
-        }
-        deadline
+        TimedDisable::Underpowered.state(&self.status).1
+    }
+
+    pub(crate) fn held_disable_deadline(&self) -> u32 {
+        TimedDisable::Held.state(&self.status).1
     }
 
     pub(crate) fn script_disable_deadline(&self, flag: ScriptDisable) -> u32 {
-        use game_engine::common::game_common::{FOREVER, NEVER};
-        let (active, deadline) = match flag {
-            ScriptDisable::Disabled => (
-                self.status.disabled_script_disabled,
-                self.status.disabled_script_disabled_until_frame,
-            ),
-            ScriptDisable::Underpowered => (
-                self.status.disabled_script_underpowered,
-                self.status.disabled_script_underpowered_until_frame,
-            ),
-        };
-        if active && deadline == NEVER {
-            FOREVER
-        } else {
-            deadline
-        }
+        flag.effect().state(&self.status).1
     }
 
     /// Object::setDisabledUntil updates the mask and module pause count
@@ -1070,28 +999,10 @@ impl Object {
         deadline: u32,
         frame: u32,
     ) -> bool {
-        let (was_active, stored_deadline) = {
-            let (active, deadline) = effect.state_mut(&mut self.status);
-            (*active, deadline.map_or(0, |deadline| *deadline))
-        };
-        let stored_deadline = match effect {
-            TimedDisable::Held => self.held_disable_deadline(),
-            TimedDisable::Underpowered => self.underpowered_disable_deadline(),
-            TimedDisable::ScriptDisabled => self.script_disable_deadline(ScriptDisable::Disabled),
-            TimedDisable::ScriptUnderpowered => {
-                self.script_disable_deadline(ScriptDisable::Underpowered)
-            }
-            TimedDisable::Unmanned => {
-                use game_engine::common::game_common::{FOREVER, NEVER};
-                debug_assert_eq!(deadline, FOREVER);
-                if was_active {
-                    FOREVER
-                } else {
-                    NEVER
-                }
-            }
-            _ => stored_deadline,
-        };
+        if effect == TimedDisable::Unmanned {
+            debug_assert_eq!(deadline, game_engine::common::game_common::FOREVER);
+        }
+        let (was_active, stored_deadline) = effect.state(&self.status);
         if stored_deadline == deadline {
             return false;
         }
@@ -1261,15 +1172,15 @@ impl Object {
 
     /// C++ goInvulnerable (OCL InvulnerableTime post-eject).
     pub fn is_eject_invulnerable(&self) -> bool {
-        self.status.eject_invulnerable
+        self.status.ejection.invulnerable
     }
 
     /// Apply InvulnerableTime residual until `until_frame` (absolute host logic frame).
     /// Refresh extends the timer if a later expiry is provided.
     pub fn apply_eject_invulnerable_at(&mut self, until_frame: u32, now: u32) {
         self.set_status_eject_invulnerable(true);
-        if until_frame > self.status.eject_invulnerable_until_frame {
-            self.status.eject_invulnerable_until_frame = until_frame;
+        if until_frame > self.status.ejection.until_frame {
+            self.status.ejection.until_frame = until_frame;
         }
         // C++ goInvulnerable uses defection helper without defector FX flash.
         let frames = until_frame.saturating_sub(now).max(1);
@@ -1288,7 +1199,7 @@ impl Object {
 
     /// Whether AmericaParachute residual chute is open (past OpenDist freefall).
     pub fn is_parachute_open(&self) -> bool {
-        self.status.parachute_open
+        self.status.parachute().open
     }
 
     /// Begin air-eject parachute (elevated spawn + freefall → OpenDist → open).
@@ -1297,18 +1208,7 @@ impl Object {
     /// fudge start height so the chute can still open.
     pub fn apply_eject_parachuting(&mut self) {
         use crate::game_logic::host_usa_pilot::fudge_parachute_start_height;
-        let start_y = self.get_position().y;
-        let ground_y = 0.0; // host residual ground plane
-        let fudged = fudge_parachute_start_height(start_y, ground_y);
-        self.set_status_parachuting(true);
-        self.status.airborne_target = true;
-        self.set_status_parachute_open(false);
-        self.status.parachute_start_height = fudged;
-        // Freefall residual: pitch/roll rates seed only when chute opens.
-        self.status.parachute_pitch = 0.0;
-        self.status.parachute_roll = 0.0;
-        self.status.parachute_pitch_rate = 0.0;
-        self.status.parachute_roll_rate = 0.0;
+        self.status.begin_freefall(fudge_parachute_start_height(self.get_position().y, 0.0));
     }
 
     /// Begin AmericaCrateParachute residual for cargo crate payload.
@@ -1317,17 +1217,7 @@ impl Object {
     /// Fail-closed: not full PutInContainer AmericaCrateParachute Object.
     pub fn apply_crate_parachuting(&mut self) {
         use crate::game_logic::host_deliver_payload::fudge_crate_parachute_start_height;
-        let start_y = self.get_position().y;
-        let ground_y = 0.0;
-        let fudged = fudge_crate_parachute_start_height(start_y, ground_y);
-        self.set_status_parachuting(true);
-        self.status.airborne_target = true;
-        self.set_status_parachute_open(false);
-        self.status.parachute_start_height = fudged;
-        self.status.parachute_pitch = 0.0;
-        self.status.parachute_roll = 0.0;
-        self.status.parachute_pitch_rate = 0.0;
-        self.status.parachute_roll_rate = 0.0;
+        self.status.begin_freefall(fudge_crate_parachute_start_height(self.get_position().y, 0.0));
     }
 
     /// Mark AmericaParachute residual chute open (after OpenDist freefall).
@@ -1343,73 +1233,52 @@ impl Object {
         // and CloseEnoughDist3D FALSE.
         self.motion.navigation.close_enough_dist = Some(10.0);
         self.motion.navigation.close_enough_dist_3d = false;
-        self.status.parachute_pitch = 0.0;
-        self.status.parachute_roll = 0.0;
-        self.status.parachute_pitch_rate = parachute_initial_pitch_rate();
-        self.status.parachute_roll_rate = parachute_initial_roll_rate();
+        self.status.parachute_mut().pitch = 0.0;
+        self.status.parachute_mut().roll = 0.0;
+        self.status.parachute_mut().pitch_rate = parachute_initial_pitch_rate();
+        self.status.parachute_mut().roll_rate = parachute_initial_roll_rate();
     }
 
     /// Clear parachuting residual on land.
     pub fn clear_eject_parachuting(&mut self) {
-        self.set_status_parachuting(false);
-        self.status.airborne_target = false;
-        self.set_status_parachute_open(false);
-        self.status.parachute_start_height = 0.0;
-        self.status.parachute_pitch = 0.0;
-        self.status.parachute_roll = 0.0;
-        self.status.parachute_pitch_rate = 0.0;
-        self.status.parachute_roll_rate = 0.0;
-        self.status.parachute_landing_override = None;
-        self.set_status_parachute_landing_override_set(false);
+        self.status.land();
     }
 
-    /// C++ ParachuteContain::setOverrideDestination.
-    ///
-    /// DeliverPayload aims the open chute at an explicit LZ instead of
-    /// findPositionAround drift. Host residual: store XZ target for open-chute
-    /// horizontal step.
     pub fn set_parachute_override_destination(&mut self, dest: glam::Vec3) {
-        self.status.parachute_landing_override = Some(dest);
-        self.set_status_parachute_landing_override_set(true);
+        self.status.parachute_mut().landing_override = Some(dest);
     }
 
-    /// Whether landing override residual is armed.
     pub fn has_parachute_landing_override(&self) -> bool {
-        self.status.parachute_landing_override_set
-            && self.status.parachute_landing_override.is_some()
+        self.parachute_landing_override().is_some()
     }
 
-    /// Landing override residual target (world XZ; y ignored for aim).
     pub fn parachute_landing_override(&self) -> Option<glam::Vec3> {
-        if self.status.parachute_landing_override_set {
-            self.status.parachute_landing_override
-        } else {
-            None
-        }
+        self.status.parachute().landing_override
     }
 
     /// AmericaParachute pitch (radians) while chute open.
     pub fn parachute_pitch(&self) -> f32 {
-        self.status.parachute_pitch
+        self.status.parachute().pitch
     }
 
     /// AmericaParachute roll (radians) while chute open.
     pub fn parachute_roll(&self) -> f32 {
-        self.status.parachute_roll
+        self.status.parachute().roll
     }
 
     /// C++ `AIRappelState`.
     pub fn is_rappelling(&self) -> bool {
-        self.status.rappelling
+        self.status.rappel.is_some()
     }
 
     /// C++ `AIRappelState::onEnter`: dest Z + MODELCONDITION_RAPPELLING.
     pub fn begin_rappel(&mut self, dest_y: f32, target_is_bldg: bool, target: Option<ObjectId>) {
-        self.status.rappelling = true;
-        self.status.rappel_dest_y = dest_y;
-        self.status.rappel_target_is_bldg = target_is_bldg;
-        self.status.rappel_target = target;
-        self.status.rappel_saved_speed = self.movement.max_speed;
+        self.status.rappel = Some(Box::new(generals_sim::object::RappelState {
+            dest_y,
+            target_is_bldg,
+            target,
+            saved_speed: self.movement.max_speed,
+        }));
         self.status.airborne_target = true;
         self.set_physical_velocity(glam::Vec3::ZERO);
         let bit = crate::game_logic::host_enum_table_residual::rappelling_model_bit();
@@ -1418,15 +1287,11 @@ impl Object {
 
     /// C++ `AIRappelState::onExit`: clear RAPPELLING, restore FAST_AS_POSSIBLE.
     pub fn clear_rappel(&mut self) {
-        let saved = self.status.rappel_saved_speed;
-        self.status.rappelling = false;
-        self.status.rappel_dest_y = 0.0;
-        self.status.rappel_target_is_bldg = false;
-        self.status.rappel_target = None;
-        self.status.rappel_saved_speed = 0.0;
         self.status.airborne_target = false;
-        if saved > 0.0 {
-            self.movement.max_speed = saved;
+        if let Some(rappel) = self.status.rappel.take()
+            && rappel.saved_speed > 0.0
+        {
+            self.movement.max_speed = rappel.saved_speed;
         }
         let bit = crate::game_logic::host_enum_table_residual::rappelling_model_bit();
         self.model_condition_bits &= !(1u128 << bit);
@@ -1434,12 +1299,12 @@ impl Object {
 
     #[inline]
     pub fn tick_eject_invulnerable(&mut self, current_frame: u32) {
-        if self.status.eject_invulnerable
-            && self.status.eject_invulnerable_until_frame > 0
-            && current_frame >= self.status.eject_invulnerable_until_frame
+        if self.status.ejection.invulnerable
+            && self.status.ejection.until_frame > 0
+            && current_frame >= self.status.ejection.until_frame
         {
             self.set_status_eject_invulnerable(false);
-            self.status.eject_invulnerable_until_frame = 0;
+            self.status.ejection.until_frame = 0;
         }
     }
 }
@@ -1485,6 +1350,6 @@ mod receiving_ejection_frame_tests {
             (900, 960)
         );
         assert!(second_pilot.is_eject_invulnerable());
-        assert_eq!(second_pilot.status.eject_invulnerable_until_frame, 960);
+        assert_eq!(second_pilot.status.ejection.until_frame, 960);
     }
 }

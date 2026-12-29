@@ -21,7 +21,7 @@ fn nonunit_drawable_constructor_and_presentation_use_one_absolute_scale() {
             .iter()
             .find(|object| object.id == id)
             .unwrap()
-            .mesh_scale,
+            .visual.mesh_scale,
         2.0
     );
     assert_eq!(initial.scene.native_ghost_scale_sources[&id].asset_scale, 2.0);
@@ -34,7 +34,7 @@ fn nonunit_drawable_constructor_and_presentation_use_one_absolute_scale() {
             .iter()
             .find(|object| object.id == id)
             .unwrap()
-            .mesh_scale,
+            .visual.mesh_scale,
         0.2
     );
     assert_eq!(changed.scene.native_ghost_scale_sources[&id].asset_scale, 0.2);

@@ -9,7 +9,7 @@ impl GameLogic {
         let unheld: Vec<_> = members
             .iter()
             .filter_map(|id| self.host_object(ObjectId(*id)))
-            .filter(|object| !object.status.disabled_held)
+            .filter(|object| !object.status.disabled.held)
             .collect();
         let ai: Vec<_> = unheld
             .iter()

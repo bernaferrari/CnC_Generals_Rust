@@ -96,10 +96,10 @@ fn two_ordered_combat_drop_kills_score_before_receiving_rappeller_death_and_save
     assert_eq!(actor.veterancy.experience.current, 20.0);
     assert_eq!(actor.active_body_ledger.health.current, 0.0);
     assert_eq!(actor.active_body_ledger.last_damage_timestamp, Some(42));
-    assert!(actor.status.on_die_started);
+    assert!(actor.status.death.started);
     for &enemy in &enemies[..2] {
         let victim = owner.host_object(enemy).unwrap();
-        assert!(victim.active_body_ledger.kill_experience_awarded && victim.status.on_die_started);
+        assert!(victim.active_body_ledger.kill_experience_awarded && victim.status.death.started);
         assert_eq!(victim.active_body_ledger.last_damage_timestamp, Some(42));
         assert_eq!(victim.transit.contained_by, None);
     }

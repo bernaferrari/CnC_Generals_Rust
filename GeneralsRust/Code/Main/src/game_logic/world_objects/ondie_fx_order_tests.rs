@@ -39,9 +39,9 @@ fn residual_lethal_completes_ondie_before_session_damage_fx() {
             ).expect("residual damage completes");
             // apply_residual doesn't take after_fx callback — observe post-state.
             let victim = world.objects.get(&id).unwrap();
-            assert!(destroyed || victim.status.on_die_started || victim.active_body_ledger.health.current <= 0.0);
+            assert!(destroyed || victim.status.death.started || victim.active_body_ledger.health.current <= 0.0);
             assert!(
-                victim.status.on_die_started,
+                victim.status.death.started,
                 "residual lethal must complete onDie"
             );
             assert_eq!(

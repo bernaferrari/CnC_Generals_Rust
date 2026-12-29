@@ -22,25 +22,12 @@ impl Object {
     /// Original DISABLED mask, independent of construction and weapon jamming.
     #[inline]
     pub(crate) fn has_disabled_type(&self) -> bool {
-        self.status.disabled_held || self.has_disabled_type_except_held()
+        self.status.disabled.held || self.has_disabled_type_except_held()
     }
 
     #[inline]
     pub(crate) fn has_disabled_type_except_held(&self) -> bool {
-        let status = &self.status;
-        (u8::from(status.disabled_underpowered)
-            | u8::from(status.disabled_unmanned)
-            | u8::from(status.disabled_hacked)
-            | u8::from(status.disabled_emp)
-            | u8::from(status.disabled_paralyzed)
-            | u8::from(status.disabled_subdued)
-            | u8::from(status.disabled_freefall)
-            | u8::from(status.disabled_default)
-            | u8::from(status.disabled_script_disabled)
-            | u8::from(status.disabled_script_underpowered)
-            | u8::from(status.disabled_awestruck)
-            | u8::from(status.disabled_brainwashed))
-            != 0
+        self.status.disabled.any_except_held()
     }
 
     // Command system compatibility methods

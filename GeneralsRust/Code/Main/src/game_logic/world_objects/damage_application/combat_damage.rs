@@ -66,7 +66,7 @@ impl GameLogic {
                         before,
                         result.destroyed,
                         target.active_body_ledger.health.is_alive(),
-                        target.status.on_die_started,
+                        target.status.death.started,
                     );
                 }
                 self.weapons.combat_system.queue_under_attack_if_dealt(
@@ -254,7 +254,7 @@ impl GameLogic {
                         before,
                         result.destroyed,
                         victim.active_body_ledger.health.is_alive(),
-                        victim.status.on_die_started,
+                        victim.status.death.started,
                     );
                 }
                 if let Some(force) = shock {

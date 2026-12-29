@@ -825,8 +825,8 @@ End
             .map(|direct| &mut direct.object),
     ) {
         if object.id == ID {
-            object.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
-            object.drawable_shroud.raw_status = PresentationObjectShroudStatus::Clear;
+            object.vision.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
+            object.vision.drawable_shroud.raw_status = PresentationObjectShroudStatus::Clear;
         }
     }
     let source = frame

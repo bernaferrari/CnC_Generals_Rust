@@ -54,7 +54,7 @@ fn native_die_capsule_roundtrip_retains_receipts_without_touching_equal_id_peer(
             &crate::game_logic::object::DamageHitContext::default(),
         )
         .unwrap();
-    assert!(source.host_object(id).unwrap().status.on_die_started);
+    assert!(source.host_object(id).unwrap().status.death.started);
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let bytes = generals_save::codec::encode(&snapshot).unwrap();
@@ -112,7 +112,7 @@ fn native_die_keeps_inactive_zero_health_distinct_from_on_die() {
     recreate_receipt_owner(&mut source, template, id);
     assert!(source.host_object(id).unwrap().is_inactive_body());
     assert_eq!(source.host_object(id).unwrap().active_body_ledger.health.current, 0.);
-    assert!(!source.host_object(id).unwrap().status.on_die_started);
+    assert!(!source.host_object(id).unwrap().status.death.started);
     assert!(
         source.host_object(id).unwrap().status.effectively_dead,
         "InactiveBody construction sets this flag before any death callback"
@@ -156,7 +156,7 @@ fn native_die_keeps_inactive_zero_health_distinct_from_on_die() {
             &crate::game_logic::object::DamageHitContext::default(),
         )
         .unwrap();
-    assert!(source.host_object(id).unwrap().status.on_die_started);
+    assert!(source.host_object(id).unwrap().status.death.started);
     let started = builder.create_world_snapshot(&source).unwrap();
     let mut missing = started;
     missing.objects.get_mut(&id).unwrap().native_die = Default::default();
@@ -302,7 +302,7 @@ fn native_die_capsule_actual_standalone_local_receipt_survives_without_world_lat
         );
     let object = source.host_object(id).unwrap();
     assert!(object.status.effectively_dead);
-    assert!(!object.status.on_die_started);
+    assert!(!object.status.death.started);
     assert_eq!(
         object
             .life.native_die_runtime
@@ -320,7 +320,7 @@ fn native_die_capsule_actual_standalone_local_receipt_survives_without_world_lat
     SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut receiving)
         .unwrap();
-    assert!(!receiving.host_object(id).unwrap().status.on_die_started);
+    assert!(!receiving.host_object(id).unwrap().status.death.started);
     assert_eq!(
         receiving
             .host_object(id)
@@ -408,7 +408,7 @@ fn native_die_capsule_actual_physics_crush_receipt_survives_without_world_latch(
     crusher.movement.velocity = glam::Vec3::X;
     assert!(crusher.check_for_overlap_collision(0, victim, false, &mut source.feedback.health_events));
     assert!(victim.status.effectively_dead);
-    assert!(!victim.status.on_die_started);
+    assert!(!victim.status.death.started);
     assert_eq!(
         victim
             .life.native_die_runtime
@@ -426,7 +426,7 @@ fn native_die_capsule_actual_physics_crush_receipt_survives_without_world_latch(
     SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut receiving)
         .unwrap();
-    assert!(!receiving.host_object(id).unwrap().status.on_die_started);
+    assert!(!receiving.host_object(id).unwrap().status.death.started);
     assert_eq!(
         receiving
             .host_object(id)
@@ -458,7 +458,7 @@ fn malformed_pending_removal_graph_rejects_before_live_mutation() {
         )
         .unwrap();
     source.destroy_object(id).unwrap();
-    assert!(source.objects[&id].status.on_die_started);
+    assert!(source.objects[&id].status.death.started);
     assert!(source.objects[&id].status.destroyed);
     let mut invalid_direct = DestructionEvent::direct(id);
     invalid_direct.killer = Some(Team::USA);

@@ -383,7 +383,7 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
         .host_object_mut(selected)
         .unwrap()
         .status
-        .disabled_paralyzed = true;
+        .disabled.paralyzed = true;
     let multi_frame =
         generals_main::presentation_frame::PresentationFrame::try_build_from_logic(&mut first, 1).unwrap();
     first_client.with_window_event_effects(None, |effects| {

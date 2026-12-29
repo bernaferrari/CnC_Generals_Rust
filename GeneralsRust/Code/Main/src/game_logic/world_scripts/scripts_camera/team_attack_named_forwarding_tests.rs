@@ -151,8 +151,8 @@ fn team_attack_named_forwards_owned_passengers_then_locked_hive_in_near_to_far_o
     );
     // Held excludes a whole owner's forwarding before the sort, while subdued
     // garrison disables passenger forwarding without changing its roster.
-    owner.host_object_mut(near).unwrap().status.disabled_held = true;
-    owner.host_object_mut(far).unwrap().status.disabled_subdued = true;
+    owner.host_object_mut(near).unwrap().status.disabled.held = true;
+    owner.host_object_mut(far).unwrap().status.disabled.subdued = true;
     // CPP GarrisonContain1691 queries the Object DISABLED_SUBDUED bit.
     assert!(owner.host_object(far).unwrap().is_subdued_disabled());
     for passenger in near_passengers.iter().chain(&far_passengers) {

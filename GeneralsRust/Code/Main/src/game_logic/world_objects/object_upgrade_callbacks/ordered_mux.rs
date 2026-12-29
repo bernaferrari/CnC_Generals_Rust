@@ -627,30 +627,17 @@ impl GameLogic {
                     Ok(())
                 }
                 AuthoredOrderedUpgrade::StatusBits(module) => {
-                    let names =
-                        crate::game_logic::host_enum_table_residual::OBJECT_STATUS_BIT_NAME_LIST;
-                    let set: Vec<_> = names
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, name)| {
-                            (i > 0 && module.data.read().status_to_set().bits() & (1u64 << i) != 0)
-                                .then_some(*name)
-                        })
-                        .collect();
-                    let clear: Vec<_> = names
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, name)| {
-                            (i > 0
-                                && module.data.read().status_to_clear().bits() & (1u64 << i) != 0)
-                                .then_some(*name)
-                        })
-                        .collect();
+                    // The module already stores masks in ObjectStatus order.
+                    // Release its read guard before synchronous world callbacks.
+                    let (set, clear) = {
+                        let data = module.data.read();
+                        (data.status_to_set().bits(), data.status_to_clear().bits())
+                    };
                     if let Some((set_count, clear_count)) = self
                         .apply_object_status_bits_upgrade_with_effects(
                             object_id,
-                            &set,
-                            &clear,
+                            set,
+                            clear,
                             presentation_effects,
                         )
                     {

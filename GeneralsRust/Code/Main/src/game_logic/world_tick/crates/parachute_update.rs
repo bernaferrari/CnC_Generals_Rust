@@ -85,7 +85,7 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id) else {
             return Ok(true);
         };
-        if object.status.parachute_start_height == 1e10 {
+        if object.status.parachute().start_height == 1e10 {
             let position = object.get_position();
             let ground = self.parachute_raw_ground(position, object.motion.surface.ground_height);
             let start = if position.y - ground < 2. * data.open_distance {
@@ -96,13 +96,13 @@ impl GameLogic {
             let Some(object) = self.objects.get_mut(&id) else {
                 return Ok(true);
             };
-            object.status.parachute_start_height = start;
+            object.status.parachute_mut().start_height = start;
         }
         let Some(object) = self.objects.get(&id) else {
             return Ok(true);
         };
-        if !object.status.parachute_open {
-            if (object.status.parachute_start_height - object.get_position().y).abs()
+        if !object.status.parachute().open {
+            if (object.status.parachute().start_height - object.get_position().y).abs()
                 >= data.open_distance
             {
                 let Some(object) = self.objects.get_mut(&id) else {
@@ -171,7 +171,7 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id) else {
             return Ok(true);
         };
-        let opened = object.status.parachute_open;
+        let opened = object.status.parachute().open;
         let no_collisions = !opened || object.transit.occupants.is_empty();
         if let Some(object) = self.objects.get_mut(&id) {
             object.set_drawable_hidden(!opened);
@@ -244,13 +244,13 @@ impl GameLogic {
                 if opened {
                     if let Some(object) = self.objects.get_mut(&id) {
                         let visual = definition.visual_physics;
-                        let state = &mut object.status;
-                        state.parachute_pitch_rate += -visual.pitch_stiffness * state.parachute_pitch
-                            - (visual.pitch_damping + altitude_damping) * state.parachute_pitch_rate;
-                        state.parachute_roll_rate += -visual.roll_stiffness * state.parachute_roll
-                            - (visual.roll_damping + altitude_damping) * state.parachute_roll_rate;
-                        state.parachute_pitch += state.parachute_pitch_rate;
-                        state.parachute_roll += state.parachute_roll_rate;
+                        let state = object.status.parachute_mut();
+                        state.pitch_rate += -visual.pitch_stiffness * state.pitch
+                            - (visual.pitch_damping + altitude_damping) * state.pitch_rate;
+                        state.roll_rate += -visual.roll_stiffness * state.roll
+                            - (visual.roll_damping + altitude_damping) * state.roll_rate;
+                        state.pitch += state.pitch_rate;
+                        state.roll += state.roll_rate;
                         if object.has_parachute_landing_override() {
                             object.motion.navigation.close_enough_dist = Some(10.);
                             object.motion.navigation.close_enough_dist_3d = false;
@@ -275,8 +275,8 @@ impl GameLogic {
                         .para_sway_offset;
                     let matrix = crate::game_logic::object::parachute_contain::sway_matrix(
                         pivot,
-                        object.status.parachute_pitch,
-                        object.status.parachute_roll,
+                        object.status.parachute().pitch,
+                        object.status.parachute().roll,
                     );
                     if let Some(local_player_id) =
                         effects.view.as_ref().map(|view| view.local_player_id())

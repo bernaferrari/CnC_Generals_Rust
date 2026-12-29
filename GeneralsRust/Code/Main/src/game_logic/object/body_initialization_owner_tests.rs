@@ -126,7 +126,7 @@ fn omitted_initial_health_uses_original_zero_without_changing_authored_maximum()
         assert_eq!(owner.active_body_ledger.initial_health, 0.0);
         assert_eq!(owner.active_body_ledger.health.maximum, 225.5);
         assert_eq!(owner.active_body_ledger.max_health, 225.5);
-        assert!(!owner.status.on_die_started);
+        assert!(!owner.status.death.started);
         assert_eq!(owner.body_initial_health(), 0.0);
         world
             .host_object_mut(id)
@@ -174,7 +174,7 @@ fn finite_negative_initial_health_preserves_original_real_assignment() {
     assert_eq!(owner.active_body_ledger.previous_health, -1.25);
     assert_eq!(owner.active_body_ledger.initial_health, -1.25);
     assert_eq!(owner.active_body_ledger.health.maximum, 200.0);
-    assert!(!owner.status.on_die_started);
+    assert!(!owner.status.death.started);
 }
 
 #[test]
@@ -199,7 +199,7 @@ fn normal_encoded_save_preserves_zero_and_negative_constructor_body_state() {
         assert_eq!(object.active_body_ledger.initial_health, expected);
         assert_eq!(object.body_initial_health(), expected);
         assert_eq!(object.active_body_ledger.health.maximum, 200.0);
-        assert!(!object.status.on_die_started);
+        assert!(!object.status.death.started);
     }
 }
 

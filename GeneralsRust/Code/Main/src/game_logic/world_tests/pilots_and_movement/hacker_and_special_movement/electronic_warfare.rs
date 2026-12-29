@@ -171,7 +171,7 @@ fn disable_vehicle_hack_command_disables_after_reach() {
 
     // GameLogic.cpp:3783-3792 checks disabled status at end of frame;
     // Object.cpp:2317-2328 clears it at the deadline, after the AI phase.
-    let until = target_after.status.disabled_hacked_until_frame;
+    let until = target_after.status.disabled.until.hacked;
     assert!(until > game_logic.timing.frame);
     game_logic.timing.frame = until - 1;
     game_logic.expire_owned_disabled_statuses();

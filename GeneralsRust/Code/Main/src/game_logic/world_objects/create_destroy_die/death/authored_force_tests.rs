@@ -385,7 +385,7 @@ End";
         .unwrap();
     let wreck = &world.objects[&id];
     assert_eq!(wreck.get_position(), -Vec3::Y);
-    assert!(wreck.status.disabled_held);
+    assert!(wreck.status.disabled.held);
     assert_eq!(wreck.life.slow_death.as_ref().unwrap().sink_offset, 0.0);
 }
 
@@ -532,11 +532,11 @@ fn observe_sinking_visuals(world: &mut GameLogic, id: ObjectId) -> String {
         .into_iter()
         .find(|item| item.object_id == id)
         .map_or(0.0, |item| item.opacity);
-    assert_eq!(object.decal.opacity, rendered);
+    assert_eq!(object.visual.decal.opacity, rendered);
     let state = &world.objects[&id];
     format!(
         "{} {:.3} {:.3} {:.3}",
-        u8::from(object.shadow.enabled),
+        u8::from(object.visual.shadow.enabled),
         rendered,
         state.display.appearance.terrain_decal.opacity,
         state.display.appearance.terrain_decal.fade_rate,
@@ -777,7 +777,7 @@ End";
         format!(
             "{:.0} parachuting {} {}",
             wreck.get_position().y,
-            u8::from(wreck.status.disabled_held),
+            u8::from(wreck.status.disabled.held),
             u8::from(retired)
         ),
         include_str!("slow_death_flight.trace")
@@ -1370,7 +1370,7 @@ End";
                 .transform_point3(Vec3::X)
         );
         assert_eq!(world.objects[&id].get_position(), contact);
-        assert!(world.objects[&id].status.disabled_held);
+        assert!(world.objects[&id].status.disabled.held);
         assert_ne!(
             world.objects[&id].model_condition_bits
                 & (1 << crate::game_logic::host_enum_table_residual::special_damaged_model_bit()),
@@ -1427,7 +1427,7 @@ fn enhanced_slow_death_leaves_a_body_that_never_sinks_or_fades() {
         assert_eq!(body.sinking_body_opacity(world.timing.frame), 1.0);
     }
     let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    assert!(frame.objects.iter().find(|o| o.id == id).unwrap().shadow.enabled);
+    assert!(frame.objects.iter().find(|o| o.id == id).unwrap().visual.shadow.enabled);
     while world.timing.frame <= end + 1 {
         world.update();
     }

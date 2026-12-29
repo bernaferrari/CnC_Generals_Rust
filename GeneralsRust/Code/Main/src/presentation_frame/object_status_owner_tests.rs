@@ -85,8 +85,8 @@ fn combat_flags_publish_and_clear_without_rewriting_the_previous_frame() {
     object.set_status_private_captured(true);
     object.set_status_parachuting(true);
     object.status.airborne_target = true;
-    object.status.disabled_underpowered = true;
-    object.status.disabled_hacked = true;
+    object.status.disabled.underpowered = true;
+    object.status.disabled.hacked = true;
     object.work.stored_resources.supplies = 1500;
 
     assert!(object.status.no_collisions);
@@ -94,8 +94,8 @@ fn combat_flags_publish_and_clear_without_rewriting_the_previous_frame() {
     let active = publish(&mut world);
     let row = actor(&active, id);
     assert!(row.stealth.stealthed && !row.stealth.detected);
-    assert!(row.weapon.attacking && row.weapon.is_firing_weapon && row.masked && row.stealth.disguised);
-    assert!(row.orders.force_attack && row.orders.using_ability && row.is_deployed);
+    assert!(row.weapon.attacking && row.weapon.is_firing_weapon && row.stealth.masked && row.stealth.disguised);
+    assert!(row.orders.force_attack && row.orders.using_ability && row.orders.is_deployed);
     assert!(row.orders.airborne_target && row.capture.captured && row.motion.parachuting);
     assert!(row.disables.underpowered && row.disables.hacked);
     assert!(!row.disables.emp);
@@ -104,7 +104,7 @@ fn combat_flags_publish_and_clear_without_rewriting_the_previous_frame() {
 
     let (object, health) = world.host_object_and_health_events_mut(id).unwrap();
     object.apply_disabled_emp(300, health, &mut ObjectAudio::record(&mut Vec::new()));
-    assert_eq!(object.status.disabled_emp_until_frame, 300);
+    assert_eq!(object.status.disabled.until.emp, 300);
     let disabled = publish(&mut world);
     let row = actor(&disabled, id);
     assert!(row.disables.emp);
@@ -162,7 +162,7 @@ fn command_set_and_geometry_follow_the_receiving_vehicle() {
         (row.terrain.ground_height, row.terrain.ground_height_from_terrain),
         (12.5, true)
     );
-    assert_eq!((row.crusher_level, row.crushable_level), (2, 1));
+    assert_eq!((row.motion.crusher_level, row.motion.crushable_level), (2, 1));
     assert_eq!(
         (row.vision.vision_range, row.vision.shroud_clearing_range),
         (175.0, 200.0)
@@ -206,12 +206,12 @@ fn authored_hero_model_and_scale_publish_with_the_units_kind() {
 
     let frame = publish(&mut world);
     let row = actor(&frame, id);
-    assert_eq!(row.object_type, PresentationObjectType::Infantry);
+    assert_eq!(row.commands.object_type, PresentationObjectType::Infantry);
     assert!(row.kind_of.contains(&KindOf::Hero));
     assert!(row.kind_of.contains(&KindOf::Selectable));
     assert!(row.is_unit && row.is_mobile);
-    assert_eq!(row.model_key.as_deref(), Some("avtank"));
-    assert_eq!(row.mesh_scale, 1.25);
+    assert_eq!(row.visual.model_key.as_deref(), Some("avtank"));
+    assert_eq!(row.visual.mesh_scale, 1.25);
 }
 
 #[test]
@@ -237,11 +237,11 @@ fn unowned_building_publishes_its_type_name_color_and_power() {
     let initial = publish(&mut world);
     let row = actor(&initial, id);
     assert_eq!(row.team, Team::China);
-    assert_eq!(row.object_type, PresentationObjectType::Building);
-    assert_eq!(row.building_type, Some(PresentationBuildingType::Barracks));
+    assert_eq!(row.commands.object_type, PresentationObjectType::Building);
+    assert_eq!(row.production.building_type, Some(PresentationBuildingType::Barracks));
     assert!(row.is_structure && !row.is_unit);
-    assert_eq!(row.display_name, "ScriptBarracks");
-    assert_eq!(row.team_color, [0.1, 0.2, 0.3, 0.9]);
+    assert_eq!(row.indicators.display_name, "ScriptBarracks");
+    assert_eq!(row.visual.team_color, [0.1, 0.2, 0.3, 0.9]);
     assert_eq!((row.power.provided, row.power.consumed), (50, 5));
 
     world.host_object_mut(id).unwrap().set_entity_power(15, 7);
@@ -266,7 +266,7 @@ fn ownerless_fog_requires_an_unambiguous_local_house_across_publications() {
     }
     let unique = publish(&mut world);
     assert_eq!(
-        actor(&unique, id).fow_visibility,
+        actor(&unique, id).vision.fow_visibility,
         ObjectVisibility::FULLY_VISIBLE
     );
     assert!(unique.hud_minimap_units().iter().any(|row| row.0 == id));
@@ -290,7 +290,7 @@ fn ownerless_fog_requires_an_unambiguous_local_house_across_publications() {
         let fresh = PresentationFrame::try_publish(&mut world, viewer, None, false).unwrap();
         assert_eq!(next.objects, fresh.objects);
         assert_eq!(next.poses.direct_host_drawables, fresh.poses.direct_host_drawables);
-        assert_eq!(actor(&next, id).fow_visibility, ObjectVisibility::FOGGED);
+        assert_eq!(actor(&next, id).vision.fow_visibility, ObjectVisibility::FOGGED);
         assert!(!next.hud_minimap_units().iter().any(|row| row.0 == id));
         assert_eq!(next.poses.direct_host_drawables.is_empty(), hidden);
         prior = next;
@@ -315,15 +315,15 @@ fn same_faction_fog_uses_the_receiving_viewer_and_exact_controller() {
     let fogged = publish(&mut world);
     let owner = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
     assert_eq!(actor(&fogged, id).owner_player_id, Some(1));
-    assert_eq!(actor(&fogged, id).fow_visibility, ObjectVisibility::FOGGED);
+    assert_eq!(actor(&fogged, id).vision.fow_visibility, ObjectVisibility::FOGGED);
     assert_eq!(
-        actor(&fogged, id).drawable_shroud.raw_status,
+        actor(&fogged, id).vision.drawable_shroud.raw_status,
         super::PresentationObjectShroudStatus::Fogged
     );
     assert!(!fogged.hud_minimap_units().iter().any(|row| row.0 == id));
     assert!(owner.hud_minimap_units().iter().any(|row| row.0 == id));
     assert_eq!(
-        actor(&owner, id).fow_visibility,
+        actor(&owner, id).vision.fow_visibility,
         ObjectVisibility::FULLY_VISIBLE
     );
 
@@ -334,9 +334,9 @@ fn same_faction_fog_uses_the_receiving_viewer_and_exact_controller() {
         .unwrap()
         .set_host_object_shroud_status(0, id.0, ObjectShroudStatus::Clear);
     let seen = publish(&mut world);
-    assert_eq!(actor(&seen, id).fow_visibility, ObjectVisibility::FULLY_VISIBLE);
+    assert_eq!(actor(&seen, id).vision.fow_visibility, ObjectVisibility::FULLY_VISIBLE);
     assert!(seen.hud_minimap_units().iter().any(|row| row.0 == id));
-    assert_eq!(actor(&fogged, id).fow_visibility, ObjectVisibility::FOGGED);
+    assert_eq!(actor(&fogged, id).vision.fow_visibility, ObjectVisibility::FOGGED);
 }
 
 #[cfg(feature = "game_client")]
@@ -356,7 +356,7 @@ fn tank_at_sight_edge_keeps_the_same_visibility_between_full_scenes() {
     for status in [Clear, PartialClear, PartialClear, Fogged, Shrouded, PartialClear] {
         shroud.lock().unwrap().set_host_object_shroud_status(0, id.0, status);
         let base = publish(&mut world);
-        let hidden = actor(&base, id).fow_visibility.fully_obscures_drawable();
+        let hidden = actor(&base, id).vision.fow_visibility.fully_obscures_drawable();
         assert_eq!(hidden, matches!(status, Fogged | Shrouded));
         world.timing.frame += 1;
         let intermediate = WorldStep::capture(&world, &base, Vec::new());
@@ -380,7 +380,7 @@ fn model_conditions_use_current_movement_and_attack_flags() {
     let row = actor(&prior, id);
     assert!(row.motion.moving && row.weapon.attacking);
     assert_eq!(
-        row.model_condition_bits & (moving | attacking),
+        row.visual.model_condition_bits & (moving | attacking),
         moving | attacking
     );
 
@@ -388,11 +388,11 @@ fn model_conditions_use_current_movement_and_attack_flags() {
     object.status.moving = false;
     object.set_status_attacking(false);
     assert_eq!(
-        actor(&publish(&mut world), id).model_condition_bits & (moving | attacking),
+        actor(&publish(&mut world), id).visual.model_condition_bits & (moving | attacking),
         0
     );
     assert_eq!(
-        actor(&prior, id).model_condition_bits & (moving | attacking),
+        actor(&prior, id).visual.model_condition_bits & (moving | attacking),
         moving | attacking
     );
 }
@@ -470,7 +470,7 @@ fn faerie_fire_repaint_resets_the_deadline_until_cleared() {
     let id = spawn(&mut world, "INFANTRY SELECTABLE");
     world.host_object_mut(id).unwrap().apply_faerie_fire(1234);
     let initial = publish(&mut world);
-    assert_eq!(actor(&initial, id).bonuses.faerie_fire_until_frame, 1234);
+    assert_eq!(actor(&initial, id).weapon.bonuses.faerie_fire_until_frame, 1234);
 
     let object = world.host_object_mut(id).unwrap();
     object.apply_faerie_fire(99);
@@ -478,8 +478,8 @@ fn faerie_fire_repaint_resets_the_deadline_until_cleared() {
     assert!(object.is_faerie_fire());
     object.clear_faerie_fire();
     object.apply_faerie_fire(99);
-    assert_eq!(actor(&publish(&mut world), id).bonuses.faerie_fire_until_frame, 99);
-    assert_eq!(actor(&initial, id).bonuses.faerie_fire_until_frame, 1234);
+    assert_eq!(actor(&publish(&mut world), id).weapon.bonuses.faerie_fire_until_frame, 99);
+    assert_eq!(actor(&initial, id).weapon.bonuses.faerie_fire_until_frame, 1234);
 }
 
 #[test]

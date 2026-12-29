@@ -468,7 +468,7 @@ impl GameLogic {
         {
             return Vec::new();
         }
-        let death_ordinal = u32::from(death_type.unwrap_or(object.status.death_type).ordinal());
+        let death_ordinal = u32::from(death_type.unwrap_or(object.status.death.kind).ordinal());
         let veterancy_ordinal = object.veterancy.experience.level as u32;
         let statuses = object.object_status_mask_for_queries();
         let Some((object_tags, player_tags)) = self.fire_when_owned_upgrade_tags(source) else {

@@ -59,15 +59,15 @@ fn receiving_templates_share_equal_draw_selections_within_their_catalogue() {
             .iter()
             .find(|row| row.id == ObjectId(2))
             .unwrap();
-        assert_eq!(base.model_key.as_deref(), Some(name));
+        assert_eq!(base.visual.model_key.as_deref(), Some(name));
         assert!(std::sync::Arc::ptr_eq(
-            &base.draw_models,
-            &equal.draw_models
+            &base.visual.draw_models,
+            &equal.visual.draw_models
         ));
     }
     assert!(!std::sync::Arc::ptr_eq(
-        &left.objects[0].draw_models,
-        &right.objects[0].draw_models
+        &left.objects[0].visual.draw_models,
+        &right.objects[0].visual.draw_models
     ));
     let left_damaged = left
         .objects
@@ -79,9 +79,9 @@ fn receiving_templates_share_equal_draw_selections_within_their_catalogue() {
         .iter()
         .find(|row| row.id == ObjectId(3))
         .unwrap();
-    assert!(left_damaged.draw_models.is_empty());
-    assert!(left_damaged.model_key.is_none());
-    assert_eq!(right_damaged.model_key.as_deref(), Some("RightDamaged"));
+    assert!(left_damaged.visual.draw_models.is_empty());
+    assert!(left_damaged.visual.model_key.is_none());
+    assert_eq!(right_damaged.visual.model_key.as_deref(), Some("RightDamaged"));
 }
 
 use super::barrel_counts::cached_weapon_barrel_counts_for_draw_models;

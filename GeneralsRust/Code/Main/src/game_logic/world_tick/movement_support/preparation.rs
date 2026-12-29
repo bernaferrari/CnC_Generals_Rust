@@ -268,7 +268,7 @@ impl GameLogic {
         };
         obj.motion.physics_motion.clear_frame_landing_splat();
         if obj.is_disabled() {
-            if obj.status.disabled_freefall {
+            if obj.status.disabled.freefall {
                 self.stamp_march_contact(id, ground_y, effects)?;
             } else {
                 obj.set_physical_velocity(Vec3::ZERO);

@@ -193,15 +193,15 @@ mod tests {
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
         let rock = &mut frame.objects[0];
         rock.position = Vec3::ZERO;
-        rock.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
-        rock.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
+        rock.vision.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
+        rock.vision.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
         frame.poses.surface_motion = frame.freeze_surface_motion(None);
         let first = |f: &PresentationFrame| f.visible_coastal_rocks(glam::Mat4::IDENTITY).next();
         for mode in [GameMode::Shell, GameMode::Skirmish, GameMode::SinglePlayer] {
             frame.match_info.game_mode = mode;
             assert_eq!(first(&frame), Some([0., 0., 0., 43.]));
         }
-        frame.objects[0].drawable_shroud.raw_status = PresentationObjectShroudStatus::Fogged;
+        frame.objects[0].vision.drawable_shroud.raw_status = PresentationObjectShroudStatus::Fogged;
         frame.poses.surface_motion = frame.freeze_surface_motion(None);
         assert_eq!(first(&frame), None);
     }
@@ -217,8 +217,8 @@ mod tests {
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
         let wall = &mut frame.objects[0];
         wall.kind_of = vec![KindOf::Structure].into();
-        wall.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
-        wall.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
+        wall.vision.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
+        wall.vision.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
         assert_eq!(frame.visible_shelters().next(), Some(ObjectId(77)));
         let mut inputs = crate::presentation_frame::environment::SurfaceDrawInputs::default();
         inputs.capture(&frame, &world);
@@ -232,7 +232,7 @@ mod tests {
         assert_eq!(inputs.shelters.obstacles().count(), 0);
         assert_eq!(frame.visible_shelters().next(), None);
         frame.objects[0].stealth.effectively_stealthed = false;
-        frame.objects[0].drawable_shroud.raw_status = PresentationObjectShroudStatus::Fogged;
+        frame.objects[0].vision.drawable_shroud.raw_status = PresentationObjectShroudStatus::Fogged;
         assert_eq!(frame.visible_shelters().next(), None);
     }
 
@@ -245,8 +245,8 @@ mod tests {
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
         let hull = &mut frame.objects[0];
         hull.kind_of = vec![KindOf::Boat].into();
-        hull.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
-        hull.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
+        hull.vision.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
+        hull.vision.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
         hull.bounds.selection_radius = 24.;
         hull.motion.velocity = Vec3::Y * 30.;
         assert!(frame.freeze_surface_motion(None).live.is_empty());
@@ -307,8 +307,8 @@ pub(super) fn surface_visible(o: &RenderableObject) -> bool {
     !o.drawable_hidden
         && o.occupants.contained_by.is_none()
         && !o.stealth.effectively_stealthed
-        && !o.fow_visibility.fully_obscures_drawable()
-        && (o.drawable_shroud.raw_status as u8) < PresentationObjectShroudStatus::Fogged as u8
+        && !o.vision.fow_visibility.fully_obscures_drawable()
+        && (o.vision.drawable_shroud.raw_status as u8) < PresentationObjectShroudStatus::Fogged as u8
 }
 
 #[cfg(feature = "game_client")]

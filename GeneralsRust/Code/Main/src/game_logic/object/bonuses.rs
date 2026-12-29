@@ -404,37 +404,27 @@ impl Object {
         self.status.faerie_fire
     }
 
-    /// Apply FAERIE_FIRE status residual until an absolute frame.
-    ///
-    /// C++ StatusDamageHelper::doStatusDamage resets the timer on every
-    /// repaint, even when the new deadline is earlier than the old one
-    /// (StatusDamageHelper.cpp:60-68); painters do not stack or max-merge.
-
-    /// C++ Object::doStatusDamage.
-    ///
-    /// `status_name` is an OBJECT_STATUS_* residual name (e.g. "FAERIE_FIRE").
-    /// `duration_frames` is the timer length; every repaint resets the deadline.
+    /// StatusDamageHelper.cpp:56-68 tracks one status at a time. Every
+    /// repaint resets its deadline, including shorter and zero durations.
     pub fn do_status_damage(
         &mut self,
         status_name: &str,
         duration_frames: u32,
         current_frame: u32,
     ) {
-        // C++ StatusDamageHelper::doStatusDamage (StatusDamageHelper.cpp:56-68):
-        // sets ANY ObjectStatusTypes bit, clears a previously different tracked
-        // one, and stores m_frameToHeal = now + floor(duration). The duration
-        // arrives already ceil'd to whole frames (ActiveBody.cpp:462-464), so
-        // the C++ floor is identity; a zero duration is legal and clears on the
-        // next tick. Re-applying the same status only resets the deadline.
-        let key = status_name.to_ascii_uppercase();
-        if key.is_empty() || key == "NONE" {
+        if status_name.is_empty() || status_name.eq_ignore_ascii_case("NONE") {
             return;
         }
-        if !self.condition.damage.status_damage_tracked.is_empty() && self.condition.damage.status_damage_tracked != key {
-            let old = std::mem::take(&mut self.condition.damage.status_damage_tracked);
-            self.set_named_object_status(&old, false);
-            self.condition.damage.status_damage_heal_frame = 0;
+        // Keep the tracked name's allocation across repeated hits.
+        let mut key = std::mem::take(&mut self.condition.damage.status_damage_tracked);
+        if !key.eq_ignore_ascii_case(status_name) {
+            if !key.is_empty() {
+                self.set_named_object_status(&key, false);
+            }
+            key.clear();
+            key.push_str(status_name);
         }
+        key.make_ascii_uppercase();
         self.set_named_object_status(&key, true);
         let until = current_frame.saturating_add(duration_frames);
         if key == "FAERIE_FIRE" {
@@ -451,7 +441,7 @@ impl Object {
     /// ObjectStatus residual field update it; the raw mask bit is kept in
     /// step for mask consumers (the STEALTHED/DETECTED/BOOBY_TRAPPED trio is
     /// projected from its bool fields instead of the stored mask).
-    pub(crate) fn set_named_object_status(&mut self, name: &str, v: bool) {
+    fn set_named_object_status(&mut self, name: &str, v: bool) {
         match name {
             "DESTROYED" => self.status.destroyed = v,
             "UNDER_CONSTRUCTION" => self.status.under_construction = v,
@@ -462,41 +452,26 @@ impl Object {
             "REPULSOR" => self.status.repulsor = v,
             "HIJACKED" => self.status.hijacked = v,
             "WET" => self.status.wet = v,
-            "IS_FIRING_WEAPON" => self.status.is_firing_weapon = v,
-            "STEALTHED" => self.status.stealthed = v,
-            "DETECTED" => self.status.detected = v,
+            "IS_FIRING_WEAPON" => self.status.weapon.firing = v,
             "SOLD" => self.status.sold = v,
             "RECONSTRUCTING" => self.status.reconstructing = v,
             "MASKED" => self.status.masked = v,
             "IS_ATTACKING" => self.status.attacking = v,
             "USING_ABILITY" => self.status.using_ability = v,
-            "IS_AIMING_WEAPON" => self.status.is_aiming_weapon = v,
-            "IGNORING_STEALTH" => self.status.ignoring_stealth = v,
+            "IS_AIMING_WEAPON" => self.status.weapon.aiming = v,
+            "IGNORING_STEALTH" => self.status.weapon.ignoring_stealth = v,
             "IS_CARBOMB" => self.status.is_carbomb = v,
             "DECK_HEIGHT_OFFSET" => self.status.deck_height_offset = v,
             "FAERIE_FIRE" => self.status.faerie_fire = v,
-            "KILLING_SELF" => self.status.missile_killing_self = v,
-            "BOOBY_TRAPPED" => self.status.booby_trapped = v,
             "DISGUISED" => self.status.disguised = v,
             "DEPLOYED" => self.status.deployed = v,
             _ => {}
         }
-        // CAN_ATTACK / NO_ATTACK / IMMOBILE / NO_ATTACK_FROM_AI / CAN_STEALTH /
-        // riders and every unnamed bit live only in the raw mask.
-        if matches!(name, "STEALTHED" | "DETECTED" | "BOOBY_TRAPPED") {
-            return;
-        }
-        if let Some(idx) =
-            crate::game_logic::host_enum_table_residual::object_status_bit_name_index(name)
-        {
-            if idx < 64 {
-                let bit = 1u64 << idx;
-                if v {
-                    self.core.object_status_bits |= bit;
-                } else {
-                    self.core.object_status_bits &= !bit;
-                }
-            }
+        let mask = crate::game_logic::host_status_bits_upgrade::named_status_mask(name);
+        if v {
+            self.apply_object_status_mask_bits(mask);
+        } else {
+            self.clear_object_status_mask_bits(mask);
         }
     }
 
@@ -701,9 +676,9 @@ impl Object {
         self.set_status_is_carbomb(true);
         self.set_status_disabled_unmanned(false);
         self.set_status_disabled_hacked(false);
-        self.status.disabled_hacked_until_frame = 0;
+        self.status.disabled.until.hacked = 0;
         self.set_status_disabled_emp(false);
-        self.status.disabled_emp_until_frame = 0;
+        self.status.disabled.until.emp = 0;
         self.set_status_hijacked(false);
         if !receiving {
             let _ = self.replace_weapon_set_slot(
@@ -910,9 +885,9 @@ impl Object {
         self.set_status_hijacked(true);
         self.set_status_disabled_unmanned(false);
         self.set_status_disabled_hacked(false);
-        self.status.disabled_hacked_until_frame = 0;
+        self.status.disabled.until.hacked = 0;
         self.set_status_disabled_emp(false);
-        self.status.disabled_emp_until_frame = 0;
+        self.status.disabled.until.emp = 0;
         self.set_status_is_carbomb(false);
         self.status.attacking = false;
         self.set_status_moving(false);
@@ -1039,7 +1014,7 @@ impl Object {
         if self.status.under_construction
             || self.status.sold
             || !self.is_alive()
-            || self.status.weapons_jammed
+            || self.status.weapon.jammed
             || self.is_shock_stunned()
             || self.ai_state() == AIState::Entering
             || self.has_disabled_type_except_held()

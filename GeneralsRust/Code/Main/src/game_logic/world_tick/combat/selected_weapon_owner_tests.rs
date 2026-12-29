@@ -392,7 +392,7 @@ Weapon IdleDeadlineSecondary\n PrimaryDamage = 2\n DamageType = UNRESISTABLE\n A
         actor.restore_ai_state(AIState::Idle);
         actor.targeting.target = None;
         // Prevent autonomous reacquisition from adding shots during host ticks.
-        actor.status.weapons_jammed = true;
+        actor.status.weapon.jammed = true;
     }
     assert_eq!(game.host_object(a).unwrap().armament.discharge.frame_to_force_reload, 110);
     assert_eq!(game.host_object(b).unwrap().armament.discharge.frame_to_force_reload, 0);
@@ -408,7 +408,7 @@ Weapon IdleDeadlineSecondary\n PrimaryDamage = 2\n DamageType = UNRESISTABLE\n A
         let actor = game.host_object_mut(a).unwrap();
         actor.restore_ai_state(AIState::Attacking);
         actor.targeting.target = Some(victim);
-        actor.status.weapons_jammed = false;
+        actor.status.weapon.jammed = false;
         actor.set_active_weapon_slot(0);
     }
     game.timing.frame = 120;
@@ -427,7 +427,7 @@ Weapon IdleDeadlineSecondary\n PrimaryDamage = 2\n DamageType = UNRESISTABLE\n A
         let actor = game.host_object_mut(a).unwrap();
         actor.restore_ai_state(AIState::Idle);
         actor.targeting.target = None;
-        actor.status.weapons_jammed = true;
+        actor.status.weapon.jammed = true;
     }
     game.timing.frame = 130;
     game.update_simulation(LOGIC_FRAME_TIMESTEP);

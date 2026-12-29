@@ -24,11 +24,16 @@ pub(crate) enum InterpKey {
 
 pub(crate) type Roots = FxHashMap<InterpKey, Mat4>;
 
-fn render_roots(rows: &[UnitRenderInput], flights: &[ProjectileRenderInput]) -> Roots {
-    let mut roots = Roots::with_capacity_and_hasher(rows.len() + flights.len(), Default::default());
-    for u in rows {
-        roots.insert(InterpKey::Object(u.id), u.world_matrix());
+fn object_roots(rows: &[UnitRenderInput], flight_count: usize) -> Roots {
+    let mut roots = Roots::with_capacity_and_hasher(rows.len() + flight_count, Default::default());
+    for row in rows {
+        roots.insert(InterpKey::Object(row.id), row.world_matrix());
     }
+    roots
+}
+
+fn render_roots(rows: &[UnitRenderInput], flights: &[ProjectileRenderInput]) -> Roots {
+    let mut roots = object_roots(rows, flights.len());
     for p in flights {
         roots.insert(InterpKey::Projectile(p.id), p.world_matrix());
     }
@@ -85,7 +90,7 @@ impl WorldStep {
                 effects.hidden.insert(InterpKey::Object(id));
                 continue;
             }
-            if let Some(identity) = &row.draw_playback_identity {
+            if let Some(identity) = &row.visual.draw_playback_identity {
                 if !logic.matches_live_draw_playback_identity(obj, identity) {
                     effects.hidden.insert(InterpKey::Object(id));
                     continue;
@@ -283,7 +288,8 @@ fn run(receiver: std::sync::mpsc::Receiver<Work>, vacant: Arc<Mutex<Option<Snaps
                 if expired() {
                     continue;
                 }
-                let index = DrawIndex::new(&rows, frame.filter_standalone_projectiles(flights));
+                let flights = frame.objects.filter_standalone_projectiles(flights);
+                let index = DrawIndex::new(&rows, flights);
                 drop(frame);
                 if let Some(reply) = job.reply.upgrade() {
                     *reply.lock() = Some(Prepared { rows, roots, index });
@@ -415,14 +421,26 @@ impl PresentationFrame {
             roots.insert(InterpKey::Object(object.id), root);
         })
         .expect("inline root projection cannot be cancelled");
-        for flight in self.effects.projectiles.iter().filter_map(ProjectileRenderInput::from_presentation) {
-            roots.insert(InterpKey::Projectile(flight.id), flight.world_matrix());
+        self.add_flight_roots(roots);
+    }
+
+    /// Only the final transform per ID survives. Iterating the snapshot directly
+    /// keeps equal-ID order without sorting or allocating owned mesh inputs.
+    fn add_flight_roots(&self, roots: &mut Roots) {
+        for flight in &self.effects.projectiles {
+            if let Some(root) = flight.visible_root() {
+                roots.insert(InterpKey::Projectile(flight.id), root);
+            }
         }
     }
 
     pub(crate) fn take_render_roots(&self, rows: &[UnitRenderInput]) -> Roots {
         let roots = self.scene.render_memo.prepared.lock().roots.take();
-        roots.unwrap_or_else(|| render_roots(rows, &self.projectile_render_inputs()))
+        roots.unwrap_or_else(|| {
+            let mut roots = object_roots(rows, self.effects.projectiles.len());
+            self.add_flight_roots(&mut roots);
+            roots
+        })
     }
 
     pub(crate) fn take_draw_index(&self, rows: &[UnitRenderInput]) -> DrawIndex {
@@ -536,9 +554,9 @@ mod tests {
                 row.position.x = i as f32;
                 row.id.0 = i;
                 row.drawable_hidden = i == 8;
-                row.engine_bridged = i == 99;
+                row.visual.engine_bridged = i == 99;
                 if i == 3 {
-                    row.receiving_draw_models = None;
+                    row.visual.receiving_draw_models = None;
                 }
                 row
             })
@@ -554,7 +572,7 @@ mod tests {
             let mut row = seed.clone();
             row.id.0 = i;
             row.position.z = i as f32;
-            row.engine_bridged = i % 7 == 0;
+            row.visual.engine_bridged = i % 7 == 0;
             row.drawable_hidden = i % 11 == 0;
             row
         }).collect();
@@ -569,7 +587,7 @@ mod tests {
     #[test]
     fn prepared_crowd_matches_inline_including_fallback_and_skipped_rows() {
         let mut frame = crowd();
-        for id in [1, 810, 811] {
+        for id in [810, 1, 811, 812] {
             Arc::make_mut(&mut frame).effects.projectiles.push(
                 crate::presentation_frame::PresentationProjectile {
                     id: ObjectId(id),
@@ -582,17 +600,26 @@ mod tests {
                     lifetime: 1.,
                     max_lifetime: 2.,
                     is_homing: true,
-                    projectile_object_name: "Rocket".into(),
-                    model_key: "Test".into(),
+                    projectile_object_name: if id == 812 { "NONE" } else { "Rocket" }.into(),
+                    model_key: if id < 810 { "Test".into() } else { String::new() },
                     model_hidden: id == 811,
                     exhaust_name: String::new(),
                 },
             );
         }
+        // Cold and warmed roster lookups must exclude the same owned shot.
+        let cold: FrameObjects = frame.objects.iter().cloned().collect();
+        let standalone = cold.filter_standalone_projectiles(frame.projectile_render_inputs());
+        assert!(cold.by_id(ObjectId(1)).is_some());
+        assert_eq!(cold.filter_standalone_projectiles(frame.projectile_render_inputs()), standalone);
         let expected = frame.unit_render_inputs();
         let mut skipped = Roots::default();
         frame.project_interpolation_roots(&mut skipped);
-        assert_eq!(skipped, render_roots(&expected, &frame.projectile_render_inputs()));
+        let full = render_roots(&expected, &frame.projectile_render_inputs());
+        assert_eq!(skipped, full);
+        assert_eq!(frame.take_render_roots(&expected), full);
+        assert!(!full.contains_key(&InterpKey::Projectile(ObjectId(811))));
+        assert!(!full.contains_key(&InterpKey::Projectile(ObjectId(812))));
         let mut worker = UnitPreparation::default();
         worker.schedule(&frame);
         assert!(frame.scene.render_memo.pending.lock().is_some());
@@ -601,10 +628,7 @@ mod tests {
         assert_eq!(frame.take_prepared().expect("worker result"), expected);
         // Empty fallback inputs prove both views were produced by the worker.
         let roots = frame.take_render_roots(&[]);
-        assert_eq!(
-            roots,
-            render_roots(&expected, &frame.projectile_render_inputs())
-        );
+        assert_eq!(roots, full);
         assert!(roots.contains_key(&InterpKey::Object(ObjectId(1))));
         assert!(roots.contains_key(&InterpKey::Projectile(ObjectId(1))));
         let index = frame.take_draw_index(&[]);
@@ -623,11 +647,11 @@ mod tests {
         use crate::presentation_frame::FrozenObjectPose;
         let mut frame = crowd();
         let frame = Arc::make_mut(&mut frame);
-        frame.objects[0].collapse.local_lean = [0.3, -0.2];
-        frame.objects[1].collapse.lean_radians = 0.4;
-        frame.objects[1].collapse.dir_y = 1.;
-        frame.objects[2].mesh_scale = 0.;
-        frame.objects[3].mesh_scale = f32::NAN;
+        frame.objects[0].motion.collapse.local_lean = [0.3, -0.2];
+        frame.objects[1].motion.collapse.lean_radians = 0.4;
+        frame.objects[1].motion.collapse.dir_y = 1.;
+        frame.objects[2].visual.mesh_scale = 0.;
+        frame.objects[3].visual.mesh_scale = f32::NAN;
         frame.poses.object_poses.insert(ObjectId(2), FrozenObjectPose::Tumble(Mat4::from_rotation_x(0.2)));
         let direct = &mut frame.poses.direct_host_drawables[0];
         direct.resident = true;
@@ -784,7 +808,7 @@ mod tests {
                 let mut names = Vec::new();
                 for id in frame.selected.clone() {
                     if let Some(o) = frame.objects.iter().find(|o| {
-                        o.id == id && !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked
+                        o.id == id && o.eligible_for_selection_ui()
                     }) {
                         names.push(o.commands.command_set_name.clone());
                     }

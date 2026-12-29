@@ -532,10 +532,10 @@ impl GameLogic {
         let target_owner = match target.owner_player_id {
             Some(_) => self.player_owner_for_host_object(target),
             None if target.is_unmanned() => {
-                target.status.unmanned_owner_player_id.filter(|player_id| {
+                target.status.crew.player_id.filter(|player_id| {
                     target
                         .status
-                        .unmanned_owner_team
+                        .crew.team
                         .and_then(|owner_team| {
                             self.roster.players
                                 .get(player_id)
@@ -558,13 +558,13 @@ impl GameLogic {
         // neutral itself must never become an implicit ally.
         source.owner_player_id.is_none()
             && target.owner_player_id.is_none()
-            && target.status.unmanned_owner_player_id.is_none()
+            && target.status.crew.player_id.is_none()
             && self.uses_legacy_team_ownership_fallback()
             && source.team != Team::Neutral
             && (target.team == source.team
                 || (target.is_unmanned()
                     && target.team == Team::Neutral
-                    && target.status.unmanned_owner_team == Some(source.team)))
+                    && target.status.crew.team == Some(source.team)))
             && (self.roster.players.is_empty() || self.unique_player_id_for_team(source.team).is_some())
     }
 

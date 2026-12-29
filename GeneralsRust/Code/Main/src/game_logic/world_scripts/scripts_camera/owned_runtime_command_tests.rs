@@ -220,12 +220,12 @@ fn team_attack_area_creates_owned_group_and_uses_the_calling_players_polygon() {
                 glam::IVec3::new(60, 90, 0),
             ],
         )]);
-    owner.host_object_mut(unit).unwrap().status.disabled_held = true;
+    owner.host_object_mut(unit).unwrap().status.disabled.held = true;
     execute(&mut owner, "[Skirmish]MyInnerPerimeter");
     let actor = owner.host_object(unit).unwrap();
     assert_eq!(actor.targeting.target, None);
     assert_eq!(actor.orders.attack_priority_set, None);
-    owner.host_object_mut(unit).unwrap().status.disabled_held = false;
+    owner.host_object_mut(unit).unwrap().status.disabled.held = false;
 
     execute(&mut owner, "[Skirmish]MyInnerPerimeter");
     assert_ne!(owner.ai_group_id_of(unit), Some(group));
@@ -1042,7 +1042,7 @@ fn borrowed_script_topple_override_reaches_immediate_named_and_negative_team_dea
             &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
         );
         let object = owner.host_object(building).unwrap();
-        assert!(object.status.on_die_started);
+        assert!(object.status.death.started);
         let data = object.display.collapse.structure_topple_data.as_ref().unwrap();
         assert!(data.dir_x.abs() < 0.05 && (data.dir_y - 1.0).abs() < 0.05);
         assert_eq!(peer.host_object(foreign).unwrap().active_body_ledger.health.current, 100.0);

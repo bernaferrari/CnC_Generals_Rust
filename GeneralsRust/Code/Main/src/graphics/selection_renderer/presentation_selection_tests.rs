@@ -206,8 +206,8 @@ fn blob_discs_hidden_under_fog_and_black_shroud() {
     );
 
     for o in &mut snap.objects {
-        o.fow_visibility = ObjectVisibility::VISIBLE;
-        o.drawable_shroud = PresentationDrawableShroudFacts::direct_host_object(
+        o.vision.fow_visibility = ObjectVisibility::VISIBLE;
+        o.vision.drawable_shroud = PresentationDrawableShroudFacts::direct_host_object(
             PresentationObjectShroudStatus::PartialClear,
             false,
         );
@@ -218,8 +218,8 @@ fn blob_discs_hidden_under_fog_and_black_shroud() {
     );
 
     for o in &mut snap.objects {
-        o.fow_visibility = ObjectVisibility::FOGGED;
-        o.drawable_shroud = PresentationDrawableShroudFacts::direct_host_object(
+        o.vision.fow_visibility = ObjectVisibility::FOGGED;
+        o.vision.drawable_shroud = PresentationDrawableShroudFacts::direct_host_object(
             PresentationObjectShroudStatus::Fogged,
             false,
         );
@@ -230,8 +230,8 @@ fn blob_discs_hidden_under_fog_and_black_shroud() {
     );
 
     for o in &mut snap.objects {
-        o.fow_visibility = ObjectVisibility::HIDDEN;
-        o.drawable_shroud = PresentationDrawableShroudFacts::direct_host_object(
+        o.vision.fow_visibility = ObjectVisibility::HIDDEN;
+        o.vision.drawable_shroud = PresentationDrawableShroudFacts::direct_host_object(
             PresentationObjectShroudStatus::Shrouded,
             false,
         );
@@ -242,8 +242,8 @@ fn blob_discs_hidden_under_fog_and_black_shroud() {
     );
 
     for o in &mut snap.objects {
-        o.fow_visibility = ObjectVisibility::FOGGED;
-        o.drawable_shroud = PresentationDrawableShroudFacts::default();
+        o.vision.fow_visibility = ObjectVisibility::FOGGED;
+        o.vision.drawable_shroud = PresentationDrawableShroudFacts::default();
     }
     assert!(
         collect_blob_shadows_from_presentation(&snap).is_empty(),
@@ -462,9 +462,9 @@ fn health_bar_disabled_colors_follow_cpp_held_mask() {
         object.status.selected = true;
         object.active_body_ledger.health.current = 75.0;
         object.active_body_ledger.health.maximum = 100.0;
-        object.status.disabled_held = held;
-        object.status.disabled_freefall = freefall;
-        object.status.disabled_emp = emp;
+        object.status.disabled.held = held;
+        object.status.disabled.freefall = freefall;
+        object.status.disabled.emp = emp;
         object.status.under_construction = construction;
         let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         assert_eq!(frame.objects[0].disables.held, held);
@@ -693,7 +693,7 @@ fn health_bar_packs_cpp_quads_when_gate_open() {
         .iter_mut()
         .find(|o| o.id == hover_id)
         .unwrap()
-        .fow_visibility = crate::fow_rendering::ObjectVisibility::FOGGED;
+        .vision.fow_visibility = crate::fow_rendering::ObjectVisibility::FOGGED;
     assert!(pack(&fogged, Some(hover_id.0)).0.is_empty());
     modern.apply_display_preferences(1, true, false);
     assert_eq!(pack(&modern, None).0.len(), 80);
@@ -711,7 +711,7 @@ fn health_bar_packs_cpp_quads_when_gate_open() {
         .iter_mut()
         .find(|o| o.id == hover_id)
         .unwrap()
-        .fow_visibility = crate::fow_rendering::ObjectVisibility::FOGGED;
+        .vision.fow_visibility = crate::fow_rendering::ObjectVisibility::FOGGED;
     assert_eq!(pack(&modern, None).0.len(), 40);
 
     assert_eq!(

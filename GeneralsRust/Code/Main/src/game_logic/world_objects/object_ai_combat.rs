@@ -273,7 +273,9 @@ impl GameLogic {
         recipients: UpgradeRecipients,
         upgrade_name: &str,
     ) -> u32 {
-        use crate::game_logic::host_status_bits_upgrade::collect_status_bits_for_object;
+        use crate::game_logic::host_status_bits_upgrade::{
+            collect_status_bits_for_object, object_status_mask_from_names,
+        };
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
@@ -288,12 +290,10 @@ impl GameLogic {
             let pairs = collect_status_bits_for_object(upgrade_name, object);
             let mut any = false;
             for (set, clear) in &pairs {
-                let set_refs: Vec<&str> = set.iter().map(String::as_str).collect();
-                let clear_refs: Vec<&str> = clear.iter().map(String::as_str).collect();
                 if let Some((set_c, clear_c)) = self.apply_object_status_bits_upgrade_with_effects(
                     id,
-                    &set_refs,
-                    &clear_refs,
+                    object_status_mask_from_names(set),
+                    object_status_mask_from_names(clear),
                     &mut Default::default(),
                 ) {
                     self.behavior.behavior_modules.status_bits_upgrade_reg.record_apply(set_c, clear_c);

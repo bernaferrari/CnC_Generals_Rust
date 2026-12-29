@@ -32,9 +32,9 @@ impl Object {
             runtime: Default::default(),
             private_status: ObjectPrivateStatusSnapshot {
                 off_map: self.status.off_map,
-                on_die_started: self.status.on_die_started,
+                on_die_started: self.status.death.started,
                 effectively_dead: self.status.effectively_dead,
-                keep_as_rubble: self.status.keep_as_rubble,
+                keep_as_rubble: self.status.death.keep_as_rubble,
             },
             armor_set_second_life: self.armament.upgrades.armor_set_second_life,
             special_ability: None,

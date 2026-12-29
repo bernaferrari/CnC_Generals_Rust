@@ -196,7 +196,7 @@ fn infantry_collision_reclaims_unmanned_vehicle() {
         "pilot infantry must be destroyed/dead after reclaim"
     );
     let v = logic.host_object(vid).expect("vehicle survives");
-    assert!(!v.status.disabled_unmanned);
+    assert!(!v.status.disabled.unmanned);
     assert_eq!(v.team, Team::USA);
     // C++ plain-infantry reclaim (PhysicsUpdate.cpp:1187-1210) clears
     // DISABLED_UNMANNED, sets captured, defects the vehicle — it touches no

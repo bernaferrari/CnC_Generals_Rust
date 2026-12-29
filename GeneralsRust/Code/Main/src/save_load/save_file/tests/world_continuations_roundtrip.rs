@@ -293,7 +293,7 @@ fn projectile_deposit_and_object_status_records_round_trip_in_archive() {
         let object = source.host_object_mut(object_id).expect("object");
         object.set_awestruck_until(120, 10);
         object.set_brainwashed_until(110, 10);
-        object.status.disabled_script_disabled_until_frame =
+        object.status.disabled.until.script_disabled =
             game_engine::common::game_common::FOREVER;
         object.aircraft.jet_ai.return_to_base_frame = 77;
         object.aircraft.jet_ai.targeted_by.push(object_id);
@@ -366,12 +366,12 @@ fn projectile_deposit_and_object_status_records_round_trip_in_archive() {
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
     let object = receiving.host_object(object_id).expect("restored object");
-    assert!(object.status.disabled_awestruck);
-    assert!(object.status.disabled_brainwashed);
-    assert_eq!(object.status.disabled_awestruck_until_frame, 120);
-    assert_eq!(object.status.disabled_brainwashed_until_frame, 110);
+    assert!(object.status.disabled.awestruck);
+    assert!(object.status.disabled.brainwashed);
+    assert_eq!(object.status.disabled.until.awestruck, 120);
+    assert_eq!(object.status.disabled.until.brainwashed, 110);
     assert_eq!(
-        object.status.disabled_script_disabled_until_frame,
+        object.status.disabled.until.script_disabled,
         game_engine::common::game_common::FOREVER
     );
     assert_eq!(

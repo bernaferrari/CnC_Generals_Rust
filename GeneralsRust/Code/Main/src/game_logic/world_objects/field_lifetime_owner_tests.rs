@@ -162,7 +162,7 @@ fn fire_deletion_skips_body_and_die_for_both_body_classes() {
         Field::Fire.update(&mut world);
         let object = world.host_object(id).unwrap();
         assert!(object.status.destroyed);
-        assert!(!object.status.on_die_started);
+        assert!(!object.status.death.started);
         assert_eq!(object.active_body_ledger.health.current, before_hp);
         assert!(object.life.death_effects.pending_death_fx.is_none());
         assert!(!object.condition.damage.inactive_body_die_called);
@@ -209,7 +209,7 @@ fn normal_lifetime_die(field: Field) {
                 );
             events
         };
-        world.host_object_mut(id).unwrap().status.death_type = HostDeathType::Lasered;
+        world.host_object_mut(id).unwrap().status.death.kind = HostDeathType::Lasered;
         world.timing.frame = due - 1;
         field.update(&mut world);
         assert!(!world.has_pending_object_removals());
@@ -221,8 +221,8 @@ fn normal_lifetime_die(field: Field) {
         world.timing.frame = due;
         field.update(&mut world);
         let object = world.host_object(id).unwrap();
-        assert!(object.status.on_die_started);
-        assert_eq!(object.status.death_type, HostDeathType::Normal);
+        assert!(object.status.death.started);
+        assert_eq!(object.status.death.kind, HostDeathType::Normal);
         assert!(
             object.life.death_effects.pending_death_fx.is_none(),
             "authored expiry FX is delivered synchronously, not replayed later"
@@ -291,7 +291,7 @@ fn rejected_kill_stays_asleep(field: Field) {
     let object = world.host_object(id).unwrap();
     assert!(object.is_alive());
     assert_eq!(object.active_body_ledger.health.current, 100.0);
-    assert!(!object.status.on_die_started);
+    assert!(!object.status.death.started);
     assert!(object.life.death_effects.pending_death_fx.is_none());
     assert!(!world.has_pending_object_removals());
     let (deadline, active) = canonical_lifetime(object);
@@ -408,7 +408,7 @@ fn field_creation_binds_one_receiving_lifetime_and_preserves_deadline_on_load() 
         assert!(receiving.host_object(id).unwrap().is_alive());
         receiving.timing.frame = due;
         field.update(&mut receiving);
-        assert!(receiving.host_object(id).unwrap().status.on_die_started);
+        assert!(receiving.host_object(id).unwrap().status.death.started);
     }
 }
 
@@ -426,7 +426,7 @@ fn same_id_field_deadlines_survive_peer_reset_clone_and_replacement() {
         assert_eq!(id, replacement_id);
         replacement.timing.frame = replacement_due;
         field.update(&mut replacement);
-        assert!(replacement.host_object(id).unwrap().status.on_die_started);
+        assert!(replacement.host_object(id).unwrap().status.death.started);
         assert_eq!(canonical_lifetime(&clone).0, due);
         assert!(canonical_lifetime(&clone).1);
         owner.timing.frame = due - 1;
@@ -435,6 +435,6 @@ fn same_id_field_deadlines_survive_peer_reset_clone_and_replacement() {
         assert_eq!(canonical_lifetime(owner.host_object(id).unwrap()).0, due);
         owner.timing.frame = due;
         field.update(&mut owner);
-        assert!(owner.host_object(id).unwrap().status.on_die_started);
+        assert!(owner.host_object(id).unwrap().status.death.started);
     }
 }

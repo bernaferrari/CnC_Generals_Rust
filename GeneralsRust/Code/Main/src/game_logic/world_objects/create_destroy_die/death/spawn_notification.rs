@@ -22,7 +22,7 @@ impl ObjectDeathSpawnNotificationHost for OwnedObjectDeathSpawnNotificationHost<
         let object = self.world.objects.get(&id)?;
         Some(ObjectDeathSpawnFacts {
             exact_instance_live: self.world.spawn_identity_matches(id, self.birth, self.epoch),
-            on_die_started: object.status.on_die_started,
+            on_die_started: object.status.death.started,
             producer_id: object.work.producer_id.map(|producer| producer.0),
         })
     }

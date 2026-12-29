@@ -52,10 +52,10 @@ impl CnCGameEngine {
                                 && (crate::presentation_frame::PresentationFrame::object_has_kind(
                                     o,
                                     crate::game_logic::KindOf::Structure,
-                                ) || o.object_type
+                                ) || o.commands.object_type
                                     == crate::presentation_frame::PresentationObjectType::Building
                                     || o.production.can_produce
-                                    || o.building_type.is_some())
+                                    || o.production.building_type.is_some())
                         })
                     } else {
                         // Presentation required for upgrade producer identity.

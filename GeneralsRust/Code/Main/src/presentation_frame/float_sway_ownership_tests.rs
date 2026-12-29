@@ -115,5 +115,5 @@ fn zero_sway_and_serialized_frozen_pose_keep_defaults() {
     let restored: RenderableObject = serde_json::from_slice(&bytes).unwrap();
     let restored_input = UnitRenderInput::from_renderable(&restored);
     assert_eq!(restored_input.world_matrix(), input.world_matrix());
-    assert_eq!((restored.buoyancy.yaw, restored.buoyancy.pitch), (0.25, -0.15));
+    assert_eq!((restored.motion.buoyancy.yaw, restored.motion.buoyancy.pitch), (0.25, -0.15));
 }

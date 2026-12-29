@@ -7,7 +7,7 @@ use generals_sim::stealth_detector::{DetectorState, StealthDetectorUpdateModuleD
 const PROJECTED_STATUS_MASK: u64 =
     Mask::STEALTHED.bits() | Mask::DETECTED.bits() | Mask::BOOBY_TRAPPED.bits();
 
-fn implied_script_disable_deadline(active: bool) -> u32 {
+fn implied_disable_deadline(active: bool) -> u32 {
     use game_engine::common::game_common::{FOREVER, NEVER};
     if active { FOREVER } else { NEVER }
 }
@@ -74,12 +74,12 @@ impl Object {
 
     /// C++ Object::setStatus writes the firing bit. The helper observes it.
     pub fn set_status_firing_weapon(&mut self, firing: bool) {
-        self.status.is_firing_weapon = firing;
+        self.status.weapon.firing = firing;
     }
 
     /// Host weapon aim residual + status channel log.
     pub fn set_status_aiming_weapon(&mut self, aiming: bool) {
-        self.status.is_aiming_weapon = aiming;
+        self.status.weapon.aiming = aiming;
     }
 
     /// Host stealth residual + status channel log.
@@ -109,85 +109,65 @@ impl Object {
         bits
     }
 
+    fn write_object_status_mask(&mut self, mask: u64) {
+        self.status.stealthed = mask & Mask::STEALTHED.bits() != 0;
+        self.status.detected = mask & Mask::DETECTED.bits() != 0;
+        self.status.booby_trapped = mask & Mask::BOOBY_TRAPPED.bits() != 0;
+        self.core.object_status_bits = mask & !PROJECTED_STATUS_MASK;
+    }
+
     pub(crate) fn apply_object_status_mask_bits(&mut self, mask: u64) {
-        self.status.stealthed |= mask & Mask::STEALTHED.bits() != 0;
-        self.status.detected |= mask & Mask::DETECTED.bits() != 0;
-        self.status.booby_trapped |= mask & Mask::BOOBY_TRAPPED.bits() != 0;
-        self.core.object_status_bits |= mask & !PROJECTED_STATUS_MASK;
+        self.write_object_status_mask(self.object_status_mask_for_queries() | mask);
     }
 
     pub(crate) fn clear_object_status_mask_bits(&mut self, mask: u64) {
-        if mask & Mask::STEALTHED.bits() != 0 {
-            self.status.stealthed = false;
-        }
-        if mask & Mask::DETECTED.bits() != 0 {
-            self.status.detected = false;
-        }
-        if mask & Mask::BOOBY_TRAPPED.bits() != 0 {
-            self.status.booby_trapped = false;
-        }
-        self.core.object_status_bits &= !mask;
+        self.write_object_status_mask(self.object_status_mask_for_queries() & !mask);
     }
 
     /// Host EMP disable residual + status channel log.
     pub fn set_status_disabled_emp(&mut self, disabled: bool) {
         let was_disabled = self.has_disabled_type();
-        self.status.disabled_emp = disabled;
+        self.status.disabled.emp = disabled;
         self.note_disabled_status_transition(was_disabled);
     }
 
     /// Host weapon jam residual + status channel log.
     pub fn set_status_weapons_jammed(&mut self, jammed: bool) {
-        self.status.weapons_jammed = jammed;
+        self.status.weapon.jammed = jammed;
+    }
+
+    // Both ordinals refer to movement. OR is idempotent when they coincide.
+    fn moving_model_bits() -> u128 {
+        use crate::game_logic::host_enum_table_residual::{MC_BIT_MOVING, moving_model_bit};
+        (1u128 << MC_BIT_MOVING) | (1u128 << moving_model_bit())
     }
 
     pub fn set_status_moving(&mut self, moving: bool) {
         self.status.moving = moving;
-        let mc = 1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_MOVING;
-        let dock = crate::game_logic::host_enum_table_residual::moving_model_bit();
-        let dock_mask = 1u128 << dock;
         if moving {
-            self.model_condition_bits |= mc;
-            if dock != crate::game_logic::host_enum_table_residual::MC_BIT_MOVING {
-                self.model_condition_bits |= dock_mask;
-            }
+            self.model_condition_bits |= Self::moving_model_bits();
         } else {
-            self.model_condition_bits &= !mc;
-            if dock != crate::game_logic::host_enum_table_residual::MC_BIT_MOVING {
-                self.model_condition_bits &= !dock_mask;
-            }
+            self.clear_moving_model_bits();
         }
     }
 
-    /// Clears `MODELCONDITION_MOVING` only. Does not touch `status.moving`.
+    /// Clears only the model bits, leaving the simulation's movement state intact.
     pub fn clear_moving_model_bits(&mut self) {
-        let mc = 1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_MOVING;
-        let dock = crate::game_logic::host_enum_table_residual::moving_model_bit();
-        self.model_condition_bits &= !mc;
-        if dock != crate::game_logic::host_enum_table_residual::MC_BIT_MOVING {
-            self.model_condition_bits &= !(1u128 << dock);
-        }
+        self.model_condition_bits &= !Self::moving_model_bits();
     }
 
     /// C++ `AIInternalMoveToState::update` cliff model (AIStates.cpp:1805-1841).
-    /// Model bits only. `unpinched_cliff` is pathfinder `CELL_CLIFF` and not pinched.
     pub fn stamp_internal_move_cliff_model(&mut self, unpinched_cliff: bool) {
         let climb = 1u128 << crate::game_logic::host_enum_table_residual::climbing_model_bit();
         let rappel = 1u128 << crate::game_logic::host_enum_table_residual::rappelling_model_bit();
-        let moving = 1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_MOVING;
-        let dock = crate::game_logic::host_enum_table_residual::moving_model_bit();
-        if unpinched_cliff && self.motion.locomotor.moving_backwards {
-            self.model_condition_bits &= !climb;
-            self.model_condition_bits |= rappel | moving;
-        } else if unpinched_cliff {
-            self.model_condition_bits &= !rappel;
-            self.model_condition_bits |= climb | moving;
-        } else {
-            self.model_condition_bits &= !(climb | rappel);
-            self.model_condition_bits |= moving;
-        }
-        if dock != crate::game_logic::host_enum_table_residual::MC_BIT_MOVING {
-            self.model_condition_bits |= 1u128 << dock;
+        self.model_condition_bits &= !(climb | rappel);
+        self.model_condition_bits |= Self::moving_model_bits();
+        if unpinched_cliff {
+            self.model_condition_bits |= if self.motion.locomotor.moving_backwards {
+                rappel
+            } else {
+                climb
+            };
         }
     }
 
@@ -244,25 +224,25 @@ impl Object {
 
     pub fn set_status_disabled_hacked(&mut self, v: bool) {
         let was_disabled = self.has_disabled_type();
-        self.status.disabled_hacked = v;
+        self.status.disabled.hacked = v;
         self.note_disabled_status_transition(was_disabled);
     }
 
     pub fn set_status_disabled_unmanned(&mut self, v: bool) {
         let was_disabled = self.has_disabled_type();
-        self.status.disabled_unmanned = v;
+        self.status.disabled.unmanned = v;
         self.note_disabled_status_transition(was_disabled);
     }
 
     pub fn set_status_disabled_paralyzed(&mut self, v: bool) {
         let was_disabled = self.has_disabled_type();
-        self.status.disabled_paralyzed = v;
+        self.status.disabled.paralyzed = v;
         self.note_disabled_status_transition(was_disabled);
     }
 
     pub fn set_status_disabled_subdued(&mut self, v: bool) {
         let was_disabled = self.has_disabled_type();
-        self.status.disabled_subdued = v;
+        self.status.disabled.subdued = v;
         self.note_disabled_status_transition(was_disabled);
     }
 
@@ -272,57 +252,37 @@ impl Object {
         set_names: &[&str],
         clear_names: &[&str],
     ) -> (u32, u32) {
-        use crate::game_logic::host_status_bits_upgrade::{
-            apply_status_bits_upgrade, object_status_mask_from_names, status_bits_has,
-        };
-        // Older value fixtures/snapshots may carry only one representation.
-        // Normalize the effective construction status before applying a mask.
-        let uc_before = self.under_construction_status();
-        self.set_status_under_construction(uc_before);
-        let before = self.object_status_mask_for_queries();
-        let after = apply_status_bits_upgrade(before, set_names, clear_names);
-        // StatusBitsUpgrade calls Object::setStatus then Object::clearStatus.
-        // Keep projected statuses in ObjectStatus alone; expose their legacy
-        // mask bits only through object_status_mask_for_queries/Xfer.
-        self.status.stealthed = after & Mask::STEALTHED.bits() != 0;
-        self.status.detected = after & Mask::DETECTED.bits() != 0;
-        self.status.booby_trapped = after & Mask::BOOBY_TRAPPED.bits() != 0;
-        self.core.object_status_bits = after & !PROJECTED_STATUS_MASK;
-        if status_bits_has(self.core.object_status_bits, "DESTROYED") {
-            self.status.destroyed = true;
+        use crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names;
+        self.upgrade_status_mask(
+            object_status_mask_from_names(set_names),
+            object_status_mask_from_names(clear_names),
+        )
+    }
+
+    pub(in crate::game_logic) fn upgrade_status_mask(&mut self, set: u64, clear: u64) -> (u32, u32) {
+        // Older snapshots may carry construction in either representation.
+        let mut before = self.object_status_mask_for_queries();
+        if self.status.under_construction {
+            before |= Mask::UNDER_CONSTRUCTION.bits();
         }
-        let uc_after = status_bits_has(self.core.object_status_bits, "UNDER_CONSTRUCTION");
-        self.status.under_construction = uc_after;
-        if uc_after && !uc_before {
+        // StatusBitsUpgrade sets first, so clear wins when a flag is in both.
+        let after = (before | set) & !clear;
+        self.write_object_status_mask(after);
+        self.status.destroyed |= after & Mask::DESTROYED.bits() != 0;
+        self.status.repulsor |= after & Mask::REPULSOR.bits() != 0;
+        self.status.sold |= after & Mask::SOLD.bits() != 0;
+        self.status.under_construction = after & Mask::UNDER_CONSTRUCTION.bits() != 0;
+        if self.status.under_construction && before & Mask::UNDER_CONSTRUCTION.bits() == 0 {
             self.work.construction.power_admitted = false;
         }
-        if status_bits_has(self.core.object_status_bits, "REPULSOR") {
-            self.status.repulsor = true;
-        }
-        if status_bits_has(self.core.object_status_bits, "SOLD") {
-            // best-effort: sold residual if field exists
-            let _ = self.status.sold;
-            self.status.sold = true;
-        }
-        let set_m = object_status_mask_from_names(set_names);
-        let clear_m = object_status_mask_from_names(clear_names);
-        let set_count = set_m.count_ones();
-        let clear_count = (before & clear_m).count_ones();
-        (set_count, clear_count)
+        (set.count_ones(), (before & clear).count_ones())
     }
 
     pub fn has_object_status_bit(&self, name: &str) -> bool {
-        if name.eq_ignore_ascii_case("STEALTHED") {
-            return self.status.stealthed;
-        }
-        if name.eq_ignore_ascii_case("DETECTED") {
-            return self.status.detected;
-        }
-        if name.eq_ignore_ascii_case("BOOBY_TRAPPED") {
-            return self.status.booby_trapped;
-        }
-        // The three projected bits are handled above. All remaining bits use the stored mask.
-        crate::game_logic::host_status_bits_upgrade::status_bits_has(self.core.object_status_bits, name)
+        crate::game_logic::host_status_bits_upgrade::status_bits_has(
+            self.object_status_mask_for_queries(),
+            name,
+        )
     }
 
     fn set_flammable_model_condition(&mut self, bit: u32, active: bool) {
@@ -344,7 +304,7 @@ impl Object {
         source: Option<&crate::game_logic::host_transition_damage_fx::HostDamageFxVictim>,
         body_fx: &mut BodyStateFxReceiver<'_>,
     ) {
-        self.apply_status_bits_upgrade_masks(&["AFLAME"], &[]);
+        self.upgrade_status_mask(Mask::AFLAME.bits(), 0);
         if let Some(fire) = self.condition.damage.fire_spread.as_mut() {
             fire.body_aflame = true;
         }
@@ -377,7 +337,7 @@ impl Object {
 
     /// FlammableUpdate.cpp:119–123 sets the Object and model burn bits.
     pub(in crate::game_logic) fn apply_flammable_smoldering_visuals(&mut self) {
-        self.apply_status_bits_upgrade_masks(&["BURNED"], &[]);
+        self.upgrade_status_mask(Mask::BURNED.bits(), 0);
         self.set_flammable_model_condition(
             crate::game_logic::host_enum_table_residual::smoldering_model_bit(),
             true,
@@ -390,7 +350,7 @@ impl Object {
         &mut self,
         body_fx: &mut BodyStateFxReceiver<'_>,
     ) {
-        self.apply_status_bits_upgrade_masks(&[], &["AFLAME"]);
+        self.upgrade_status_mask(0, Mask::AFLAME.bits());
         body_fx(self, BodyStateFx::BodyParticleState, None);
         self.set_flammable_model_condition(
             crate::game_logic::host_enum_table_residual::aflame_model_bit(),
@@ -455,16 +415,16 @@ impl Object {
     /// C++ DISABLED_SCRIPT_DISABLED.
     pub fn set_status_disabled_script_disabled(&mut self, v: bool) {
         let was_disabled = self.has_disabled_type();
-        self.status.disabled_script_disabled = v;
-        self.status.disabled_script_disabled_until_frame = implied_script_disable_deadline(v);
+        self.status.disabled.script_disabled = v;
+        self.status.disabled.until.script_disabled = implied_disable_deadline(v);
         self.note_disabled_status_transition(was_disabled);
     }
 
     /// C++ DISABLED_SCRIPT_UNDERPOWERED.
     pub fn set_status_disabled_script_underpowered(&mut self, v: bool) {
         let was_disabled = self.has_disabled_type();
-        self.status.disabled_script_underpowered = v;
-        self.status.disabled_script_underpowered_until_frame = implied_script_disable_deadline(v);
+        self.status.disabled.script_underpowered = v;
+        self.status.disabled.until.script_underpowered = implied_disable_deadline(v);
         self.note_disabled_status_transition(was_disabled);
     }
 
@@ -476,96 +436,63 @@ impl Object {
     }
 
     pub(crate) fn set_held_mask_without_callbacks(&mut self, held: bool) {
-        use game_engine::common::game_common::{FOREVER, NEVER};
-        self.status.disabled_held = held;
-        self.status.disabled_held_until_frame = if held { FOREVER } else { NEVER };
-    }
-
-    pub(crate) fn held_disable_deadline(&self) -> u32 {
-        use game_engine::common::game_common::{FOREVER, NEVER};
-        let deadline = self.status.disabled_held_until_frame;
-        if self.status.disabled_held && deadline == NEVER {
-            return FOREVER;
-        }
-        deadline
+        self.status.disabled.held = held;
+        self.status.disabled.until.held = implied_disable_deadline(held);
     }
 
     /// C++ OBJECT_STATUS_MISSILE_KILLING_SELF.
     pub fn set_status_missile_killing_self(&mut self, v: bool) {
-        self.status.missile_killing_self = v;
+        self.set_raw_status_bit(Mask::KILLING_SELF, v);
     }
 
     pub fn is_script_disabled(&self) -> bool {
-        self.status.script_status_disabled
+        self.status.script.disabled
     }
 
     /// C++ `setScriptStatus(OBJECT_STATUS_SCRIPT_DISABLED, disabled)`.
     pub fn set_script_disabled(&mut self, disabled: bool) {
-        self.apply_script_status_disabled_side_effects(disabled);
+        self.apply_script_disable(ScriptDisable::Disabled, disabled, None);
     }
 
     pub fn is_script_underpowered(&self) -> bool {
-        self.status.script_status_underpowered
+        self.status.script.underpowered
     }
 
     /// C++ `setScriptStatus(OBJECT_STATUS_SCRIPT_UNPOWERED, underpowered)`.
     pub fn set_script_underpowered(&mut self, underpowered: bool) {
-        self.apply_script_status_underpowered_side_effects(underpowered);
+        self.apply_script_disable(ScriptDisable::Underpowered, underpowered, None);
     }
 
-    fn apply_script_status_disabled_side_effects(&mut self, disabled: bool) {
-        self.apply_script_status_disabled_with_partition_context(disabled, None);
-    }
     #[cfg(test)]
     pub(crate) fn set_script_disabled_with_partition_owner(
         &mut self,
         disabled: bool,
         partition: &mut crate::game_logic::partition_manager::PartitionManager,
     ) {
-        self.apply_script_status_disabled_with_partition_context(disabled, Some(partition));
-    }
-    fn apply_script_status_disabled_with_partition_context(
-        &mut self,
-        disabled: bool,
-        partition: Option<&mut crate::game_logic::partition_manager::PartitionManager>,
-    ) {
-        self.require_partition_owner(partition.as_deref());
-        if self.status.script_status_disabled == disabled {
-            return;
-        }
-        self.status.script_status_disabled = disabled;
-        // C++ setScriptStatus1019: dirty before the single disabled callback.
-        if let Some(partition) = partition {
-            partition.mark_receiving_object_dirty(
-                self.id.0,
-                &self.display.visual_draw_identity_token,
-                true,
-            );
-        }
-        self.set_status_disabled_script_disabled(disabled);
+        self.apply_script_disable(ScriptDisable::Disabled, disabled, Some(partition));
     }
 
-    fn apply_script_status_underpowered_side_effects(&mut self, underpowered: bool) {
-        self.apply_script_status_underpowered_with_partition_context(underpowered, None);
-    }
     #[cfg(test)]
     pub(crate) fn set_script_underpowered_with_partition_owner(
         &mut self,
         underpowered: bool,
         partition: &mut crate::game_logic::partition_manager::PartitionManager,
     ) {
-        self.apply_script_status_underpowered_with_partition_context(underpowered, Some(partition));
+        self.apply_script_disable(ScriptDisable::Underpowered, underpowered, Some(partition));
     }
-    fn apply_script_status_underpowered_with_partition_context(
+
+    fn apply_script_disable(
         &mut self,
-        underpowered: bool,
+        flag: ScriptDisable,
+        active: bool,
         partition: Option<&mut crate::game_logic::partition_manager::PartitionManager>,
     ) {
         self.require_partition_owner(partition.as_deref());
-        if self.status.script_status_underpowered == underpowered {
+        let current = flag.flag_mut(&mut self.status);
+        if *current == active {
             return;
         }
-        self.status.script_status_underpowered = underpowered;
+        *current = active;
         // C++ setScriptStatus1019: dirty before the single disabled callback.
         if let Some(partition) = partition {
             partition.mark_receiving_object_dirty(
@@ -574,80 +501,55 @@ impl Object {
                 true,
             );
         }
-        self.set_status_disabled_script_underpowered(underpowered);
+        match flag {
+            ScriptDisable::Disabled => self.set_status_disabled_script_disabled(active),
+            ScriptDisable::Underpowered => self.set_status_disabled_script_underpowered(active),
+        }
     }
 
     #[cfg(test)]
     pub(crate) fn set_awestruck_until(&mut self, deadline: u32, frame: u32) {
-        self.set_remaining_disabled_until(false, deadline, frame);
+        self.set_remaining_disabled_until(TimedDisable::Awestruck, deadline, frame);
     }
+
     #[cfg(test)]
     pub(crate) fn set_brainwashed_until(&mut self, deadline: u32, frame: u32) {
-        self.set_remaining_disabled_until(true, deadline, frame);
+        self.set_remaining_disabled_until(TimedDisable::Brainwashed, deadline, frame);
     }
+
+    #[cfg(test)]
+    fn set_remaining_disabled_until(&mut self, effect: TimedDisable, deadline: u32, frame: u32) {
+        let was_disabled = self.has_disabled_type();
+        let (active, stored) = effect.state_mut(&mut self.status);
+        let stored = stored.expect("awestruck and brainwashed have deadlines");
+        if *stored != deadline {
+            *stored = deadline;
+            *active = deadline > frame;
+            self.note_disabled_status_transition(was_disabled);
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn clear_brainwashed(&mut self) -> bool {
-        self.clear_remaining_disabled(true)
-    }
-
-    /// Original setDisabledUntil: assign the deadline, including a shorter
-    /// refresh; a deadline at/before the driving frame does not set the bit.
-    #[cfg(test)]
-    fn set_remaining_disabled_until(&mut self, brainwashed: bool, deadline: u32, frame: u32) {
-        let previous = if brainwashed {
-            self.status.disabled_brainwashed_until_frame
-        } else {
-            self.status.disabled_awestruck_until_frame
-        };
-        if previous == deadline {
-            return;
-        }
         let was_disabled = self.has_disabled_type();
-        if brainwashed {
-            self.status.disabled_brainwashed_until_frame = deadline;
-            self.status.disabled_brainwashed = deadline > frame;
-        } else {
-            self.status.disabled_awestruck_until_frame = deadline;
-            self.status.disabled_awestruck = deadline > frame;
-        }
+        let cleared = self.clear_timed_disable_mask(TimedDisable::Brainwashed);
         self.note_disabled_status_transition(was_disabled);
-    }
-
-    #[cfg(test)]
-    fn clear_remaining_disabled(&mut self, brainwashed: bool) -> bool {
-        let active = if brainwashed {
-            self.status.disabled_brainwashed
-        } else {
-            self.status.disabled_awestruck
-        };
-        if !active {
-            return false;
-        }
-        let was_disabled = self.has_disabled_type();
-        if brainwashed {
-            self.status.disabled_brainwashed = false;
-            self.status.disabled_brainwashed_until_frame = 0;
-        } else {
-            self.status.disabled_awestruck = false;
-            self.status.disabled_awestruck_until_frame = 0;
-        }
-        self.note_disabled_status_transition(was_disabled);
-        true
+        cleared
     }
 
     #[cfg(test)]
     pub(crate) fn tick_remaining_disabled(&mut self, frame: u32) {
-        if self.status.disabled_awestruck && frame >= self.status.disabled_awestruck_until_frame {
-            self.clear_remaining_disabled(false);
+        let was_disabled = self.has_disabled_type();
+        for effect in [TimedDisable::Awestruck, TimedDisable::Brainwashed] {
+            if self.timed_disable_expires_at(effect, frame) {
+                self.clear_timed_disable_mask(effect);
+            }
         }
-        if self.status.disabled_brainwashed && frame >= self.status.disabled_brainwashed_until_frame
-        {
-            self.clear_remaining_disabled(true);
-        }
+        self.note_disabled_status_transition(was_disabled);
     }
 
     pub fn is_held_disabled(&self) -> bool {
-        self.status.disabled_held
+        self.status.disabled.held
     }
 
     /// Apply a named object panel change to this actor.
@@ -710,11 +612,11 @@ impl Object {
     }
 
     pub fn set_status_disguise_transitioning_to(&mut self, v: bool) {
-        self.status.disguise_transitioning_to = v;
+        self.status.disguise.gaining = v;
     }
 
     pub fn set_status_disguise_halfpoint_reached(&mut self, v: bool) {
-        self.status.disguise_halfpoint_reached = v;
+        self.status.disguise.halfpoint_reached = v;
     }
 
     pub fn set_status_faerie_fire(&mut self, v: bool) {
@@ -726,7 +628,7 @@ impl Object {
     }
 
     pub fn set_status_eject_invulnerable(&mut self, v: bool) {
-        self.status.eject_invulnerable = v;
+        self.status.ejection.invulnerable = v;
     }
 
     pub fn set_status_parachuting(&mut self, v: bool) {
@@ -734,12 +636,9 @@ impl Object {
     }
 
     pub fn set_status_parachute_open(&mut self, v: bool) {
-        self.status.parachute_open = v;
+        self.status.parachute_mut().open = v;
     }
 
-    pub fn set_status_parachute_landing_override_set(&mut self, v: bool) {
-        self.status.parachute_landing_override_set = v;
-    }
     pub fn set_status_using_ability(&mut self, v: bool) {
         self.status.using_ability = v;
     }
@@ -747,7 +646,17 @@ impl Object {
         self.status.deployed = v;
     }
     pub(crate) fn under_construction_status(&self) -> bool {
-        self.status.under_construction || self.has_object_status_bit("UNDER_CONSTRUCTION")
+        self.status.under_construction
+            || self.core.object_status_bits & Mask::UNDER_CONSTRUCTION.bits() != 0
+    }
+
+    fn set_raw_status_bit(&mut self, mask: Mask, enabled: bool) {
+        debug_assert_eq!(mask.bits() & PROJECTED_STATUS_MASK, 0);
+        if enabled {
+            self.core.object_status_bits |= mask.bits();
+        } else {
+            self.core.object_status_bits &= !mask.bits();
+        }
     }
 
     /// Value-only mutation. The GameLogic owner executes synchronous status
@@ -756,14 +665,7 @@ impl Object {
         if v && !self.under_construction_status() {
             self.work.construction.power_admitted = false;
         }
-        let mask = crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names(&[
-            "UNDER_CONSTRUCTION",
-        ]);
-        self.core.object_status_bits = if v {
-            self.core.object_status_bits | mask
-        } else {
-            self.core.object_status_bits & !mask
-        };
+        self.set_raw_status_bit(Mask::UNDER_CONSTRUCTION, v);
         self.status.under_construction = v;
     }
     pub fn set_status_sold(&mut self, v: bool) {
@@ -776,7 +678,7 @@ impl Object {
         self.status.unselectable = v;
     }
     pub fn set_status_ignoring_stealth(&mut self, v: bool) {
-        self.status.ignoring_stealth = v;
+        self.status.weapon.ignoring_stealth = v;
     }
     pub fn set_status_repulsor(&mut self, v: bool) {
         self.status.repulsor = v;
@@ -788,15 +690,14 @@ impl Object {
         self.set_status_repulsor(true);
     }
     pub fn set_status_disabled_underpowered(&mut self, v: bool) {
-        use game_engine::common::game_common::{FOREVER, NEVER};
         let was_disabled = self.has_disabled_type();
-        self.status.disabled_underpowered = v;
-        self.status.disabled_underpowered_until_frame = if v { FOREVER } else { NEVER };
+        self.status.disabled.underpowered = v;
+        self.status.disabled.until.underpowered = implied_disable_deadline(v);
         self.note_disabled_status_transition(was_disabled);
     }
     pub fn set_status_disabled_freefall(&mut self, v: bool) {
         let was_disabled = self.has_disabled_type();
-        self.status.disabled_freefall = v;
+        self.status.disabled.freefall = v;
         self.note_disabled_status_transition(was_disabled);
     }
     pub fn set_status_is_carbomb(&mut self, v: bool) {
@@ -1224,13 +1125,6 @@ impl Object {
             self.motion.blocking.is_blocked_and_stuck = false;
             self.set_status_moving(true);
             self.start_move_at_frame(frame);
-            if self.is_motive(frame)
-                || (self.is_kind_of(crate::game_logic::KindOf::Dozer)
-                    && self.is_kind_of(crate::game_logic::KindOf::Harvester))
-            {
-                let mc = 1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_MOVING;
-                self.model_condition_bits |= mc;
-            }
             self.motion.blocking.try_one_more_repath = true;
             if self.motion.locomotor.ultra_accurate {
                 self.set_adjust_destinations(false);

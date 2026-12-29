@@ -73,7 +73,7 @@ fn another_world_boundary_cannot_admit_the_owners_lethal_damage() {
         "a foreign boundary admitted the owner's death"
     );
     assert_eq!(foreign.active_body_ledger.health.current, 100.0);
-    assert!(!foreign.status.on_die_started);
+    assert!(!foreign.status.death.started);
     assert!(!other.has_pending_destroy_work());
     owner.complete_presentation_observations();
     assert!(owner.host_object(id).unwrap().status.destroyed);

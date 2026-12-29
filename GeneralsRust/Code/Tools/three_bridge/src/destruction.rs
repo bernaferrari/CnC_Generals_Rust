@@ -15,10 +15,10 @@ pub fn is_tree(o: &RenderableObject) -> bool {
 }
 
 fn topple_direction(o: &RenderableObject) -> Option<[f32; 2]> {
-    if o.collapse.lean_radians.abs() < 0.0001 && o.collapse.ash == 0. {
+    if o.motion.collapse.lean_radians.abs() < 0.0001 && o.motion.collapse.ash == 0. {
         return None;
     }
-    Vec2::new(o.collapse.dir_x, o.collapse.dir_y)
+    Vec2::new(o.motion.collapse.dir_x, o.motion.collapse.dir_y)
         .try_normalize()
         .map(|d| d.to_array())
 }
@@ -70,8 +70,8 @@ impl DestructionHistory {
                 || o.drawable_hidden
                 || o.stealth.effectively_stealthed
                 || o.stealth.disguised
-                || o.opacity.explicit_opacity <= 0.
-                || (!frame.fow_shell_bypass && o.fow_visibility.visibility_alpha <= 0.)
+                || o.visual.opacity.explicit_opacity <= 0.
+                || (!frame.fow_shell_bypass && o.vision.fow_visibility.visibility_alpha <= 0.)
                 || !seen(o.position)
                 || self.recent.iter().any(|d| d.id == id.0)
             {
@@ -83,14 +83,14 @@ impl DestructionHistory {
             }
             self.recent.push(WireDestruction {
                 id: id.0,
-                object_type: crate::session::object_type_label(o.object_type),
-                team_color: o.team_color,
+                object_type: crate::session::object_type_label(o.commands.object_type),
+                team_color: o.visual.team_color,
                 frame: now,
                 position: o.position.to_array(),
                 orientation: o.orientation.is_finite().then_some(o.orientation),
-                mesh_scale: o.mesh_scale.is_finite().then_some(o.mesh_scale),
+                mesh_scale: o.visual.mesh_scale.is_finite().then_some(o.visual.mesh_scale),
                 template_name: o.template_name.clone(),
-                model_key: o.model_key.clone().unwrap_or_default(),
+                model_key: o.visual.model_key.clone().unwrap_or_default(),
                 is_structure: o.is_structure,
                 is_tree: tree,
                 radius: o.bounds.selection_radius,
@@ -153,7 +153,7 @@ mod tests {
                 assert_eq!(deaths[0].id, o.id.0);
                 assert_eq!(deaths[0].position, o.position.to_array());
                 assert_eq!(deaths[0].orientation, Some(o.orientation));
-                assert_eq!(deaths[0].mesh_scale, Some(o.mesh_scale));
+                assert_eq!(deaths[0].mesh_scale, Some(o.visual.mesh_scale));
                 assert_eq!(deaths[0].height, o.bounds.max_height_above_position);
                 assert!(deaths[0].direction.is_none());
                 frame.frame.0 += 12;

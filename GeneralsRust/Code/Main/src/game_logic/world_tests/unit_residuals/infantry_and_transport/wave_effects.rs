@@ -98,7 +98,7 @@ fn wave_guide_moves_and_damages_after_dam_die() {
         .get_mut(&wg_id)
         .unwrap()
         .status
-        .disabled_default = true;
+        .disabled.default = true;
     logic.set_fixture_object_orientation(wg_id, 0.0); // +X
     let tank_id = logic
         .create_object("TestTank", Team::USA, glam::Vec3::new(30.0, 0.0, 0.0))
@@ -118,7 +118,7 @@ fn wave_guide_moves_and_damages_after_dam_die() {
     logic.objects.insert(prop_id, marker);
 
     let _ = logic.mark_object_for_destruction(dam_id, None);
-    assert!(!logic.objects.get(&wg_id).unwrap().status.disabled_default);
+    assert!(!logic.objects.get(&wg_id).unwrap().status.disabled.default);
     assert!(logic.objects.get(&wg_id).unwrap().display.collapse.wave_guide_data.is_some());
 
     // Advance past WaveDelay (~23 frames) + motion into tank.
@@ -184,7 +184,7 @@ fn wave_guide_pushes_add_water_velocity_onto_grid_queue() {
         .get_mut(&wg_id)
         .unwrap()
         .status
-        .disabled_default = true;
+        .disabled.default = true;
     let _ = logic.mark_object_for_destruction(dam_id, None);
     for _ in 0..30 {
         logic.timing.frame = logic.timing.frame.saturating_add(1);
@@ -259,7 +259,7 @@ fn keep_object_die_defers_destroy() {
         .unwrap();
     let _ = logic.mark_object_for_destruction(id, None);
     let obj = logic.objects.get(&id).expect("rubble remains");
-    assert!(obj.status.keep_as_rubble);
+    assert!(obj.status.death.keep_as_rubble);
     assert!(obj.status.effectively_dead);
     assert!(!obj.status.destroyed);
     assert!(logic.objects_to_destroy.iter().all(|e| e.id != id));
@@ -287,10 +287,10 @@ fn dam_die_enables_waveguides() {
         .get_mut(&wg_id)
         .unwrap()
         .status
-        .disabled_default = true;
+        .disabled.default = true;
     assert!(logic.objects.get(&wg_id).unwrap().is_disabled());
     let _ = logic.mark_object_for_destruction(dam_id, None);
-    assert!(!logic.objects.get(&wg_id).unwrap().status.disabled_default);
+    assert!(!logic.objects.get(&wg_id).unwrap().status.disabled.default);
     assert!(!logic.objects.get(&wg_id).unwrap().is_disabled());
 }
 
@@ -322,7 +322,7 @@ fn wave_guide_starts_disabled_until_dam_die() {
         .unwrap();
     let _ = logic.update_wave_guides();
     assert!(
-        logic.objects.get(&wg_id).unwrap().status.disabled_default,
+        logic.objects.get(&wg_id).unwrap().status.disabled.default,
         "waveguide first tick must set DISABLED_DEFAULT"
     );
     let start = logic.objects.get(&wg_id).unwrap().get_position();
@@ -344,7 +344,7 @@ fn wave_guide_starts_disabled_until_dam_die() {
         "tank must not take flood damage before DamDie"
     );
     let _ = logic.mark_object_for_destruction(dam_id, None);
-    assert!(!logic.objects.get(&wg_id).unwrap().status.disabled_default);
+    assert!(!logic.objects.get(&wg_id).unwrap().status.disabled.default);
 }
 
 #[test]
@@ -420,7 +420,7 @@ End
         .get_mut(&wg_id)
         .unwrap()
         .status
-        .disabled_default = true;
+        .disabled.default = true;
     logic.set_fixture_object_orientation(wg_id, 0.0);
     logic.queued_audio_events.clear();
     let _ = logic.update_wave_guides();
@@ -501,7 +501,7 @@ fn authored_wave_audio_is_owner_local_at_strict_due_boundaries() {
             .create_object("WaveGuide", Team::Neutral, glam::Vec3::new(500.0, 0.0, 0.0))
             .unwrap();
         let object = logic.objects.get_mut(&id).unwrap();
-        object.status.disabled_default = false;
+        object.status.disabled.default = false;
         object.display.collapse.wave_guide_data = Some(Box::new(HostWaveGuideData {
             active_frame: 1,
             initialized: true,

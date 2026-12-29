@@ -459,7 +459,7 @@ impl super::Object {
         surface: Option<&GroundSurface>,
     ) -> Option<(Vec2, f32)> {
         let map = self.drive_contact(rules, surface, self.motion.surface.ground_height)?;
-        if self.active_body_ledger.health.current <= 0. || self.status.disabled_held {
+        if self.active_body_ledger.health.current <= 0. || self.status.disabled.held {
             return None;
         }
         let p = self.get_position();

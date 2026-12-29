@@ -281,8 +281,8 @@ impl GameLogic {
                 || o.status.detected
                 || o.status.using_ability
                 || o.status.attacking
-                || o.status.is_aiming_weapon
-                || o.status.is_firing_weapon
+                || o.status.weapon.aiming
+                || o.status.weapon.firing
             {
                 return false;
             }
@@ -319,7 +319,7 @@ impl GameLogic {
                 || o.motion.movement_yield.move_away_frames != 0
                 || o.motion.blocking.is_blocked_and_stuck
                 || o.is_parachuting()
-                || o.status.rappelling
+                || o.status.rappel.is_some()
                 || o.motion.locomotor.min_speed > 0.
                 || o.is_above_terrain()
                 || o.motion.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
@@ -371,12 +371,12 @@ impl GameLogic {
                     .any(|&(time, pauses)| time > 0. && pauses == 0)
                 || !o.abilities.special_powers.cooldowns.is_empty()
                 || o.status.faerie_fire
-                || o.status.eject_invulnerable
+                || o.status.ejection.invulnerable
                 || o.armament.bonuses.frenzy
                 || o.armament.discharge.frame_to_force_reload != 0
                 || o.armament.discharge.continuous_fire_coast_until_frame != 0
                 || (o.armament.firing.last_fire_frame != 0 && frame.wrapping_sub(o.armament.firing.last_fire_frame) < 120)
-                || o.status.disguise_transition_frames > 0
+                || o.status.disguise.frames > 0
                 || !o.condition.damage.status_damage_tracked.is_empty()
                 || o.abilities.interactions.hacker_disable_channel.is_some()
                 || o.transit.passengers.containment_door.remaining() != 0
@@ -1528,7 +1528,7 @@ impl GameLogic {
                     } else {
                         let bit = 1u32 << owner;
                         if (brownout_mask & bit) != 0
-                            || obj.status.disabled_underpowered
+                            || obj.status.disabled.underpowered
                             || obj.underpowered_disable_deadline() != 0
                         {
                             needs_power_member_mask |= bit;

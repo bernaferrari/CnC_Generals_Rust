@@ -558,7 +558,7 @@ fn attack_position_selects_nearest_target_or_limits_ground_shots() {
     owned.host_object_mut(first).unwrap().status.stealthed = true;
     order(&mut owned, attacker, Vec3::new(43.0, 0.0, 20.0));
     assert_eq!(owned.host_object(attacker).unwrap().targeting.target, Some(first));
-    assert!(!owned.host_object(attacker).unwrap().status.ignoring_stealth);
+    assert!(!owned.host_object(attacker).unwrap().status.weapon.ignoring_stealth);
     assert_eq!(owned.host_object(attacker).unwrap().armament.firing.max_shots_to_fire, 7);
     assert!(!owned.host_object(attacker).unwrap().targeting.force_attack);
     assert_eq!(peer.host_object(attacker).unwrap().targeting.target, None);

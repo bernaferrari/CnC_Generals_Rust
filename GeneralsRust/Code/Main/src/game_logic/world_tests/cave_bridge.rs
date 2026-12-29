@@ -427,7 +427,7 @@ fn bridge_rubble_restamps_and_splat_kills() {
     let _ = logic.sync_host_bridge_rubble_and_scaffolds();
     let unit = logic.host_object(uid).expect("unit");
     assert!(unit.active_body_ledger.health.current <= 0.0 || unit.status.destroyed);
-    assert_eq!(unit.status.death_type, HostDeathType::Splatted);
+    assert_eq!(unit.status.death.kind, HostDeathType::Splatted);
     assert!(logic.economy.infrastructure.bridge_behavior.rubble_restamps > 0 && logic.economy.infrastructure.bridge_behavior.splat_kills > 0);
 }
 
@@ -618,7 +618,7 @@ fn repair_complete_removes_scaffolding() {
         let object = logic
             .host_object(sid)
             .expect("teardown keeps its live object");
-        assert!(!object.status.destroyed && !object.status.on_die_started);
+        assert!(!object.status.destroyed && !object.status.death.started);
         assert!(object.active_body_ledger.health.current > 0.0);
     }
     for _ in 0..2048 {
@@ -663,7 +663,7 @@ fn rubble_span_is_repairable() {
     }
     let after = logic.host_object(span).expect("span after heal");
     assert!(after.active_body_ledger.health.current > 0.0);
-    assert!(!after.status.keep_as_rubble);
+    assert!(!after.status.death.keep_as_rubble);
     assert!(after.is_alive());
 
     // Heal on the clicked tower mirrors percent onto the rubble span.
@@ -758,11 +758,11 @@ fn killing_tower_collapses_span_and_span_death_kills_towers() {
     let span_obj = logic.host_object(span).expect("span");
     let t1_obj = logic.host_object(t1).expect("t1");
     assert!(
-        span_obj.status.keep_as_rubble || span_obj.active_body_ledger.health.current <= 0.0,
+        span_obj.status.death.keep_as_rubble || span_obj.active_body_ledger.health.current <= 0.0,
         "killing a tower must collapse the span"
     );
     assert!(
-        t1_obj.status.keep_as_rubble || t1_obj.active_body_ledger.health.current <= 0.0,
+        t1_obj.status.death.keep_as_rubble || t1_obj.active_body_ledger.health.current <= 0.0,
         "span death must kill sibling towers"
     );
 
@@ -778,11 +778,11 @@ fn killing_tower_collapses_span_and_span_death_kills_towers() {
     let t0_obj = logic.host_object(t0).expect("t0");
     let t1_obj = logic.host_object(t1).expect("t1");
     assert!(
-        t0_obj.status.keep_as_rubble || t0_obj.active_body_ledger.health.current <= 0.0,
+        t0_obj.status.death.keep_as_rubble || t0_obj.active_body_ledger.health.current <= 0.0,
         "span body death must kill towers"
     );
     assert!(
-        t1_obj.status.keep_as_rubble || t1_obj.active_body_ledger.health.current <= 0.0,
+        t1_obj.status.death.keep_as_rubble || t1_obj.active_body_ledger.health.current <= 0.0,
         "span body death must kill both towers"
     );
 }

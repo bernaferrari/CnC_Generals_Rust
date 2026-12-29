@@ -691,7 +691,7 @@ fn pilot_find_vehicle_scan_recrews_same_team_unmanned() {
         .host_object_mut(husk)
         .unwrap()
         .status
-        .disabled_unmanned = true;
+        .disabled.unmanned = true;
     world
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
@@ -730,9 +730,9 @@ fn pilot_find_vehicle_ignores_neutral_unmanned_original_owner() {
         .unwrap();
     {
         let husk = world.host_object_mut(neutral_husk).unwrap();
-        husk.status.disabled_unmanned = true;
-        husk.status.unmanned_owner_team = Some(Team::USA);
-        husk.status.unmanned_owner_player_id = Some(0);
+        husk.status.disabled.unmanned = true;
+        husk.status.crew.team = Some(Team::USA);
+        husk.status.crew.player_id = Some(0);
         husk.team = Team::Neutral;
         husk.owner_player_id = None;
     }
@@ -820,9 +820,9 @@ fn eject_pilot_parachute_open_fudge_and_free_fall_damage() {
         let p = game_logic.host_object(pilot_id).expect("pilot");
         assert!(p.is_parachuting());
         assert!(
-            (p.status.parachute_start_height - 2.0 * PARACHUTE_OPEN_DIST).abs() < 0.01,
+            (p.status.parachute().start_height - 2.0 * PARACHUTE_OPEN_DIST).abs() < 0.01,
             "low-altitude residual must fudge start height to 2×OpenDist, got {}",
-            p.status.parachute_start_height
+            p.status.parachute().start_height
         );
     }
     assert_eq!(game_logic.usa_pilot_registry().parachute_open_fudges, 1);

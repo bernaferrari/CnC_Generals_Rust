@@ -69,11 +69,11 @@ fn selection_edits_and_idle_cycle_recheck_live_ownership_after_capture() {
     assert!(!can_edit_actor(&world, Some(&frame), 1, b));
     let mut recycled = frame.clone();
     let index = recycled.objects.iter().position(|o| o.id == a).unwrap();
-    recycled.objects[index].draw_playback_identity = frame
+    recycled.objects[index].visual.draw_playback_identity = frame
         .objects
         .by_id(b)
         .unwrap()
-        .draw_playback_identity
+        .visual.draw_playback_identity
         .clone();
     assert!(!can_edit_actor(&world, Some(&recycled), 0, a));
     world.host_object_mut(a).unwrap().owner_player_id = Some(1);
@@ -516,7 +516,7 @@ fn key_e_adds_equivalent_squads_once_in_selection_order() {
     let [hidden, first, second, bomb, other] = std::array::from_fn(|_| spawn("Ranger", 0));
     let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     for o in &mut frame.objects {
-        o.masked = o.id == hidden;
+        o.stealth.masked = o.id == hidden;
         o.explosives.is_carbomb = o.id == bomb || o.id == van;
     }
     let current = [hidden, first, second, bomb, scout, first];
@@ -676,7 +676,7 @@ fn force_attack_pick_hits_forceattackable_only_fence() {
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let stamped = frame.objects.iter().find(|o| o.id == id).expect("stamped");
     assert!(
-        stamped.is_force_attackable,
+        stamped.selection.is_force_attackable,
         "presentation must freeze KINDOF_FORCEATTACKABLE"
     );
     assert!(!crate::unit_control::UnitControlSystem::presentation_is_selectable(stamped));

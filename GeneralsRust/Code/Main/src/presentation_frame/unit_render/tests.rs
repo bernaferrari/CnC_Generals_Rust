@@ -13,7 +13,7 @@ fn owned_tint_world(disabled: bool) -> (crate::game_logic::GameLogic, crate::gam
         .host_object_mut(id)
         .unwrap()
         .status
-        .disabled_underpowered = disabled;
+        .disabled.underpowered = disabled;
     (logic, id)
 }
 
@@ -455,7 +455,7 @@ fn status_tint_gate_skips_unmanned_and_tints_underpowered() {
 
     {
         let o = logic.host_object_mut(id).expect("tank obj");
-        o.status.disabled_unmanned = true;
+        o.status.disabled.unmanned = true;
     }
     let unmanned =
         crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0)
@@ -469,8 +469,8 @@ fn status_tint_gate_skips_unmanned_and_tints_underpowered() {
     logic.view.draw_effects.drawable_tint_envelopes.clear();
     {
         let o = logic.host_object_mut(id).expect("tank obj");
-        o.status.disabled_unmanned = false;
-        o.status.disabled_underpowered = true;
+        o.status.disabled.unmanned = false;
+        o.status.disabled.underpowered = true;
     }
     let underpowered =
         crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0)
@@ -485,8 +485,8 @@ fn status_tint_gate_skips_unmanned_and_tints_underpowered() {
     logic.view.draw_effects.drawable_tint_envelopes.clear();
     {
         let o = logic.host_object_mut(id).expect("tank obj");
-        o.status.disabled_underpowered = false;
-        o.status.disabled_subdued = true;
+        o.status.disabled.underpowered = false;
+        o.status.disabled.subdued = true;
     }
     let subdued = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0)
         .unwrap()
@@ -503,7 +503,7 @@ fn status_tint_gate_skips_unmanned_and_tints_underpowered() {
     logic.view.draw_effects.drawable_tint_envelopes.clear();
     {
         let o = logic.host_object_mut(id).expect("tank obj");
-        o.status.disabled_subdued = false;
+        o.status.disabled.subdued = false;
         o.active_body_ledger.subdual_damage = 10.0;
     }
     let subdual = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0)
@@ -728,8 +728,8 @@ fn sticky_and_carbomb_overlay_follow_cpp_gates() {
     let enemy = frame.objects.iter().find(|o| o.id == enemy_car).unwrap();
     let timed_o = frame.objects.iter().find(|o| o.id == timed).unwrap();
     let remote_o = frame.objects.iter().find(|o| o.id == remote).unwrap();
-    assert!(local.weapon_set.carbomb);
-    assert!(enemy.weapon_set.carbomb);
+    assert!(local.weapon.set.carbomb);
+    assert!(enemy.weapon.set.carbomb);
     assert_eq!(timed_o.explosives.bomb_type, 1);
     assert!(timed_o.explosives.bomb_timer_seconds > 0);
     assert_eq!(remote_o.explosives.bomb_type, 2);

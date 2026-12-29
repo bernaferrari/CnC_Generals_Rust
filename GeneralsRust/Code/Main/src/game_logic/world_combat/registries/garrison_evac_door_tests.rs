@@ -53,7 +53,7 @@ fn rappel_garrison_holds_rider_before_center_pose_in_each_world() {
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
         .unwrap();
-    assert!(world.host_object(rider).unwrap().status.disabled_held);
+    assert!(world.host_object(rider).unwrap().status.disabled.held);
     assert_eq!(world.get_player(1).unwrap().power_produced, 0, "rappel hold updates power immediately");
     assert_eq!(peer.get_player(1).unwrap().power_produced, 20);
     assert_eq!(world.host_object(rider).unwrap().get_position(), Vec3::new(100.0, 0.0, 100.0));

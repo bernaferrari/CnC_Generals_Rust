@@ -206,7 +206,7 @@ fn flashbang_kills_exact_count_in_containment_order_through_owned_kill() {
         // The owned Object::kill pipeline stamps the death type; the replaced
         // implementation only zeroed health and set flags directly.
         assert_eq!(
-            object.status.death_type,
+            object.status.death.kind,
             crate::game_logic::host_usa_pilot::HostDeathType::Normal,
         );
     }

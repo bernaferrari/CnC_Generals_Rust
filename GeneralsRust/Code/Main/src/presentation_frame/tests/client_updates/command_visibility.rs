@@ -281,7 +281,7 @@ fn disabled_structure_keeps_sell_stop_rally() {
     if let Some(o) = logic.host_object_mut(id) {
         o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         o.status.selected = true;
-        o.status.disabled_emp = true;
+        o.status.disabled.emp = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![id];
@@ -341,8 +341,8 @@ fn emp_plus_underpowered_does_not_reenable_specials() {
     if let Some(o) = logic.host_object_mut(id) {
         o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::PowerPlant)));
         o.status.selected = true;
-        o.status.disabled_emp = true;
-        o.status.disabled_underpowered = true;
+        o.status.disabled.emp = true;
+        o.status.disabled.underpowered = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![id];

@@ -127,7 +127,7 @@ fn finish_owner(logic: &mut GameLogic, id: ObjectId) {
         };
         assert_eq!(object.active_body_ledger.health.current, 100.0);
         assert!(
-            !object.status.on_die_started,
+            !object.status.death.started,
             "finishing a directly begun timer must not re-enter onDie"
         );
         let before = logic.getFrame();
@@ -142,7 +142,7 @@ fn assert_live(logic: &GameLogic, id: ObjectId, why: &str) {
     let object = logic.host_object(id).expect(why);
     assert!(object.is_alive(), "{why}");
     assert_eq!(object.active_body_ledger.health.current, 100.0);
-    assert!(!object.status.on_die_started);
+    assert!(!object.status.death.started);
     assert!(logic.objects_to_destroy.iter().all(|event| event.id != id));
 }
 fn two_worlds(kind: DeathKind) {
@@ -218,7 +218,7 @@ fn owner_boundary(kind: DeathKind) {
 fn timer_capsule(logic: &GameLogic, id: ObjectId) -> serde_json::Value {
     let object = logic.host_object(id).expect("installed timer owner");
     assert_eq!(object.active_body_ledger.health.current, 100.0);
-    assert!(!object.status.on_die_started);
+    assert!(!object.status.death.started);
     assert!(logic.objects_to_destroy.iter().all(|event| event.id != id));
     serde_json::json!({
         "slow": object.life.slow_death,

@@ -137,7 +137,7 @@ End
     assert_eq!(source.ai_state(), AIState::Attacking);
     assert_eq!(source.attack_substate(), AttackSubState::AimAtTarget);
     assert_eq!(source.targeting.target, Some(victim));
-    assert!(source.status.is_aiming_weapon);
+    assert!(source.status.weapon.aiming);
     println!(
         "TURRET_PATH_AFTER distance={distance} {}",
         path_state(&logic, tank)

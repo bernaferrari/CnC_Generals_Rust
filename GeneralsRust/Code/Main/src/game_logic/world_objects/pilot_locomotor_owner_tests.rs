@@ -30,7 +30,7 @@ fn world_with_training(
         vehicle_object.motion.locomotor.selected_locomotor_definition.is_some(),
         "real factory must bind selected definition"
     );
-    vehicle_object.status.disabled_unmanned = true;
+    vehicle_object.status.disabled.unmanned = true;
     (owner, pilot, vehicle)
 }
 
@@ -111,8 +111,8 @@ fn pilot_admission_and_acquisition_observe_selected_air_not_targeting_status() {
     );
     assert!(ground.can_execute_pilot_recrew(pilot, vehicle));
     assert!(!air.can_execute_pilot_recrew(peer_pilot, peer_vehicle));
-    ground.host_object_mut(vehicle).unwrap().status.disabled_unmanned = false;
-    air.host_object_mut(peer_vehicle).unwrap().status.disabled_unmanned = false;
+    ground.host_object_mut(vehicle).unwrap().status.disabled.unmanned = false;
+    air.host_object_mut(peer_vehicle).unwrap().status.disabled.unmanned = false;
     for world in [&mut ground, &mut air] {
         world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
         world.timing.frame = 30;

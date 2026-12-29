@@ -848,7 +848,7 @@ fn presentation_fow_never_explored_skip_is_snapshot_owned() {
     let mut snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     // Force never-explored FOW on the owned snapshot (simulates post-build shroud).
     if let Some(ro) = snap.objects.iter_mut().find(|o| o.id == id) {
-        ro.fow_visibility = ObjectVisibility::HIDDEN;
+        ro.vision.fow_visibility = ObjectVisibility::HIDDEN;
     }
     let inputs = RenderPipeline::collect_unit_render_inputs_from_presentation(&snap);
     assert_eq!(inputs.len(), 1);

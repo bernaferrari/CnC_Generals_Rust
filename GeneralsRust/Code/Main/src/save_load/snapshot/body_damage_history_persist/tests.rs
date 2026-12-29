@@ -270,6 +270,6 @@ fn normal_save_preserves_distinct_initial_health_and_both_kill_receipt_values() 
         assert_eq!(object.active_body_ledger.health.current, 166.5);
         assert_eq!(object.active_body_ledger.previous_health, 1000.0);
         assert!(object.active_body_ledger.kill_experience_awarded);
-        assert!(!object.status.on_die_started);
+        assert!(!object.status.death.started);
     }
 }

@@ -175,7 +175,7 @@ fn actual_factory_energy_is_visible_to_hud_ai_and_radar_before_any_periodic_tick
             .host_object(sink)
             .unwrap()
             .status
-            .disabled_underpowered
+            .disabled.underpowered
     );
     assert!(!world.get_player(1).unwrap().has_radar());
     assert!(
@@ -221,7 +221,7 @@ fn actual_factory_energy_is_visible_to_hud_ai_and_radar_before_any_periodic_tick
             .host_object(sink)
             .unwrap()
             .status
-            .disabled_underpowered
+            .disabled.underpowered
     );
     assert_eq!(
         ai.select_priority_or_power_build(&world, 0., !player.has_sufficient_energy_at(frame)),
@@ -249,7 +249,7 @@ fn actual_factory_energy_is_visible_to_hud_ai_and_radar_before_any_periodic_tick
         peer.host_object(peer_sink)
             .unwrap()
             .status
-            .disabled_underpowered
+            .disabled.underpowered
     );
     assert_eq!(world.get_player(2).unwrap().power_produced, 0);
 }
@@ -292,7 +292,7 @@ fn explicit_admission_excludes_disabled_positive_but_retains_disabled_signed_con
     let mut disabled =
         crate::game_logic::Object::new(template, crate::game_logic::ObjectId(900), Team::USA);
     disabled.owner_player_id = Some(1);
-    disabled.status.disabled_emp = true;
+    disabled.status.disabled.emp = true;
     world.try_add_object(disabled).unwrap();
     assert_eq!(world.get_player(1).unwrap().power_produced, 0);
     let sink = world
@@ -302,7 +302,7 @@ fn explicit_admission_excludes_disabled_positive_but_retains_disabled_signed_con
     let mut disabled =
         crate::game_logic::Object::new(template, crate::game_logic::ObjectId(901), Team::USA);
     disabled.owner_player_id = Some(1);
-    disabled.status.disabled_emp = true;
+    disabled.status.disabled.emp = true;
     world.try_add_object(disabled).unwrap();
     assert_eq!(
         (
@@ -317,7 +317,7 @@ fn explicit_admission_excludes_disabled_positive_but_retains_disabled_signed_con
             .host_object(sink)
             .unwrap()
             .status
-            .disabled_underpowered,
+            .disabled.underpowered,
         "second actual Team owner receives its birth callback"
     );
     assert!(!world.get_player(1).unwrap().has_radar());
@@ -380,7 +380,7 @@ fn actual_positive_powered_producers_recurse_in_player_prototype_team_member_ord
             .host_object(*id)
             .unwrap()
             .status
-            .disabled_underpowered)
+            .disabled.underpowered)
     );
     world.feedback.health_events.take_disable_audio();
     let sink = world
@@ -409,7 +409,7 @@ fn actual_positive_powered_producers_recurse_in_player_prototype_team_member_ord
             .host_object(*id)
             .unwrap()
             .status
-            .disabled_underpowered)
+            .disabled.underpowered)
     );
     assert!(!world.get_player(1).unwrap().has_radar());
     assert_eq!(

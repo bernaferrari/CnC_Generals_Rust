@@ -255,7 +255,7 @@ fn guard_rejected_admission_keeps_formation_and_selects_normal() {
         |u| {
             u.template_mut().add_kind_of(KindOf::Projectile);
         },
-        |u| u.status.disabled_held = true,
+        |u| u.status.disabled.held = true,
     ];
     for reject in setters {
         let (mut world, id, _) = world();
@@ -307,10 +307,10 @@ fn guard_exits_old_hunt_and_attack_submachine() {
         attack_events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    unit.status.is_firing_weapon = true;
-    unit.status.is_aiming_weapon = true;
+    unit.status.weapon.firing = true;
+    unit.status.weapon.aiming = true;
     unit.status.attacking = true;
-    unit.status.ignoring_stealth = true;
+    unit.status.weapon.ignoring_stealth = true;
     unit.armament.firing.leech_range_active_primary = true;
     unit.turrets.turret_ai.turret_enabled = true;
     unit.set_turret_target_object(Some(target), true);
@@ -318,10 +318,10 @@ fn guard_exits_old_hunt_and_attack_submachine() {
     let unit = world.host_object(id).unwrap();
     assert!(!unit.is_hunting());
     assert_eq!(unit.unit_ai_runtime.hunt_scan_deadline(), None);
-    assert!(!unit.status.is_firing_weapon);
-    assert!(!unit.status.is_aiming_weapon);
+    assert!(!unit.status.weapon.firing);
+    assert!(!unit.status.weapon.aiming);
     assert!(!unit.status.attacking);
-    assert!(!unit.status.ignoring_stealth);
+    assert!(!unit.status.weapon.ignoring_stealth);
     assert!(!unit.armament.firing.leech_range_active_primary);
     assert_eq!(unit.turrets.turret_ai.turret_target_id, None);
 }
@@ -396,17 +396,17 @@ fn guard_reentry_clears_only_its_own_inner_common_target() {
 #[test]
 fn guard_disabled_masks_reject_after_script_preparation() {
     let setters: [fn(&mut ObjectStatus); 11] = [
-        |s| s.disabled_underpowered = true,
-        |s| s.disabled_unmanned = true,
-        |s| s.disabled_hacked = true,
-        |s| s.disabled_emp = true,
-        |s| s.disabled_paralyzed = true,
-        |s| s.disabled_subdued = true,
-        |s| s.disabled_freefall = true,
-        |s| s.disabled_default = true,
-        |s| s.disabled_script_disabled = true,
-        |s| s.disabled_script_underpowered = true,
-        |s| s.disabled_held = true,
+        |s| s.disabled.underpowered = true,
+        |s| s.disabled.unmanned = true,
+        |s| s.disabled.hacked = true,
+        |s| s.disabled.emp = true,
+        |s| s.disabled.paralyzed = true,
+        |s| s.disabled.subdued = true,
+        |s| s.disabled.freefall = true,
+        |s| s.disabled.default = true,
+        |s| s.disabled.script_disabled = true,
+        |s| s.disabled.script_underpowered = true,
+        |s| s.disabled.held = true,
     ];
     for reject in setters {
         let (mut world, id, _) = world();

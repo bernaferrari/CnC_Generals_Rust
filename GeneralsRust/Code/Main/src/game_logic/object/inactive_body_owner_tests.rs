@@ -129,7 +129,7 @@ fn authored_body_class_overrides_names_and_foreign_same_id_owners() {
 fn inactive_health_operations_are_noops_and_unresistable_dispatches_die_once() {
     let (mut owner, id) = world("OrdinaryInactiveOperations", true);
     assert_inactive(&owner, id);
-    assert!(!owner.host_object(id).unwrap().status.on_die_started);
+    assert!(!owner.host_object(id).unwrap().status.death.started);
     for kind in [DamageType::Flame, DamageType::Bullet, DamageType::Healing] {
         assert!(!hit(&mut owner, id, kind, HostDeathType::Normal));
         assert_inactive(&owner, id);
@@ -161,9 +161,9 @@ fn inactive_health_operations_are_noops_and_unresistable_dispatches_die_once() {
         DamageType::Unresistable,
         HostDeathType::Crushed
     ));
-    assert!(owner.host_object(id).unwrap().status.on_die_started);
+    assert!(owner.host_object(id).unwrap().status.death.started);
     assert_eq!(
-        owner.host_object(id).unwrap().status.death_type,
+        owner.host_object(id).unwrap().status.death.kind,
         HostDeathType::Crushed
     );
     assert!(owner.host_object(id).unwrap().condition.damage.inactive_body_die_called);
@@ -174,7 +174,7 @@ fn inactive_health_operations_are_noops_and_unresistable_dispatches_die_once() {
         HostDeathType::Normal
     ));
     assert_eq!(
-        owner.host_object(id).unwrap().status.death_type,
+        owner.host_object(id).unwrap().status.death.kind,
         HostDeathType::Crushed
     );
     assert_inactive(&owner, id);
@@ -295,7 +295,7 @@ fn inactive_die_does_not_run_active_body_score_the_kill() {
                 .unwrap()
                 .destroyed()
         );
-        assert!(owner.host_object(victim).unwrap().status.on_die_started);
+        assert!(owner.host_object(victim).unwrap().status.death.started);
         assert_eq!(
             owner.host_object(victim).unwrap().active_body_ledger.kill_experience_awarded,
             !inactive
@@ -408,7 +408,7 @@ fn exercise_native_field_body(spawner: usize) {
                 assert!(object.is_alive());
                 assert!(!object.status.effectively_dead);
             }
-            assert!(!object.status.on_die_started);
+            assert!(!object.status.death.started);
         }
         assert!(owner.host_object(fire).unwrap().effects.area_effect.inferno_fire_field);
         assert!(owner.host_object(toxin).unwrap().effects.area_effect.anthrax_toxin_field);

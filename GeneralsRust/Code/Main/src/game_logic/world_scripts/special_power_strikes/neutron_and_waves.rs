@@ -315,7 +315,7 @@ impl GameLogic {
                 uninitialized.push((id, object.get_orientation()));
                 continue;
             };
-            if object.status.disabled_default {
+            if object.status.disabled.default {
                 continue;
             }
             if guide.is_moving(frame) {
@@ -334,7 +334,7 @@ impl GameLogic {
                 ..Default::default()
             };
             object.display.collapse.wave_guide_data = Some(Box::new(guide));
-            object.status.disabled_default = true;
+            object.status.disabled.default = true;
         }
 
         if guides.is_empty() {

@@ -76,7 +76,7 @@ fn parachute_zero_rate_does_not_consume_a_logic_draw() {
     let roll = expected.next_real(-std::f32::consts::PI / 180.0, std::f32::consts::PI / 180.0);
     let id = world.create_object("ChuteRng", crate::game_logic::Team::GLA, glam::Vec3::ZERO).unwrap();
     let object = world.host_object(id).unwrap();
-    assert_eq!(object.status.parachute_pitch_rate, 0.0);
-    assert!((object.status.parachute_roll_rate - roll).abs() < 1e-6);
+    assert_eq!(object.status.parachute().pitch_rate, 0.0);
+    assert!((object.status.parachute().roll_rate - roll).abs() < 1e-6);
     assert_eq!(world.timing.logic_random.seed_words(), expected.seed_words());
 }

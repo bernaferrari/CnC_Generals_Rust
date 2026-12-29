@@ -45,7 +45,7 @@ impl PresentationFrame {
         let Some(ro) = self
             .objects
             .iter()
-            .find(|o| o.id == id && !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked)
+            .find(|o| o.id == id && !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.stealth.masked)
         else {
             return Vec::new();
         };
@@ -53,7 +53,7 @@ impl PresentationFrame {
             let mut cmds = Vec::new();
             // C++ ControlBar.cpp:1736-1741: the beacon context is for the
             // Object whose template is its controller's authored BeaconName.
-            if ro.is_beacon {
+            if ro.indicators.is_beacon {
                 cmds.push(UnitCommandButton {
                     command_name: "Command_BeaconDelete".into(),
                     enabled: true,
@@ -85,10 +85,8 @@ impl PresentationFrame {
 
         // C++ ControlBar.cpp:1850-1865 — garrisonable + empty CommandSet
         // rebuilds StructureInventory (not a blank strip).
-        if ro.occupants.max_garrison > 0
-            && ro.commands.command_set_name.is_empty()
-            && ro.commands.command_set_override.is_empty()
-        {
+        let set_name = ro.commands.effective_set_name();
+        if ro.occupants.max_garrison > 0 && set_name.is_empty() {
             let selected = self.command_strip_selected_objects();
             if selected.len() <= 1 {
                 return self.populate_structure_inventory_strip(ro);
@@ -104,10 +102,9 @@ impl PresentationFrame {
                 &self.hud.control_bar_overrides,
             )
         } else {
-            let cs_name = command_set_name_for_object(ro);
             command_set_slots_for(
                 self.hud.command_definitions.as_ref(),
-                &cs_name,
+                set_name,
                 &self.hud.control_bar_overrides,
             )
             .unwrap_or_default()
@@ -154,7 +151,7 @@ impl PresentationFrame {
 
     pub(super) fn command_strip_selected_objects(&self) -> Vec<&RenderableObject> {
         let usable =
-            |o: &&RenderableObject| !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked;
+            |o: &&RenderableObject| !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.stealth.masked;
         let mut selected = Vec::with_capacity(self.selected.len());
         match self.selected.as_slice() {
             [] => {}
@@ -357,7 +354,7 @@ impl PresentationFrame {
             CombatDropAtLocation | CombatDropAtObject if self.host_rappeller_count(ro) == 0 => {
                 Restricted
             }
-            InternetHack if ro.hacking_packing_or_unpacking => Restricted,
+            InternetHack if ro.orders.hacking_packing_or_unpacking => Restricted,
             ExecuteRailedTransport if !restrict.is_some_and(|state| state.dock_open) => Restricted,
             DoStop
                 if opts.contains(CommandOptions::OPTION_ONE)
@@ -371,7 +368,7 @@ impl PresentationFrame {
             CommandType::FireWeapon | SwitchWeapons => {
                 let (index, equipped) = match button.weapon_slot {
                     WeaponSlotType::Primary => (0, ro.weapon.present),
-                    WeaponSlotType::Secondary => (1, ro.weapon_set.has_secondary_weapon),
+                    WeaponSlotType::Secondary => (1, ro.weapon.set.has_secondary_weapon),
                     WeaponSlotType::Tertiary => (
                         2,
                         ro.weapon.projectile_clip_statuses[2].is_some() || ro.weapon.active_weapon_slot == 2,
@@ -484,7 +481,7 @@ impl PresentationFrame {
             return self.has_remote_charge(ro.id);
         }
         if (n.contains("hackinternet") || n.contains("internethack"))
-            && ro.hacking_packing_or_unpacking
+            && ro.orders.hacking_packing_or_unpacking
         {
             return false;
         }
@@ -746,17 +743,6 @@ impl PresentationFrame {
         }
         self.apply_host_disabled_command_strip(&mut cmds, ro);
         cmds
-    }
-}
-
-/// C++ `ControlBar::populateCommand` reads `Object::getCommandSetString`
-/// (the authored ThingTemplate CommandSet or its script override). An Object
-/// with neither has no command set; no retail name is inferred from its template.
-fn command_set_name_for_object(ro: &RenderableObject) -> String {
-    if !ro.commands.command_set_name.is_empty() {
-        ro.commands.command_set_name.clone()
-    } else {
-        ro.commands.command_set_override.clone()
     }
 }
 

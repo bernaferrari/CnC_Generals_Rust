@@ -30,28 +30,28 @@ fn emp_updates_the_receiving_power_grid_before_the_next_operation() {
             .host_object(consumer)
             .unwrap()
             .status
-            .disabled_underpowered
+            .disabled.underpowered
     );
 
     assert!(owner.apply_emp_pulse_disable_field_at(0, Vec3::ZERO, None));
-    assert!(owner.host_object(plant).unwrap().status.disabled_emp);
+    assert!(owner.host_object(plant).unwrap().status.disabled.emp);
     assert_eq!(owner.get_player(0).unwrap().power_produced, 0);
     assert!(
         owner
             .host_object(consumer)
             .unwrap()
             .status
-            .disabled_underpowered,
+            .disabled.underpowered,
         "the receiving player's brownout callback is synchronous"
     );
     assert_eq!(peer.get_player(0).unwrap().power_produced, 20);
-    assert!(!peer.host_object(peer_plant).unwrap().status.disabled_emp);
+    assert!(!peer.host_object(peer_plant).unwrap().status.disabled.emp);
     assert!(
         !peer
             .host_object(peer_consumer)
             .unwrap()
             .status
-            .disabled_underpowered
+            .disabled.underpowered
     );
 
     assert!(owner.apply_emp_pulse_disable_field_at(0, Vec3::ZERO, None));
@@ -79,6 +79,6 @@ fn emp_uses_the_authored_spawn_weapon_kind_not_the_object_name() {
         .unwrap();
 
     assert!(game.apply_emp_pulse_disable_field_at(0, Vec3::ZERO, None));
-    assert!(game.host_object(authored).unwrap().status.disabled_emp);
-    assert!(!game.host_object(name_only).unwrap().status.disabled_emp);
+    assert!(game.host_object(authored).unwrap().status.disabled.emp);
+    assert!(!game.host_object(name_only).unwrap().status.disabled.emp);
 }

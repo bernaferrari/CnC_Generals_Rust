@@ -315,7 +315,7 @@ fn freeze_direct_object_shroud_facts_from_status(
     // with a sliver of HP.  Freeze only the C++ effectively-dead/deferred
     // death state that the client-owned shroud grace branch consumes.
     let effectively_dead = obj.status.effectively_dead
-        || obj.status.keep_as_rubble
+        || obj.status.death.keep_as_rubble
         || obj
             .life.slow_death
             .as_ref()
@@ -1412,15 +1412,15 @@ impl PresentationFrame {
             o.selected.hash(&mut h);
             o.destroyed.hash(&mut h);
             o.drawable_hidden.hash(&mut h);
-            o.fow_visibility.visibility_alpha.to_bits().hash(&mut h);
-            o.fow_visibility.is_explored.to_bits().hash(&mut h);
-            o.drawable_shroud.hash(&mut h);
+            o.vision.fow_visibility.visibility_alpha.to_bits().hash(&mut h);
+            o.vision.fow_visibility.is_explored.to_bits().hash(&mut h);
+            o.vision.drawable_shroud.hash(&mut h);
             o.stealth.can_disguise_as_team.hash(&mut h);
             o.stealth.friendly_stealth_opacity.to_bits().hash(&mut h);
             o.stealth.friendly_stealth_opacity_max.to_bits().hash(&mut h);
-            o.opacity.fade_mode.hash(&mut h);
-            o.opacity.fade_start_frame.hash(&mut h);
-            o.opacity.fade_frames.hash(&mut h);
+            o.visual.opacity.fade_mode.hash(&mut h);
+            o.visual.opacity.fade_start_frame.hash(&mut h);
+            o.visual.opacity.fade_frames.hash(&mut h);
             o.damage.gaining_subdual.hash(&mut h);
         }
         // This transient source can diverge from the GameWorld-primary object
@@ -1438,7 +1438,7 @@ impl PresentationFrame {
             drawable.object.position.z.to_bits().hash(&mut h);
             drawable.object.orientation.to_bits().hash(&mut h);
             drawable.object.destroyed.hash(&mut h);
-            drawable.object.drawable_shroud.hash(&mut h);
+            drawable.object.vision.drawable_shroud.hash(&mut h);
             drawable.object.stealth.can_disguise_as_team.hash(&mut h);
             drawable
                 .object
@@ -1559,21 +1559,21 @@ pub(crate) fn live_terrain_decal_specs(
     };
     let mut specs = Vec::new();
     for obj in objects {
-        if obj.decal.kind == TERRAIN_DECAL_NONE || obj.decal.opacity <= 0.0 {
+        if obj.visual.decal.kind == TERRAIN_DECAL_NONE || obj.visual.decal.opacity <= 0.0 {
             continue;
         }
-        if obj.decal.kind == TERRAIN_DECAL_SHADOW_TEXTURE
+        if obj.visual.decal.kind == TERRAIN_DECAL_SHADOW_TEXTURE
             && obj.team != local_team
             && obj.team != crate::game_logic::Team::Neutral
         {
             continue;
         }
-        let texture = terrain_decal_texture_name(obj.decal.kind);
+        let texture = terrain_decal_texture_name(obj.visual.decal.kind);
         if texture.is_empty() {
             continue;
         }
-        let size = if obj.decal.size > 0.0 {
-            obj.decal.size
+        let size = if obj.visual.decal.size > 0.0 {
+            obj.visual.decal.size
         } else {
             // C++ W3DProjectedShadow::addDecal: bbox Extent*2 when ShadowSize 0.
             infantry_horde_decal_size_or_bbox(
@@ -1586,7 +1586,7 @@ pub(crate) fn live_terrain_decal_specs(
         if size <= 0.0 {
             continue;
         }
-        let color = match obj.decal.kind {
+        let color = match obj.visual.decal.kind {
             5 => [255, 210, 64],
             7 => [64, 220, 96],
             TERRAIN_DECAL_SHADOW_TEXTURE => [16, 16, 16],
@@ -1598,7 +1598,7 @@ pub(crate) fn live_terrain_decal_specs(
             radius: size * 0.5,
             position: [obj.position.x, obj.position.y, obj.position.z],
             color,
-            opacity: obj.decal.opacity,
+            opacity: obj.visual.decal.opacity,
         });
     }
     specs

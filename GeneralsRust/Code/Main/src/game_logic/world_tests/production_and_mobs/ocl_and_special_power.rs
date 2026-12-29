@@ -698,7 +698,7 @@ fn tunnel_network_oneshot_spawns_two_rpg_world_objects() {
     for id in &troopers {
         let trooper = logic.host_object(*id).expect("trooper");
         assert!(
-            !trooper.status.disabled_held,
+            !trooper.status.disabled.held,
             "an ordinary production exit does not hold its spawned child"
         );
         let pos = trooper.get_position();
@@ -1064,7 +1064,7 @@ End
     );
     for (id, _, _) in &soldiers {
         let obj = logic.host_object(*id).expect("held");
-        assert!(obj.status.disabled_held);
+        assert!(obj.status.disabled.held);
         assert!(!obj.can_move());
         assert_eq!(obj.sensors.vision.vision_range, 400.0, "child uses the admitted VisionRange");
         assert_eq!(obj.get_template().authored_ai_update_interface(), Some(true),
@@ -1149,9 +1149,9 @@ End
     // The site itself cannot fire: only the physical held children can
     // acquire this authored enemy and discharge StingerMissileWeapon into
     // the authored StingerMissile flight body.
-    logic.host_object_mut(site_id).unwrap().status.disabled_emp = true;
+    logic.host_object_mut(site_id).unwrap().status.disabled.emp = true;
     let blocked = soldiers[0].0;
-    logic.host_object_mut(blocked).unwrap().status.disabled_emp = true;
+    logic.host_object_mut(blocked).unwrap().status.disabled.emp = true;
     let enemy = logic.create_object_for_player(
         "SpawnEnemy", 1, Vec3::new(50.0, 2.0, 20.0),
     ).unwrap();
@@ -1207,9 +1207,9 @@ End
             .map(|child| child.id)
             .collect();
         assert_eq!(child_ids.len(), 3);
-        assert!(child_ids.iter().all(|id| world.host_object(*id).unwrap().status.disabled_held));
-        world.host_object_mut(site).unwrap().status.disabled_emp = true;
-        world.host_object_mut(child_ids[0]).unwrap().status.disabled_emp = true;
+        assert!(child_ids.iter().all(|id| world.host_object(*id).unwrap().status.disabled.held));
+        world.host_object_mut(site).unwrap().status.disabled.emp = true;
+        world.host_object_mut(child_ids[0]).unwrap().status.disabled.emp = true;
         let target_pos = Vec3::new(50.0, 2.0, 20.0);
         let victim = world.create_object_for_player(victim_template, 1, target_pos).unwrap();
         let other_victim = untouched.create_object_for_player(victim_template, 1, target_pos).unwrap();
@@ -1291,7 +1291,7 @@ End
     let children: Vec<_> = world.objects.registered_values()
         .filter(|object| object.work.producer_id == Some(site)).collect();
     assert_eq!(children.len(), 3, "retail W3D must expose three available SpawnPoints");
-    assert!(children.iter().all(|child| child.status.disabled_held));
+    assert!(children.iter().all(|child| child.status.disabled.held));
     assert_eq!(world.roster.players[&0].power_produced, 0, "SpawnPoint HELD debits power before the next tick");
     assert!(children.iter().any(|child| child.get_position().x != 0.0 || child.get_position().z != 0.0));
 }

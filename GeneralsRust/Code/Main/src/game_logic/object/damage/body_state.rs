@@ -59,7 +59,7 @@ impl Object {
         if !deletion_queued {
             self.status.destroyed = false;
         }
-        self.status.keep_as_rubble = true;
+        self.status.death.keep_as_rubble = true;
         self.status.effectively_dead = true;
         self.active_body_ledger.health.current = 0.0;
         self.refresh_model_condition_bits_with_source(None, frame);
@@ -67,8 +67,8 @@ impl Object {
 
     /// C++ rubble heal: leaving BODY_RUBBLE clears effectively-dead.
     pub fn revive_from_bridge_rubble(&mut self) {
-        if self.status.keep_as_rubble || self.status.effectively_dead {
-            self.status.keep_as_rubble = false;
+        if self.status.death.keep_as_rubble || self.status.effectively_dead {
+            self.status.death.keep_as_rubble = false;
             self.status.effectively_dead = false;
             self.status.destroyed = false;
         }
@@ -143,7 +143,7 @@ impl Object {
         ) && !self.condition.damage.inactive_body_die_called
         {
             self.condition.damage.inactive_body_die_called = true;
-            self.status.death_type = death_type;
+            self.status.death.kind = death_type;
             self.status.destroyed = true;
             self.status.effectively_dead = true;
             return true;

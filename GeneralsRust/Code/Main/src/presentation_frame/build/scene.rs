@@ -92,20 +92,20 @@ fn freeze_object_inputs(
         for (serial, obj) in logic.host_objects().presentation_order() {
             all_ownerless &= obj.owner_player_id.is_none();
             let status = &obj.status;
-            if status.disabled_underpowered
+            if status.disabled.underpowered
                 && !(status.under_construction
-                    || status.disabled_unmanned
-                    || status.disabled_hacked
-                    || status.disabled_emp
-                    || status.disabled_paralyzed
-                    || status.disabled_subdued
-                    || status.disabled_freefall
-                    || status.disabled_default
-                    || status.disabled_script_disabled
-                    || status.disabled_script_underpowered
-                    || status.disabled_held
-                    || status.disabled_awestruck
-                    || status.disabled_brainwashed)
+                    || status.disabled.unmanned
+                    || status.disabled.hacked
+                    || status.disabled.emp
+                    || status.disabled.paralyzed
+                    || status.disabled.subdued
+                    || status.disabled.freefall
+                    || status.disabled.default
+                    || status.disabled.script_disabled
+                    || status.disabled.script_underpowered
+                    || status.disabled.held
+                    || status.disabled.awestruck
+                    || status.disabled.brainwashed)
             {
                 disabled_only_underpowered.insert(obj.id.0);
             }
@@ -339,20 +339,20 @@ impl ObjectInput<'_> {
         let old = &direct.object;
         if !logic.can_reuse_resting_draw(&obj.id)
             || obj.get_transform_matrix().y_axis.truncate() != Vec3::Y
-            || old.collapse.local_lean != [0.; 2]
+            || old.motion.collapse.local_lean != [0.; 2]
             || old.motion.stride_from_speed != logic.rules.motion_rules.enhanced()
-            || old.team_color != colors.house
+            || old.visual.team_color != colors.house
             || obj.display.appearance.custom_indicator_color.is_some()
             || direct.draw_indicator_color != colors.indicator
-            || old.fow_visibility != self.fow_visibility
-            || old.drawable_shroud != self.drawable_shroud
+            || old.vision.fow_visibility != self.fow_visibility
+            || old.vision.drawable_shroud != self.drawable_shroud
             || old.position != obj.get_position()
             || old.terrain.ground_height != self.ground_height
             || old.terrain.ground_height_from_terrain != self.ground_height_from_terrain
         {
             return None;
         }
-        let id = old.draw_playback_identity.as_ref()?;
+        let id = old.visual.draw_playback_identity.as_ref()?;
         let current = logic.live_draw_playback_identity(obj);
         (*id == current && id.native_pose() == current.native_pose()).then_some(direct)
     }
@@ -696,7 +696,7 @@ impl ShadowSources {
         facts: &FrameTemplate<'_>,
         position: Vec3,
         sinking_infantry: bool,
-    ) -> (u32, bool, shadow::ShadowReceiver) {
+    ) -> RenderShadow {
         let template = obj.get_template();
         let name = obj.identity.template_name.as_str();
         let shadow_type_bits = match &obj.display.appearance.debris_draw {
@@ -741,7 +741,12 @@ impl ShadowSources {
         } else {
             Default::default()
         };
-        (shadow_type_bits, enabled, receiver)
+        RenderShadow {
+            enabled,
+            type_bits: shadow_type_bits,
+            size_x: template.draw.shadow_size_x,
+            receiver,
+        }
     }
 }
 
@@ -912,6 +917,195 @@ pub(super) fn freeze(
     scene
 }
 
+impl RenderDisables {
+    fn observe(obj: &Object) -> Self {
+        let flags = &obj.status.disabled;
+        Self {
+            emp: flags.emp,
+            paralyzed: flags.paralyzed,
+            underpowered: flags.underpowered,
+            hacked: flags.hacked,
+            unmanned: flags.unmanned,
+            held: flags.held,
+            freefall: flags.freefall,
+            default: flags.default,
+            script_underpowered: flags.script_underpowered,
+            script_disabled: flags.script_disabled,
+            disabled: obj.is_disabled(),
+            subdued: flags.subdued,
+        }
+    }
+}
+
+impl RenderMotion {
+    fn observe(
+        obj: &Object,
+        velocity: Vec3,
+        local_lean: [f32; 2],
+        moving: bool,
+        enhanced: bool,
+    ) -> Self {
+        let float_update = obj.display.collapse.float_update.as_ref();
+        let (topple_dir_x, topple_dir_y) = obj.presentation_topple_dir();
+        Self {
+            crusher_level: obj.motion.collision.crusher_level,
+            crushable_level: obj.motion.collision.crushable_level,
+            buoyancy: RenderBuoyancy {
+                yaw: float_update.map_or(0.0, |f| f.yaw),
+                pitch: float_update.map_or(0.0, |f| f.pitch),
+                enabled: float_update.is_some_and(|f| f.enabled),
+                sink_since: obj.presentation_slow_death_began(),
+                sink_until: obj.presentation_removal_frame(),
+            },
+            collapse: RenderCollapse {
+                local_lean,
+                lean_radians: obj.presentation_topple_lean_radians(),
+                ash: obj.presentation_ash(),
+                dir_x: topple_dir_x,
+                dir_y: topple_dir_y,
+                jet_slow_death_active: obj.life.demise.jet_slow_death.is_some(),
+            },
+            shock: RenderShock {
+                was_airborne: obj.motion.shock.was_airborne,
+                allow_bounce: obj.motion.shock.allow_bounce,
+                grounded_once: obj.motion.shock.grounded_once,
+                stun_frames: obj.motion.shock.stun_frames,
+            },
+            velocity,
+            moving,
+            parachuting: obj.is_parachuting(),
+            parachute_open: obj.is_parachute_open(),
+            prone: obj.display.appearance.prone_timer > 0.0,
+            formation_id: obj.motion.navigation.formation_id,
+            formation_offset: obj.motion.navigation.formation_offset,
+            move_max_speed: obj.movement.max_speed,
+            stride_from_speed: enhanced,
+            stride_speed: enhanced.then(|| obj.observed_stride_speed()).flatten(),
+            path_len: obj.movement.path.len().min(u16::MAX as usize) as u16,
+            path_index: obj
+                .movement
+                .path
+                .cursor_ordinal(&obj.movement.path_cursor)
+                .min(u16::MAX as usize) as u16,
+            moving_backwards: obj.motion.locomotor.moving_backwards,
+            anim_steer_turn: obj
+                .display
+                .collapse
+                .animation_steering
+                .as_ref()
+                .map_or(0, |s| s.current_turn_anim as u8),
+        }
+    }
+}
+
+impl RenderWeaponSet {
+    fn observe(obj: &Object) -> Self {
+        let secondary = obj.armament.secondary_weapon.as_deref();
+        Self {
+            armed_riders_upgrade_weapon_set: obj.transit.passengers.armed_riders_upgrade_weapon_set,
+            player_upgrade: obj.test_weapon_condition(3),
+            weapon_crate_upgrade: obj.weapon_crate_upgrade(),
+            armor_crate_upgrade: obj.armament.upgrades.armor_crate_upgrade,
+            carbomb: obj.test_weapon_condition(7),
+            authors_carbomb_weapon_set: obj.authors_carbomb_weapon_set(),
+            has_secondary_weapon: secondary.is_some(),
+            secondary_weapon_range: secondary.map_or(0.0, |w| w.range),
+            secondary_weapon_damage: secondary.map_or(0.0, |w| w.damage),
+        }
+    }
+}
+
+impl RenderTurret {
+    fn observe(obj: &Object) -> Self {
+        let primary = &obj.turrets.turret_ai;
+        let alt = obj.turrets.alt_turret_ai.as_ref();
+        Self {
+            angle_deg: primary.turret_angle_deg,
+            pitch_deg: primary.turret_pitch_deg,
+            alt_turret_angle_deg: alt.map_or(0.0, |t| t.turret_angle_deg),
+            alt_turret_pitch_deg: alt.map_or(0.0, |t| t.turret_pitch_deg),
+            idle_scanning: primary.turret_idle_scanning,
+            holding: primary.turret_holding,
+        }
+    }
+}
+
+impl RenderCombatBonuses {
+    fn observe(obj: &Object) -> Self {
+        let bonuses = &obj.armament.bonuses;
+        let discharge = &obj.armament.discharge;
+        Self {
+            frenzy_until_frame: bonuses.frenzy_until_frame,
+            continuous_fire_consecutive: obj
+                .armament
+                .firing
+                .consecutive_shots_at_target
+                .min(u16::MAX as u32) as u16,
+            continuous_fire_coast_until_frame: discharge.continuous_fire_coast_until_frame,
+            enthusiastic: bonuses.enthusiastic,
+            subliminal: bonuses.subliminal,
+            horde: bonuses.horde,
+            nationalism: bonuses.nationalism,
+            frenzy: bonuses.frenzy,
+            frenzy_level: bonuses.frenzy_level,
+            battle_plan_bombardment: bonuses.battle_plan_bombardment,
+            battle_plan_hold_the_line: bonuses.battle_plan_hold_the_line,
+            battle_plan_search_and_destroy: bonuses.battle_plan_search_and_destroy,
+            continuous_fire_level: discharge.continuous_fire_level,
+            faerie_fire_until_frame: obj.condition.damage.faerie_fire_until_frame,
+        }
+    }
+}
+
+impl RenderWeapon {
+    fn observe(
+        obj: &Object,
+        canonical: Option<&Object>,
+        logic: &GameLogic,
+        ready_time_seconds: f32,
+        braced: bool,
+    ) -> Self {
+        let weapon = obj.armament.weapon.as_ref();
+        let ammo = canonical
+            .and_then(|actor| actor.armament.weapon.as_ref())
+            .and_then(|w| w.ammo)
+            .or_else(|| weapon.and_then(|w| w.ammo))
+            .unwrap_or(u32::MAX);
+        let (ammo_pip_total, ammo_pip_full) = obj.get_ammo_pip_showing_info().unwrap_or_default();
+        Self {
+            set: RenderWeaponSet::observe(obj),
+            turret: RenderTurret::observe(obj),
+            bonuses: RenderCombatBonuses::observe(obj),
+            attacking: obj.attacking_for_draw(braced),
+            is_firing_weapon: obj.status.weapon.firing,
+            ready_percent: obj.get_most_percent_ready_to_fire_any_weapon(
+                ready_time_seconds,
+                &logic.rules.combat_rules.solo_weapon_bonus_set,
+            ),
+            has_flame_weapon: carries_flame_weapon(logic, obj),
+            is_aiming_weapon: obj.status.weapon.aiming || braced,
+            weapons_jammed: obj.status.weapon.jammed,
+            present: weapon.is_some(),
+            range: weapon.map_or(0.0, |w| w.range),
+            damage: weapon.map_or(0.0, |w| w.damage),
+            min_range: weapon.map_or(0.0, |w| w.min_range),
+            reload_time: weapon.map_or(0.0, |w| w.reload_time),
+            ammo,
+            projectile_clip_statuses: projectile_clips(canonical),
+            ammo_pip_total,
+            ammo_pip_full,
+            can_target_air: weapon.is_some_and(|w| w.can_target_air),
+            can_target_ground: weapon.is_none_or(|w| w.can_target_ground),
+            projectile_speed: weapon.map_or(0.0, |w| w.projectile_speed),
+            armed: obj.transit.passengers.armed_riders_upgrade_weapon_set
+                || (!obj.transit.occupants.is_empty()
+                    && obj.transit.passengers.passengers_allowed_to_fire),
+            active_weapon_slot: obj.armament.firing.active_weapon_slot,
+            fire_status: obj.armament.firing.weapon_fire_status as u8,
+        }
+    }
+}
+
 impl<'a> Projection<'a> {
     fn is_beacon(&mut self, actor: &Object) -> bool {
         let logic = self.logic;
@@ -971,10 +1165,6 @@ impl<'a> Projection<'a> {
         let auth_health = body.active_body_ledger.health.current;
         let auth_dest = canonical.and_then(|object| object.movement.target_position);
         let auth_target = canonical.and_then(|object| object.targeting.target);
-        let auth_ammo = canonical
-            .and_then(|object| object.armament.weapon.as_ref())
-            .and_then(|weapon| weapon.ammo);
-        let projectile_clip_statuses = projectile_clips(canonical);
         let passengers = Passengers::observe(logic, obj, canonical, local_player_id);
         let containment = passengers.container;
         let redirected_capacity =
@@ -1007,7 +1197,6 @@ impl<'a> Projection<'a> {
 
         let ready_power = ready_superweapon(logic, obj);
         let building_data = obj.work.building_data.as_ref();
-        let (ammo_pip_total, ammo_pip_full) = obj.get_ammo_pip_showing_info().unwrap_or_default();
         let (is_crate, is_salvage_crate) = logic.presentation_crate_flags(obj);
         let (bomb_type, bomb_timer_seconds) = freeze_sticky_bomb_overlay(obj, logic_frame);
         let name = obj.identity.template_name.as_str();
@@ -1017,10 +1206,6 @@ impl<'a> Projection<'a> {
             .or_insert_with(|| FrameTemplate::resolve(logic, name));
         let braced = obj.holds_weapon_pose(logic_frame);
         let is_alive = obj.is_alive();
-        let float_update = obj.display.collapse.float_update.as_ref();
-        let (topple_dir_x, topple_dir_y) = obj.presentation_topple_dir();
-        let weapon = obj.armament.weapon.as_ref();
-        let secondary_weapon = obj.armament.secondary_weapon.as_deref();
         let command_set_override_ref = obj.orders.command_set_override.as_deref().unwrap_or("");
         let command_set_name_ref = if !command_set_override_ref.is_empty() {
             command_set_override_ref
@@ -1038,9 +1223,8 @@ impl<'a> Projection<'a> {
         let (computed_orientation, computed_local_lean) =
             actor_attitude(logic, obj, enhanced, is_infantry, is_alive, logic_frame);
         let computed_team_color = colors.visible_house(obj, &passengers, local_team);
-        let has_flame_weapon = carries_flame_weapon(logic, obj);
         let beacon_caption = logic.mission.beacons.beacon_client.caption(obj.id);
-        let (shadow_type_bits, shadows_enabled, computed_shadow_receiver) = self.shadows.sample(
+        let shadow = self.shadows.sample(
             logic,
             obj,
             facts,
@@ -1065,7 +1249,7 @@ impl<'a> Projection<'a> {
             0
         };
         let death_type_name = if destroyed_for_mesh {
-            obj.status.death_type.as_name()
+            obj.status.death.kind.as_name()
         } else {
             ""
         };
@@ -1076,15 +1260,6 @@ impl<'a> Projection<'a> {
             && is_alive;
         let computed_building_type =
             building_data.map(|b| PresentationBuildingType::from_host(b.building_type));
-        let weapon_ammo = auth_ammo.unwrap_or_else(|| {
-            weapon
-                .map(|w| w.ammo.unwrap_or(u32::MAX))
-                .unwrap_or(u32::MAX)
-        });
-        let weapon_ready_percent = obj.get_most_percent_ready_to_fire_any_weapon(
-            self.weapon_ready_time_seconds,
-            &logic.rules.combat_rules.solo_weapon_bonus_set,
-        );
         let pick_box_half_extents = (is_structure
             && geom.authored
             && matches!(geom.geom_type, crate::game_logic::HostGeometryType::Box)
@@ -1116,10 +1291,6 @@ impl<'a> Projection<'a> {
             .as_ref()
             .and_then(|b| b.last_fx.as_deref());
         let death_fx = obj.life.death_effects.pending_death_fx.as_deref();
-        let float_sink_since = obj.presentation_slow_death_began();
-        let float_sink_until = obj.presentation_removal_frame();
-        let topple_lean = obj.presentation_topple_lean_radians();
-        let ash = obj.presentation_ash();
         let decal_opacity = obj.presentation_terrain_decal_opacity();
         let guard_target = obj.active_guard_target();
         let show_healing = obj.should_show_healing_icon(logic_frame);
@@ -1131,12 +1302,6 @@ impl<'a> Projection<'a> {
             0
         };
         let captured = obj.has_captured_model_condition() || obj.is_private_captured();
-        let stride_speed = enhanced.then(|| obj.observed_stride_speed()).flatten();
-        let path_index = obj
-            .movement
-            .path
-            .cursor_ordinal(&obj.movement.path_cursor)
-            .min(u16::MAX as usize) as u16;
         let guard_position = obj.active_guard_position();
         let authored_carried_boxes = template
             .docking.supply_truck_metadata
@@ -1165,7 +1330,6 @@ impl<'a> Projection<'a> {
         let can_disguise_as_team = freeze_direct_can_disguise_as_team(obj);
         let friendly_stealth_opacity = freeze_friendly_stealth_opacity(obj);
         let friendly_stealth_opacity_max = obj.stealth_friendly_opacity_max();
-        let disabled = obj.is_disabled();
         let user_1 = (obj.model_condition_bits
             & (1u128 << crate::game_logic::host_enum_table_residual::user_1_model_bit()))
             != 0;
@@ -1173,34 +1337,16 @@ impl<'a> Projection<'a> {
             & (1u128 << crate::game_logic::host_enum_table_residual::user_2_model_bit()))
             != 0;
         let enemy_near = obj.shows_enemy_near();
-        let computed_armed = obj.transit.passengers.armed_riders_upgrade_weapon_set
-            || (!obj.transit.occupants.is_empty() && obj.transit.passengers.passengers_allowed_to_fire);
-        let disguise_transition_opacity = if obj.status.disguise_transition_frames > 0 {
-            obj.status.disguise_transition_opacity
+        let disguise_transition_opacity = if obj.status.disguise.frames > 0 {
+            obj.status.disguise.opacity
         } else {
             1.0
         };
-        let continuous_fire_consecutive =
-            obj.armament.firing.consecutive_shots_at_target.min(u16::MAX as u32) as u16;
         let sp_cooldown = obj.abilities.powers.special_power_cooldown.max(0.0);
-        let alt_turret_angle_deg = obj
-            .turrets.alt_turret_ai
-            .as_ref()
-            .map_or(0.0, |alt| alt.turret_angle_deg);
-        let alt_turret_pitch_deg = obj
-            .turrets.alt_turret_ai
-            .as_ref()
-            .map_or(0.0, |alt| alt.turret_pitch_deg);
         let overlord_bunker_capacity = redirected_capacity.unwrap_or(usize::MAX);
         let contain_kind = containment.thing().template.transport.contain_module.kind;
         let contain_module_present = contain_kind != crate::game_logic::ContainModuleKind::None;
         let contain_admission = containment.normal_enter_admission();
-        let anim_steer_turn = obj
-            .display.collapse
-            .animation_steering
-            .as_ref()
-            .map(|s| s.current_turn_anim as u8)
-            .unwrap_or(0);
         let is_mobile = obj.is_mobile();
         let last_damage_source_host = obj.condition.damage.last_damage_source.map(|id| id.0).unwrap_or(0);
         let camo_heat_vision_opacity = obj.pending_second_material_pass().unwrap_or(0.0);
@@ -1208,6 +1354,10 @@ impl<'a> Projection<'a> {
         let authors_hijacked =
             template.authors_behavior_module("ConvertToHijackedVehicleCrateCollide");
         let health_box_width = obj.get_health_box_dimensions().1;
+
+        let motion = RenderMotion::observe(obj, world_velocity, computed_local_lean, moving, enhanced);
+        let weapon = RenderWeapon::observe(obj, canonical, logic, self.weapon_ready_time_seconds, braced);
+        let disables = RenderDisables::observe(obj);
 
         // Test the most frequently changing data first. Keep list comparisons
         // last so a moving unit never scans its previous path for reuse.
@@ -1218,122 +1368,60 @@ impl<'a> Projection<'a> {
             orientation: computed_orientation
                 => old.orientation.to_bits() == computed_orientation.to_bits(),
             health_current: auth_health,
-            model_condition_bits: model_condition_bits,
             selected: obj.status.selected && !obj.drawable_is_effectively_hidden(),
-            fow_visibility: fow_visibility,
-            draw_playback_identity: Some(draw_identity)
-                => old.draw_playback_identity.as_ref().is_some_and(|id| {
-                    id == &draw_identity && id.native_pose() == draw_identity.native_pose()
-                }),
-            receiving_draw_models: template.receiving_draw_models(),
-            #[cfg(feature = "game_client")]
-            native_emp_update: obj.has_native_emp_update(),
             template_name: obj.identity.template_name.clone()
                 => old.template_name == obj.identity.template_name,
-            beacon_caption: beacon_caption.map(str::to_owned)
-                => old.beacon_caption.as_deref() == beacon_caption,
-            is_beacon: is_beacon,
             team: passengers.apparent_team,
             owner_player_id: obj.owner_player_id,
-            team_color: computed_team_color,
-            object_weather: obj.display.appearance.object_weather,
-            object_time: obj.display.appearance.object_time,
-            is_surrendered: obj.orders.is_surrendered,
             health_max: obj.active_body_ledger.health.maximum,
-            is_deployed: obj.status.deployed,
             destroyed: destroyed_for_mesh,
-            undetected_defector: obj.is_undetected_defector(),
-            defector_flash: defector_flash,
-            hacking_packing_or_unpacking: hacking,
-            masked: obj.status.masked,
-            unattackable: obj.is_kind_of(KindOf::Unattackable),
-            is_force_attackable: obj.is_kind_of(KindOf::ForceAttackable),
-            is_crate: is_crate,
-            is_salvage_crate: is_salvage_crate,
-            repulsor: obj.status.repulsor,
-            user_1: user_1,
-            user_2: user_2,
-            enemy_near: enemy_near,
-            object_type: PresentationObjectType::from_host(obj.identity.object_type),
-            sub_object_visibility: obj.display.appearance.sub_object_visibility.clone()
-                => old.sub_object_visibility == obj.display.appearance.sub_object_visibility,
-            upgrade_cameo_names: template.construction.upgrade_cameo_names.clone()
-                => old.upgrade_cameo_names == template.construction.upgrade_cameo_names,
-            crusher_level: obj.motion.collision.crusher_level,
-            crushable_level: obj.motion.collision.crushable_level,
-            is_faction_structure: obj.is_faction_structure(),
-            display_name: obj.identity.name.clone()
-                => old.display_name == obj.identity.name,
-            is_panicking: obj.orders.is_panicking,
             is_structure: is_structure,
             is_unit: is_unit,
             is_mobile: is_mobile,
-            safe_occlusion_frame: obj.display.appearance.safe_occlusion_frame,
-            building_type: computed_building_type,
-            model_key: model_key_ref.map(str::to_owned)
-                => old.model_key.as_deref() == model_key_ref,
-            draw_models: draw_models,
-            mesh_scale: mesh_scale,
             drawable_hidden: obj.display.appearance.drawable_hidden,
-            engine_bridged: false,
-            drawable_shroud: drawable_shroud,
+            motion: motion,
+            weapon: weapon,
+            disables: disables,
             @components
-            motion: RenderMotion {
-                velocity: world_velocity,
-                moving: moving,
-                parachuting: obj.is_parachuting(),
-                parachute_open: obj.is_parachute_open(),
-                prone: obj.display.appearance.prone_timer > 0.0,
-                formation_id: obj.motion.navigation.formation_id,
-                formation_offset: obj.motion.navigation.formation_offset,
-                move_max_speed: obj.movement.max_speed,
-                stride_from_speed: enhanced,
-                stride_speed: stride_speed,
-                path_len: obj.movement.path.len().min(u16::MAX as usize) as u16,
-                path_index: path_index,
-                moving_backwards: obj.motion.locomotor.moving_backwards,
-                anim_steer_turn: anim_steer_turn,
-            },
-            weapon: RenderWeapon {
-                attacking: obj.attacking_for_draw(braced),
-                is_firing_weapon: obj.status.is_firing_weapon,
-                ready_percent: weapon_ready_percent,
-                has_flame_weapon: has_flame_weapon,
-                is_aiming_weapon: obj.status.is_aiming_weapon || braced,
-                weapons_jammed: obj.status.weapons_jammed,
-                present: weapon.is_some(),
-                range: weapon.map(|w| w.range).unwrap_or(0.0),
-                damage: weapon.map(|w| w.damage).unwrap_or(0.0),
-                min_range: weapon.map(|w| w.min_range).unwrap_or(0.0),
-                reload_time: weapon.map(|w| w.reload_time).unwrap_or(0.0),
-                ammo: weapon_ammo,
-                projectile_clip_statuses: projectile_clip_statuses,
-                ammo_pip_total: ammo_pip_total,
-                ammo_pip_full: ammo_pip_full,
-                can_target_air: weapon.map(|w| w.can_target_air).unwrap_or(false),
-                can_target_ground: weapon.map(|w| w.can_target_ground).unwrap_or(true),
-                projectile_speed: weapon.map(|w| w.projectile_speed).unwrap_or(0.0),
-                armed: computed_armed,
-                active_weapon_slot: obj.armament.firing.active_weapon_slot,
-                fire_status: obj.armament.firing.weapon_fire_status as u8,
-            },
-            turret: RenderTurret {
-                angle_deg: obj.turrets.turret_ai.turret_angle_deg,
-                pitch_deg: obj.turrets.turret_ai.turret_pitch_deg,
-                alt_turret_angle_deg: alt_turret_angle_deg,
-                alt_turret_pitch_deg: alt_turret_pitch_deg,
-                idle_scanning: obj.turrets.turret_ai.turret_idle_scanning,
-                holding: obj.turrets.turret_ai.turret_holding,
-            },
-            collapse: RenderCollapse {
-                local_lean: computed_local_lean,
-                lean_radians: topple_lean,
-                ash: ash,
-                dir_x: topple_dir_x,
-                dir_y: topple_dir_y,
-                jet_slow_death_active: obj.life.demise.jet_slow_death.is_some(),
+            visual: RenderVisual {
+                receiving_draw_models: template.receiving_draw_models()
+                    => old.visual.receiving_draw_models.as_deref() == template.receiving_draw_models_ref(),
+                draw_playback_identity: Some(draw_identity)
+                    => old.visual.draw_playback_identity.as_ref().is_some_and(|id| {
+                        id == &draw_identity && id.native_pose() == draw_identity.native_pose()
+                    }),
+                #[cfg(feature = "game_client")]
+                native_emp_update: obj.has_native_emp_update(),
+                object_weather: obj.display.appearance.object_weather,
+                object_time: obj.display.appearance.object_time,
+                team_color: computed_team_color,
+                model_condition_bits: model_condition_bits,
+                user_1: user_1,
+                user_2: user_2,
+                enemy_near: enemy_near,
+                sub_object_visibility: obj.display.appearance.sub_object_visibility.clone()
+                    => old.visual.sub_object_visibility == obj.display.appearance.sub_object_visibility,
+                model_key: model_key_ref.map(str::to_owned)
+                    => old.visual.model_key.as_deref() == model_key_ref,
+                draw_models: draw_models,
+                mesh_scale: mesh_scale,
+                engine_bridged: false,
+                shadow: shadow,
+                decal: RenderTerrainDecal {
+                    kind: obj.display.appearance.terrain_decal.decal_type,
+                    size: obj.display.appearance.terrain_decal.size,
+                    opacity: decal_opacity,
+                },
+                opacity: RenderOpacity {
+                    fade_mode: obj.display.appearance.drawable_fade_mode,
+                    fade_start_frame: obj.display.appearance.drawable_fade_start_frame,
+                    fade_frames: obj.display.appearance.drawable_fade_frames,
+                    explicit_opacity: explicit_opacity,
+                    camo_heat_vision_opacity: camo_heat_vision_opacity,
+                },
             },
             production: RenderProduction {
+                building_type: computed_building_type,
                 queue: building_data
                     .map(|b| {
                         b.production_queue
@@ -1392,25 +1480,12 @@ impl<'a> Projection<'a> {
                 transport_slot_count: obj.transport_slot_count(),
                 passengers_allowed_to_fire: containment.transit.passengers.passengers_allowed_to_fire,
             },
-            buoyancy: RenderBuoyancy {
-                yaw: float_update.map(|f| f.yaw).unwrap_or(0.0),
-                pitch: float_update.map(|f| f.pitch).unwrap_or(0.0),
-                enabled: float_update.is_some_and(|f| f.enabled),
-                sink_since: float_sink_since,
-                sink_until: float_sink_until,
-            },
-            shadow: RenderShadow {
-                enabled: shadows_enabled,
-                type_bits: shadow_type_bits,
-                size_x: template.draw.shadow_size_x,
-                receiver: computed_shadow_receiver,
-            },
-            decal: RenderTerrainDecal {
-                kind: obj.display.appearance.terrain_decal.decal_type,
-                size: obj.display.appearance.terrain_decal.size,
-                opacity: decal_opacity,
-            },
             orders: RenderOrders {
+                is_surrendered: obj.orders.is_surrendered,
+                is_deployed: obj.status.deployed,
+                hacking_packing_or_unpacking: hacking,
+                repulsor: obj.status.repulsor,
+                is_panicking: obj.orders.is_panicking,
                 move_destination: auth_dest,
                 target_location: obj.targeting.target_location,
                 guard_target: guard_target,
@@ -1432,6 +1507,12 @@ impl<'a> Projection<'a> {
                 has_mine: obj.effects.mine_data.is_some(),
             },
             indicators: RenderIndicators {
+                beacon_caption: beacon_caption.map(str::to_owned)
+                    => old.indicators.beacon_caption.as_deref() == beacon_caption,
+                is_beacon: is_beacon,
+                display_name: obj.identity.name.clone()
+                    => old.indicators.display_name == obj.identity.name,
+                defector_flash: defector_flash,
                 show_healing: show_healing,
                 healing_icon_type: healing_icon_type,
                 emoticon_name: obj.display.appearance.emoticon.name.clone()
@@ -1503,14 +1584,22 @@ impl<'a> Projection<'a> {
                 cooldown_remaining: obj.abilities.powers.special_power_cooldown_remaining.max(0.0),
             },
             selection: RenderSelection {
+                unattackable: obj.is_kind_of(KindOf::Unattackable),
+                is_force_attackable: obj.is_kind_of(KindOf::ForceAttackable),
+                is_crate: is_crate,
+                is_salvage_crate: is_salvage_crate,
+                is_faction_structure: obj.is_faction_structure(),
                 flash_remaining: obj.display.appearance.selection_flash.remaining,
                 flash_color: obj.display.appearance.selection_flash.color,
-                idle_worker_removed: obj.status.idle_worker_removed,
+                idle_worker_removed: obj.status.death.idle_worker_removed,
                 unselectable: obj.status.unselectable,
                 selectable: obj.core.selectable,
                 always_selectable: obj.is_kind_of(KindOf::AlwaysSelectable),
             },
             vision: RenderVision {
+                safe_occlusion_frame: obj.display.appearance.safe_occlusion_frame,
+                fow_visibility: fow_visibility,
+                drawable_shroud: drawable_shroud,
                 radar_active: obj.sensors.vision.radar_extension.is_active(),
                 radar_extend_complete: obj.sensors.vision.radar_extension.is_complete(),
                 battle_plan_sight_scalar_applied: obj.armament.upgrades.battle_plan_sight_scalar_applied,
@@ -1552,6 +1641,9 @@ impl<'a> Projection<'a> {
                 reconstructing: obj.status.reconstructing,
             },
             commands: RenderCommands {
+                object_type: PresentationObjectType::from_host(obj.identity.object_type),
+                upgrade_cameo_names: template.construction.upgrade_cameo_names.clone()
+                    => old.commands.upgrade_cameo_names == template.construction.upgrade_cameo_names,
                 single_use_command_used: obj.core.single_use_command_used,
                 command_set_override: command_set_override_ref.to_owned()
                     => old.commands.command_set_override.as_str() == command_set_override_ref,
@@ -1564,22 +1656,10 @@ impl<'a> Projection<'a> {
                 pilot_promotion_target_owner: pilot_target_owner,
                 points: obj.veterancy.experience.current.max(0.0),
             },
-            disables: RenderDisables {
-                emp: obj.status.disabled_emp,
-                paralyzed: obj.status.disabled_paralyzed,
-                underpowered: obj.status.disabled_underpowered,
-                hacked: obj.status.disabled_hacked,
-                unmanned: obj.status.disabled_unmanned,
-                held: obj.status.disabled_held,
-                freefall: obj.status.disabled_freefall,
-                default: obj.status.disabled_default,
-                script_underpowered: obj.status.disabled_script_underpowered,
-                script_disabled: obj.status.disabled_script_disabled,
-                disabled: disabled,
-                subdued: obj.status.disabled_subdued,
-            },
             stealth: RenderStealth {
-                ignoring_stealth: obj.status.ignoring_stealth,
+                undetected_defector: obj.is_undetected_defector(),
+                masked: obj.status.masked,
+                ignoring_stealth: obj.status.weapon.ignoring_stealth,
                 stealthed: obj.status.stealthed,
                 detected: obj.status.detected,
                 effectively_stealthed: effectively_stealthed,
@@ -1598,53 +1678,12 @@ impl<'a> Projection<'a> {
                 camo_friendly_opacity: obj.display.appearance.camo_friendly_opacity,
                 is_detector: obj.sensors.detector.enabled,
             },
-            weapon_set: RenderWeaponSet {
-                armed_riders_upgrade_weapon_set: obj.transit.passengers.armed_riders_upgrade_weapon_set,
-                player_upgrade: obj.test_weapon_condition(3),
-                weapon_crate_upgrade: obj.weapon_crate_upgrade(),
-                armor_crate_upgrade: obj.armament.upgrades.armor_crate_upgrade,
-                carbomb: obj.test_weapon_condition(7),
-                authors_carbomb_weapon_set: obj.authors_carbomb_weapon_set(),
-                has_secondary_weapon: secondary_weapon.is_some(),
-                secondary_weapon_range: secondary_weapon.map(|w| w.range).unwrap_or(0.0),
-                secondary_weapon_damage: secondary_weapon.map(|w| w.damage).unwrap_or(0.0),
-            },
-            bonuses: RenderCombatBonuses {
-                frenzy_until_frame: obj.armament.bonuses.frenzy_until_frame,
-                continuous_fire_consecutive: continuous_fire_consecutive,
-                continuous_fire_coast_until_frame: obj.armament.discharge.continuous_fire_coast_until_frame,
-                enthusiastic: obj.armament.bonuses.enthusiastic,
-                subliminal: obj.armament.bonuses.subliminal,
-                horde: obj.armament.bonuses.horde,
-                nationalism: obj.armament.bonuses.nationalism,
-                frenzy: obj.armament.bonuses.frenzy,
-                frenzy_level: obj.armament.bonuses.frenzy_level,
-                battle_plan_bombardment: obj.armament.bonuses.battle_plan_bombardment,
-                battle_plan_hold_the_line: obj.armament.bonuses.battle_plan_hold_the_line,
-                battle_plan_search_and_destroy: obj
-                    .armament.bonuses.battle_plan_search_and_destroy,
-                continuous_fire_level: obj.armament.discharge.continuous_fire_level,
-                faerie_fire_until_frame: obj.condition.damage.faerie_fire_until_frame,
-            },
-            shock: RenderShock {
-                was_airborne: obj.motion.shock.was_airborne,
-                allow_bounce: obj.motion.shock.allow_bounce,
-                grounded_once: obj.motion.shock.grounded_once,
-                stun_frames: obj.motion.shock.stun_frames,
-            },
             bounds: RenderBounds {
                 selection_radius: obj.display.selection_radius.max(5.0),
                 pick_box_half_extents: pick_box_half_extents,
                 health_box_width: health_box_width,
                 health_box_z_offset: health_box_z_offset,
                 max_height_above_position: max_height_above_position,
-            },
-            opacity: RenderOpacity {
-                fade_mode: obj.display.appearance.drawable_fade_mode,
-                fade_start_frame: obj.display.appearance.drawable_fade_start_frame,
-                fade_frames: obj.display.appearance.drawable_fade_frames,
-                explicit_opacity: explicit_opacity,
-                camo_heat_vision_opacity: camo_heat_vision_opacity,
             },
             @lists
             kind_of: lists.kinds(obj)

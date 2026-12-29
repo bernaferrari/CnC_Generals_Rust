@@ -281,7 +281,7 @@ impl PathfindingGrid {
     /// Full C++ `AIUpdateInterface::isDoingGroundMovement` (AIUpdate.cpp:2339-2380).
     pub fn is_doing_ground_movement_full(obj: &Object) -> bool {
         use crate::game_logic::object::LOCO_SURFACE_AIR;
-        if obj.status.disabled_unmanned
+        if obj.status.disabled.unmanned
             && crate::game_logic::GameLogic::object_is_produced_at_helipad(obj)
         {
             return true;
@@ -300,7 +300,7 @@ impl PathfindingGrid {
         if (obj.motion.locomotor.locomotor_surfaces & LOCO_SURFACE_AIR) != 0 {
             return false;
         }
-        if obj.status.disabled_held {
+        if obj.status.disabled.held {
             return false;
         }
         if obj.is_above_terrain() && obj.motion.physics_motion.allow_to_fall {

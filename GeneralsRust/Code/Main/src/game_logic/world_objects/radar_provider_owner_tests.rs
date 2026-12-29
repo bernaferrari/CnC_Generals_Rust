@@ -607,7 +607,7 @@ fn actual_emp_field_admits_radar_before_impact_presentation_and_next_operation()
         .set_victory_conditions(crate::game_logic::victory_conditions::VictoryType::empty());
     world.with_host_logic_step(|world| {
         assert!(world.apply_emp_pulse_disable_field_at(1, glam::Vec3::ZERO, None));
-        assert!(world.objects[&id].status.disabled_emp);
+        assert!(world.objects[&id].status.disabled.emp);
         assert_eq!(world.roster.players[&1].radar_count, 0);
         assert_eq!(peer.roster.players[&1].radar_count, 1);
         assert!(

@@ -42,6 +42,6 @@ fn presentation_carries_transform_health_team_model() {
     assert!((obj.position.x - 3.0).abs() < 0.01);
     assert!(obj.health_current > 0.0);
     assert_eq!(obj.health_max, 50.0);
-    assert_eq!(obj.model_key.as_deref(), Some("SmokeUnit"));
+    assert_eq!(obj.visual.model_key.as_deref(), Some("SmokeUnit"));
     assert!(!obj.destroyed);
 }

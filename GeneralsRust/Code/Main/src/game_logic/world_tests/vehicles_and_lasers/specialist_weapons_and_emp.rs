@@ -150,7 +150,7 @@ fn supw_patriot_emp_dual_slot_and_disable() {
         // EMPUpdate.cpp applies the disable when the authored 100 ms fade starts.
         for elapsed in 0..3 {
             let victim = world.host_object(target).expect("the EMP fade has not started");
-            assert!(victim.is_alive() && !victim.is_emp_disabled() && !victim.status.disabled_emp);
+            assert!(victim.is_alive() && !victim.is_emp_disabled() && !victim.status.disabled.emp);
             assert_eq!(victim.status.airborne_target, airborne);
             if elapsed == 1 {
                 let saved = builder.create_world_snapshot(&world).unwrap();
@@ -177,7 +177,7 @@ fn supw_patriot_emp_dual_slot_and_disable() {
         let mut restored = restored.expect("mid-pulse receiving world");
         let pulse_outcome = |world: &GameLogic| {
             world.host_object(target).map(|object| {
-                (object.is_alive(), object.status.disabled_emp_until_frame)
+                (object.is_alive(), object.status.disabled.until.emp)
             })
         };
         assert_eq!(pulse_outcome(&world), pulse_outcome(&restored));
@@ -188,14 +188,14 @@ fn supw_patriot_emp_dual_slot_and_disable() {
                 world.host_object(target).map(|aircraft| (
                     aircraft.get_position(),
                     aircraft.active_body_ledger.health.current,
-                    aircraft.status.disabled_emp_until_frame,
+                    aircraft.status.disabled.until.emp,
                 )),
             );
         } else {
             let vehicle = world.host_object(target).expect("EMP leaves the ground vehicle alive");
-            assert!(vehicle.is_emp_disabled() || vehicle.status.disabled_emp,
+            assert!(vehicle.is_emp_disabled() || vehicle.status.disabled.emp,
                 "the authored pulse disables the ground vehicle at fade start");
-            assert_eq!(vehicle.status.disabled_emp_until_frame, spawn_frame + 3 + 300);
+            assert_eq!(vehicle.status.disabled.until.emp, spawn_frame + 3 + 300);
         }
         for _ in 3..15 {
             let pulse = world.host_object(effect).expect("the authored pulse is still alive");
@@ -215,15 +215,15 @@ fn supw_patriot_emp_dual_slot_and_disable() {
             let bystander = receiving.host_object(ground_bystander).expect("ground-mode bystander survives");
             if airborne {
                 assert!(
-                    !bystander.is_emp_disabled() && !bystander.status.disabled_emp,
+                    !bystander.is_emp_disabled() && !bystander.status.disabled.emp,
                     "EMPUpdate.cpp:198-201 skips non-airborne victims when the intended victim is airborne"
                 );
             } else {
                 assert!(
-                    bystander.is_emp_disabled() || bystander.status.disabled_emp,
+                    bystander.is_emp_disabled() || bystander.status.disabled.emp,
                     "positive control: the same non-airborne victim is disabled when the intended victim is not airborne"
                 );
-                assert_eq!(bystander.status.disabled_emp_until_frame, spawn_frame + 3 + 300);
+                assert_eq!(bystander.status.disabled.until.emp, spawn_frame + 3 + 300);
             }
             assert!(
                 receiving.host_object(effect).is_none_or(|pulse| !pulse.is_alive()),

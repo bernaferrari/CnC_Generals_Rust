@@ -295,7 +295,7 @@ fn snapshot_round_trips_object_xfer_clocks() {
         .expect("unit");
     {
         let object = source.host_object_mut(id).expect("unit obj");
-        object.status.disabled_held = true;
+        object.status.disabled.held = true;
         object.core.single_use_command_used = true;
         object.orders.ai_attitude = -1;
         object.display.appearance.custom_indicator_color = Some(0xFFFF_0000);
@@ -352,7 +352,7 @@ fn snapshot_round_trips_object_xfer_clocks() {
         .expect("restore");
 
     let loaded = restored.host_object(id).expect("restored unit");
-    assert!(loaded.status.disabled_held);
+    assert!(loaded.status.disabled.held);
     assert!(loaded.core.single_use_command_used);
     assert_eq!(loaded.orders.ai_attitude, -1);
     assert_eq!(loaded.display.appearance.custom_indicator_color, Some(0xFFFF_0000));

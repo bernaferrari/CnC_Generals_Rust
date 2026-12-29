@@ -50,8 +50,8 @@ impl GameLogic {
                 .get_mut(&id)
                 .ok_or("saved Team member is absent")?
                 .status;
-            status.script_status_disabled = saved_status.script_status_disabled;
-            status.script_status_underpowered = saved_status.script_status_underpowered;
+            status.script.disabled = saved_status.script.disabled;
+            status.script.underpowered = saved_status.script.underpowered;
             // Object::xfer changes Team before it transfers m_disabledMask.
             self.bind_loaded_team_for_energy(id, team)?;
             let object = self

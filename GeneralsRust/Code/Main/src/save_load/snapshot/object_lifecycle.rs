@@ -215,9 +215,9 @@ impl ObjectLifecycleSnapshot {
     pub(super) fn apply_death_and_private_status(&self, object: &mut crate::game_logic::Object) {
         let status = self.private_status;
         object.status.off_map = status.off_map;
-        object.status.on_die_started = status.on_die_started;
+        object.status.death.started = status.on_die_started;
         object.status.effectively_dead = status.effectively_dead;
-        object.status.keep_as_rubble = status.keep_as_rubble;
+        object.status.death.keep_as_rubble = status.keep_as_rubble;
         let behavior = &self.behaviors;
         object.life.death_effects.keep_object_die = behavior.keep_object_die.clone();
         if behavior.slow_death.is_some()

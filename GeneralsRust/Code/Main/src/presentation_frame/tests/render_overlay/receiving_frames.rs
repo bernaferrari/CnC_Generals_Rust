@@ -142,12 +142,12 @@ fn receiving_roster_preserves_real_actor_ids_model_and_command_order() {
     assert_eq!(first.renderable_object_ids(), [first_id]);
     assert_eq!(next.renderable_object_ids(), [second_id, first_id]);
     let second = &next.objects[0];
-    assert_eq!(second.model_key.as_deref(), Some("second_model"));
+    assert_eq!(second.visual.model_key.as_deref(), Some("second_model"));
     assert_eq!(second.position, position);
     assert_eq!(second.orientation, 0.25);
     assert_eq!(second.health_current, 20.0);
     let source = &next.objects[1];
-    assert_eq!(source.model_key.as_deref(), Some("publication_model"));
+    assert_eq!(source.visual.model_key.as_deref(), Some("publication_model"));
     assert_eq!(source.commands.command_set_override, "Command_Publication");
     assert_eq!(
         next.poses.direct_host_drawables
@@ -183,7 +183,7 @@ fn receiving_presentation_retains_unattackable_weaponset_override() {
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let object = frame.objects.iter().find(|object| object.id == id).unwrap();
-    assert!(object.unattackable);
+    assert!(object.selection.unattackable);
     assert!(!UnitControlSystem::presentation_is_attackable(object));
 }
 

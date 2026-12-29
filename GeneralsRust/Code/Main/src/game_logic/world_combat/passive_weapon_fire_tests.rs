@@ -156,7 +156,7 @@ fn authored_held_passengers_obey_each_containers_fire_permission() {
         let garrison = container_name == "WindowBunker";
         let host = game.host_object_mut(container).unwrap();
         host.transit.occupants.push(rider);
-        host.status.disabled_subdued = subdued;
+        host.status.disabled.subdued = subdued;
         let child = game.host_object_mut(rider).unwrap();
         child.transit.contained_by = Some(container);
         child.set_status_disabled_held(true);
@@ -191,7 +191,7 @@ fn authored_held_passengers_obey_each_containers_fire_permission() {
         assert_eq!(peer.host_object(peer_victim).unwrap().active_body_ledger.health.current, hp);
     }
     let (mut owner, rider, victim) = session("ArmedCarrier", false);
-    owner.host_object_mut(rider).unwrap().status.disabled_emp = true;
+    owner.host_object_mut(rider).unwrap().status.disabled.emp = true;
     assert!(owner.passenger_allowed_to_fire(rider));
     let hp = owner.host_object(victim).unwrap().active_body_ledger.health.current;
     owner

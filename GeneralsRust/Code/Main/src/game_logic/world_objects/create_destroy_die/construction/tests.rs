@@ -854,7 +854,7 @@ fn last_dozer_frame_splats_the_live_wall_layer_before_leaving_the_site() {
             assert!(!live.host_object(site).unwrap().status.under_construction);
             let affected = live.host_object(victim).unwrap();
             assert_eq!(affected.active_body_ledger.health.current, 0.0);
-            assert_eq!(affected.status.death_type, HostDeathType::Splatted);
+            assert_eq!(affected.status.death.kind, HostDeathType::Splatted);
             assert_eq!(affected.condition.damage.last_damage_source, Some(victim));
             assert_eq!(live.host_object(ground).unwrap().active_body_ledger.health.current, 100.0);
             assert!(!live.pathfinding_system.is_point_on_wall(site_position));

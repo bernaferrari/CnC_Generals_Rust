@@ -525,7 +525,7 @@ impl Object {
         } else {
             self.is_disabled()
         };
-        if self.status.weapons_jammed || disabled {
+        if self.status.weapon.jammed || disabled {
             return None;
         }
         // C++ Object::isAbleToAttack (Object.cpp:3171-3176): sold / under
@@ -1723,8 +1723,8 @@ mod tests {
                     ..Weapon::default()
                 },
             );
-            object.status.disabled_held = held;
-            object.status.disabled_emp = emp;
+            object.status.disabled.held = held;
+            object.status.disabled.emp = emp;
             object.transit.contained_by = contained.then_some(ObjectId(3));
             let capable = object.can_attack();
             let fired = object.fire_at(

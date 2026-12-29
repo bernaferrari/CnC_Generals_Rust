@@ -88,7 +88,7 @@ impl Object {
     ) -> Option<(f32, crate::game_logic::host_usa_pilot::HostDeathType)> {
         let alive = !self.status.destroyed
             && !self.status.effectively_dead
-            && !self.status.keep_as_rubble
+            && !self.status.death.keep_as_rubble
             && self.active_body_ledger.health.is_alive();
         let Some(p) = self.condition.damage.poisoned_behavior.as_mut() else {
             return None;
@@ -150,7 +150,7 @@ impl Object {
         now: u32,
         has_drawable: bool,
     ) -> Option<crate::game_logic::host_defection_helper::DefectionFlash> {
-        let firing = self.status.is_firing_weapon;
+        let firing = self.status.weapon.firing;
         let dead =
             self.status.destroyed || self.status.effectively_dead || self.active_body_ledger.health.current <= 0.0;
         self.abilities.interactions.defection_helper

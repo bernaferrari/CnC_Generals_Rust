@@ -258,7 +258,7 @@ End",
     let before = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let first = before.objects.iter().find(|row| row.id == factory).unwrap();
     assert_eq!(
-        first.building_type,
+        first.production.building_type,
         Some(PresentationBuildingType::Barracks)
     );
     assert_eq!(first.production.rally_point, Some(first_rally));

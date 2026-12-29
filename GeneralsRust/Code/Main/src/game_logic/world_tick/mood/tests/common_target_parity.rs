@@ -1114,7 +1114,7 @@ fn ground_movement_keeps_the_cpp_exceptions() {
         !PathfindingGrid::is_doing_ground_movement(&heli),
             "an air-only locomotor is not ground movement"
     );
-    heli.status.disabled_unmanned = true;
+    heli.status.disabled.unmanned = true;
     assert!(PathfindingGrid::is_doing_ground_movement(&heli));
     assert!(PathfindingGrid::is_doing_ground_movement_full(&heli));
 
@@ -1126,10 +1126,10 @@ fn ground_movement_keeps_the_cpp_exceptions() {
             "a set with no current locomotor is not ground movement"
     );
     tank.motion.locomotor.cur_locomotor_name = Some("Basic".into());
-    tank.status.disabled_held = true;
+    tank.status.disabled.held = true;
     assert!(!PathfindingGrid::is_doing_ground_movement(&tank));
     assert!(!PathfindingGrid::is_doing_ground_movement_full(&tank));
-    tank.status.disabled_held = false;
+    tank.status.disabled.held = false;
     tank.set_position(glam::Vec3::new(0.0, 5.0, 0.0));
     tank.motion.surface.ground_height = 0.0;
     tank.motion.physics_motion.allow_to_fall = true;

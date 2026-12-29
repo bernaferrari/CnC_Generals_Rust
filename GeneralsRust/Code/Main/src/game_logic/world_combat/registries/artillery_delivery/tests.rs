@@ -364,7 +364,7 @@ fn authored_delivery_waits_for_the_door_and_drop_interval_across_save() {
             );
             assert_eq!(object.is_alive(), frame < 71, "carrier on frame {frame}");
             assert!(
-                !object.status.on_die_started,
+                !object.status.death.started,
                 "HeadOffMap destroys the carrier directly"
             );
         }
@@ -883,7 +883,7 @@ fn artillery_departure_uses_saved_3d_facing_and_kills_only_while_turning() {
                 candidate.update_artillery_barrage_flights().unwrap();
                 let object = &candidate.objects[&carrier];
                 assert!(!object.is_alive(), "a turning carrier facing away must die");
-                assert!(object.status.on_die_started, "the Body death path must run");
+                assert!(object.status.death.started, "the Body death path must run");
                 assert_eq!(object.active_body_ledger.health.current, 0.0);
                 assert_eq!(candidate.weapons.combat_system.get_projectiles().len(), 1);
             }
@@ -896,7 +896,7 @@ fn artillery_departure_uses_saved_3d_facing_and_kills_only_while_turning() {
                 PhysicsTurningType::TurnPositive,
             );
             already_off_map.update_artillery_barrage_flights().unwrap();
-            assert!(!already_off_map.objects[&carrier].status.on_die_started);
+            assert!(!already_off_map.objects[&carrier].status.death.started);
             already_off_map.process_destroy_list();
             assert!(!already_off_map.objects.contains_key(&carrier));
         },

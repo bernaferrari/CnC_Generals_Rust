@@ -215,9 +215,9 @@ fn attack_aim_enter_exit_flags() {
         o
     });
     assert!(logic.attack_aim_at_target_enter(id));
-    assert!(logic.objects[&id].status.is_aiming_weapon);
+    assert!(logic.objects[&id].status.weapon.aiming);
     logic.attack_aim_at_target_exit(id);
-    assert!(!logic.objects[&id].status.is_aiming_weapon);
+    assert!(!logic.objects[&id].status.weapon.aiming);
 }
 
 #[test]
@@ -285,7 +285,7 @@ fn attack_aim_update_continues_while_turning() {
     });
     let r = logic.attack_aim_at_target_update(aid, vid, 0.05); // ~3°
     assert_eq!(r, AttackAimResult::Continue);
-    assert!(logic.objects[&aid].status.is_aiming_weapon);
+    assert!(logic.objects[&aid].status.weapon.aiming);
 }
 
 #[test]
@@ -339,10 +339,10 @@ fn attack_fire_weapon_enter_exit_flags() {
         o
     });
     assert!(logic.attack_fire_weapon_enter(id));
-    assert!(logic.objects[&id].status.is_firing_weapon);
+    assert!(logic.objects[&id].status.weapon.firing);
     assert_eq!(logic.objects[&id].ai_state(), AIState::Attacking);
     logic.attack_fire_weapon_exit(id);
-    assert!(!logic.objects[&id].status.is_firing_weapon);
+    assert!(!logic.objects[&id].status.weapon.firing);
 }
 
 #[test]
@@ -428,7 +428,7 @@ fn attack_fire_weapon_update_fires_in_range() {
         .set_weapons_jammed(false);
     let r = logic.attack_fire_weapon_update(aid, vid, 11.0 / 30.0);
     assert_eq!(r, AttackFireResult::Success);
-    assert!(logic.objects[&aid].status.is_firing_weapon);
+    assert!(logic.objects[&aid].status.weapon.firing);
     assert!(!logic.objects[&aid].is_undetected_defector());
 }
 

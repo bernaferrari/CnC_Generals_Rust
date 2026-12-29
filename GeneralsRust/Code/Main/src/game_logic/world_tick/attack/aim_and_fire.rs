@@ -67,7 +67,7 @@ impl GameLogic {
     /// C++ AIAttackAimAtTargetState::onExit.
     pub fn attack_aim_at_target_exit(&mut self, unit_id: ObjectId) {
         if let Some(u) = self.objects.get_mut(&unit_id) {
-            u.status.is_aiming_weapon = false;
+            u.status.weapon.aiming = false;
         }
     }
 
@@ -234,7 +234,7 @@ impl GameLogic {
     /// C++ AIAttackFireWeaponState::onExit residual — clear IS_FIRING_WEAPON.
     pub fn attack_fire_weapon_exit(&mut self, unit_id: ObjectId) {
         if let Some(u) = self.objects.get_mut(&unit_id) {
-            u.status.is_firing_weapon = false;
+            u.status.weapon.firing = false;
         }
     }
 

@@ -96,7 +96,7 @@ impl GameLogic {
                 return false;
             };
             if container.is_garrison_contain() {
-                return !container.status.disabled_subdued;
+                return !container.status.disabled.subdued;
             }
             let overlord = container.is_overlord_style_container();
             let helix = container.transit.passengers.is_helix_transport;
@@ -196,7 +196,7 @@ impl GameLogic {
             victim_masked: victim.status.masked,
             victim_unattackable: victim.is_kind_of(KindOf::Unattackable),
             victim_no_attack_from_ai: victim.has_object_status_bit("NO_ATTACK_FROM_AI"),
-            source_ignoring_stealth: source.status.ignoring_stealth,
+            source_ignoring_stealth: source.status.weapon.ignoring_stealth,
             victim_disguiser_kind: victim.is_kind_of(KindOf::Disguiser),
             victim_disguised: victim.status.disguised,
             victim_stealthed: victim.status.stealthed,

@@ -43,11 +43,11 @@ impl Object {
         self.sensors.disguise.pending_team = pending_team;
         self.sensors.disguise.pending_player_id = pending_player_id;
         self.set_status_disguised(disguised);
-        self.status.disguise_transition_frames = transition_frames;
+        self.status.disguise.frames = transition_frames;
         self.set_status_disguise_transitioning_to(transitioning_to);
         self.set_status_disguise_halfpoint_reached(halfpoint);
         if transition_frames == 0 {
-            self.status.disguise_transition_opacity = 1.0;
+            self.status.disguise.opacity = 1.0;
         }
     }
 
@@ -89,11 +89,11 @@ impl Object {
         self.set_status_stealthed(true);
         // C++ disguiseAsObject does NOT clear DETECTED or m_detectionExpiresFrame:
         // re-disguising must not erase an active detection lock (exploit).
-        self.status.disguise_transition_frames = self.stealth_update_data()
+        self.status.disguise.frames = self.stealth_update_data()
             .map_or(0, |data| data.disguise_transition_frames);
         self.set_status_disguise_transitioning_to(true);
         self.set_status_disguise_halfpoint_reached(false);
-        self.status.disguise_transition_opacity = 1.0;
+        self.status.disguise.opacity = 1.0;
         // Keep previous appearance until halfpoint if any.
     }
 
@@ -105,16 +105,16 @@ impl Object {
         if !self.status.disguised
             && self.sensors.disguise.shown_template.is_none()
             && self.sensors.disguise.pending_template.is_none()
-            && self.status.disguise_transition_frames == 0
+            && self.status.disguise.frames == 0
         {
             return;
         }
         // Begin reveal transition (losing disguise look).
-        self.status.disguise_transition_frames = self.stealth_update_data()
+        self.status.disguise.frames = self.stealth_update_data()
             .map_or(0, |data| data.disguise_reveal_transition_frames);
         self.set_status_disguise_transitioning_to(false);
         self.set_status_disguise_halfpoint_reached(false);
-        self.status.disguise_transition_opacity = 1.0;
+        self.status.disguise.opacity = 1.0;
         // Keep disguise_as_* until halfpoint swap back.
     }
 
@@ -127,10 +127,10 @@ impl Object {
         self.sensors.stealth_update.detection_expires_frame = 0;
         self.sensors.stealth_update.enabled = false;
         self.sensors.concealment.stealth_update_awake = false;
-        self.status.disguise_transition_frames = 0;
+        self.status.disguise.frames = 0;
         self.set_status_disguise_transitioning_to(false);
         self.set_status_disguise_halfpoint_reached(false);
-        self.status.disguise_transition_opacity = 1.0;
+        self.status.disguise.opacity = 1.0;
     }
 
     /// C++ StealthUpdate disguise transition residual tick.
@@ -138,30 +138,30 @@ impl Object {
     /// Returns true when halfpoint model-swap residual fired this frame.
     #[inline]
     pub fn tick_disguise_transition(&mut self) -> bool {
-        if self.status.disguise_transition_frames == 0 {
+        if self.status.disguise.frames == 0 {
             return false;
         }
-        self.status.disguise_transition_frames =
-            self.status.disguise_transition_frames.saturating_sub(1);
+        self.status.disguise.frames =
+            self.status.disguise.frames.saturating_sub(1);
         let total = self.stealth_update_data().map_or(0, |data| {
-            if self.status.disguise_transitioning_to {
+            if self.status.disguise.gaining {
                 data.disguise_transition_frames
             } else {
                 data.disguise_reveal_transition_frames
             }
         }).max(1);
-        let remaining = self.status.disguise_transition_frames;
+        let remaining = self.status.disguise.frames;
         // factor 0 → 1 over transition (C++).
         let factor = 1.0 - (remaining as f32 / total as f32);
         // Opacity: full → none at midpoint → full (fabs(1 - factor*2)).
         let opacity = (1.0 - factor * 2.0).abs();
-        self.status.disguise_transition_opacity = opacity;
+        self.status.disguise.opacity = opacity;
 
         let mut halfpoint = false;
-        if factor >= 0.5 && !self.status.disguise_halfpoint_reached {
+        if factor >= 0.5 && !self.status.disguise.halfpoint_reached {
             self.set_status_disguise_halfpoint_reached(true);
             halfpoint = true;
-            if self.status.disguise_transitioning_to {
+            if self.status.disguise.gaining {
                 // changeVisualDisguise residual: commit pending appearance.
                 if let Some(tpl) = self.sensors.disguise.pending_template.take() {
                     self.sensors.disguise.shown_template = Some(tpl);
@@ -181,14 +181,14 @@ impl Object {
             }
         }
 
-        if remaining == 0 && !self.status.disguise_transitioning_to {
+        if remaining == 0 && !self.status.disguise.gaining {
             self.sensors.stealth_update.enabled = false;
             self.sensors.concealment.stealth_update_awake = false;
             // Finished removing disguise — clear stealth residual.
             self.set_status_stealthed(false);
             self.set_status_detected(false);
             self.sensors.stealth_update.detection_expires_frame = 0;
-            self.status.disguise_transition_opacity = 1.0;
+            self.status.disguise.opacity = 1.0;
         }
 
         halfpoint
@@ -196,28 +196,28 @@ impl Object {
 
     /// Whether disguise transition residual is active.
     pub fn is_disguise_transitioning(&self) -> bool {
-        self.status.disguise_transition_frames > 0
+        self.status.disguise.frames > 0
     }
 
     /// C++ SpyVisionUpdate::setDisabledUntilFrame.
     pub fn apply_spy_vision_disabled_until(&mut self, until_frame: u32) {
-        if until_frame > self.status.spy_vision_disabled_until_frame {
-            self.status.spy_vision_disabled_until_frame = until_frame;
+        if until_frame > self.status.spy_vision.disabled_until_frame {
+            self.status.spy_vision.disabled_until_frame = until_frame;
         }
     }
 
     /// Whether SpyVision residual is currently disabled by sabotage residual.
     pub fn is_spy_vision_disabled(&self, current_frame: u32) -> bool {
-        self.status.spy_vision_disabled_until_frame > current_frame
+        self.status.spy_vision.disabled_until_frame > current_frame
     }
 
     /// Expire SpyVision sabotage disable residual when frame passes.
     #[inline]
     pub fn tick_spy_vision_disabled(&mut self, current_frame: u32) {
-        if self.status.spy_vision_disabled_until_frame > 0
-            && current_frame >= self.status.spy_vision_disabled_until_frame
+        if self.status.spy_vision.disabled_until_frame > 0
+            && current_frame >= self.status.spy_vision.disabled_until_frame
         {
-            self.status.spy_vision_disabled_until_frame = 0;
+            self.status.spy_vision.disabled_until_frame = 0;
         }
     }
 
@@ -301,7 +301,7 @@ impl Object {
             self.display.appearance.camo_friendly_opacity = 0.0;
             return;
         }
-        if self.status.disguise_transition_frames > 0 {
+        if self.status.disguise.frames > 0 {
             return;
         }
         let floor = if self.status.stealthed {
@@ -316,7 +316,7 @@ impl Object {
 
     /// C++ `OBJECT_STATUS_IS_FIRING_WEAPON` (AIAttackFireWeaponState, after approach).
     pub fn stealth_is_firing_weapon(&self) -> bool {
-        self.status.is_firing_weapon
+        self.status.weapon.firing
     }
 
     /// C++ TAKING_DAMAGE: `lastDamageTimestamp >= now - 1` and the retained
@@ -348,7 +348,7 @@ impl Object {
         let any_disabled = self.has_disabled_type();
         generals_sim::stealth_detector::stealth_update_allowed(
             any_disabled,
-            self.status.disabled_held,
+            self.status.disabled.held,
         )
     }
 
@@ -484,7 +484,7 @@ impl Object {
         }
         if target.is_effectively_stealthed()
             && target.team != self.team
-            && !self.status.ignoring_stealth
+            && !self.status.weapon.ignoring_stealth
             && !target_disarmable_mine
         {
             return false;
@@ -942,12 +942,12 @@ mod stealth_grant_tests {
         });
         let mut unit = Object::new(template, super::ObjectId(81), super::Team::GLA);
         unit.apply_disguise("Target", super::Team::USA, Some(1));
-        assert_eq!(unit.status.disguise_transition_frames, 4);
+        assert_eq!(unit.status.disguise.frames, 4);
         assert!(!unit.tick_disguise_transition());
         assert!(unit.tick_disguise_transition());
         assert!(unit.status.disguised);
         unit.clear_disguise();
-        assert_eq!(unit.status.disguise_transition_frames, 6);
+        assert_eq!(unit.status.disguise.frames, 6);
         assert!(!unit.tick_disguise_transition());
         assert!(!unit.tick_disguise_transition());
         assert!(unit.tick_disguise_transition());

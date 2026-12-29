@@ -152,7 +152,7 @@ fn sell_ejects_garrison_and_kills_parked_aircraft() {
         .host_object(jid)
         .expect("Body-dead jet awaits retirement");
     assert_eq!(killed.active_body_ledger.health.current, 0.0);
-    assert!(killed.status.on_die_started);
+    assert!(killed.status.death.started);
     assert!(
         logic.objects.contains_key(&jid),
         "sell cannot advance the physical destroy-list phase"

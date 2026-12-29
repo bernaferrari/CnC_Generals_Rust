@@ -366,7 +366,7 @@ impl HostScriptExecutionDriver<'_> {
                         && object.team == Team::Neutral)
             })
             .filter(|object| match query {
-                ScriptSkirmishCensus::NeutralUnmanned => object.status.disabled_unmanned,
+                ScriptSkirmishCensus::NeutralUnmanned => object.status.disabled.unmanned,
                 ScriptSkirmishCensus::Garrisoned(_) => {
                     object.is_garrison_contain() && !object.contained_units().is_empty()
                 }
@@ -544,7 +544,7 @@ impl HostScriptExecutionDriver<'_> {
 
     pub(super) fn drive_script_discovery_candidate(&self, member: u32) -> bool {
         self.world.host_object(ObjectId(member)).is_some_and(|object| {
-            !object.status.disabled_held && !object.is_effectively_stealthed()
+            !object.status.disabled.held && !object.is_effectively_stealthed()
         })
     }
 

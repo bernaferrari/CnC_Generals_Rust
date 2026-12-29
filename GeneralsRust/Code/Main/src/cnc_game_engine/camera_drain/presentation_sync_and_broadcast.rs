@@ -824,7 +824,7 @@ impl CnCGameEngine {
                                     destroyed: o.destroyed,
                                     sold: o.construction.sold,
                                     unselectable: o.selection.unselectable,
-                                    masked: o.masked,
+                                    masked: o.stealth.masked,
                                     effectively_stealthed: o.stealth.effectively_stealthed,
                                     team_name: o.team.get_name().to_owned(),
                                 }
@@ -897,7 +897,7 @@ impl CnCGameEngine {
                     script_unsellable: o.construction.script_unsellable,
                     unselectable: o.selection.unselectable,
                     destroyed: o.destroyed,
-                    masked: o.masked,
+                    masked: o.stealth.masked,
                     effectively_stealthed: o.stealth.effectively_stealthed,
                     disguised: o.stealth.disguised,
                     disguise_as_template: o.stealth.disguise_as_template.clone(),
@@ -907,7 +907,7 @@ impl CnCGameEngine {
                     special_power_module_states: o.special_power.module_states.to_vec(),
                     airborne_target: o.orders.airborne_target
                         || o.kind_of.iter().any(|k| k.name() == "Aircraft"),
-                    shroud_status: presentation_shroud_status(o.fow_visibility),
+                    shroud_status: presentation_shroud_status(o.vision.fow_visibility),
                     slaver_object_id: o.production.producer_id.map(|id| id.0),
                     health_current: o.health_current,
                     health_maximum: if o.health_max > 0.0 {
@@ -1183,7 +1183,7 @@ fn presentation_selection_matches(
             && entry.destroyed == o.destroyed
             && entry.sold == o.construction.sold
             && entry.unselectable == o.selection.unselectable
-            && entry.masked == o.masked
+            && entry.masked == o.stealth.masked
             && entry.effectively_stealthed == o.stealth.effectively_stealthed
             && entry.team_name == o.team.get_name();
         if !matches {
@@ -1237,7 +1237,7 @@ fn catalog_entry_matches_object(
         && entry.script_unsellable == o.construction.script_unsellable
         && entry.unselectable == o.selection.unselectable
         && entry.destroyed == o.destroyed
-        && entry.masked == o.masked
+        && entry.masked == o.stealth.masked
         && entry.effectively_stealthed == o.stealth.effectively_stealthed
         && entry.disguised == o.stealth.disguised
         && entry.disguise_as_template == o.stealth.disguise_as_template
@@ -1255,7 +1255,7 @@ fn catalog_entry_matches_object(
         )
         && entry.airborne_target
             == (o.orders.airborne_target || o.kind_of.iter().any(|k| k.name() == "Aircraft"))
-        && entry.shroud_status == presentation_shroud_status(o.fow_visibility)
+        && entry.shroud_status == presentation_shroud_status(o.vision.fow_visibility)
         && entry.slaver_object_id == o.production.producer_id.map(|id| id.0)
         && entry.health_current.to_bits() == o.health_current.to_bits()
         && entry.health_maximum.to_bits() == health_maximum.to_bits()
@@ -1313,7 +1313,7 @@ fn update_catalog_entry_in_place(
     entry.script_unsellable = o.construction.script_unsellable;
     entry.unselectable = o.selection.unselectable;
     entry.destroyed = o.destroyed;
-    entry.masked = o.masked;
+    entry.masked = o.stealth.masked;
     entry.effectively_stealthed = o.stealth.effectively_stealthed;
     entry.disguised = o.stealth.disguised;
     catalog_assign_opt_string(&mut entry.disguise_as_template, o.stealth.disguise_as_template.as_deref());
@@ -1335,7 +1335,7 @@ fn update_catalog_entry_in_place(
     }
     entry.airborne_target =
         o.orders.airborne_target || o.kind_of.iter().any(|k| k.name() == "Aircraft");
-    entry.shroud_status = presentation_shroud_status(o.fow_visibility);
+    entry.shroud_status = presentation_shroud_status(o.vision.fow_visibility);
     entry.slaver_object_id = o.production.producer_id.map(|id| id.0);
     entry.health_current = o.health_current;
     entry.health_maximum = if o.health_max > 0.0 {
@@ -1426,7 +1426,7 @@ mod catalog_in_place_tests {
             special_power_ready: false,
             special_power_module_states: Vec::new(),
             airborne_target: false,
-            shroud_status: presentation_shroud_status(o.fow_visibility),
+            shroud_status: presentation_shroud_status(o.vision.fow_visibility),
             slaver_object_id: None,
             health_current: 0.0,
             health_maximum: 1.0,

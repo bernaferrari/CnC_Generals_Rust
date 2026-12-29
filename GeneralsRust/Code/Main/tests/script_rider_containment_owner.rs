@@ -217,14 +217,14 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
             .host_object(helix_rider)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
     assert!(
         !helix
             .host_object(helix_passenger)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
     run_toggle(&mut helix, ScriptActionType::PlayerEnableFactories);
     assert!(
@@ -232,7 +232,7 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
             .host_object(helix_rider)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
     let helix_snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&helix)
@@ -257,14 +257,14 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
             .host_object(helix_rider)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
     assert!(
         !helix
             .host_object(helix_rider)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
     // An ordinary passenger is not a substitute for a missing portable ID.
     helix
@@ -277,14 +277,14 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
             .host_object(helix_passenger)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
     assert!(
         !helix
             .host_object(helix_rider)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
     run_toggle_for(
         &mut overlord,
@@ -296,7 +296,7 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
             .host_object(overlord_rider)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
     let overlord_snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&overlord)
@@ -318,7 +318,7 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
             .host_object(overlord_rider)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
     run_toggle_for(
         &mut restored_overlord,
@@ -330,14 +330,14 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
             .host_object(overlord_rider)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
     assert!(
         overlord
             .host_object(overlord_rider)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
     run_toggle_for(
         &mut overlord,
@@ -349,7 +349,7 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
             .host_object(overlord_rider)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
     run_toggle(&mut first, ScriptActionType::PlayerDisableFactories);
     assert!(first.host_object(bike).unwrap().is_script_disabled());
@@ -358,7 +358,7 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
             .host_object(rider)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
     assert!(!first.host_object(rider).unwrap().is_script_disabled());
     assert!(
@@ -366,7 +366,7 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
             .host_object(passenger)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
 
     run_toggle(&mut peer, ScriptActionType::PlayerDisableFactories);
@@ -376,7 +376,7 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
             .host_object(passenger)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
 
     let builder = SnapshotBuilder::new();
@@ -390,7 +390,7 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
             .host_object(rider)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
     run_toggle(&mut restored, ScriptActionType::PlayerEnableFactories);
     assert!(
@@ -398,7 +398,7 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
             .host_object(rider)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
     assert!(!restored.host_object(rider).unwrap().is_script_disabled());
     assert!(
@@ -406,6 +406,6 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
             .host_object(rider)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
 }

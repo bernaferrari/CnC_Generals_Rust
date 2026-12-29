@@ -206,7 +206,7 @@ impl GameLogic {
             .get(&id)
             .map(|u| {
                 u.is_alive()
-                    && !u.status.disabled_held
+                    && !u.status.disabled.held
                     && !u.is_kind_of(KindOf::Immobile)
                     && !u.is_kind_of(KindOf::Structure)
             })

@@ -246,7 +246,7 @@ fn later_absolute_health_cannot_cancel_an_admitted_death() {
     set_fixture_health(&mut world, id, 80.0);
     world.complete_presentation_observations();
     let object = world.host_object(id).unwrap();
-    assert!(object.status.on_die_started && object.status.destroyed && !object.is_alive());
+    assert!(object.status.death.started && object.status.destroyed && !object.is_alive());
     assert!(world.objects.ordered_ids().contains(&id));
     assert!(world.has_pending_destroy_work());
     let pending = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();

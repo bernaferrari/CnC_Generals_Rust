@@ -32,7 +32,7 @@ fn sold_status_freezes_into_presentation() {
     assert!(ro.construction.sold, "sold residual must freeze");
     assert!(ro.selection.unselectable, "unselectable residual must freeze");
     assert!(
-        (ro.model_condition_bits
+        (ro.visual.model_condition_bits
             & (1u128
                 << crate::game_logic::host_enum_table_residual::partially_constructed_model_bit()))
             != 0
@@ -84,7 +84,7 @@ fn production_door_opening_freezes_into_presentation() {
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
     assert_eq!(ro.production.door_phase, 1);
     assert!(host_model_condition_has(
-        ro.model_condition_bits,
+        ro.visual.model_condition_bits,
         door_1_opening_model_bit()
     ));
     // UnitRenderInput also freezes bits.

@@ -917,14 +917,14 @@ mod tests {
                 .host_object(old_consumer)
                 .unwrap()
                 .status
-                .disabled_underpowered
+                .disabled.underpowered
         );
         assert!(
             world
                 .host_object(new_consumer)
                 .unwrap()
                 .status
-                .disabled_underpowered
+                .disabled.underpowered
         );
         let destination = world.host_default_team_id(2).unwrap();
         assert!(world.set_host_object_team(plant, destination).unwrap());
@@ -935,14 +935,14 @@ mod tests {
                 .host_object(old_consumer)
                 .unwrap()
                 .status
-                .disabled_underpowered
+                .disabled.underpowered
         );
         assert!(
             !world
                 .host_object(new_consumer)
                 .unwrap()
                 .status
-                .disabled_underpowered
+                .disabled.underpowered
         );
         assert!(
             world.set_host_object_team(plant, destination).unwrap(),

@@ -735,11 +735,11 @@ fn battle_bus_undead_damages_passengers_and_empty_hulk_destroys() {
         .expect("body death precedes physical removal");
     assert_eq!(bus.active_body_ledger.health.current, 0.0);
     assert!(
-        bus.status.on_die_started,
+        bus.status.death.started,
         "empty-hulk penalty must enter onDie"
     );
     assert_eq!(
-        bus.status.death_type.ordinal(),
+        bus.status.death.kind.ordinal(),
         15,
         "CPP DEATH_EXTRA_4 selects the real death module"
     );

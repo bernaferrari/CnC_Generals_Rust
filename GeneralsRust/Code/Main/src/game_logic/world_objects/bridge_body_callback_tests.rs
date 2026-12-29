@@ -171,8 +171,8 @@ fn full_bridge_scan_resets_every_record_and_preserves_the_frame_query_gate() {
                     .is_bridge_broken(a.0.0)
             );
             assert!(
-                world.objects[&a.1].status.on_die_started
-                    && world.objects[&a.2].status.on_die_started
+                world.objects[&a.1].status.death.started
+                    && world.objects[&a.2].status.death.started
             );
 
             // Crossing a non-rubble threshold still invokes the full terrain scan.
@@ -243,8 +243,8 @@ fn rubble_splats_only_matching_layer_and_height_before_fx_with_self_source() {
                     |owner, _| {
                         let victim = &owner.objects[&deck];
                         assert_eq!(victim.active_body_ledger.health.current, 0.0);
-                        assert_eq!(victim.status.death_type, HostDeathType::Splatted);
-                        assert!(victim.status.on_die_started);
+                        assert_eq!(victim.status.death.kind, HostDeathType::Splatted);
+                        assert!(victim.status.death.started);
                         let fall = owner
                             .feedback.health_events
                             .snapshot_damage()
@@ -328,14 +328,14 @@ fn repaired_bridge_can_run_its_death_callbacks_again() {
         let (span, first, second, _) = bridge(&mut world, Vec3::new(50.0, 5.0, 50.0));
         hit(&mut world, span, 200.0, DamageType::Unresistable);
         for id in [span, first, second] {
-            assert!(world.objects[&id].status.on_die_started);
+            assert!(world.objects[&id].status.death.started);
         }
         for id in [span, second] {
             world.objects.get_mut(&id).unwrap().set_indestructible(true);
         }
         hit(&mut world, first, 25.0, DamageType::Healing);
         for id in [span, first, second] {
-            assert!(!world.objects[&id].status.on_die_started);
+            assert!(!world.objects[&id].status.death.started);
             assert!(world.objects[&id].active_body_ledger.health.current > 0.0);
             assert!(!world.objects[&id].status.effectively_dead);
         }
@@ -351,7 +351,7 @@ fn repaired_bridge_can_run_its_death_callbacks_again() {
         world.timing.frame = 50;
         hit(&mut world, first, 100.0, DamageType::Unresistable);
         for id in [span, first, second] {
-            assert!(world.objects[&id].status.on_die_started);
+            assert!(world.objects[&id].status.death.started);
         }
         assert_eq!(world.economy.infrastructure.bridge_behavior.span(span).unwrap().death_frame, 50);
     });
@@ -384,7 +384,7 @@ fn owned_water_damage_completes_linked_bridge_callbacks_before_returning() {
             assert_eq!(world.damage_owned_water_candidates(vec![span], 200.0).unwrap(), 1);
             for id in [span, first, second] {
                 assert_eq!(world.objects[&id].active_body_ledger.health.current, 0.0);
-                assert!(world.objects[&id].status.on_die_started);
+                assert!(world.objects[&id].status.death.started);
             }
             assert!(
                 world
@@ -511,8 +511,8 @@ fn payload_radius_bridge_case(amount: f32) {
     }
     if amount == 200.0 {
         for id in [own.0, own.1, own.2] {
-            assert!(world.objects[&id].status.on_die_started);
-            assert!(world.objects[&id].status.keep_as_rubble);
+            assert!(world.objects[&id].status.death.started);
+            assert!(world.objects[&id].status.death.keep_as_rubble);
         }
         let terrain = world.services.world_services.terrain().read().unwrap();
         assert!(terrain.bridge_damage_states_changed());
@@ -571,16 +571,16 @@ fn fuel_air_final_phase_finishes_linked_bridge_callbacks_before_returning() {
             data.initial_fx_queued = true;
             world.objects.get_mut(&gas).unwrap().life.demise.fuel_air_gas_slow_death = Some(data);
             world.timing.frame = 30;
-            let admitted_die = world.objects[&gas].status.on_die_started;
+            let admitted_die = world.objects[&gas].status.death.started;
             world.update_fuel_air_gas_slow_death().unwrap();
             assert_eq!(
-                world.objects[&gas].status.on_die_started, admitted_die,
+                world.objects[&gas].status.death.started, admitted_die,
                 "FINAL destruction must not admit Object::onDie again"
             );
             assert_eq!(world.weapons.warheads.fuel_air_gas_reg.final_detonations, 1);
             for id in [span, first, second] {
                 assert_eq!(world.objects[&id].active_body_ledger.health.current, 0.0);
-                assert!(world.objects[&id].status.on_die_started);
+                assert!(world.objects[&id].status.death.started);
             }
             assert!(
                 world
@@ -671,7 +671,7 @@ fn detached_span_death_cannot_break_peer_or_restored_receiving_bridge() {
             assert_eq!(receiving.objects[&a.0].active_body_ledger.health.current, 200.0);
             for tower in [a.1, a.2] {
                 assert_eq!(receiving.objects[&tower].active_body_ledger.health.current, 100.0);
-                assert!(!receiving.objects[&tower].status.on_die_started);
+                assert!(!receiving.objects[&tower].status.death.started);
             }
             assert!(
                 !receiving
@@ -876,7 +876,7 @@ fn bridge_death_callback_reads_later_slot_after_real_preceding_kill() {
                 .unwrap();
             // Actual span onDie phase already owns its admission latch. This stops
             // a killed tower's recursive span request from reentering this phase.
-            owner.objects.get_mut(&span).unwrap().status.on_die_started = true;
+            owner.objects.get_mut(&span).unwrap().status.death.started = true;
             owner.objects.get_mut(&span).unwrap().active_body_ledger.health.current = 0.0;
             let mut delivered = Vec::new();
             owner.visit_owned_bridge_death_recipients(span, |world, target| {
@@ -894,12 +894,12 @@ fn bridge_death_callback_reads_later_slot_after_real_preceding_kill() {
                 }
             });
             assert_eq!(delivered, [first, replacement]);
-            assert!(owner.objects[&first].status.on_die_started);
-            assert!(owner.objects[&replacement].status.on_die_started);
+            assert!(owner.objects[&first].status.death.started);
+            assert!(owner.objects[&replacement].status.death.started);
             // The first real kill also runs onDamage, which may already kill
             // the old tower through the bridge. The outer onDie traversal must
             // nevertheless resolve the replacement slot before its next kill.
-            assert!(owner.objects[&old].status.on_die_started);
+            assert!(owner.objects[&old].status.death.started);
         },
     );
 }
@@ -939,7 +939,7 @@ fn actual_residual_damage_finishes_linked_bridge_callbacks_before_return() {
                 &mut effects
             ).expect("residual damage completes"));
             for id in [a.0, a.1, a.2] {
-                assert!(owner.objects[&id].status.on_die_started);
+                assert!(owner.objects[&id].status.death.started);
             }
             assert!(owner.economy.infrastructure.bridge_behavior.death_links > 0);
             assert_eq!(peer.economy.infrastructure.bridge_behavior.death_links, 0);
@@ -954,7 +954,7 @@ fn actual_residual_damage_finishes_linked_bridge_callbacks_before_return() {
             ).expect("residual damage completes"));
             let _ = peer.sync_host_bridge_rubble_and_scaffolds();
             for id in [b.0, b.1, b.2] {
-                assert!(!peer.objects[&id].status.on_die_started);
+                assert!(!peer.objects[&id].status.death.started);
             }
             assert_eq!(peer.objects[&b.0].active_body_ledger.health.current, 200.0);
         },
@@ -1181,7 +1181,7 @@ fn bridge_on_die_moves_physics_survivor_and_kills_without_physics_in_original_or
             world.economy.infrastructure.bridge_behavior.bind_towers(span, [ObjectId(0); 4]);
             // Execute the same actual span onDie continuation used by authored and
             // fallback paths, retaining its installed admission latch during towers.
-            world.objects.get_mut(&span).unwrap().status.on_die_started = true;
+            world.objects.get_mut(&span).unwrap().status.death.started = true;
             world.apply_owned_bridge_death_links(span);
             assert_eq!(
                 world.objects[&physics].motion.pathfind_layer,
@@ -1193,7 +1193,7 @@ fn bridge_on_die_moves_physics_survivor_and_kills_without_physics_in_original_or
                 world.objects[&no_physics].motion.pathfind_layer,
                 generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
             );
-            assert!(world.objects[&no_physics].status.on_die_started);
+            assert!(world.objects[&no_physics].status.death.started);
             assert_eq!(world.objects[&no_physics].condition.damage.last_damage_source, None);
         },
     );

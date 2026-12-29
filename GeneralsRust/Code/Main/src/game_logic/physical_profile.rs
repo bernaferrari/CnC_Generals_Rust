@@ -46,7 +46,7 @@ impl Object {
         let v = self.physical_velocity();
         if v.x * v.x + v.z * v.z <= 1. || self.active_body_ledger.health.current <= 0.01
             || self.status.destroyed || self.status.airborne_target
-            || self.status.disabled_held || self.transit.contained_by.is_some()
+            || self.status.disabled.held || self.transit.contained_by.is_some()
         {
             return None;
         }
@@ -60,7 +60,7 @@ impl Object {
         if !self.is_kind_of(KindOf::Aircraft)
             || !self.is_alive()
             || self.is_physics_held()
-            || self.status.disabled_held
+            || self.status.disabled.held
             || self.transit.contained_by.is_some()
             || self.motion.physics.crash_skid.is_some()
         {

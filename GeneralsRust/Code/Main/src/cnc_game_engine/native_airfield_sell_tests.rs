@@ -226,7 +226,7 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
                 "sale must use Body kill, not direct destroy"
             );
             assert!(object.status.effectively_dead);
-            assert!(object.status.on_die_started);
+            assert!(object.status.death.started);
             assert!(
                 object.status.destroyed,
                 "authored InstantDeath queued removal"
@@ -241,12 +241,12 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
                 Some(crate::game_logic::combat::DamageType::Unresistable)
             );
             assert_eq!(
-                object.status.death_type,
+                object.status.death.kind,
                 crate::game_logic::host_usa_pilot::HostDeathType::Normal
             );
             assert_eq!(object.get_position(), jet_position);
             assert_eq!(world.objects[&unrelated].active_body_ledger.health.current, 40.);
-            assert!(!world.objects[&unrelated].status.on_die_started);
+            assert!(!world.objects[&unrelated].status.death.started);
             let dead_source = world.current_native_slave_source(jet, 0).unwrap();
             assert_eq!(
                 pose(runtime.sample_slave(&dead_source, "CAMERA"))
@@ -270,7 +270,7 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
             }
             assert!(world.has_pending_object_removals());
             assert_eq!(peer.objects[&peer_jet].active_body_ledger.health.current, 35.);
-            assert!(!peer.objects[&peer_jet].status.on_die_started);
+            assert!(!peer.objects[&peer_jet].status.death.started);
             assert!(!peer.objects[&peer_rack].status.sold);
             world
                 .process_destroy_list_with_effects_checked(

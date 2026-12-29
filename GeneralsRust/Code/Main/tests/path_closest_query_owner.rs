@@ -903,7 +903,7 @@ fn closest_seed_respects_receiving_world_occupants() {
             .host_object_mut(mover)
             .unwrap()
             .status
-            .disabled_unmanned = unmanned;
+            .disabled.unmanned = unmanned;
         world.host_object_mut(enemy).unwrap().motion.collision.crushable_level = 1;
         let mut finder = PathfindingSystem::new(140.0, 120.0);
         for (x, y) in [

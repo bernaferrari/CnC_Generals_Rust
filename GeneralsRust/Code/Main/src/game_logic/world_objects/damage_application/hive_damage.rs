@@ -129,7 +129,7 @@ impl GameLogic {
             let child_on_die_started = self
                 .objects
                 .get(&child_id)
-                .is_some_and(|child| child.status.on_die_started);
+                .is_some_and(|child| child.status.death.started);
             self.weapons.combat_system.note_kill_for_on_die(
                 child_id,
                 child_before,

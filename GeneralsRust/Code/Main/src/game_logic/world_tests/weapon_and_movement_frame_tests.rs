@@ -162,10 +162,10 @@ fn same_frame_publication_uses_current_shroud_and_each_worlds_weapon() {
     let foggy = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let fogged = foggy.objects.iter().find(|row| row.id == id).unwrap();
     assert_eq!(
-        fogged.fow_visibility.visibility_alpha,
+        fogged.vision.fow_visibility.visibility_alpha,
         ObjectVisibility::FOGGED.visibility_alpha
     );
-    assert_ne!(initial.fow_visibility, fogged.fow_visibility);
+    assert_ne!(initial.vision.fow_visibility, fogged.vision.fow_visibility);
     assert_eq!(fogged.weapon.projectile_clip_statuses[0], clip(7, 10));
 
     let actor = world.host_object_mut(id).unwrap();
@@ -179,7 +179,7 @@ fn same_frame_publication_uses_current_shroud_and_each_worlds_weapon() {
     let own = revised.objects.iter().find(|row| row.id == id).unwrap();
     assert_eq!(own.weapon.projectile_clip_statuses[0], clip(5, 10));
     assert!(own.damage.gaining_subdual);
-    assert_eq!(own.fow_visibility, fogged.fow_visibility);
+    assert_eq!(own.vision.fow_visibility, fogged.vision.fow_visibility);
     assert_eq!(initial.weapon.projectile_clip_statuses[0], clip(7, 10));
     assert_eq!(world.get_frame(), frame);
     assert_eq!(peer.get_frame(), frame);
@@ -237,7 +237,7 @@ fn weapon_frame_uses_receiving_stats_slots_and_upgrade_flags() {
     let armed = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let row = &armed.objects[0];
     assert_eq!(row.id, id);
-    assert!(row.weapon.present && row.weapon_set.has_secondary_weapon);
+    assert!(row.weapon.present && row.weapon.set.has_secondary_weapon);
     assert_eq!(
         (row.weapon.damage, row.weapon.range, row.weapon.min_range),
         (33.0, 140.0, 4.0)
@@ -247,7 +247,7 @@ fn weapon_frame_uses_receiving_stats_slots_and_upgrade_flags() {
     assert!(row.weapon.can_target_air && row.weapon.can_target_ground);
     assert_eq!(row.weapon.projectile_speed, projectile_speed);
     assert_eq!(
-        (row.weapon_set.secondary_weapon_damage, row.weapon_set.secondary_weapon_range),
+        (row.weapon.set.secondary_weapon_damage, row.weapon.set.secondary_weapon_range),
         (9.0, 80.0)
     );
     assert_eq!(row.weapon.projectile_clip_statuses[0], clip(12, 15));
@@ -257,9 +257,9 @@ fn weapon_frame_uses_receiving_stats_slots_and_upgrade_flags() {
     actor.set_weapon_condition_at_frame(3, true, 1);
     actor.transit.passengers.armed_riders_upgrade_weapon_set = true;
     let upgraded = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    assert!(upgraded.objects[0].weapon_set.player_upgrade);
-    assert!(upgraded.objects[0].weapon_set.armed_riders_upgrade_weapon_set);
-    assert!(!row.weapon_set.player_upgrade && !row.weapon_set.armed_riders_upgrade_weapon_set);
+    assert!(upgraded.objects[0].weapon.set.player_upgrade);
+    assert!(upgraded.objects[0].weapon.set.armed_riders_upgrade_weapon_set);
+    assert!(!row.weapon.set.player_upgrade && !row.weapon.set.armed_riders_upgrade_weapon_set);
     assert!(!unarmed.objects[0].weapon.present);
     assert_eq!(unarmed.objects[0].weapon.projectile_clip_statuses, [None; 3]);
 }
@@ -279,12 +279,12 @@ fn frame_keeps_the_weapon_bonus_values_present_at_publication() {
     let current = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     for frame in [&initial, &current] {
         let row = &frame.objects[0];
-        assert!(row.bonuses.frenzy);
-        assert_eq!(row.bonuses.frenzy_level, 2);
-        assert!(row.bonuses.horde && row.bonuses.nationalism);
+        assert!(row.weapon.bonuses.frenzy);
+        assert_eq!(row.weapon.bonuses.frenzy_level, 2);
+        assert!(row.weapon.bonuses.horde && row.weapon.bonuses.nationalism);
     }
-    assert_eq!(initial.objects[0].bonuses.frenzy_until_frame, 999);
-    assert_eq!(current.objects[0].bonuses.frenzy_until_frame, 777);
+    assert_eq!(initial.objects[0].weapon.bonuses.frenzy_until_frame, 999);
+    assert_eq!(current.objects[0].weapon.bonuses.frenzy_until_frame, 777);
     assert_eq!(initial.objects[0].vision.battle_plan_sight_scalar_applied, 1.25);
     assert_eq!(current.objects[0].vision.battle_plan_sight_scalar_applied, 1.5);
 }

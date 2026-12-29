@@ -276,7 +276,7 @@ impl GameLogic {
         // the ATTACKING / USING_ABILITY returns, and only when due; the timer
         // advance consumes one logic random value.
         let black_market_due = flags.intersects(C::NO_BLACK_MARKET)
-            && !(flags.intersects(C::ATTACKING) && obj.status.is_firing_weapon)
+            && !(flags.intersects(C::ATTACKING) && obj.status.weapon.firing)
             && !(flags.intersects(C::USING_ABILITY) && obj.status.using_ability)
             && obj.sensors.stealth_update.next_black_market_check_frame < now;
         let controller = obj.owner_player_id;

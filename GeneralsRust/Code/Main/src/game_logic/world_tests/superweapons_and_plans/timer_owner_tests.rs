@@ -96,7 +96,7 @@ End
     assert_eq!(owner.active_body_ledger.health.current, 100.0);
     assert_eq!(owner.active_body_ledger.health.maximum, 100.0);
     assert_eq!(owner.identity.template_name, name);
-    assert!(!owner.status.on_die_started);
+    assert!(!owner.status.death.started);
     assert!(world.objects_to_destroy.iter().all(|event| event.id != id));
     id
 }
@@ -131,7 +131,7 @@ fn lifetime_case() {
         let owner = world.host_object(id).unwrap();
         assert_eq!(owner.active_body_ledger.health.current, 100.0);
         assert!(
-            !owner.status.on_die_started,
+            !owner.status.death.started,
             "CPP Lifetime hasn't executed its due frame yet"
         );
         let before = owned_update(&mut world);
@@ -140,7 +140,7 @@ fn lifetime_case() {
             .host_object(id)
             .expect("Lifetime survives before due execution");
         assert!(
-            !owner.status.on_die_started,
+            !owner.status.death.started,
             "diagnostic timer cannot kill a frame early"
         );
         assert!(world.objects_to_destroy.iter().all(|event| event.id != id));
@@ -154,7 +154,7 @@ fn lifetime_case() {
         .host_object(id)
         .expect("Lifetime kill does not itself call destroyObject");
     assert_eq!(owner.active_body_ledger.health.current, 0.0);
-    assert!(owner.status.on_die_started);
+    assert!(owner.status.death.started);
     assert!(owner.status.effectively_dead);
     assert!(!owner.is_alive());
     let crate::game_logic::native_lifecycle::NativeLifecycleState::Lifetime {
@@ -173,7 +173,7 @@ fn lifetime_case() {
     assert_eq!(world.getFrame(), due + 2);
     let owner = world.host_object(id).expect("no finalizer was authored");
     assert_eq!(owner.active_body_ledger.health.current, 0.0);
-    assert!(owner.status.on_die_started && owner.status.effectively_dead);
+    assert!(owner.status.death.started && owner.status.effectively_dead);
     assert!(!owner.is_alive());
     assert!(matches!(
         owner.life.native_lifecycle.as_ref().unwrap().states[0],
@@ -263,7 +263,7 @@ fn poison_case() {
             if executing_frame < 7 { 7 } else { 10 }
         );
         assert!(owner.is_poison_tinted());
-        assert!(!owner.status.on_die_started);
+        assert!(!owner.status.death.started);
     }
 }
 
@@ -514,7 +514,7 @@ fn admitted_lifetime_consumes_one_wake_without_rebuilding_its_deadline() {
             );
             assert!(owner.life.demise.lifetime_update.is_none());
             // Returning the initial-kill request doesn't perform final destroy.
-            assert!(!owner.status.on_die_started);
+            assert!(!owner.status.death.started);
             assert_eq!(owner.active_body_ledger.health.current, 100.0);
             assert!(world.objects_to_destroy.iter().all(|event| event.id != id));
         },

@@ -80,7 +80,7 @@ fn tertiary_suicide_uses_the_authored_kills_self_weapon() {
     let dead = logic.host_object(bomber).unwrap();
     assert!(!dead.is_alive());
     assert_eq!(
-        dead.status.death_type,
+        dead.status.death.kind,
         crate::game_logic::host_usa_pilot::HostDeathType::Suicided
     );
 }
@@ -118,12 +118,12 @@ fn tertiary_command_uses_each_worlds_active_receiving_override_and_death_weapon(
     assert!(a.host_object(a_absent).unwrap().is_alive());
     assert!(b.host_object(b_absent).unwrap().is_alive());
     assert_eq!(fire_tertiary(&mut a, a_bomber), CommandResult::Success);
-    assert_eq!(a.host_object(a_bomber).unwrap().status.death_type, crate::game_logic::host_usa_pilot::HostDeathType::Suicided);
+    assert_eq!(a.host_object(a_bomber).unwrap().status.death.kind, crate::game_logic::host_usa_pilot::HostDeathType::Suicided);
     assert!(a.host_object(a_witness).unwrap().active_body_ledger.health.current < 100.0);
     assert!(b.host_object(b_bomber).unwrap().is_alive());
     assert_eq!(b.host_object(b_witness).unwrap().active_body_ledger.health.current, 100.0);
     assert_eq!(fire_tertiary(&mut b, b_bomber), CommandResult::Success);
-    assert_eq!(b.host_object(b_bomber).unwrap().status.death_type, crate::game_logic::host_usa_pilot::HostDeathType::Normal);
+    assert_eq!(b.host_object(b_bomber).unwrap().status.death.kind, crate::game_logic::host_usa_pilot::HostDeathType::Normal);
     assert_eq!(b.host_object(b_witness).unwrap().active_body_ledger.health.current, 100.0);
     assert!(a.host_object(a_witness).unwrap().active_body_ledger.health.current < 100.0);
 }

@@ -29,9 +29,9 @@ fn presentation_freezes_detector_stealth_timing() {
     assert!((ro.stealth.detection_range - 250.0).abs() < 0.01);
     assert_eq!(ro.stealth.detection_rate_frames, 15);
     assert!(ro.stealth.innate_stealth);
-    assert_eq!(ro.bonuses.frenzy_until_frame, 120);
-    assert_eq!(ro.bonuses.continuous_fire_consecutive, 9);
-    assert_eq!(ro.bonuses.continuous_fire_coast_until_frame, 40);
+    assert_eq!(ro.weapon.bonuses.frenzy_until_frame, 120);
+    assert_eq!(ro.weapon.bonuses.continuous_fire_consecutive, 9);
+    assert_eq!(ro.weapon.bonuses.continuous_fire_coast_until_frame, 40);
     assert!((ro.vision.battle_plan_sight_scalar_applied - 1.25).abs() < 0.01);
 }
 
@@ -70,7 +70,7 @@ fn presentation_freezes_transport_kind_damage() {
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
     assert!(ro.transport.is_humvee_transport && ro.transport.is_helix_transport);
     assert_eq!(ro.transport.overlord_bunker_capacity, 4);
-    assert!(ro.explosives.demo_suicided_detonating && ro.turret.holding);
+    assert!(ro.explosives.demo_suicided_detonating && ro.weapon.turret.holding);
     assert_eq!(ro.damage.last_damage_source_host, src_id.0);
 }
 
@@ -98,8 +98,8 @@ fn presentation_freezes_continuous_fire_and_camo() {
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.continuous_fire_object_count(), 1);
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
-    assert_eq!(ro.bonuses.continuous_fire_level, 2);
-    assert_eq!(ro.bonuses.faerie_fire_until_frame, 77);
+    assert_eq!(ro.weapon.bonuses.continuous_fire_level, 2);
+    assert_eq!(ro.weapon.bonuses.faerie_fire_until_frame, 77);
     assert_eq!(ro.orders.ai_attitude, 1);
     assert!((ro.stealth.camo_friendly_opacity - 0.55).abs() < 0.01);
     assert_eq!(ro.vision.vision_spied_mask, 0b110);
@@ -126,9 +126,9 @@ fn presentation_freezes_battle_plan_weapon_bonus() {
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.battle_plan_bonus_object_count(), 1);
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
-    assert!(ro.bonuses.battle_plan_bombardment);
-    assert!(ro.bonuses.battle_plan_hold_the_line);
-    assert!(ro.bonuses.battle_plan_search_and_destroy);
+    assert!(ro.weapon.bonuses.battle_plan_bombardment);
+    assert!(ro.weapon.bonuses.battle_plan_hold_the_line);
+    assert!(ro.weapon.bonuses.battle_plan_search_and_destroy);
 }
 
 #[test]
@@ -213,11 +213,11 @@ fn presentation_freezes_turret_and_weapon_bonus() {
     assert_eq!(frame.turret_idle_scan_count(), 1);
     assert_eq!(frame.horde_bonus_object_count(), 1);
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
-    assert!((ro.turret.angle_deg - 33.0).abs() < 0.01);
-    assert!((ro.turret.pitch_deg - 12.0).abs() < 0.01);
-    assert!(ro.turret.idle_scanning);
-    assert!(ro.bonuses.enthusiastic && ro.bonuses.horde);
-    assert_eq!(ro.bonuses.frenzy_level, 2);
+    assert!((ro.weapon.turret.angle_deg - 33.0).abs() < 0.01);
+    assert!((ro.weapon.turret.pitch_deg - 12.0).abs() < 0.01);
+    assert!(ro.weapon.turret.idle_scanning);
+    assert!(ro.weapon.bonuses.enthusiastic && ro.weapon.bonuses.horde);
+    assert_eq!(ro.weapon.bonuses.frenzy_level, 2);
 }
 
 #[test]
@@ -458,9 +458,9 @@ fn supply_and_model_keys_freeze_from_host() {
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let s = frame.objects.iter().find(|o| o.id == sc).unwrap();
     assert_eq!(s.supply.stored_supplies, 1500);
-    assert_eq!(s.model_key.as_deref(), Some("SCModel"));
+    assert_eq!(s.visual.model_key.as_deref(), Some("SCModel"));
     let d = frame.objects.iter().find(|o| o.id == dz).unwrap();
-    assert_eq!(d.model_key.as_deref(), Some("DozerModel"));
+    assert_eq!(d.visual.model_key.as_deref(), Some("DozerModel"));
     assert_eq!(frame.supply_storage_structures().len(), 1);
     assert_eq!(frame.friendly_workers(Team::USA).len(), 1);
     let keys = frame.unique_model_keys();
@@ -502,16 +502,16 @@ fn building_type_freeze_from_host() {
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let w = frame.objects.iter().find(|o| o.id == wf).unwrap();
-    assert_eq!(w.building_type, Some(PresentationBuildingType::WarFactory));
+    assert_eq!(w.production.building_type, Some(PresentationBuildingType::WarFactory));
     assert!(w.production.can_produce);
-    assert!(w.building_type.unwrap().is_unit_producer());
+    assert!(w.production.building_type.unwrap().is_unit_producer());
     let c = frame.objects.iter().find(|o| o.id == cc).unwrap();
     assert_eq!(
-        c.building_type,
+        c.production.building_type,
         Some(PresentationBuildingType::CommandCenter)
     );
     assert!(c.production.can_produce);
-    assert!(!c.building_type.unwrap().is_unit_producer());
+    assert!(!c.production.building_type.unwrap().is_unit_producer());
     // Prefer war factory over command center for unit production.
     assert_eq!(frame.first_constructed_producer_id(Team::USA), Some(wf));
     assert_eq!(frame.unit_producer_structures().len(), 1);

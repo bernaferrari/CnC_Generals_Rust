@@ -102,7 +102,7 @@ fn real_death_and_snapshot_continuation_keep_each_worlds_collapse_definition() {
         let object = owner.host_object(id).expect("dead collapse body retained");
         assert_eq!(object.active_body_ledger.health.current, 0.0);
         assert!(object.status.destroyed);
-        assert!(object.status.on_die_started);
+        assert!(object.status.death.started);
         let collapse = object
             .display.collapse.structure_collapse_data
             .as_ref()

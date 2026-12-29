@@ -137,7 +137,7 @@ fn hunt_scan_retargets_a_running_attack_without_reentering_it() {
     for _ in 0..240 {
         let unit = world.host_object(actor).unwrap();
         if unit.targeting.target == Some(first)
-            && (unit.status.is_aiming_weapon || unit.status.is_firing_weapon)
+            && (unit.status.weapon.aiming || unit.status.weapon.firing)
         {
             break;
         }
@@ -203,7 +203,7 @@ fn locked_hunt_parent_allows_child_attack_to_finish() {
     for _ in 0..240 {
         let unit = source.host_object(actor).unwrap();
         if unit.targeting.target == Some(victim)
-            && (unit.status.is_aiming_weapon || unit.status.is_firing_weapon)
+            && (unit.status.weapon.aiming || unit.status.weapon.firing)
         {
             break;
         }
@@ -211,7 +211,7 @@ fn locked_hunt_parent_allows_child_attack_to_finish() {
     }
     let unit = source.host_object(actor).unwrap();
     assert_eq!(unit.targeting.target, Some(victim));
-    assert!(unit.status.is_aiming_weapon || unit.status.is_firing_weapon);
+    assert!(unit.status.weapon.aiming || unit.status.weapon.firing);
     let builder = SnapshotBuilder::new();
     let mut saved = builder.create_world_snapshot(&source).unwrap();
     let before = machine(&saved, actor);

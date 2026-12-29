@@ -42,7 +42,7 @@ fn stunned_motion_has_one_swept_step_and_status_never_moves_the_body() {
         let body = &world.objects[&BODY];
         assert_eq!(body.get_position(), before_status);
         assert!((body.velocity_per_tick().y - (3. + g * t)).abs() < 0.0001);
-        assert!(body.status.disabled_freefall && body.is_shock_stunned());
+        assert!(body.status.disabled.freefall && body.is_shock_stunned());
     }
 }
 
@@ -73,7 +73,7 @@ fn stunned_rebound_is_independent_of_where_the_tick_crosses_the_floor() {
 fn stunned_held_cargo_never_tumbles_or_falls_out_of_its_carrier() {
     let mut world = toss(10., -4.);
     let body = world.objects.get_mut(&BODY).unwrap();
-    body.status.disabled_held = true;
+    body.status.disabled.held = true;
     body.motion.shock.pitch_rate = 0.5;
     let pose = body.get_transform_matrix();
     world.tick_shock_stun_all();
@@ -108,7 +108,7 @@ fn stunned_body_lands_on_its_bridge_without_resampling_the_riverbed() {
     assert_eq!(body.get_position().y, 20.);
     assert!(body.motion.physics.pending_velocity_change.y > 0.);
     assert!(!body.motion.surface.cell_is_cliff && !body.motion.surface.cell_is_underwater);
-    assert!(!body.status.disabled_freefall && body.motion.shock.grounded_once);
+    assert!(!body.status.disabled.freefall && body.motion.shock.grounded_once);
 }
 
 #[test]

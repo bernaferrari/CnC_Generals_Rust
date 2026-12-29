@@ -275,7 +275,7 @@ fn borrowed_body_death_weapon_reborrows_same_notification_recipient_into_nested_
                     .host_object(victim.unwrap())
                     .unwrap()
                     .status
-                    .on_die_started
+                    .death.started
             );
             assert_eq!(world.special_ops.tactical_powers.special_power_completion_log.notifications, 2);
             assert_eq!(

@@ -373,7 +373,7 @@ fn actual_retained_dead_ai_clears_completed_waypoint_on_next_movement_wake() {
     let corpse = source
         .host_object(id)
         .expect("no DestroyDie authored: Body remains registered");
-    assert!(corpse.status.on_die_started);
+    assert!(corpse.status.death.started);
     assert!(!corpse.is_alive());
     assert_eq!(corpse.motion.navigation.completed_waypoint_id, Some(2));
     assert!(

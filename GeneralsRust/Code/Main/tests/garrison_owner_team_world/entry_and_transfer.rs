@@ -206,7 +206,7 @@ fn tunnel_collision_uses_session_shared_pool_and_releases_held_state() {
     enter(&mut game, rider, first);
     let key = game.host_object(first).unwrap().tunnel_system_key();
     assert!(game.tunnel_network_registry().is_in_network(key, rider));
-    assert!(game.host_object(rider).unwrap().status.disabled_held);
+    assert!(game.host_object(rider).unwrap().status.disabled.held);
     assert_eq!(game.host_authoritative_contained_units(second), vec![rider]);
     assert!(
         peer.host_authoritative_contained_units(peer_second)
@@ -252,7 +252,7 @@ fn tunnel_collision_uses_session_shared_pool_and_releases_held_state() {
         .garrisoned_units
         .retain(|id| *id != overflow);
     assert!(game.exit_tunnel_network_unit(rider, second));
-    assert!(!game.host_object(rider).unwrap().status.disabled_held);
+    assert!(!game.host_object(rider).unwrap().status.disabled.held);
     assert!(!game.tunnel_network_registry().is_in_network(key, rider));
     assert!(
         peer.host_authoritative_contained_units(peer_first)

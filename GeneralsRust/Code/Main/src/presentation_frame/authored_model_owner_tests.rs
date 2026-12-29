@@ -20,13 +20,13 @@ fn receiving_model_frame_selects_its_own_condition_table() {
     let mut peer = receiving_world("PeerPristine", "None");
     let peer_frame = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
     assert_eq!(
-        peer_frame.objects[0].model_key.as_deref(),
+        peer_frame.objects[0].visual.model_key.as_deref(),
         Some("PeerPristine")
     );
-    let models = &peer_frame.objects[0].draw_models;
+    let models = &peer_frame.objects[0].visual.draw_models;
     assert!(std::sync::Arc::ptr_eq(
         models,
-        &peer_frame.poses.direct_host_drawables[0].object.draw_models,
+        &peer_frame.poses.direct_host_drawables[0].object.visual.draw_models,
     ));
     let input = UnitRenderInput::from_renderable(&peer_frame.objects[0]);
     assert!(std::sync::Arc::ptr_eq(models, &input.draw_models));
@@ -36,24 +36,24 @@ fn receiving_model_frame_selects_its_own_condition_table() {
         generals_save::codec::decode_exact(&legacy).unwrap();
     assert_eq!(restored, *models);
     let pristine = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    assert!(pristine.objects[0].model_key.is_none());
-    assert!(pristine.objects[0].draw_models.is_empty());
+    assert!(pristine.objects[0].visual.model_key.is_none());
+    assert!(pristine.objects[0].visual.draw_models.is_empty());
     let actor = world.host_object_mut(ObjectId(42)).unwrap();
     actor.active_body_ledger.body_damage_state =
         generals_sim::object::BodyDamageType::Damaged;
     actor.model_condition_bits = 1u128 << MC_BIT_DAMAGED;
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    assert!(pristine.objects[0].draw_models.is_empty());
+    assert!(pristine.objects[0].visual.draw_models.is_empty());
     assert_eq!(
-        frame.objects[0].model_key.as_deref(),
+        frame.objects[0].visual.model_key.as_deref(),
         Some("ReceivingDamaged")
     );
     assert_eq!(
-        frame.objects[0].draw_models[0].model_key,
+        frame.objects[0].visual.draw_models[0].model_key,
         "ReceivingDamaged"
     );
     assert_eq!(
-        peer_frame.objects[0].model_key.as_deref(),
+        peer_frame.objects[0].visual.model_key.as_deref(),
         Some("PeerPristine")
     );
 }

@@ -170,7 +170,7 @@ impl GameLogic {
             .as_ref()
             .is_none_or(|rules| {
                 rules.allows(
-                    container.status.death_type,
+                    container.status.death.kind,
                     container.veterancy.experience.level,
                     container.object_status_mask_for_queries(),
                 )
@@ -285,7 +285,7 @@ impl GameLogic {
         let Some(container) = self.objects.get(&container_id) else {
             return;
         };
-        if (container.is_alive() && !container.status.on_die_started)
+        if (container.is_alive() && !container.status.death.started)
             || !self
                 .objects
                 .get(&rider_id)
@@ -379,7 +379,7 @@ impl GameLogic {
             .as_ref()
             .is_none_or(|rules| {
                 rules.allows(
-                    container.status.death_type,
+                    container.status.death.kind,
                     container.veterancy.experience.level,
                     container.object_status_mask_for_queries(),
                 )

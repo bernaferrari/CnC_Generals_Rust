@@ -98,7 +98,7 @@ fn queue_units_skips_disabled_held_units() {
     let frame = logic.timing.frame;
     if let Some(obj) = logic.host_object_mut(existing) {
         obj.owner_player_id = Some(1);
-        obj.status.disabled_held = true;
+        obj.status.disabled.held = true;
         obj.set_ai_state(
             crate::game_logic::AIState::Idle,
             frame,

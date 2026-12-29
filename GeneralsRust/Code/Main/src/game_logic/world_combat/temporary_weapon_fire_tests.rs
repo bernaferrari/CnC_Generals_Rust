@@ -855,12 +855,12 @@ fn fire_weapon_update_disabled_status_retries_without_consuming_fire() {
     logic.definitions.templates.insert(victim_template.name.clone(), victim_template);
     let source = logic.create_object("DisabledPulseField", Team::GLA, glam::Vec3::ZERO).unwrap();
     let victim = logic.create_object("DisabledPulseVictim", Team::USA, glam::Vec3::ZERO).unwrap();
-    logic.objects.get_mut(&source).unwrap().status.disabled_emp = true;
+    logic.objects.get_mut(&source).unwrap().status.disabled.emp = true;
 
     logic.timing.frame = 10;
     logic.tick_native_lifecycle(source).unwrap();
     assert_eq!(logic.objects[&victim].active_body_ledger.health.current, 100.0);
-    logic.objects.get_mut(&source).unwrap().status.disabled_emp = false;
+    logic.objects.get_mut(&source).unwrap().status.disabled.emp = false;
     logic.tick_native_lifecycle(source).unwrap();
     assert_eq!(logic.objects[&victim].active_body_ledger.health.current, 89.0);
 }

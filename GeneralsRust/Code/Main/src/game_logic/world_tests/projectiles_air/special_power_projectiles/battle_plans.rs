@@ -394,7 +394,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
             .host_object_and_partition_mut(ally_id)
             .expect("ally");
         ally.set_status_disabled_paralyzed(false);
-        ally.status.disabled_paralyzed_until_frame = 0;
+        ally.status.disabled.until.paralyzed = 0;
         crate::fixture_content::arm_with_stats(
             ally,
             crate::game_logic::Weapon {
@@ -420,8 +420,8 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         );
         ally.set_status_attacking(true);
         ally.set_attack_substate(crate::game_logic::AttackSubState::AimAtTarget);
-        ally.status.is_aiming_weapon = false;
-        ally.status.is_firing_weapon = false;
+        ally.status.weapon.aiming = false;
+        ally.status.weapon.firing = false;
     }
     {
         let (enemy, fixture_partition_enemy) = game_logic
@@ -524,7 +524,7 @@ fn strategy_center_battle_plan_paralyze_on_plan_change() {
         assert!(ally.is_paralyzed_disabled(), "ally tank must be paralyzed");
         assert!(ally.is_disabled());
         assert_eq!(
-            ally.status.disabled_paralyzed_until_frame,
+            ally.status.disabled.until.paralyzed,
             game_logic.timing.frame + BATTLE_PLAN_PARALYZE_FRAMES
         );
     }

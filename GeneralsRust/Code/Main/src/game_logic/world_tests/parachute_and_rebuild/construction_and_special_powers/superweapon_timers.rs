@@ -368,7 +368,7 @@ fn disabled_underpowered_blocks_structure_superweapon_fire() {
     {
         let o = logic.host_object(puc).expect("puc");
         assert!(
-            o.status.disabled_underpowered,
+            o.status.disabled.underpowered,
             "PUC underpowered without plants"
         );
         assert!(o.is_disabled());
@@ -405,7 +405,7 @@ fn disabled_underpowered_blocks_structure_superweapon_fire() {
     logic.update();
     {
         let o = logic.host_object(puc).expect("puc");
-        assert!(!o.status.disabled_underpowered, "powered again after plant");
+        assert!(!o.status.disabled.underpowered, "powered again after plant");
     }
     assert!(logic.is_special_power_ready_for(puc, &SpecialPowerType::ParticleCannon));
 }

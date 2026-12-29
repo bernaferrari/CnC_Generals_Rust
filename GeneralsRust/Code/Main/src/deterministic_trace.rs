@@ -697,17 +697,17 @@ fn object_status_bits(object: &Object) -> u32 {
         | ((status.attacking as u32) << 4)
         | ((status.airborne_target as u32) << 5)
         | ((status.stealthed as u32) << 6)
-        | ((status.disabled_underpowered as u32) << 7)
+        | ((status.disabled.underpowered as u32) << 7)
         | ((status.selected as u32) << 8)
         | ((object.targeting.force_attack as u32) << 9)
         | ((object.work.production.overcharge_enabled as u32) << 10)
         | ((status.detected as u32) << 11)
         | ((object.sensors.detector.enabled as u32) << 12)
-        | ((status.disabled_unmanned as u32) << 13)
+        | ((status.disabled.unmanned as u32) << 13)
         | ((status.is_carbomb as u32) << 14)
         | ((status.hijacked as u32) << 15)
-        | ((status.disabled_hacked as u32) << 16)
-        | ((status.disabled_emp as u32) << 17)
+        | ((status.disabled.hacked as u32) << 16)
+        | ((status.disabled.emp as u32) << 17)
 }
 
 fn format_vec_command(name: &str, value: Vec3) -> String {

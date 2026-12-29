@@ -294,7 +294,7 @@ impl GameLogic {
             return false;
         };
         let birth = (object.display.visual_object_generation, self.view.visual_world_epoch);
-        if object.status.disabled_held {
+        if object.status.disabled.held {
             self.stop_owned_slaved_effects(id, effects);
         }
         if !self.spawn_identity_matches(id, birth.0, birth.1) {

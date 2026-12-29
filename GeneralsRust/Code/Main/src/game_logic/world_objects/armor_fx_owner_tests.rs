@@ -397,7 +397,7 @@ fn native_armor_selection_observes_kill_credit_promotion_before_fx() {
                 VeterancyLevel::Veteran
             );
             assert!(owner.objects[&VICTIM].active_body_ledger.kill_experience_awarded);
-            assert!(owner.objects[&VICTIM].status.on_die_started);
+            assert!(owner.objects[&VICTIM].status.death.started);
             assert_eq!(owner.objects[&VICTIM].active_body_ledger.next_damage_fx_time, 137);
             assert!(
                 owner.objects.contains_key(&VICTIM),
@@ -498,7 +498,7 @@ fn forwarded_hive_hit_runs_the_riders_own_armor_fx_and_kill_credit() {
                 "rider's own DamageFX throttle stamped from the forwarded hit"
             );
             assert!(owner.objects[&VICTIM].active_body_ledger.kill_experience_awarded);
-            assert!(owner.objects[&VICTIM].status.on_die_started);
+            assert!(owner.objects[&VICTIM].status.death.started);
             assert_eq!(
                 owner.objects[&SOURCE].veterancy.experience.current, 100.,
                 "kill credit for the rider goes to the hive attacker"

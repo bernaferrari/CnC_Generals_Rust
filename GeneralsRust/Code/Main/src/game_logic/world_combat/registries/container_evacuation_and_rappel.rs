@@ -11,7 +11,7 @@ impl GameLogic {
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, obj)| obj.status.pending_garrison_really_damaged_eject)
+            .filter(|(_, obj)| obj.status.passengers.garrison_really_damaged_eject)
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
@@ -832,12 +832,12 @@ impl GameLogic {
         let Some(obj) = self.objects.get(&pid) else {
             return Ok(());
         };
-        if !obj.status.rappelling || !obj.is_alive() {
+        let Some(rappel) = obj.status.rappel.as_deref().filter(|_| obj.is_alive()) else {
             return Ok(());
-        }
-        let mut target_is_bldg = obj.status.rappel_target_is_bldg;
-        let mut dest_y = obj.status.rappel_dest_y;
-        let target_id = obj.status.rappel_target;
+        };
+        let mut target_is_bldg = rappel.target_is_bldg;
+        let mut dest_y = rappel.dest_y;
+        let target_id = rappel.target;
         let pos = obj.get_position();
         let speed = obj.movement.max_speed;
         if target_is_bldg {
@@ -871,8 +871,10 @@ impl GameLogic {
             }
             let Some(obj) = self.objects.get_mut(&pid) else { return Ok(()) };
             obj.set_physical_velocity(glam::Vec3::new(0.0, -speed, 0.0));
-            obj.status.rappel_target_is_bldg = target_is_bldg;
-            obj.status.rappel_dest_y = dest_y;
+            if let Some(rappel) = obj.status.rappel.as_deref_mut() {
+                rappel.target_is_bldg = target_is_bldg;
+                rappel.dest_y = dest_y;
+            }
             if arrived {
                 obj.clear_rappel();
                 obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(

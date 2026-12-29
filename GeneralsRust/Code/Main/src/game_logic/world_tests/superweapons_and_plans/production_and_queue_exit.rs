@@ -452,7 +452,7 @@ fn explicit_final_destroy_preserves_producer_queue_refund_to_owner() {
             .host_object(barracks_id)
             .unwrap()
             .status
-            .on_die_started
+            .death.started
     );
     game_logic.destroy_object(barracks_id).unwrap();
     game_logic.destroy_object(barracks_id).unwrap();

@@ -77,7 +77,7 @@ fn disabled_spawn_site_runs_child_ai_idle_in_its_receiving_world_first() {
     assert!(owner.apply_emp_pulse_disable_field_at(1, Vec3::ZERO, None));
 
     let owner_child = owner.host_object(child).unwrap();
-    assert!(owner_child.status.disabled_emp);
+    assert!(owner_child.status.disabled.emp);
     assert_eq!(
         owner_child.orders.last_command_source,
         2, // C++ CMD_FROM_AI, set by the owned derived Idle before disable.
@@ -88,6 +88,6 @@ fn disabled_spawn_site_runs_child_ai_idle_in_its_receiving_world_first() {
         "DozerAIUpdate::aiDoCommand clears its active-construction model condition"
     );
     let peer_child = peer.host_object(peer_child).unwrap();
-    assert!(!peer_child.status.disabled_emp);
+    assert!(!peer_child.status.disabled.emp);
     assert_eq!(peer_child.orders.last_command_source, 71);
 }

@@ -80,7 +80,7 @@ impl Object {
     /// Drives over men who are not his.
     pub(super) fn rams(&self) -> bool {
         self.motion.collision.crusher_level > 0 && self.is_kind_of(KindOf::Vehicle) && !self.is_kind_of(KindOf::Aircraft)
-            && self.is_alive() && !self.status.disabled_unmanned && !self.is_disabled() && self.transit.contained_by.is_none()
+            && self.is_alive() && !self.status.disabled.unmanned && !self.is_disabled() && self.transit.contained_by.is_none()
             && !self.is_significantly_above_terrain()
     }
 

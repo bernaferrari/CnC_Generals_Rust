@@ -519,11 +519,11 @@ impl GameLogic {
                     if (!main_candidate && !alt_candidate) || !o.is_alive() {
                         continue;
                     }
-                    let disabled = o.status.disabled_paralyzed
-                        || o.status.disabled_unmanned
-                        || o.status.disabled_emp
-                        || o.status.disabled_subdued
-                        || o.status.disabled_hacked;
+                    let disabled = o.status.disabled.paralyzed
+                        || o.status.disabled.unmanned
+                        || o.status.disabled.emp
+                        || o.status.disabled.subdued
+                        || o.status.disabled.hacked;
                     if disabled {
                         continue;
                     }
@@ -577,11 +577,11 @@ impl GameLogic {
             if check_alt {
                 let still_should_alt = !run_main
                     || self.objects.get(&id).is_some_and(|o| {
-                        let disabled = o.status.disabled_paralyzed
-                            || o.status.disabled_unmanned
-                            || o.status.disabled_emp
-                            || o.status.disabled_subdued
-                            || o.status.disabled_hacked;
+                        let disabled = o.status.disabled.paralyzed
+                            || o.status.disabled.unmanned
+                            || o.status.disabled.emp
+                            || o.status.disabled.subdued
+                            || o.status.disabled.hacked;
                         o.is_alive()
                             && !disabled
                             && o.turrets.alt_turret_runtime.is_some()

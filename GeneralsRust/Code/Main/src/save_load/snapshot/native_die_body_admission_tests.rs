@@ -20,7 +20,7 @@ fn inactive() -> (GameLogic, ObjectId, ThingTemplate) {
     recreate_receipt_owner(&mut source, template.clone(), id);
     assert!(source.host_object(id).unwrap().is_inactive_body());
     assert!(source.host_object(id).unwrap().status.effectively_dead);
-    assert!(!source.host_object(id).unwrap().status.on_die_started);
+    assert!(!source.host_object(id).unwrap().status.death.started);
     template.body.body_kind = None; // Supported receiving legacy/fresh catalog admission.
     (source, id, template)
 }
@@ -37,7 +37,7 @@ fn native_die_saved_inactive_unset_receiving_body_restores_receipts() {
     let restored = receiving.host_object(id).unwrap();
     assert!(restored.is_inactive_body());
     assert!(restored.status.effectively_dead);
-    assert!(!restored.status.on_die_started);
+    assert!(!restored.status.death.started);
     assert!(restored.life.native_die_runtime.completed.is_empty());
 }
 #[test]

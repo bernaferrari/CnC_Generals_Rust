@@ -57,7 +57,7 @@ fn plan(world: &mut GameLogic, source: Option<ObjectId>, victim: ObjectId) {
 }
 fn tick(world: &mut GameLogic, victim: ObjectId) {
     world.update_scud_poison_zones().unwrap();
-    assert!(world.objects[&victim].status.on_die_started);
+    assert!(world.objects[&victim].status.death.started);
     assert!(world.objects[&victim].status.destroyed);
     assert_eq!(
         world
@@ -251,7 +251,7 @@ fn direct_deletion_and_a_late_manual_mark_never_invent_score_or_death() {
     let (mut world, _, victim) = setup();
     world.destroy_object(victim).unwrap();
     let _ = world.mark_object_for_destruction(victim, Some(Team::USA));
-    assert!(!world.objects[&victim].status.on_die_started);
+    assert!(!world.objects[&victim].status.death.started);
     assert_eq!(world.objects_to_destroy.len(), 1);
     assert!(
         !world

@@ -797,7 +797,7 @@ impl GameLogic {
                 );
             }
             if let Some(o) = self.objects.get_mut(&id) {
-                o.status.death_type = crate::game_logic::host_usa_pilot::HostDeathType::Detonated;
+                o.status.death.kind = crate::game_logic::host_usa_pilot::HostDeathType::Detonated;
                 {
                     o.internal_change_health(-o.active_body_ledger.health.current);
                 }

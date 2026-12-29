@@ -112,10 +112,10 @@ fn lethal_crush_uses_current_source_without_replacing_preferred_body_history() {
         ));
         let object = owner.host_object(victim).unwrap();
         assert_eq!(object.condition.damage.last_damage_source, Some(preferred));
-        assert!(object.status.on_die_started);
+        assert!(object.status.death.started);
         assert!(object.active_body_ledger.front_crushed);
         assert!(!object.active_body_ledger.back_crushed);
-        assert!(!peer.host_object(peer_victim).unwrap().status.on_die_started);
+        assert!(!peer.host_object(peer_victim).unwrap().status.death.started);
         peer.timing.frame += 100;
         assert_eq!(
             owner.host_object(victim).unwrap().condition.damage.last_damage_source,
@@ -179,8 +179,8 @@ fn inactive_body_delivers_incoming_source_without_manufacturing_hit_history() {
     // InactiveBody.cpp:77-84 — onDie(damageInfo) only; never stamps ActiveBody hit history.
     assert_eq!(object.condition.damage.last_damage_source, None);
     assert_eq!(object.active_body_ledger.last_damage_timestamp, None);
-    assert!(object.status.on_die_started);
-    assert_eq!(object.status.death_type, HostDeathType::Detonated);
+    assert!(object.status.death.started);
+    assert_eq!(object.status.death.kind, HostDeathType::Detonated);
     // StructureToppleUpdate reads OnDieInput.source/direction from the lethal hit.
     let topple = object
         .display.collapse.structure_topple_data
@@ -232,7 +232,7 @@ fn immortal_body_rejects_both_ordinary_detonation_and_explicit_kill() {
         HostDeathType::Detonated
     ));
     assert_eq!(owner.host_object(victim).unwrap().active_body_ledger.health.current, 1.0);
-    assert!(!owner.host_object(victim).unwrap().status.on_die_started);
+    assert!(!owner.host_object(victim).unwrap().status.death.started);
     assert!(
         !owner
             .apply_owned_kill(victim, DamageType::Unresistable, HostDeathType::Detonated)
@@ -241,7 +241,7 @@ fn immortal_body_rejects_both_ordinary_detonation_and_explicit_kill() {
             .destroyed
     );
     assert_eq!(owner.host_object(victim).unwrap().active_body_ledger.health.current, 1.0);
-    assert!(!owner.host_object(victim).unwrap().status.on_die_started);
+    assert!(!owner.host_object(victim).unwrap().status.death.started);
 }
 
 #[test]
@@ -292,7 +292,7 @@ fn retained_mark_adapter_does_not_fabricate_current_input_from_body_history() {
         let object = owner.host_object_mut(victim).unwrap();
         assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Flame));
         assert_eq!(object.condition.damage.last_damage_source, Some(preferred));
-        object.status.death_type = HostDeathType::Crushed;
+        object.status.death.kind = HostDeathType::Crushed;
     }
     // Compatibility-boundary control only: this old mark API has no accepted
     // Body operation. Preserve its old status/source semantics instead of
@@ -300,7 +300,7 @@ fn retained_mark_adapter_does_not_fabricate_current_input_from_body_history() {
     // This is not C++ native onDie fidelity evidence; caller migration remains.
     let _ = owner.mark_object_for_destruction(victim, None);
     let object = owner.host_object(victim).unwrap();
-    assert!(object.status.on_die_started);
+    assert!(object.status.death.started);
     assert!(!object.active_body_ledger.front_crushed);
     assert!(object.active_body_ledger.back_crushed);
     assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Flame));
@@ -384,12 +384,12 @@ fn authored_body_subclass_binds_immortal_floor_not_template_name() {
         .unwrap();
     assert!(!hit(&mut owner, immortal, None, 100.0, DamageType::Unresistable, HostDeathType::Detonated));
     assert_eq!(owner.host_object(immortal).unwrap().active_body_ledger.health.current, 1.0);
-    assert!(!owner.host_object(immortal).unwrap().status.on_die_started);
+    assert!(!owner.host_object(immortal).unwrap().status.death.started);
     assert!(!owner.apply_owned_kill(immortal, DamageType::Unresistable, HostDeathType::Detonated).unwrap().unwrap().destroyed);
     assert_eq!(owner.host_object(immortal).unwrap().active_body_ledger.health.current, 1.0);
     hit(&mut owner, active, None, 100.0, DamageType::Unresistable, HostDeathType::Detonated);
     let active_obj = owner.host_object(active);
-    assert!(active_obj.map_or(true, |o| o.active_body_ledger.health.current <= 0.0 || o.status.on_die_started));
+    assert!(active_obj.map_or(true, |o| o.active_body_ledger.health.current <= 0.0 || o.status.death.started));
 }
 
 #[test]
@@ -416,11 +416,11 @@ fn authored_highlander_body_subclass_binds_floor_not_template_name() {
         .unwrap();
     hit(&mut owner, highlander, None, 10_000.0, DamageType::Flame, HostDeathType::Normal);
     assert_eq!(owner.host_object(highlander).unwrap().active_body_ledger.health.current, 1.0);
-    assert!(!owner.host_object(highlander).unwrap().status.on_die_started);
+    assert!(!owner.host_object(highlander).unwrap().status.death.started);
     hit(&mut owner, highlander, None, 10_000.0, DamageType::Unresistable, HostDeathType::Detonated);
     let h = owner.host_object(highlander);
-    assert!(h.map_or(true, |o| o.active_body_ledger.health.current <= 0.0 || o.status.on_die_started));
+    assert!(h.map_or(true, |o| o.active_body_ledger.health.current <= 0.0 || o.status.death.started));
     hit(&mut owner, tree, None, 10_000.0, DamageType::Flame, HostDeathType::Normal);
     let t = owner.host_object(tree);
-    assert!(t.map_or(true, |o| o.active_body_ledger.health.current <= 0.0 || o.status.on_die_started));
+    assert!(t.map_or(true, |o| o.active_body_ledger.health.current <= 0.0 || o.status.death.started));
 }

@@ -620,7 +620,7 @@ fn missile_calls_on_die_uses_receiving_definition_and_not_global_name_lookup() {
     );
     let victim = objects.get(&target).expect("victim");
     assert_eq!(
-        victim.status.death_type,
+        victim.status.death.kind,
         crate::game_logic::host_usa_pilot::HostDeathType::Exploded,
             "MissileCallsOnDie must not remap victim DeathType"
     );

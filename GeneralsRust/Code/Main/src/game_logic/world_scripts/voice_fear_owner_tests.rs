@@ -290,7 +290,7 @@ fn callback_completion_rereads_late_values_and_is_consumed_once_before_damage_fx
                 match effect {
                     BodyStateFx::VoiceFear(request) => {
                         assert_eq!(object.active_body_ledger.health.current, 20.);
-                        assert!(!object.status.on_die_started);
+                        assert!(!object.status.death.started);
                         audio.push(request);
                     }
                     effect => GameLogic::execute_body_state_fx_without_view(

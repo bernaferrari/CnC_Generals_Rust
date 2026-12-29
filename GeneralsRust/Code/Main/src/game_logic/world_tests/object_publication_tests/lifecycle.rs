@@ -407,7 +407,7 @@ fn published_destroyed_body_carries_its_death_type() {
     {
         let o = logic.host_object_mut(oid).expect("o");
         o.status.destroyed = true;
-        o.status.death_type = HostDeathType::Burned;
+        o.status.death.kind = HostDeathType::Burned;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
@@ -415,7 +415,7 @@ fn published_destroyed_body_carries_its_death_type() {
     assert!(row.destroyed);
     assert_eq!(row.damage.death_type_name, "BURNED");
     assert_eq!(
-        logic.host_object(oid).unwrap().status.death_type,
+        logic.host_object(oid).unwrap().status.death.kind,
         HostDeathType::Burned
     );
 }

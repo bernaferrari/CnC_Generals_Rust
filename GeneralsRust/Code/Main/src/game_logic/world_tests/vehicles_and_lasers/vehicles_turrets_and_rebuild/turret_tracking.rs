@@ -40,7 +40,7 @@ fn private_attack_object_enters_attack_state_machine() {
             .private_attack_object(aid, vid, -1)
             .expect("valid private attack fixture")
     );
-    assert!(logic.objects[&aid].status.is_aiming_weapon);
+    assert!(logic.objects[&aid].status.weapon.aiming);
     assert_eq!(
         logic.objects[&aid].attack_substate(),
         AttackSubState::AimAtTarget

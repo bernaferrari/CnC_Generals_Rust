@@ -125,7 +125,7 @@ impl GameLogic {
             if let Some(c) = self.objects.get_mut(cid) {
                 c.apply_spy_vision_disabled_until(until_frame);
                 // C++ SpyVisionUpdate::setDisabledUntilFrame → m_resetTimersNextUpdate.
-                c.status.spy_vision_reset_timers = true;
+                c.status.spy_vision.reset_timers = true;
                 centers = centers.saturating_add(1);
             }
         }
@@ -231,7 +231,7 @@ impl GameLogic {
                         chute.internal_change_health(-chute.active_body_ledger.health.current);
                     }
                     chute.status.destroyed = true;
-                    chute.status.death_type = HostDeathType::Normal;
+                    chute.status.death.kind = HostDeathType::Normal;
                 }
             }
             if any {

@@ -323,12 +323,12 @@ impl UnitControlSystem {
         // KINDOF_ALWAYS_SELECTABLE even when effectively dead. Object.cpp:3011
         // returns TRUE first, so KINDOF_SELECTABLE is not required.
         if Self::presentation_is_always_selectable(o) {
-            return !o.construction.sold && !o.selection.unselectable && !o.masked && o.occupants.contained_by.is_none();
+            return !o.construction.sold && !o.selection.unselectable && !o.stealth.masked && o.occupants.contained_by.is_none();
         }
         !o.destroyed
             && !o.construction.sold
             && !o.selection.unselectable
-            && !o.masked
+            && !o.stealth.masked
             && o.selection.selectable
             && o.occupants.contained_by.is_none()
     }
@@ -351,7 +351,7 @@ impl UnitControlSystem {
         Self::presentation_is_selectable(o)
             && !o.is_structure
             && !PresentationFrame::object_has_kind(o, KindOf::Structure)
-            && o.object_type != crate::presentation_frame::PresentationObjectType::Building
+            && o.commands.object_type != crate::presentation_frame::PresentationObjectType::Building
     }
 
     /// Snapshot residual: attackable when alive + Attackable kind.
@@ -362,8 +362,8 @@ impl UnitControlSystem {
         // weapon victim (WeaponSet::getAbleToAttackSpecificObject).
         !o.destroyed
             && !o.construction.sold
-            && !o.masked
-            && !o.unattackable
+            && !o.stealth.masked
+            && !o.selection.unattackable
             && PresentationFrame::object_has_kind(o, KindOf::Attackable)
     }
 
@@ -424,7 +424,7 @@ impl UnitControlSystem {
                 };
                 let priority = if priority.is_none()
                     && prioritize_enemy_targets
-                    && (o.is_crate || o.is_salvage_crate)
+                    && (o.selection.is_crate || o.selection.is_salvage_crate)
                 {
                     Some(4)
                 } else {
@@ -1341,7 +1341,7 @@ mod tests {
             .add_kind_of(KindOf::Unattackable);
         let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         let object = frame.objects.iter().find(|object| object.id == id).unwrap();
-        assert!(object.unattackable);
+        assert!(object.selection.unattackable);
         assert!(!UnitControlSystem::presentation_is_attackable(object));
     }
 

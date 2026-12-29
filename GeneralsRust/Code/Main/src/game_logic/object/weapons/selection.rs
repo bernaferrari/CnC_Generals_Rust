@@ -469,7 +469,7 @@ impl Object {
     pub(crate) fn hull_can_turn(&self) -> bool {
         let no_authored_locomotor = self.motion.locomotor.selected_locomotor_definition.is_none()
             && self.thing().template.locomotion.authored_locomotor_sets.is_some();
-        !(self.status.disabled_held || self.is_kind_of(KindOf::Immobile) || no_authored_locomotor)
+        !(self.status.disabled.held || self.is_kind_of(KindOf::Immobile) || no_authored_locomotor)
     }
 
     /// Some guns only work unpacked (DeployStyleAIUpdate.cpp:334-380): live

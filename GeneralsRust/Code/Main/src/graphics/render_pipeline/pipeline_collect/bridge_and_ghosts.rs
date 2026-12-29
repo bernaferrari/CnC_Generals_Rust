@@ -561,7 +561,7 @@ impl RenderPipeline {
                         .find(|direct| direct.object.id == controller_id && direct.resident)
                         .map(|direct| &direct.object)
                 })
-                .map(|object| object.drawable_shroud.raw_status)
+                .map(|object| object.vision.drawable_shroud.raw_status)
         });
 
         let final_status = objectless_drawable_scene_status(controller_status);

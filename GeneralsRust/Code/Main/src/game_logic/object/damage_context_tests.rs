@@ -582,7 +582,7 @@ fn kill_pilot_notifies_actual_post_effect_neutral_owner_before_fx() {
             &context,
         )
         .unwrap();
-    assert!(world.objects[&vehicle].status.disabled_unmanned);
+    assert!(world.objects[&vehicle].status.disabled.unmanned);
     assert_eq!(world.objects[&vehicle].team, Team::Neutral);
     assert_eq!(world.objects[&vehicle].owner_player_id, Some(0));
     assert_eq!(world.objects[&vehicle].active_body_ledger.health.current, 100.0);

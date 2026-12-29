@@ -117,7 +117,7 @@ fn sabotage_command_browns_out_the_owner_until_after_its_deadline_case() {
             .host_object(consumer)
             .unwrap()
             .status
-            .disabled_underpowered
+            .disabled.underpowered
     );
     assert!(
         world
@@ -149,7 +149,7 @@ fn sabotage_command_browns_out_the_owner_until_after_its_deadline_case() {
                 .host_object(consumer)
                 .unwrap()
                 .status
-                .disabled_underpowered,
+                .disabled.underpowered,
             !powered
         );
         assert_eq!(world.special_ops.recon.host_radar.online_transitions, 1 + u32::from(powered));
@@ -194,7 +194,7 @@ fn sabotage_command_browns_out_the_owner_until_after_its_deadline_case() {
             .host_object(peer_consumer)
             .unwrap()
             .status
-            .disabled_underpowered
+            .disabled.underpowered
     );
     assert!(peer.host_object(peer_saboteur).unwrap().is_alive());
     assert_eq!(peer.special_ops.recon.host_radar.offline_transitions, 0);
@@ -226,7 +226,7 @@ fn sabotage_command_browns_out_the_owner_until_after_its_deadline_case() {
             .host_object(consumer)
             .unwrap()
             .status
-            .disabled_underpowered
+            .disabled.underpowered
     );
     advance_owned(&mut default);
     assert!(default.get_player(victim).unwrap().has_radar());
@@ -249,7 +249,7 @@ fn sabotage_command_browns_out_the_owner_until_after_its_deadline_case() {
             .host_object(consumer)
             .unwrap()
             .status
-            .disabled_underpowered
+            .disabled.underpowered
     );
     assert!(absent.host_object(saboteur).unwrap().is_alive());
 }
@@ -286,8 +286,8 @@ fn assert_timers(logic: &GameLogic, id: ObjectId, initial_flash: u32) {
     assert_eq!(object.display.appearance.selection_flash.remaining, initial_flash - frame);
     // GameLogic expires disabled flags at >= the deadline after gameplay. This adapter
     // reports the next frame after completing the previous frame's phases.
-    assert_eq!(object.status.disabled_emp, frame <= 1);
-    assert_eq!(object.status.disabled_hacked, frame <= 2);
+    assert_eq!(object.status.disabled.emp, frame <= 1);
+    assert_eq!(object.status.disabled.hacked, frame <= 2);
     assert_eq!(object.is_undetected_defector(), frame <= 1);
 }
 
@@ -624,9 +624,9 @@ fn ordinary_disabled_producer_resumes_only_after_the_expiry_frame_case() {
         advance_owned(&mut logic);
         assert_eq!(logic.get_frame(), next_frame);
         let object = logic.host_object(producer).expect("live producer");
-        assert_eq!(object.status.disabled_emp, next_frame == 1);
-        assert_eq!(object.status.disabled_hacked, next_frame == 1);
-        assert_eq!(object.status.disabled_paralyzed, next_frame == 1);
+        assert_eq!(object.status.disabled.emp, next_frame == 1);
+        assert_eq!(object.status.disabled.hacked, next_frame == 1);
+        assert_eq!(object.status.disabled.paralyzed, next_frame == 1);
         let head = &object.work.building_data.as_ref().unwrap().production_queue[0];
         // C++ GameLogic.cpp:3677/3783-3801 runs ProductionUpdate while still
         // disabled on processed frame 1, then expires the flags and reports 2.
@@ -718,14 +718,14 @@ fn ordinary_expiry_restores_radar_and_generation_in_the_same_completed_frame_cas
         };
         advance_owned_with_test_audio(&mut logic, &mut audio_manager);
         assert_eq!(logic.get_frame(), 2, "processed expiry frame 1 completed");
-        assert!(!logic.host_object(cc).unwrap().status.disabled_emp);
-        assert!(!logic.host_object(plant).unwrap().status.disabled_emp);
+        assert!(!logic.host_object(cc).unwrap().status.disabled.emp);
+        assert!(!logic.host_object(plant).unwrap().status.disabled.emp);
         assert!(
             !logic
                 .host_object(consumer)
                 .unwrap()
                 .status
-                .disabled_underpowered
+                .disabled.underpowered
         );
         let player = logic.get_player(owner).unwrap();
         assert_eq!(
@@ -847,7 +847,7 @@ fn ordinary_same_id_worlds_keep_pending_disabled_radar_callbacks_owned_case() {
     advance_owned(&mut a);
     assert_eq!(a.get_player(owner).unwrap().radar_count, 1);
     assert!(a.get_player(owner).unwrap().has_radar());
-    assert!(b.host_object(id_b).unwrap().status.disabled_emp);
+    assert!(b.host_object(id_b).unwrap().status.disabled.emp);
     assert_eq!(b.get_frame(), 1);
     assert_eq!(b.get_player(owner).unwrap().radar_count, 1);
     assert_eq!(

@@ -26,7 +26,7 @@ impl ObjectDeathReconstructionHost for OwnedObjectDeathReconstructionHost<'_, '_
             exact_instance_live,
             // A direct boundary invocation is already the phase invocation; production
             // requires the actual Object::onDie receipt captured for this birth.
-            on_die_started: self.admission.is_none() || object.status.on_die_started,
+            on_die_started: self.admission.is_none() || object.status.death.started,
             reconstructing: object.status.reconstructing,
             producer_id: object.work.producer_id.map(|producer| producer.0),
             template_name: object.identity.template_name.clone(),

@@ -10,7 +10,7 @@ fn authored_airfield_update_does_not_retry_a_kill_rejected_when_sold() {
     world.host_object_mut(id).unwrap().active_body_ledger.indestructible = true;
     assert!(world.start_sell_object(rack).unwrap());
     assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 100.0);
-    assert!(!world.host_object(id).unwrap().status.on_die_started);
+    assert!(!world.host_object(id).unwrap().status.death.started);
     assert!(world.airfield_has_reserved_space(rack, id));
     world.host_object_mut(id).unwrap().active_body_ledger.indestructible = false;
     for frame in [41, 46, 70] {
@@ -21,7 +21,7 @@ fn authored_airfield_update_does_not_retry_a_kill_rejected_when_sold() {
             object.active_body_ledger.health.current, 100.0,
             "frame {frame}: sale is not retried"
         );
-        assert!(!object.status.on_die_started);
+        assert!(!object.status.death.started);
         assert!(!object.status.destroyed);
         assert!(object.life.native_die_runtime.completed.is_empty());
         assert!(world.airfield_has_reserved_space(rack, id));
@@ -42,7 +42,7 @@ fn authored_parking_on_die_kills_reserved_aircraft_synchronously_in_slot_order()
         .unwrap()
         .expect("receiving airfield Body");
     assert!(result.destroyed);
-    assert!(world.host_object(rack).unwrap().status.on_die_started);
+    assert!(world.host_object(rack).unwrap().status.death.started);
     assert!(!world.host_object(rack).unwrap().status.sold);
     assert_instant_die(&world, slots[0]);
     assert_instant_die(&world, slots[2]);
@@ -56,7 +56,7 @@ fn authored_parking_on_die_kills_reserved_aircraft_synchronously_in_slot_order()
     );
     let slow = world.host_object(slots[1]).unwrap();
     assert_eq!(slow.active_body_ledger.health.current, 0.0);
-    assert!(slow.status.on_die_started);
+    assert!(slow.status.death.started);
     assert!(!slow.status.destroyed);
     assert_eq!(slow.life.slow_death.as_ref().unwrap().begin_frame, 40);
     assert_eq!(slow.life.slow_death.as_ref().unwrap().destroy_at_frame, 70);
@@ -91,6 +91,6 @@ fn authored_parking_on_die_kills_reserved_aircraft_synchronously_in_slot_order()
         );
         let untouched = world.host_object(unreserved).unwrap();
         assert_eq!(untouched.active_body_ledger.health.current, 100.0);
-        assert!(!untouched.status.on_die_started);
+        assert!(!untouched.status.death.started);
     }
 }

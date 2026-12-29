@@ -222,7 +222,7 @@ fn frame_publishes_weapon_facts_and_the_current_path_cursor() {
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let e = frame.objects.iter().find(|row| row.id == id).unwrap();
-    assert!(e.weapon.present && e.weapon_set.has_secondary_weapon);
+    assert!(e.weapon.present && e.weapon.set.has_secondary_weapon);
     assert!((e.weapon.damage - 25.0).abs() < 0.01);
     assert!((e.weapon.range - 150.0).abs() < 0.01);
     assert!((e.weapon.min_range - 5.0).abs() < 0.01);
@@ -293,8 +293,8 @@ fn frame_publishes_receiving_shock_stun_and_terrain_marks() {
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let unit = frame.objects.iter().find(|row| row.id == oid).unwrap();
-    assert_eq!(unit.shock.stun_frames, 30);
-    assert!(unit.shock.allow_bounce && unit.shock.grounded_once && unit.shock.was_airborne);
+    assert_eq!(unit.motion.shock.stun_frames, 30);
+    assert!(unit.motion.shock.allow_bounce && unit.motion.shock.grounded_once && unit.motion.shock.was_airborne);
     assert!(unit.terrain.cell_is_cliff);
     assert!(!unit.terrain.cell_is_underwater);
 

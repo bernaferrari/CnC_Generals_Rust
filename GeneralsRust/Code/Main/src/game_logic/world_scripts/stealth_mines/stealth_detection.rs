@@ -784,7 +784,7 @@ impl GameLogic {
                 !obj.status.stealthed
                     && obj.stealth_update_runs()
                     && local_owner
-                    && ((configured.contains(Mask::IS_FIRING_WEAPON) && obj.status.is_firing_weapon)
+                    && ((configured.contains(Mask::IS_FIRING_WEAPON) && obj.status.weapon.firing)
                         || (configured.contains(Mask::IS_USING_ABILITY) && obj.status.using_ability))
             });
             let can_disguise = module.is_some_and(|data| data.disguises_as_team);

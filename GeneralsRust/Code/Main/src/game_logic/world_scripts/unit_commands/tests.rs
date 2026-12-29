@@ -59,8 +59,8 @@ fn player_tertiary_fire_order_replaces_an_existing_nested_attack() {
         .expect("target");
     {
         let object = logic.host_object_mut(id).expect("object");
-        object.status.is_aiming_weapon = true;
-        object.status.is_firing_weapon = true;
+        object.status.weapon.aiming = true;
+        object.status.weapon.firing = true;
         object.set_attack_substate(AttackSubState::FireWeapon);
     }
 
@@ -71,8 +71,8 @@ fn player_tertiary_fire_order_replaces_an_existing_nested_attack() {
     assert_eq!(object.targeting.target, Some(target_id));
     assert_eq!(object.armament.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
     assert_eq!(object.armament.firing.weapon_lock_slot, 2);
-    assert!(!object.status.is_aiming_weapon);
-    assert!(!object.status.is_firing_weapon);
+    assert!(!object.status.weapon.aiming);
+    assert!(!object.status.weapon.firing);
     assert_eq!(object.attack_substate(), AttackSubState::AimAtTarget);
 }
 

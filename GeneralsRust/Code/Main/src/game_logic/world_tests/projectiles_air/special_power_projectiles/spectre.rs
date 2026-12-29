@@ -108,7 +108,7 @@ fn spectre_orbit_spawns_howitzer_shell_objects() {
     );
     if let Some(o) = shell_after {
         assert_eq!(
-            o.status.death_type,
+            o.status.death.kind,
             crate::game_logic::host_usa_pilot::HostDeathType::Detonated,
             "natural detonation dies DEATH_DETONATED, never the InstantDeath generic path"
         );
@@ -188,7 +188,7 @@ fn spectre_howitzer_blast_hits_allies_and_dies_typed_explosion() {
         "enemy at the impact must die"
     );
     assert_eq!(
-        enemy_obj.status.death_type,
+        enemy_obj.status.death.kind,
         HostDeathType::Exploded,
         "howitzer detonation kills with DeathType EXPLODED, not Unresistable/NORMAL"
     );

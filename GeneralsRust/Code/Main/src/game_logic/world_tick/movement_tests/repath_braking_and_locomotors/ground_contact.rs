@@ -83,13 +83,13 @@ fn infantry_holds_aim_across_target_changes_but_releases_to_march() {
     unit.movement.max_speed = 30.;
     unit.status.moving = true;
     unit.status.attacking = true;
-    unit.status.is_aiming_weapon = true;
+    unit.status.weapon.aiming = true;
     unit.armament.firing.last_fire_frame = 15;
     unit.armament.firing.fire_intent_count = 1;
     unit.observe_gait(true);
     assert!(!unit.visually_moving());
     unit.status.attacking = false;
-    unit.status.is_aiming_weapon = false;
+    unit.status.weapon.aiming = false;
     assert!(unit.holds_weapon_pose(16));
     assert!(!unit.holds_weapon_pose(25));
     unit.set_position(Vec3::X * 0.7);
@@ -110,7 +110,7 @@ fn infantry_facing_rejects_a_single_backstep_and_still_turns_to_aim() {
     unit.set_position(-Vec3::X * 0.6);
     unit.observe_gait(true);
     assert!(unit.gait_facing().abs() <= 0.22);
-    unit.status.is_aiming_weapon = true;
+    unit.status.weapon.aiming = true;
     for _ in 0..16 {
         unit.observe_gait(true);
     }

@@ -368,7 +368,7 @@ impl GameLogic {
         let release = match ability {
             Hijack { .. } => self.hijack_execution_target_rejected(object_id, target),
             // An existing hack may be refreshed.
-            DisableVehicleHack { .. } => target.status.disabled_unmanned,
+            DisableVehicleHack { .. } => target.status.disabled.unmanned,
             Sabotage { .. } => {
                 !target.is_kind_of(KindOf::Structure)
                     || !self.ability_target_is_enemy(object_id, special_target_id)

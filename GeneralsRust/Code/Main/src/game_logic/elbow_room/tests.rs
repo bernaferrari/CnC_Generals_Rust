@@ -151,14 +151,14 @@ fn large_orders_can_exchange_crossed_posts_across_a_cell_boundary() {
     world.logistics.field_operations.fieldcraft.room.assign(places);
     // An immobilized partner must keep its post without redirecting the
     // other driver. Once the EMP wears off the same order can trade.
-    world.host_object_mut(ids[1]).unwrap().status.disabled_emp = true;
+    world.host_object_mut(ids[1]).unwrap().status.disabled.emp = true;
     world.trade_places();
     for (&id, post) in ids.iter().zip(posts) {
         assert!(world.logistics.field_operations.fieldcraft.room.bound_for(id, post.xz()));
         assert_eq!(world.objects[&id].motion.navigation.requested_destination, Some(post));
         assert!(world.objects[&id].movement.path.is_empty());
     }
-    world.host_object_mut(ids[1]).unwrap().status.disabled_emp = false;
+    world.host_object_mut(ids[1]).unwrap().status.disabled.emp = false;
     world.trade_places();
     for (&id, post) in ids.iter().zip(posts.into_iter().rev()) {
         let berth = world.logistics.field_operations.fieldcraft.room.berths[&id];

@@ -74,7 +74,7 @@ fn neutral_authored_timers_start_at_construction_and_round_duration_up() {
         } else {
             assert!(object.status.effectively_dead);
         }
-        assert_eq!(object.status.on_die_started, !deletion);
+        assert_eq!(object.status.death.started, !deletion);
         assert_eq!(object.active_body_ledger.health.current, if deletion { 100.0 } else { 0.0 });
         assert_eq!(
             world
@@ -100,7 +100,7 @@ fn rejected_lifetime_is_consumed_while_deletion_ignores_body_indestructibility()
         drive(&mut world, id, 31);
         let object = world.host_object(id).unwrap();
         assert_eq!(object.status.destroyed, deletion);
-        assert!(!object.status.on_die_started);
+        assert!(!object.status.death.started);
         assert_eq!(object.active_body_ledger.health.current, 100.0);
         match &object.life.native_lifecycle.as_ref().unwrap().states[0] {
             NativeLifecycleState::Lifetime { active, .. }
@@ -110,7 +110,7 @@ fn rejected_lifetime_is_consumed_while_deletion_ignores_body_indestructibility()
         if !deletion {
             world.host_object_mut(id).unwrap().active_body_ledger.indestructible = false;
             drive(&mut world, id, 99);
-            assert!(!world.host_object(id).unwrap().status.on_die_started);
+            assert!(!world.host_object(id).unwrap().status.death.started);
             assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 100.0);
         }
     }
@@ -152,7 +152,7 @@ fn two_authored_timer_modules_keep_independent_deadlines_and_source_order() {
     drive(&mut world, id, 33);
     let object = world.host_object(id).unwrap();
     assert!(object.status.destroyed);
-    assert!(!object.status.on_die_started);
+    assert!(!object.status.death.started);
     assert_eq!(object.active_body_ledger.health.current, 100.0);
 }
 
@@ -168,7 +168,7 @@ fn bound_empty_native_definition_does_not_install_name_peel_timers() {
     let object = world.host_object(id).unwrap();
     assert!(object.life.demise.lifetime_update.is_none());
     assert!(object.life.demise.height_die.is_none());
-    assert!(!object.status.on_die_started && !object.status.destroyed);
+    assert!(!object.status.death.started && !object.status.destroyed);
 }
 
 #[test]
@@ -187,7 +187,7 @@ fn admitted_empty_lifecycle_ai_needs_no_legacy_terrain_sample() {
             assert!(object.life.native_lifecycle.as_ref().unwrap().states.is_empty());
             assert!(object.life.demise.height_die.is_none());
             assert_eq!(object.active_body_ledger.health.current, 100.0);
-            assert!(!object.status.on_die_started);
+            assert!(!object.status.death.started);
         },
     );
 }
@@ -374,7 +374,7 @@ fn mounted_crate_ini_objects_keep_their_authored_birth_and_lifetime() {
             world.timing.frame = due;
             world.update_ai(&ids, 1. / 30.).unwrap();
             let object = world.host_object(salvage).unwrap();
-            assert!(object.status.destroyed && !object.status.on_die_started);
+            assert!(object.status.destroyed && !object.status.death.started);
             world.process_destroy_list();
             assert!(world.host_object(salvage).is_none());
             for id in cash {
@@ -776,7 +776,7 @@ fn authored_height_die_uses_its_own_clock_and_sample_through_ai() {
     let object = world.host_object(id).unwrap();
     assert_eq!(object.active_body_ledger.health.current, 0.0);
     assert_eq!(object.get_position(), Vec3::new(0.0, 4.0, 0.0));
-    assert!(object.status.on_die_started);
+    assert!(object.status.death.started);
     assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 100.0);
 }
 
@@ -843,7 +843,7 @@ fn height_threshold_is_strict_and_descent_observes_absolute_position() {
     );
     drive(&mut world, id, 30);
     assert!(
-        !world.host_object(id).unwrap().status.on_die_started,
+        !world.host_object(id).unwrap().status.death.started,
         "initial sentinel is minus one, not positive infinity"
     );
     world.set_fixture_object_position(id, Vec3::new(0.0, 11.0, 0.0));
@@ -851,18 +851,18 @@ fn height_threshold_is_strict_and_descent_observes_absolute_position() {
     world.set_fixture_object_position(id, Vec3::new(0.0, 10.0, 0.0));
     drive(&mut world, id, 32);
     assert!(
-        !world.host_object(id).unwrap().status.on_die_started,
+        !world.host_object(id).unwrap().status.death.started,
         "equal target does not die"
     );
     world.host_object_mut(id).unwrap().motion.surface.ground_height = 9.0;
     drive(&mut world, id, 33);
     assert!(
-        !world.host_object(id).unwrap().status.on_die_started,
+        !world.host_object(id).unwrap().status.death.started,
         "rising terrain is not downward movement"
     );
     world.set_fixture_object_position(id, Vec3::new(0.0, 9.0, 0.0));
     drive(&mut world, id, 34);
-    assert!(world.host_object(id).unwrap().status.on_die_started);
+    assert!(world.host_object(id).unwrap().status.death.started);
 }
 
 #[test]
@@ -905,14 +905,14 @@ fn height_delay_begins_at_first_update_and_rejected_kill_does_not_rearm() {
         "snap happens even when Body rejects kill"
     );
     assert_eq!(object.active_body_ledger.health.current, 100.0);
-    assert!(!object.status.on_die_started);
+    assert!(!object.status.death.started);
     assert!(matches!(
         object.life.native_lifecycle.as_ref().unwrap().states[0],
         NativeLifecycleState::HeightDie { has_died: true, .. }
     ));
     world.host_object_mut(id).unwrap().active_body_ledger.indestructible = false;
     drive(&mut world, id, 43);
-    assert!(!world.host_object(id).unwrap().status.on_die_started);
+    assert!(!world.host_object(id).unwrap().status.death.started);
 }
 
 #[test]
@@ -927,7 +927,7 @@ fn height_defaults_allow_stationary_death_and_keep_negative_target() {
         drive(&mut world, id, 30);
         if fields.is_empty() {
             let object = world.host_object(id).unwrap();
-            assert!(object.status.on_die_started);
+            assert!(object.status.death.started);
             assert_eq!(
                 object.get_position().y,
                 0.0,
@@ -935,12 +935,12 @@ fn height_defaults_allow_stationary_death_and_keep_negative_target() {
             );
         } else {
             assert!(
-                !world.host_object(id).unwrap().status.on_die_started,
+                !world.host_object(id).unwrap().status.death.started,
                 "negative authored TargetHeight must not be clamped to zero"
             );
             world.set_fixture_object_position(id, Vec3::new(0.0, later, 0.0));
             drive(&mut world, id, 31);
-            assert!(world.host_object(id).unwrap().status.on_die_started);
+            assert!(world.host_object(id).unwrap().status.death.started);
         }
     }
 }
@@ -990,12 +990,12 @@ fn delayed_containment_does_not_update_last_position_before_admission() {
     world.set_fixture_object_contained_by(id, None);
     drive(&mut world, id, 43);
     assert!(
-        !world.host_object(id).unwrap().status.on_die_started,
+        !world.host_object(id).unwrap().status.death.started,
         "unloading without descent does not die"
     );
     world.set_fixture_object_position(id, Vec3::new(0.0, 4.0, 0.0));
     drive(&mut world, id, 44);
-    assert!(world.host_object(id).unwrap().status.on_die_started);
+    assert!(world.host_object(id).unwrap().status.death.started);
 }
 
 #[test]
@@ -1063,7 +1063,7 @@ fn height_particle_cleanup_observes_snap_after_rejected_body_and_only_attachment
     let object = world.host_object(id).unwrap();
     assert_eq!(object.get_position(), Vec3::ZERO);
     assert_eq!(object.active_body_ledger.health.current, 100.0);
-    assert!(!object.status.on_die_started);
+    assert!(!object.status.death.started);
     match &object.life.native_lifecycle.as_ref().unwrap().states[0] {
         NativeLifecycleState::HeightDie {
             has_died,
@@ -1191,7 +1191,7 @@ fn height_structure_query_uses_receiving_geometry_centers_and_strict_3d_range() 
     assert_eq!(low_id, above_id);
     drive(&mut inside, inside_id, 30);
     assert!(
-        inside.host_object(inside_id).unwrap().status.on_die_started,
+        inside.host_object(inside_id).unwrap().status.death.started,
         "cylinder center offset admits the nearby tall structure"
     );
     for (world, id) in [
@@ -1201,7 +1201,7 @@ fn height_structure_query_uses_receiving_geometry_centers_and_strict_3d_range() 
     ] {
         drive(world, id, 30);
         assert!(
-            !world.host_object(id).unwrap().status.on_die_started,
+            !world.host_object(id).unwrap().status.death.started,
             "peer geometry, strict boundary and vertically distant structures cannot influence this owner"
         );
         assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 100.0);
@@ -1275,7 +1275,7 @@ fn authored_timer_runs_through_real_ai_without_a_name_profile() {
     world
         .update_ai(&[id], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
-    assert!(world.host_object(id).unwrap().status.on_die_started);
+    assert!(world.host_object(id).unwrap().status.death.started);
     assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 0.0);
 }
 
@@ -1288,7 +1288,7 @@ fn disabled_modules_defer_without_consuming_timer_or_height_delay() {
             30,
             Vec3::ZERO,
         );
-        world.host_object_mut(id).unwrap().status.disabled_emp = true;
+        world.host_object_mut(id).unwrap().status.disabled.emp = true;
         drive(&mut world, id, 40);
         let object = world.host_object(id).unwrap();
         assert_eq!(object.active_body_ledger.health.current, 100.0);
@@ -1298,7 +1298,7 @@ fn disabled_modules_defer_without_consuming_timer_or_height_delay() {
             NativeLifecycleState::Lifetime { active: true, .. }
                 | NativeLifecycleState::Deletion { active: true, .. }
         ));
-        world.host_object_mut(id).unwrap().status.disabled_emp = false;
+        world.host_object_mut(id).unwrap().status.disabled.emp = false;
         drive(&mut world, id, 41);
         assert!(world.host_object(id).unwrap().status.destroyed);
     }
@@ -1308,7 +1308,7 @@ fn disabled_modules_defer_without_consuming_timer_or_height_delay() {
         30,
         Vec3::new(0.0, 5.0, 0.0),
     );
-    world.host_object_mut(id).unwrap().status.disabled_held = true;
+    world.host_object_mut(id).unwrap().status.disabled.held = true;
     drive(&mut world, id, 40);
     assert!(matches!(
         world
@@ -1323,7 +1323,7 @@ fn disabled_modules_defer_without_consuming_timer_or_height_delay() {
             ..
         }
     ));
-    world.host_object_mut(id).unwrap().status.disabled_held = false;
+    world.host_object_mut(id).unwrap().status.disabled.held = false;
     drive(&mut world, id, 41);
     drive(&mut world, id, 42);
     assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 100.0);
@@ -1341,10 +1341,10 @@ fn construction_and_weapon_jamming_are_not_disabled_types_for_lifecycle() {
     );
     let object = world.host_object_mut(id).unwrap();
     object.status.under_construction = true;
-    object.status.weapons_jammed = true;
+    object.status.weapon.jammed = true;
     assert!(!object.has_disabled_type());
     drive(&mut world, id, 32);
-    assert!(world.host_object(id).unwrap().status.on_die_started);
+    assert!(world.host_object(id).unwrap().status.death.started);
 }
 
 #[test]
@@ -1408,7 +1408,7 @@ fn mounted_crusader_death_notifies_the_gla_salvager_of_its_authored_crate_once()
                 .unwrap()
                 .expect("lethal receiving Body application");
 
-            assert!(world.host_object(victim).unwrap().status.on_die_started);
+            assert!(world.host_object(victim).unwrap().status.death.started);
             let crate_id = world.host_object(killer).unwrap().orders.crate_created
                 .expect("native Die callback immediately informs the GLA computer unit");
             let crate_object = world.host_object(crate_id).expect("real receiving crate object");

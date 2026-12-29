@@ -85,7 +85,7 @@ impl GameLogic {
                 o.work.dozer_tasks.current,
                 o.ai_state() == AIState::Idle,
                 o.status.effectively_dead,
-                o.status.disabled_unmanned,
+                o.status.disabled.unmanned,
             ))
         }) else {
             return Ok(());
@@ -98,7 +98,7 @@ impl GameLogic {
         if self
             .objects
             .get(&id)
-            .is_some_and(|o| o.has_disabled_type() && !o.status.disabled_held)
+            .is_some_and(|o| o.has_disabled_type() && !o.status.disabled.held)
         {
             return Ok(());
         }

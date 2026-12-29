@@ -247,7 +247,7 @@ fn named_delete_and_missing_kill_leave_same_id_peer_unchanged() {
     );
     assert!(owner.host_object(id).unwrap().status.destroyed);
     assert!(
-        !owner.host_object(id).unwrap().status.on_die_started,
+        !owner.host_object(id).unwrap().status.death.started,
         "direct deletion does not run onDie"
     );
     assert!(owner.host_object(target).unwrap().is_alive());
@@ -439,7 +439,7 @@ End
     );
 
     assert!(
-        owner.host_object(beacon).unwrap().status.on_die_started,
+        owner.host_object(beacon).unwrap().status.death.started,
         "C++ keeps equivalent effectively-dead beacon candidates in the kill list; exact-name matching would filter this reskin out"
     );
 }

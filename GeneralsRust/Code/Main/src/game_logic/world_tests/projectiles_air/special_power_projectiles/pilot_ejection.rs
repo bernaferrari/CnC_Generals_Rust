@@ -155,7 +155,7 @@ fn retail_eject_pilot_metadata_drives_death_and_hijacker_interface() {
     let pilot = game_logic.host_object(pilot_id).expect("ejected pilot");
     assert_eq!(pilot.veterancy.experience.level, VeterancyLevel::Veteran);
     assert_eq!(
-        pilot.status.eject_invulnerable_until_frame,
+        pilot.status.ejection.until_frame,
         game_logic.timing.frame + 60,
         "retail OCL_EjectPilotOnGround InvulnerableTime=2000 ms is parsed as 60 frames"
     );
@@ -434,7 +434,7 @@ fn eject_pilot_die_mux_death_types_and_hijacked() {
         h.veterancy.experience.level = VeterancyLevel::Veteran;
         let _ = h.take_damage(h.active_body_ledger.max_health * 2.0, 0, health_events);
         // take_damage sets death_type from damage class — restore DieMux residual.
-        h.status.death_type = HostDeathType::Crushed;
+        h.status.death.kind = HostDeathType::Crushed;
         h.status.destroyed = true;
     }
     let _ = game_logic.mark_object_for_destruction(crushed_id, Some(Team::GLA));
@@ -474,7 +474,7 @@ fn eject_pilot_die_mux_death_types_and_hijacked() {
             .expect("splat");
         h.veterancy.experience.level = VeterancyLevel::Veteran;
         let _ = h.take_damage(h.active_body_ledger.max_health * 2.0, 0, health_events);
-        h.status.death_type = HostDeathType::Splatted;
+        h.status.death.kind = HostDeathType::Splatted;
         h.status.destroyed = true;
     }
     let _ = game_logic.mark_object_for_destruction(splat_id, Some(Team::GLA));
@@ -541,7 +541,7 @@ fn eject_pilot_die_mux_death_types_and_hijacked() {
             .host_object_and_health_events_mut(normal_id)
             .expect("normal");
         h.veterancy.experience.level = VeterancyLevel::Veteran;
-        h.status.death_type = HostDeathType::Normal;
+        h.status.death.kind = HostDeathType::Normal;
         let _ = h.take_damage(h.active_body_ledger.max_health * 2.0, 0, health_events);
         h.status.destroyed = true;
     }
@@ -675,7 +675,7 @@ fn eject_pilot_invulnerable_time() {
             "pilot must be invulnerable immediately after eject"
         );
         assert_eq!(
-            pilot.status.eject_invulnerable_until_frame,
+            pilot.status.ejection.until_frame,
             game_logic.timing.frame + EJECT_PILOT_INVULNERABLE_FRAMES,
             "InvulnerableTime residual until-frame must match 60 frames"
         );

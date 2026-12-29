@@ -465,7 +465,7 @@ fn autonomous_aiming_status_survives_save_and_continuation() {
                 .host_object(attacker)
                 .unwrap()
                 .status
-                .is_aiming_weapon
+                .weapon.aiming
         {
             break;
         }
@@ -476,7 +476,7 @@ fn autonomous_aiming_status_survives_save_and_continuation() {
             .host_object(attacker)
             .unwrap()
             .status
-            .is_aiming_weapon
+            .weapon.aiming
     );
     let snapshot = generals_main::save_load::SnapshotBuilder::new()
         .create_world_snapshot(&source)
@@ -499,7 +499,7 @@ fn autonomous_aiming_status_survives_save_and_continuation() {
             .host_object(attacker)
             .unwrap()
             .status
-            .is_aiming_weapon
+            .weapon.aiming
     );
     for _ in 0..18 {
         source.tick_logic_frame(1.0 / 30.0, None, Some(1));
@@ -520,7 +520,7 @@ fn weapon_activity_roundtrips_bincode_and_xfer() {
         .host_object_mut(attacker)
         .unwrap()
         .status
-        .is_firing_weapon = true;
+        .weapon.firing = true;
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     let bytes = generals_save::codec::encode(&snapshot).unwrap();
@@ -536,14 +536,14 @@ fn weapon_activity_roundtrips_bincode_and_xfer() {
                 .host_object(attacker)
                 .unwrap()
                 .status
-                .is_firing_weapon
+                .weapon.firing
         );
         assert!(
             !restored
                 .host_object(attacker)
                 .unwrap()
                 .status
-                .is_aiming_weapon
+                .weapon.aiming
         );
     }
 }
@@ -562,7 +562,7 @@ fn obsolete_world_versions_leave_the_receiving_world_untouched() {
         .host_object_mut(attacker)
         .unwrap()
         .status
-        .is_aiming_weapon = true;
+        .weapon.aiming = true;
     let builder = SnapshotBuilder::new();
     let mut rejected = builder.create_world_snapshot(&source).unwrap();
     rejected.audio_policy.policy.volumes.sound = f32::NAN;
@@ -583,7 +583,7 @@ fn obsolete_world_versions_leave_the_receiving_world_untouched() {
         );
         let receiver = receiving.host_object(receiver).unwrap();
         assert_eq!(receiver.targeting.target_location, Some(target));
-        assert!(!receiver.status.is_aiming_weapon);
+        assert!(!receiver.status.weapon.aiming);
     }
 }
 
@@ -640,7 +640,7 @@ fn rejected_weapon_activity_continuation_leaves_session_unchanged() {
         .host_object_mut(attacker)
         .unwrap()
         .status
-        .is_aiming_weapon = true;
+        .weapon.aiming = true;
     assert!(
         builder
             .restore_from_snapshot(&snapshot, &mut running)
@@ -651,7 +651,7 @@ fn rejected_weapon_activity_continuation_leaves_session_unchanged() {
             .host_object(attacker)
             .unwrap()
             .status
-            .is_aiming_weapon
+            .weapon.aiming
     );
 }
 
@@ -893,7 +893,7 @@ fn authored_passenger_fire_permission_controls_actual_firing() {
         .host_object_mut(carrier)
         .unwrap()
         .status
-        .disabled_subdued = true;
+        .disabled.subdued = true;
     for _ in 0..3 {
         enabled.tick_logic_frame(1.0 / 30.0, None, Some(1));
     }
@@ -906,7 +906,7 @@ fn authored_passenger_fire_permission_controls_actual_firing() {
         .host_object_mut(carrier)
         .unwrap()
         .status
-        .disabled_subdued = false;
+        .disabled.subdued = false;
     for _ in 0..30 {
         enabled.tick_logic_frame(1.0 / 30.0, None, Some(1));
         disabled.tick_logic_frame(1.0 / 30.0, None, Some(1));

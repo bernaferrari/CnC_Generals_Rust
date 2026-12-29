@@ -164,7 +164,7 @@ impl Object {
             OverlapCrushResume::AfterFullCrush { crusher_xz } => crusher_xz,
             _ => return,
         };
-        if self.status.death_type != crate::game_logic::host_usa_pilot::HostDeathType::Crushed {
+        if self.status.death.kind != crate::game_logic::host_usa_pilot::HostDeathType::Crushed {
             return;
         }
         self.fire_crush_die_from_crusher(Some(crusher_xz));
@@ -175,7 +175,7 @@ impl Object {
                     matches!(
                         declaration.kind,
                         crate::game_logic::native_die_definition::NativeDieKind::Crush
-                    ) && declaration.allows(self, self.status.death_type)
+                    ) && declaration.allows(self, self.status.death.kind)
                 })
                 .map(|declaration| declaration.source_index)
                 .collect();
@@ -223,7 +223,7 @@ mod tests {
         victim.display.selection_radius = 10.0;
         victim.set_position(glam::Vec3::new(10.0, 0.0, 0.0));
         victim.set_indestructible(true);
-        victim.status.death_type = crate::game_logic::host_usa_pilot::HostDeathType::Crushed;
+        victim.status.death.kind = crate::game_logic::host_usa_pilot::HostDeathType::Crushed;
         let mut events = crate::game_logic::HostHealthEvents::default();
         assert!(crusher.check_for_overlap_collision(0, &mut victim, false, &mut events));
         assert!(victim.active_body_ledger.health.current > 0.0);

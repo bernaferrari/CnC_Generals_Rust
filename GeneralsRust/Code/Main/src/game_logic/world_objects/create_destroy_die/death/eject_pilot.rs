@@ -32,7 +32,7 @@ impl GameLogic {
                     game_engine::common::system::object_status_types::ObjectStatusMaskType::HIJACKED
                         .bits();
             }
-            (metadata, obj.veterancy.experience.level, obj.status.death_type, status_bits)
+            (metadata, obj.veterancy.experience.level, obj.status.death.kind, status_bits)
         };
 
         // C++ invokes a DieModule once per death.  The host may visit this

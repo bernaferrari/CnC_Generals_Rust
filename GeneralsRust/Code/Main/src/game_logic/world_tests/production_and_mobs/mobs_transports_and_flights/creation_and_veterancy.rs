@@ -20,7 +20,7 @@ fn group_hunt_includes_immobile_and_disabled_members() {
         .expect("emp");
     {
         let u = logic.host_object_mut(emp).unwrap();
-        u.status.disabled_held = true;
+        u.status.disabled.held = true;
         assert!(!u.can_move());
     }
     let base = logic

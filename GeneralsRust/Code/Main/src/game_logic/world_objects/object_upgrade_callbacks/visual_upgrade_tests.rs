@@ -165,7 +165,7 @@ fn reveal_reapplies_authored_parts_unless_live_research_conflicts() {
     for world in [&mut source, &mut peer] {
         let object = world.host_object_mut(id).unwrap();
         object.status.disguised = true;
-        object.status.disguise_transition_frames = 1;
+        object.status.disguise.frames = 1;
         object.set_status_disguise_transitioning_to(false);
         object.set_status_disguise_halfpoint_reached(false);
         // The replacement drawable starts empty at the reveal midpoint.

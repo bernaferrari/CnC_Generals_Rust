@@ -43,10 +43,10 @@ impl GameLogic {
                 if obj.unfinished_for_targeting() {
                     return None;
                 }
-                if obj.status.disabled_unmanned
-                    || obj.status.disabled_hacked
-                    || obj.status.disabled_emp
-                    || obj.status.disabled_subdued
+                if obj.status.disabled.unmanned
+                    || obj.status.disabled.hacked
+                    || obj.status.disabled.emp
+                    || obj.status.disabled.subdued
                 {
                     return None;
                 }
@@ -120,7 +120,7 @@ impl GameLogic {
             if !should_microwave_disable(true, true, true, true, true, true) {
                 continue;
             }
-            if first_grant_pos.is_none() && !target.status.disabled_subdued {
+            if first_grant_pos.is_none() && !target.status.disabled.subdued {
                 first_grant_pos = Some(tpos);
             }
             covered.insert(*target_id);
@@ -177,7 +177,7 @@ impl GameLogic {
         let still_disabled = self
             .objects
             .registered_values()
-            .filter(|o| o.status.disabled_subdued && o.is_alive())
+            .filter(|o| o.status.disabled.subdued && o.is_alive())
             .count() as u32;
 
         for _ in 0..new_grants {
@@ -295,10 +295,10 @@ impl GameLogic {
                 if obj.unfinished_for_targeting() {
                     return None;
                 }
-                if obj.status.disabled_unmanned
-                    || obj.status.disabled_hacked
-                    || obj.status.disabled_emp
-                    || obj.status.disabled_subdued
+                if obj.status.disabled.unmanned
+                    || obj.status.disabled.hacked
+                    || obj.status.disabled.emp
+                    || obj.status.disabled.subdued
                 {
                     return None;
                 }

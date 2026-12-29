@@ -60,7 +60,7 @@ End
         crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let snapshot = frame.objects.iter().find(|object| object.id == id).unwrap();
     assert_eq!(snapshot.position, position);
-    assert_eq!(snapshot.draw_models.len(), 2);
+    assert_eq!(snapshot.visual.draw_models.len(), 2);
     let input = UnitRenderInput::from_renderable(snapshot);
     let base = input.world_matrix();
     assert_eq!(base.w_axis.truncate(), position);

@@ -38,7 +38,7 @@ fn firing_publishes_a_team_target_without_overwriting_an_existing_one() {
     );
     // Team.cpp checks EFFECTIVELY_DEAD, not the host's broader is_alive().
     // A retained rubble object without that bit is still a Team target.
-    peer.host_object_mut(other).unwrap().status.keep_as_rubble = true;
+    peer.host_object_mut(other).unwrap().status.death.keep_as_rubble = true;
     assert!(!peer.host_object(other).unwrap().status.effectively_dead);
     owner
         .host_object_mut(other)
@@ -91,7 +91,7 @@ fn firing_publishes_a_team_target_without_overwriting_an_existing_one() {
     }
     assert!(owner.host_object(other).unwrap().status.effectively_dead);
     assert_eq!(target(&owner), Some(victim.0));
-    assert!(peer.host_object(first).unwrap().status.is_firing_weapon);
+    assert!(peer.host_object(first).unwrap().status.weapon.firing);
     assert_eq!(
         target(&peer),
         Some(other.0),
@@ -146,7 +146,7 @@ fn team_common_target_respects_controller_difficulty_and_peer_reset() {
     for _ in 0..120 {
         for (i, session) in [&mut hard, &mut easy, &mut human].into_iter().enumerate() {
             session.tick_logic_frame(1.0 / 30.0, None, Some(1));
-            fired[i] |= session.host_object(actor).unwrap().status.is_firing_weapon;
+            fired[i] |= session.host_object(actor).unwrap().status.weapon.firing;
         }
         if fired.iter().all(|value| *value) {
             break;
@@ -226,7 +226,7 @@ fn changed_sleep_mood_is_rechecked_on_firing_except_for_humans_and_mobs() {
     for _ in 0..120 {
         for (i, world) in [&mut ai, &mut human, &mut mob].into_iter().enumerate() {
             world.tick_logic_frame(1.0 / 30.0, None, Some(1));
-            fired[i] |= world.host_object(actor).unwrap().status.is_firing_weapon;
+            fired[i] |= world.host_object(actor).unwrap().status.weapon.firing;
         }
         if fired[1] && fired[2] {
             break;

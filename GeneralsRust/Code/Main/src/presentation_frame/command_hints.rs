@@ -19,7 +19,7 @@ impl PresentationFrame {
                 || o.health_current <= 0.0
                 || o.construction.sold
                 || o.construction.under_construction
-                || o.masked
+                || o.stealth.masked
                 || o.disables.disabled
                 || o.selection.unselectable
             {
@@ -82,12 +82,12 @@ impl PresentationFrame {
 
     pub(crate) fn target_hint(&self, id: ObjectId) -> Option<PresentationTargetHint> {
         let o = self.objects.by_id(id)?;
-        if o.destroyed || o.construction.sold || o.masked || self.box_pick_hides_non_local(o) {
+        if o.destroyed || o.construction.sold || o.stealth.masked || self.box_pick_hides_non_local(o) {
             return None;
         }
         let is_neutral = o.team == crate::game_logic::Team::Neutral;
         let is_enemy = self.is_enemy_of_local(o);
-        let is_structure = o.object_type
+        let is_structure = o.commands.object_type
             == crate::presentation_frame::PresentationObjectType::Building
             || Self::object_has_kind(o, KindOf::Structure);
         let is_resource = Self::object_has_kind(o, KindOf::Harvestable)
@@ -163,13 +163,13 @@ impl PresentationFrame {
             capture_nonstealthed_garrison_count,
             capture_friendly_garrison_count,
             capture_target_effectively_stealthed: o.stealth.effectively_stealthed,
-            is_crate: o.is_crate,
-            is_salvage_crate: o.is_salvage_crate,
+            is_crate: o.selection.is_crate,
+            is_salvage_crate: o.selection.is_salvage_crate,
             is_vehicle: Self::object_has_kind(o, KindOf::Vehicle),
             is_aircraft: Self::object_has_kind(o, KindOf::Aircraft),
             is_drone: Self::object_has_kind(o, KindOf::Drone),
             is_carbomb: o.explosives.is_carbomb,
-            authors_carbomb_weapon_set: o.weapon_set.authors_carbomb_weapon_set,
+            authors_carbomb_weapon_set: o.weapon.set.authors_carbomb_weapon_set,
             is_unmanned: o.disables.unmanned,
             is_mine: o.explosives.has_mine
                 || Self::object_has_kind(o, KindOf::Mine)
@@ -240,7 +240,7 @@ mod tests {
             let mut rows = hidden.objects.to_vec();
             let row = rows.iter_mut().find(|row| row.id == humvee_id).unwrap();
             row.construction.sold = sold;
-            row.masked = masked;
+            row.stealth.masked = masked;
             hidden.objects = rows.into();
             assert!(hidden.target_hint(humvee_id).is_none());
             assert!(hidden.selected_unit_hints(&[humvee_id]).is_empty());

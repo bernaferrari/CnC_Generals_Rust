@@ -27,7 +27,7 @@ impl GameLogic {
             .map(ObjectId)
             .filter_map(|id| {
                 let object = self.host_object(id)?;
-                if object.status.disabled_held {
+                if object.status.disabled.held {
                     return None;
                 }
                 let delta = object.get_position() - position;

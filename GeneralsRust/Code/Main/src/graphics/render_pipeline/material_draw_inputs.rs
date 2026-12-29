@@ -34,7 +34,7 @@ impl FrozenMaterialDrawFrame {
             if !direct.resident
                 || direct
                     .object
-                    .drawable_shroud
+                    .vision.drawable_shroud
                     .direct_game_client_status()
                     .is_none()
             {

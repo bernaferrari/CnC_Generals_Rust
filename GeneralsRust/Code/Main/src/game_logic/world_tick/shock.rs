@@ -359,7 +359,7 @@ impl GameLogic {
             || o.motion.blocking.ignored_obstacle_id.is_some() || o.transit.contained_by.is_some()
             || o.is_kind_of(KindOf::Projectile) || o.is_kind_of(KindOf::Structure)
             || o.is_kind_of(KindOf::Hulk) || o.status.no_collisions
-            || o.status.destroyed || o.status.disabled_unmanned
+            || o.status.destroyed || o.status.disabled.unmanned
             || o.authored_crate_collides().is_some()
             || o.get_template().destruction.veterancy_crate_collide.is_some()
             || o.get_template().draw.receiving_client_template.as_ref().is_some_and(|t| t.has_fire_weapon_collide)

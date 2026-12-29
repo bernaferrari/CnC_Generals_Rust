@@ -17,8 +17,8 @@ fn keepobject_restores_explicit_false_flags_without_inferring_from_dead_hp() {
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let object = source.host_object_mut(id).unwrap();
     object.status.effectively_dead = true;
-    object.status.keep_as_rubble = true;
-    object.status.on_die_started = true;
+    object.status.death.keep_as_rubble = true;
+    object.status.death.started = true;
     let module = object.life.death_effects.keep_object_die.get_or_insert_with(Default::default);
     module.is_rubble = true;
     module.rubble_frame = 88;
@@ -28,8 +28,8 @@ fn keepobject_restores_explicit_false_flags_without_inferring_from_dead_hp() {
         .lifecycle
         .apply_death_and_private_status(object);
     let object = source.host_object(id).unwrap();
-    assert!(!object.status.effectively_dead && !object.status.keep_as_rubble);
-    assert!(!object.status.on_die_started);
+    assert!(!object.status.effectively_dead && !object.status.death.keep_as_rubble);
+    assert!(!object.status.death.started);
     assert!(object.life.death_effects.keep_object_die.is_none());
     assert_eq!(object.active_body_ledger.health.current, 0.0);
 }

@@ -417,7 +417,7 @@ fn destroyed_building_stamps_rubble_not_clear() {
     factory.set_position(Vec3::new(80.0, 0.0, 80.0));
     factory.display.selection_radius = 20.0;
     factory.active_body_ledger.body_damage_state = BodyDamageType::Rubble;
-    factory.status.keep_as_rubble = true;
+    factory.status.death.keep_as_rubble = true;
     factory.status.effectively_dead = true;
     factory.active_body_ledger.health.current = 0.0;
     objects.admit(factory.id, factory);

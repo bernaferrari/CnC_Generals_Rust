@@ -118,7 +118,7 @@ fn assert_killed(owner: &GameLogic, id: ObjectId) {
     let object = owner.host_object(id).expect("kill retains the queued Body");
     assert_eq!(object.active_body_ledger.health.current, 0.);
     assert!(object.status.effectively_dead);
-    assert!(object.status.on_die_started);
+    assert!(object.status.death.started);
     assert!(
         object.status.destroyed,
         "actual InstantDeath queued removal"
@@ -129,7 +129,7 @@ fn assert_killed(owner: &GameLogic, id: ObjectId) {
         Some(crate::game_logic::combat::DamageType::Unresistable)
     );
     assert_eq!(
-        object.status.death_type,
+        object.status.death.kind,
         crate::game_logic::host_usa_pilot::HostDeathType::Normal
     );
     assert_eq!(object.condition.damage.last_damage_source, None);
@@ -143,7 +143,7 @@ fn assert_silently_destroyed(owner: &GameLogic, id: ObjectId) {
         .expect("direct destruction remains queued");
     assert_eq!(object.active_body_ledger.health.current, 25.);
     assert!(object.status.destroyed);
-    assert!(!object.status.on_die_started);
+    assert!(!object.status.death.started);
     assert_eq!(object.active_body_ledger.last_damage_info_type, None);
     assert_eq!(object.active_body_ledger.last_damage_timestamp, None);
     assert_eq!(pending_count(owner, id), 1);
@@ -154,7 +154,7 @@ fn assert_live(owner: &GameLogic, ids: impl IntoIterator<Item = ObjectId>) {
         let object = owner.host_object(id).unwrap();
         assert_eq!(object.active_body_ledger.health.current, 25.);
         assert!(!object.status.destroyed);
-        assert!(!object.status.on_die_started);
+        assert!(!object.status.death.started);
         assert_eq!(pending_count(owner, id), 0);
     }
 }
@@ -254,11 +254,7 @@ fn effective_uc_edges_normalize_bool_and_raw_bits_without_duplicate_callback_or_
             object.work.construction.power_admitted = true;
             resident_partition_phase(&mut owner);
             if via_masks {
-                let (set, clear): (&[&str], &[&str]) = if effective {
-                    (&["UNDER_CONSTRUCTION"], &[])
-                } else {
-                    (&[], &["UNDER_CONSTRUCTION"])
-                };
+                let (set, clear) = if effective { (bit, 0) } else { (0, bit) };
                 assert!(
                     owner
                         .apply_object_status_bits_upgrade_with_effects(
@@ -288,11 +284,7 @@ fn effective_uc_edges_normalize_bool_and_raw_bits_without_duplicate_callback_or_
                 "normalization is not a false-to-true edge"
             );
             if via_masks {
-                let (set, clear): (&[&str], &[&str]) = if effective {
-                    (&[], &["UNDER_CONSTRUCTION"])
-                } else {
-                    (&["UNDER_CONSTRUCTION"], &[])
-                };
+                let (set, clear) = if !effective { (bit, 0) } else { (0, bit) };
                 assert!(
                     owner
                         .apply_object_status_bits_upgrade_with_effects(

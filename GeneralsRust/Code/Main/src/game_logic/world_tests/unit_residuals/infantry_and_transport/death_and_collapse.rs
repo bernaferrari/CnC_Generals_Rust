@@ -801,7 +801,7 @@ fn non_authored_slow_death_fallback_selects_through_die_mux_and_probability() {
                 glam::Vec3::new(i as f32 * 10.0, 0.0, 0.0),
             )
             .unwrap();
-        logic.objects.get_mut(&id).unwrap().status.death_type =
+        logic.objects.get_mut(&id).unwrap().status.death.kind =
             crate::game_logic::host_usa_pilot::HostDeathType::Normal;
         let _ = logic.mark_object_for_destruction(id, None);
         let o = logic.objects.get(&id).unwrap();
@@ -867,7 +867,7 @@ fn non_authored_slow_death_fallback_gates_veterancy_exempt_and_required_status()
             .unwrap();
         {
             let o = logic.objects.get_mut(&id).unwrap();
-            o.status.death_type = crate::game_logic::host_usa_pilot::HostDeathType::Normal;
+            o.status.death.kind = crate::game_logic::host_usa_pilot::HostDeathType::Normal;
             o.set_status_detected(true);
         }
         let _ = logic.mark_object_for_destruction(id, None);

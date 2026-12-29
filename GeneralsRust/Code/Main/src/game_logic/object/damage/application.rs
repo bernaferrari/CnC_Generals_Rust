@@ -523,7 +523,7 @@ impl ActiveDamageContinuation {
             if self.lethal {
                 // World onDie already converted the bridge. Standalone Object
                 // calls retain their immediate repairable-husk adapter.
-                if !victim.status.keep_as_rubble {
+                if !victim.status.death.keep_as_rubble {
                     victim.convert_bridge_to_rubble_husk(self.frame);
                 }
                 return false;

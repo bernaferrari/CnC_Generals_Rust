@@ -432,7 +432,7 @@ fn authored_plant_bonuses_reach_the_receiving_grid_at_each_callback() {
         "Control Rods is a synchronous Energy callback"
     );
     assert!(world.roster.players[&0].has_radar());
-    assert!(!world.objects[&consumer].status.disabled_underpowered);
+    assert!(!world.objects[&consumer].status.disabled.underpowered);
     assert!(world.toggle_overcharge_object(plant));
     assert_eq!(world.roster.players[&0].power_produced, 30);
     assert!(world.toggle_overcharge_object(plant));
@@ -453,7 +453,7 @@ fn authored_plant_bonuses_reach_the_receiving_grid_at_each_callback() {
     assert!(restored.transfer_object_to_player(plant, 1).unwrap());
     assert_eq!(restored.roster.players[&0].power_produced, 0);
     assert_eq!(restored.roster.players[&1].power_produced, 30);
-    assert!(restored.objects[&consumer].status.disabled_underpowered);
+    assert!(restored.objects[&consumer].status.disabled.underpowered);
     assert!(!restored.roster.players[&0].has_radar());
     assert_eq!(world.roster.players[&0].power_produced, 30);
     assert_eq!(world.roster.players[&1].power_produced, 0);
@@ -578,7 +578,7 @@ fn disabled_plant_callbacks_keep_signed_credits_through_capture_and_recovery() {
         world.roster.players[&1].power_produced, 20,
         "recovery adds 25 to the settled -5"
     );
-    assert!(!world.objects[&plant].status.disabled_emp);
+    assert!(!world.objects[&plant].status.disabled.emp);
 
     restored.destroy_object(plant).unwrap();
     restored.process_destroy_list();
@@ -588,7 +588,7 @@ fn disabled_plant_callbacks_keep_signed_credits_through_capture_and_recovery() {
         "onDelete withdraws each restored bonus while disabled"
     );
     assert_eq!(control.roster.players[&1].power_produced, 0);
-    assert!(control.objects[&plant].status.disabled_emp);
+    assert!(control.objects[&plant].status.disabled.emp);
 
     let auxiliary = control
         .create_object_for_player("CallbackAuxiliary", 1, Vec3::Y)
@@ -617,7 +617,7 @@ fn zero_base_bonus_emp_expiry_does_not_signal_energy() {
 
     world.set_current_frame(6);
     world.expire_owned_disabled_statuses();
-    assert!(!world.objects[&auxiliary].status.disabled_emp);
+    assert!(!world.objects[&auxiliary].status.disabled.emp);
     assert!(world.roster.players[&1].has_sufficient_energy_at(6));
     assert!(
         !world.roster.players[&1].has_radar(),

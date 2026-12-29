@@ -59,8 +59,8 @@ impl<'a> CommandExecutor<'a> {
             formation_id: obj.motion.navigation.formation_id,
             formation_offset: obj.motion.navigation.formation_offset,
             alive: obj.is_alive(),
-            held_or_contained: obj.status.disabled_held || obj.transit.contained_by.is_some(),
-            disabled_held: obj.status.disabled_held,
+            held_or_contained: obj.status.disabled.held || obj.transit.contained_by.is_some(),
+            disabled_held: obj.status.disabled.held,
             immobile: obj.is_kind_of(crate::game_logic::KindOf::Immobile),
             structure: obj.is_kind_of(crate::game_logic::KindOf::Structure),
             has_ai: obj.is_mobile() || obj.can_attack(),
@@ -101,7 +101,7 @@ impl<'a> CommandExecutor<'a> {
         if !unit.is_alive() {
             return false;
         }
-        if unit.status.disabled_held || unit.transit.contained_by.is_some() {
+        if unit.status.disabled.held || unit.transit.contained_by.is_some() {
             return false;
         }
         if unit.is_kind_of(crate::game_logic::KindOf::Immobile)
@@ -316,7 +316,7 @@ impl<'a> CommandExecutor<'a> {
                             self.game_logic.host_object(*id).is_some_and(|o| {
                                 o.is_kind_of(crate::game_logic::KindOf::Infantry)
                                     && !o.is_kind_of(crate::game_logic::KindOf::MobNexus)
-                                    && !o.status.disabled_held
+                                    && !o.status.disabled.held
                                     && (o.is_mobile() || o.can_attack())
                             })
                         })
@@ -333,7 +333,7 @@ impl<'a> CommandExecutor<'a> {
                         self.game_logic.host_object(*id).is_some_and(|o| {
                             o.is_kind_of(crate::game_logic::KindOf::Vehicle)
                                 && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(o)
-                                && !o.status.disabled_held
+                                && !o.status.disabled.held
                                 && (o.is_mobile() || o.can_attack())
                         })
                     }).count() as i32;
@@ -342,7 +342,7 @@ impl<'a> CommandExecutor<'a> {
                 for (unit_id, goal) in &goals {
                     let skip = self.game_logic.host_object(*unit_id).is_some_and(|o| {
                         o.is_kind_of(crate::game_logic::KindOf::Immobile)
-                            || o.status.disabled_held
+                            || o.status.disabled.held
                             || !(o.is_mobile() || o.can_attack())
                             || (inf_columned && o.is_kind_of(crate::game_logic::KindOf::Infantry))
                             || (veh_columned
@@ -443,7 +443,7 @@ impl<'a> CommandExecutor<'a> {
         let mut any = false;
         for (id, goal) in goals {
             if self.game_logic.host_object(id).is_some_and(|object| {
-                object.status.disabled_held || !(object.is_mobile() || object.can_attack())
+                object.status.disabled.held || !(object.is_mobile() || object.can_attack())
             }) {
                 continue;
             }
@@ -906,7 +906,7 @@ impl<'a> CommandExecutor<'a> {
         let mut any = false;
         for (unit_id, goal) in goals {
             if self.game_logic.host_object(unit_id).is_some_and(|o| {
-                o.status.disabled_held
+                o.status.disabled.held
                     || !(o.is_mobile() || o.can_attack())
                     || o.refuses_ai_orders()
             }) {

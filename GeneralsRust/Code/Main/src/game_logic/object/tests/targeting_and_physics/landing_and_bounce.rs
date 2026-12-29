@@ -183,7 +183,7 @@ fn shock_fall_damage_splats_on_hard_landing() {
     assert!(dmg2 > 5.0);
     assert!(o.status.destroyed || o.active_body_ledger.health.current <= 0.0);
     if o.status.destroyed {
-        assert_eq!(o.status.death_type, HostDeathType::Splatted);
+        assert_eq!(o.status.death.kind, HostDeathType::Splatted);
         assert!(host_model_condition_has(
             o.model_condition_bits,
             MC_BIT_SPLATTED

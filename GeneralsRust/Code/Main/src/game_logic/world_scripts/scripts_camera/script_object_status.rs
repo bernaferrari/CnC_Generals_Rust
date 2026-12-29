@@ -144,8 +144,8 @@ impl GameLogic {
         };
         let birth = std::sync::Arc::downgrade(&object.display.visual_draw_identity_token);
         if !object.is_unmanned() {
-            object.status.unmanned_owner_team = Some(object.team);
-            object.status.unmanned_owner_player_id = object.owner_player_id;
+            object.status.crew.team = Some(object.team);
+            object.status.crew.player_id = object.owner_player_id;
         }
         self.set_owned_unmanned(id, effects)?;
         if !self.object_birth_matches(id, &birth) {

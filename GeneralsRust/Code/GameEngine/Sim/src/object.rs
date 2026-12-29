@@ -26,7 +26,11 @@ pub mod collision_geometry;
 pub mod collision_weapon;
 pub mod contain_data;
 mod core;
-pub use self::core::{ObjectCore, ObjectStatus, PilotFindVehicleState};
+pub use self::core::{
+    DeathStatus, DisableDeadlines, DisableState, DisguiseTransition, EjectionProtection,
+    ObjectCore, ObjectStatus, ParachuteState, PassengerOrders, PilotFindVehicleState, RappelState,
+    ScriptStatus, SpyVisionStatus, UnmannedOwner, WeaponActivity,
+};
 pub mod countermeasures_behavior;
 pub mod create_module_data;
 pub mod damage_module;

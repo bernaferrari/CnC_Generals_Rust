@@ -134,7 +134,7 @@ fn kill_when_resting_and_bounce_land() {
     assert!(!d.maybe_kill_when_resting_on_ground(0, &mut health_events));
     assert!(!d.status.destroyed);
     // Unmanned drone does kill.
-    d.status.disabled_unmanned = true;
+    d.status.disabled.unmanned = true;
     assert!(d.maybe_kill_when_resting_on_ground(0, &mut health_events));
     assert!(d.status.destroyed);
 
@@ -434,7 +434,7 @@ fn stunned_off_map_cliff_water_kills_without_loco() {
     ));
     assert!(o.status.destroyed);
     assert_eq!(
-        o.status.death_type,
+        o.status.death.kind,
         crate::game_logic::host_usa_pilot::HostDeathType::Normal
     );
     assert!(o.active_body_ledger.health.current <= 0.0);
@@ -778,7 +778,7 @@ fn stunned_upside_down_bounce_kills_and_freefall_disables() {
         a.tick_shock_stun(0, &mut health_events);
     }
     if a.get_position().y > 0.05 {
-        assert!(a.status.disabled_freefall || a.is_disabled());
+        assert!(a.status.disabled.freefall || a.is_disabled());
         assert!(a.is_freefall_disabled() || a.is_disabled());
     }
     // Land fully.
@@ -790,7 +790,7 @@ fn stunned_upside_down_bounce_kills_and_freefall_disables() {
     }
     if a.get_position().y <= 0.01 && !a.status.destroyed {
         assert!(
-            !a.status.disabled_freefall,
+            !a.status.disabled.freefall,
             "grounded clears DISABLED_FREEFALL"
         );
     }

@@ -349,9 +349,9 @@ fn combat_drop_rappel_uses_roof_dest_not_y0() {
     let pax_obj = logic.host_object(pax).unwrap();
     assert!(pax_obj.is_rappelling());
     assert!(
-        (pax_obj.status.rappel_dest_y - 24.0).abs() < 0.01,
+        (pax_obj.status.rappel.as_ref().unwrap().dest_y - 24.0).abs() < 0.01,
         "dest Y must be roof height, got {}",
-        pax_obj.status.rappel_dest_y
+        pax_obj.status.rappel.as_ref().unwrap().dest_y
     );
     assert!(pax_obj.get_position().y > 50.0);
     assert!((pax_obj.movement.max_speed - 30.0).abs() < 0.01);

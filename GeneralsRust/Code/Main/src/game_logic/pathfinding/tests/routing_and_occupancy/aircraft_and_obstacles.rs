@@ -45,12 +45,12 @@ fn ground_movement_requires_live_ground_locomotor_and_not_held_or_falling() {
     mover.motion.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
     assert!(PathfindingGrid::is_doing_ground_movement(&mover));
 
-    mover.status.disabled_held = true;
+    mover.status.disabled.held = true;
     assert!(
         !PathfindingGrid::is_doing_ground_movement(&mover),
         "CPP HELD objects are not doing ground movement"
     );
-    mover.status.disabled_held = false;
+    mover.status.disabled.held = false;
 
     mover.motion.physics_motion.allow_to_fall = true;
     mover.set_position(Vec3::new(20.0, 5.0, 20.0));
@@ -69,7 +69,7 @@ fn ground_movement_requires_live_ground_locomotor_and_not_held_or_falling() {
         ObjectId(71),
         Team::USA,
     );
-    parked_heli.status.disabled_unmanned = true;
+    parked_heli.status.disabled.unmanned = true;
     assert!(
         PathfindingGrid::is_doing_ground_movement(&parked_heli),
         "CPP grounds an unmanned helipad-produced helicopter without a current locomotor"

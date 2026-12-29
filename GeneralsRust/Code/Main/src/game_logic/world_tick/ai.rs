@@ -92,7 +92,7 @@ impl WeaponUpdate {
         // ActiveBody::onSubdualChange clears the aggregate disabled
         // edge only when subdual was the last disable reason.
         let reenabled_from_subdual =
-            was_subdued && !obj.status.disabled_subdued && !obj.has_disabled_type();
+            was_subdued && !obj.status.disabled.subdued && !obj.has_disabled_type();
         obj.tick_repulsor_status(frame);
         obj.tick_force_reload_when_idle(frame);
         let firing_coast_due = obj.armament.discharge.continuous_fire_coast_until_frame != 0
@@ -264,7 +264,7 @@ impl AiPass {
             && !has_create_die
             && !needs_ai_dead_entry
             && !obj.is_parachuting()
-            && !obj.status.rappelling
+            && !obj.status.rappel.is_some()
             && obj.get_template().destruction.pilot_find_vehicle.is_none()
             && !self.auto_heal_scan_due
             && (!self.enable_repulsors || !obj.is_kind_of(KindOf::CanBeRepulsed))
@@ -315,17 +315,17 @@ impl AiPass {
                 | obj.life.native_die_runtime.pending_create.is_some())
             && !(obj.armament.bonuses.frenzy
                 | obj.status.faerie_fire
-                | obj.status.eject_invulnerable
-                | obj.status.disabled_subdued
+                | obj.status.ejection.invulnerable
+                | obj.status.disabled.subdued
                 | obj.status.repulsor
-                | obj.status.rappelling
+                | obj.status.rappel.is_some()
                 | obj.work.dozer_tasks.primary.control.initialized
                 | obj.unit_ai_runtime.machine().idle_initialized
                 | obj.orders.idle_mood_reset_pending)
             && (obj.armament.discharge.frame_to_force_reload
                 | obj.armament.discharge.continuous_fire_coast_until_frame
-                | obj.status.spy_vision_disabled_until_frame
-                | obj.status.disguise_transition_frames
+                | obj.status.spy_vision.disabled_until_frame
+                | obj.status.disguise.frames
                 | obj.motion.navigation.queue_for_path_frame)
                 == 0
             && obj.life.death_effects.pending_transition_damage_fx.is_empty()
@@ -647,7 +647,7 @@ impl GameLogic {
             let action = obj.tick_missile_launcher_building(self.frame);
             after.missile_idle_audio = Self::launcher_audio(obj, pos, action);
         }
-        let was_subdued = obj.status.disabled_subdued;
+        let was_subdued = obj.status.disabled.subdued;
         obj.tick_continuous_fire_coast(
             self.timing.frame,
             &mut self.weapons.combat_system.fire_sound_loop_events,
@@ -871,7 +871,7 @@ impl GameLogic {
         self.special_ops.unit_abilities.bomb_truck_disguise.record_transition_halfpoint();
         let halfpoint = (
             obj.get_position(),
-            obj.status.disguise_transitioning_to,
+            obj.status.disguise.gaining,
             obj.targeting.target.is_some(),
         );
         if !halfpoint.1 {
@@ -1772,7 +1772,7 @@ impl GameLogic {
         )) = self.objects.get(&object_id).map(|obj| {
             (
                 obj.is_parachuting(),
-                obj.status.rappelling,
+                obj.status.rappel.is_some(),
                 obj.get_template().destruction.pilot_find_vehicle.is_some(),
                 enable_repulsors && obj.is_kind_of(KindOf::CanBeRepulsed),
                 obj.orders.crate_created.is_some(),

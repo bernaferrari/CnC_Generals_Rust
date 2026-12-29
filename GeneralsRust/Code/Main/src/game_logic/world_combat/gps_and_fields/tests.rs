@@ -217,7 +217,7 @@ fn propaganda_clock_preserves_overlapping_tower_remove_then_regrant_order() {
                 game.host_object_mut(towers[leaving_index])
                     .unwrap()
                     .status
-                    .disabled_emp = true;
+                    .disabled.emp = true;
             } else {
                 game.set_fixture_object_position(
                     towers[leaving_index],

@@ -79,21 +79,30 @@ impl FrameObjects {
     }
 
     pub(super) fn inherit_index(&self, previous: &Self) {
-        if self.len() != previous.len() {
+        let index = previous.0.index.get();
+        let mut representatives = previous.0.representatives.get();
+        if self.len() != previous.len() || (index.is_none() && representatives.is_none()) {
             return;
         }
-        let mut same_templates = true;
-        for (a, b) in self.iter().zip(previous) {
-            if a.id != b.id {
+        for (row, old) in self.iter().zip(previous) {
+            // Incremental publication shares the payload of each unchanged row.
+            // The per-frame tint outside it participates in neither lookup.
+            if row.shares_payload_with(old) {
+                continue;
+            }
+            if row.id != old.id {
                 return;
             }
-            same_templates &= a.is_unit == b.is_unit && a.is_structure == b.is_structure
-                && a.template_name == b.template_name;
+            representatives = representatives.filter(|_| {
+                row.is_unit == old.is_unit
+                    && row.is_structure == old.is_structure
+                    && row.template_name == old.template_name
+            });
         }
-        if let Some(index) = previous.0.index.get() {
+        if let Some(index) = index {
             let _ = self.0.index.set(index.clone());
         }
-        if same_templates && let Some(rows) = previous.0.representatives.get() {
+        if let Some(rows) = representatives {
             let _ = self.0.representatives.set(rows.clone());
         }
     }
@@ -118,6 +127,30 @@ impl FrameObjects {
             }
             std::sync::Arc::new(index)
         })
+    }
+
+    /// A missile retained in the drawable roster already has a mesh owner.
+    /// Reuse the roster index when available. On cold frames, index only the
+    /// few flying IDs instead of building a lookup for the whole battle.
+    pub(super) fn filter_standalone_projectiles(
+        &self,
+        mut inputs: Vec<ProjectileRenderInput>,
+    ) -> Vec<ProjectileRenderInput> {
+        if let Some(index) = self.0.index.get() {
+            inputs.retain(|input| !index.contains_key(&input.id));
+        } else if !inputs.is_empty() {
+            let mut standalone: game_engine::common::fast_hash::FxHashSet<_> =
+                inputs.iter().map(|input| input.id).collect();
+            for object in self {
+                standalone.remove(&object.id);
+                if standalone.is_empty() {
+                    inputs.clear();
+                    return inputs;
+                }
+            }
+            inputs.retain(|input| standalone.contains(&input.id));
+        }
+        inputs
     }
 
     pub fn by_id(&self, id: ObjectId) -> Option<&RenderableObject> {
@@ -309,7 +342,7 @@ impl PresentationFrame {
     /// Lookup snapshot FOW for an object (local player). None if not on the frame.
     pub fn fow_for_object(&self, id: ObjectId) -> Option<ObjectVisibility> {
         self.objects.by_id(id)
-            .map(|o| o.fow_visibility)
+            .map(|o| o.vision.fow_visibility)
     }
 
     /// Local-player cell-grid FOW frozen on this frame (terrain / minimap).
@@ -508,8 +541,8 @@ impl PresentationFrame {
                 } else {
                     None
                 };
-                if let Some(color) = tint && object.team_color != color {
-                    object.team_color = color;
+                if let Some(color) = tint && object.visual.team_color != color {
+                    object.visual.team_color = color;
                 }
             }
             if reduce_motion && (object.selection.flash_remaining != 0 || object.selection.flash_color.is_some()) {

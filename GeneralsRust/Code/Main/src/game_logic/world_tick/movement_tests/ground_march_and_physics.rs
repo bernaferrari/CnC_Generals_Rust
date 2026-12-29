@@ -328,7 +328,7 @@ fn disabled_unit_does_not_advance_in_update_movement() {
     unit.movement.target_position = Some(Vec3::new(80.0, 0.0, 0.0));
     unit.movement.max_speed = 30.0;
     unit.movement.acceleration = 10_000.0;
-    unit.status.disabled_emp = true;
+    unit.status.disabled.emp = true;
     logic.objects.insert(id, unit);
 
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
@@ -754,7 +754,7 @@ fn ground_slam_marks_a_stunned_unit_already_on_its_cell() {
     let obj = logic.objects.get(&ObjectId(9512)).expect("stunned");
     assert!(obj.motion.shock.grounded_once);
     assert!(!obj.motion.physics_motion.allow_to_fall);
-    assert!(!obj.status.disabled_freefall);
+    assert!(!obj.status.disabled.freefall);
     assert!(!obj.motion.physics_motion.is_in_freefall);
     assert!(obj.movement.velocity.y <= 0.0);
 }
@@ -785,7 +785,7 @@ fn airborne_freefall_is_disabled_without_parachuting() {
     logic.objects.insert(ObjectId(9514), chute);
     locomote_then_integrate(&mut logic, &[ObjectId(9513), ObjectId(9514)]);
     let wreck = logic.objects.get(&ObjectId(9513)).expect("wreck");
-    assert!(wreck.status.disabled_freefall);
+    assert!(wreck.status.disabled.freefall);
     assert!(host_model_condition_has(
         wreck.model_condition_bits,
         MC_BIT_FREEFALL
@@ -793,7 +793,7 @@ fn airborne_freefall_is_disabled_without_parachuting() {
     assert!(wreck.get_position().y > 1.0);
     let chute = logic.objects.get(&ObjectId(9514)).expect("chute");
     assert!(
-        !chute.status.disabled_freefall,
+        !chute.status.disabled.freefall,
         "parachuting alone is not IS_IN_FREEFALL"
     );
 }

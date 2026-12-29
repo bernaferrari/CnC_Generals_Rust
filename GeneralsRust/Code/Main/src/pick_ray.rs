@@ -301,7 +301,7 @@ pub(crate) fn pick_with_hits(
             };
             let priority = if priority.is_none()
                 && prioritize_enemy_targets
-                && (object.is_crate || object.is_salvage_crate)
+                && (object.selection.is_crate || object.selection.is_salvage_crate)
             {
                 Some(4)
             } else {

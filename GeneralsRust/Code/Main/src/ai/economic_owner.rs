@@ -189,7 +189,7 @@ impl GameLogic {
             };
             let position = site.get_position();
             if let Some(builder) = site.work.construction.builder_id.and_then(|builder| self.host_object(builder)) {
-                if self.object_owned_by_player(builder, player) && !builder.status.disabled_unmanned {
+                if self.object_owned_by_player(builder, player) && !builder.status.disabled.unmanned {
                     let builder_id = builder.id;
                     // The original also sends Resume to the recorded builder.
                     // The action gate rejects a builder already executing Build.

@@ -248,7 +248,7 @@ impl PresentationFrame {
     pub fn local_viewer_hides_stealthed(&self, object: &RenderableObject) -> bool {
         object.stealth.effectively_stealthed
             && !object.stealth.can_disguise_as_team
-            && !object.drawable_shroud.effectively_dead
+            && !object.vision.drawable_shroud.effectively_dead
             && self.local.is_alive
             && !self.local_stealth_viewer_sees_as_allied(object)
     }
@@ -262,7 +262,7 @@ impl PresentationFrame {
     pub fn local_viewer_uses_friendly_stealth_look(&self, object: &RenderableObject) -> bool {
         object.stealth.stealthed
             && !object.stealth.can_disguise_as_team
-            && !object.drawable_shroud.effectively_dead
+            && !object.vision.drawable_shroud.effectively_dead
             && self.local_stealth_viewer_sees_as_allied(object)
     }
 
@@ -272,7 +272,7 @@ impl PresentationFrame {
         object.stealth.stealthed
             && object.stealth.can_disguise_as_team
             && object.stealth.disguised
-            && !object.drawable_shroud.effectively_dead
+            && !object.vision.drawable_shroud.effectively_dead
             && self.local.is_alive
             && !self.local_stealth_viewer_sees_as_allied(object)
     }
@@ -493,14 +493,14 @@ impl PresentationFrame {
                     // Sold residual fail-closed even on structure OR path.
                     && (UnitControlSystem::presentation_is_selectable(o)
                         || o.is_structure
-                        || o.building_type.is_some()
-                        || o.object_type == PresentationObjectType::Building)
+                        || o.production.building_type.is_some()
+                        || o.commands.object_type == PresentationObjectType::Building)
                     && (Self::object_has_kind(o, KindOf::Structure)
-                        || o.object_type == PresentationObjectType::Building
+                        || o.commands.object_type == PresentationObjectType::Building
                         || o.is_structure
-                        || o.building_type.is_some())
+                        || o.production.building_type.is_some())
                     && !Self::object_has_kind(o, KindOf::CommandCenter)
-                    && o.building_type != Some(PresentationBuildingType::CommandCenter)
+                    && o.production.building_type != Some(PresentationBuildingType::CommandCenter)
             })
             .map(|o| o.id)
             .collect();
@@ -525,9 +525,9 @@ impl PresentationFrame {
                     && !o.disables.disabled
                     && !o.construction.under_construction
                     && (Self::object_has_kind(o, KindOf::Structure)
-                        || o.object_type == PresentationObjectType::Building
+                        || o.commands.object_type == PresentationObjectType::Building
                         || o.production.can_produce
-                        || o.building_type.is_some())
+                        || o.production.building_type.is_some())
             })
             .map(|o| o.id)
             .collect();
@@ -698,7 +698,7 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            (o.object_type == PresentationObjectType::Aircraft || o.orders.airborne_target)
+            (o.commands.object_type == PresentationObjectType::Aircraft || o.orders.airborne_target)
                 && o.orders.ai_state_ordinal == AIState::Docked.to_ordinal()
         })
     }
@@ -837,7 +837,7 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            o.object_type == PresentationObjectType::Aircraft || o.orders.airborne_target
+            o.commands.object_type == PresentationObjectType::Aircraft || o.orders.airborne_target
         })
     }
 
@@ -1042,11 +1042,11 @@ impl PresentationFrame {
             return false;
         }
         let fogged = matches!(
-            object.drawable_shroud.raw_status,
+            object.vision.drawable_shroud.raw_status,
             PresentationObjectShroudStatus::Fogged
                 | PresentationObjectShroudStatus::Shrouded
                 | PresentationObjectShroudStatus::InvalidButPreviousValid
-        ) || object.fow_visibility.visibility_alpha < 0.95;
+        ) || object.vision.fow_visibility.visibility_alpha < 0.95;
         let stealthed = object.stealth.stealthed && !object.stealth.detected;
         fogged || stealthed
     }
@@ -1055,7 +1055,7 @@ impl PresentationFrame {
         use crate::game_logic::KindOf;
         object.is_structure
             || Self::object_has_kind(object, KindOf::Structure)
-            || object.object_type == PresentationObjectType::Building
+            || object.commands.object_type == PresentationObjectType::Building
     }
 
     /// C++ `SelectionXlat.cpp:628-693` then the `761-795` emit filter.

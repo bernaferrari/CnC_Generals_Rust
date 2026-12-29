@@ -175,7 +175,7 @@ fn held_airborne_to_ground_dispatches_collision_without_false_fall_damage() {
     receiving.set_fixture_object_position(victim, Vec3::new(0.0, 10.0, 0.0));
     {
         let object = receiving.host_object_mut(victim).unwrap();
-        object.status.disabled_held = true;
+        object.status.disabled.held = true;
         object.motion.physics_motion.was_airborne_last_frame = true;
         object.motion.collision.immune_to_falling_damage = false;
         object.set_velocity_per_tick(Vec3::new(0.0, -10.0, 0.0));

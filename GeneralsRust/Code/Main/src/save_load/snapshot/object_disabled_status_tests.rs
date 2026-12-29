@@ -25,38 +25,38 @@ fn original_remaining_types_belong_to_owner_and_refresh_can_shorten() {
     assert!(!object.can_move());
     object.set_awestruck_until(50, 10);
     object.tick_remaining_disabled(49);
-    assert!(object.status.disabled_awestruck);
+    assert!(object.status.disabled.awestruck);
     object.tick_remaining_disabled(50);
-    assert!(!object.status.disabled_awestruck);
-    assert!(object.status.disabled_brainwashed);
+    assert!(!object.status.disabled.awestruck);
+    assert!(object.status.disabled.brainwashed);
     assert!(object.clear_brainwashed());
     assert!(!object.clear_brainwashed());
     assert!(object.has_disabled_type(), "HELD remains independent");
     object.set_status_disabled_held(false);
     assert!(!object.has_disabled_type());
     object.set_awestruck_until(50, 50);
-    assert!(!object.status.disabled_awestruck);
+    assert!(!object.status.disabled.awestruck);
     assert!(!b.objects[&id].has_disabled_type());
     object.set_brainwashed_until(u32::MAX, 50);
     let clone = object.clone();
     object.clear_brainwashed();
-    assert!(clone.status.disabled_brainwashed);
-    assert!(!object.status.disabled_brainwashed);
+    assert!(clone.status.disabled.brainwashed);
+    assert!(!object.status.disabled.brainwashed);
     object.set_brainwashed_until(90, 50);
     assert!(object.clear_brainwashed());
-    assert_eq!(object.status.disabled_brainwashed_until_frame, 0);
+    assert_eq!(object.status.disabled.until.brainwashed, 0);
     object.set_brainwashed_until(90, 50);
     assert!(
-        object.status.disabled_brainwashed,
+        object.status.disabled.brainwashed,
         "clear resets NEVER, so a new set of the former deadline re-enables"
     );
     object.set_brainwashed_until(90, 100);
     assert!(
-        object.status.disabled_brainwashed,
+        object.status.disabled.brainwashed,
         "identical deadline is a source no-op until expiry check"
     );
     object.tick_remaining_disabled(100);
-    assert!(!object.status.disabled_brainwashed);
+    assert!(!object.status.disabled.brainwashed);
 }
 #[test]
 fn disabled_masks_and_deadlines_round_trip_on_each_object() {
@@ -64,17 +64,17 @@ fn disabled_masks_and_deadlines_round_trip_on_each_object() {
     let object = source.objects.get_mut(&id).unwrap();
     object.set_awestruck_until(100, 10);
     object.set_brainwashed_until(80, 10);
-    object.status.disabled_default = true;
-    object.status.disabled_freefall = true;
-    object.status.disabled_underpowered_until_frame = FOREVER;
-    object.status.disabled_held = true;
-    object.status.disabled_held_until_frame = 60;
+    object.status.disabled.default = true;
+    object.status.disabled.freefall = true;
+    object.status.disabled.until.underpowered = FOREVER;
+    object.status.disabled.held = true;
+    object.status.disabled.until.held = 60;
 
     // Script commands and inherited disable effects can disagree in both directions.
-    object.status.script_status_disabled = true;
-    object.status.disabled_script_disabled_until_frame = FOREVER;
-    object.status.disabled_script_underpowered = true;
-    object.status.disabled_script_underpowered_until_frame = 90;
+    object.status.script.disabled = true;
+    object.status.disabled.until.script_disabled = FOREVER;
+    object.status.disabled.script_underpowered = true;
+    object.status.disabled.until.script_underpowered = 90;
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -83,28 +83,28 @@ fn disabled_masks_and_deadlines_round_trip_on_each_object() {
     for mut receiving in [GameLogic::new(), owner().0] {
         builder.restore_from_snapshot(&decoded, &mut receiving).unwrap();
         let restored = receiving.objects.get_mut(&id).unwrap();
-        assert!(restored.status.disabled_default);
-        assert!(restored.status.disabled_freefall);
-        assert!(!restored.status.disabled_underpowered);
-        assert_eq!(restored.status.disabled_underpowered_until_frame, FOREVER);
-        assert!(restored.status.disabled_held);
-        assert_eq!(restored.status.disabled_held_until_frame, 60);
-        assert!(restored.status.script_status_disabled);
-        assert!(!restored.status.disabled_script_disabled);
-        assert_eq!(restored.status.disabled_script_disabled_until_frame, FOREVER);
-        assert!(!restored.status.script_status_underpowered);
-        assert!(restored.status.disabled_script_underpowered);
-        assert_eq!(restored.status.disabled_script_underpowered_until_frame, 90);
-        assert!(restored.status.disabled_awestruck);
-        assert!(restored.status.disabled_brainwashed);
-        assert_eq!(restored.status.disabled_awestruck_until_frame, 100);
-        assert_eq!(restored.status.disabled_brainwashed_until_frame, 80);
+        assert!(restored.status.disabled.default);
+        assert!(restored.status.disabled.freefall);
+        assert!(!restored.status.disabled.underpowered);
+        assert_eq!(restored.status.disabled.until.underpowered, FOREVER);
+        assert!(restored.status.disabled.held);
+        assert_eq!(restored.status.disabled.until.held, 60);
+        assert!(restored.status.script.disabled);
+        assert!(!restored.status.disabled.script_disabled);
+        assert_eq!(restored.status.disabled.until.script_disabled, FOREVER);
+        assert!(!restored.status.script.underpowered);
+        assert!(restored.status.disabled.script_underpowered);
+        assert_eq!(restored.status.disabled.until.script_underpowered, 90);
+        assert!(restored.status.disabled.awestruck);
+        assert!(restored.status.disabled.brainwashed);
+        assert_eq!(restored.status.disabled.until.awestruck, 100);
+        assert_eq!(restored.status.disabled.until.brainwashed, 80);
         restored.tick_remaining_disabled(80);
-        assert!(!restored.status.disabled_brainwashed);
-        assert!(restored.status.disabled_awestruck);
+        assert!(!restored.status.disabled.brainwashed);
+        assert!(restored.status.disabled.awestruck);
         restored.tick_remaining_disabled(100);
-        assert!(!restored.status.disabled_awestruck);
-        assert!(restored.status.disabled_held);
+        assert!(!restored.status.disabled.awestruck);
+        assert!(restored.status.disabled.held);
     }
 }
 

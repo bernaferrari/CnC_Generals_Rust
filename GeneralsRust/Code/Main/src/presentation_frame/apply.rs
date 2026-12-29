@@ -42,15 +42,14 @@ impl PresentationFrame {
         // masked (not only destroyed). C++ ControlBarCommand.cpp:1048-1078 still
         // shows a disabled completed structure so Sell/Stop/Rally stay reachable.
         // Under-construction is combat-disabled but must keep CancelConstruction.
-        let usable = |o: &RenderableObject| !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked;
         let mut selected_infos = Vec::with_capacity(self.selected.len());
         for &id in &self.selected {
-            if let Some(ro) = self.objects.last_by_id(id).filter(|o| usable(o)) {
+            if let Some(ro) = self.objects.last_by_id(id).filter(|o| o.eligible_for_selection_ui()) {
                 selected_infos.push(Self::unit_display_info_from_renderable(ro));
             }
         }
         if selected_infos.is_empty() {
-            for ro in self.objects.iter().filter(|o| o.selected && usable(o)) {
+            for ro in self.objects.iter().filter(|o| o.selected && o.eligible_for_selection_ui()) {
                 selected_infos.push(Self::unit_display_info_from_renderable(ro));
             }
         }
@@ -296,7 +295,7 @@ impl PresentationFrame {
                     let owner = self
                         .objects
                         .iter()
-                        .find(|o| o.is_beacon && (o.position - *p).length() <= 3.0)
+                        .find(|o| o.indicators.is_beacon && (o.position - *p).length() <= 3.0)
                         .and_then(|o| o.owner_player_id)
                         .unwrap_or(self.local.player_id);
                     MinimapDot::normalized(nx, ny, color_for_player(owner.min(255) as u8), 4.0)
@@ -462,7 +461,7 @@ impl PresentationFrame {
     /// C++ `W3DRadar::renderObjectList`: skip when `getShroudedStatus > PARTIAL_CLEAR`.
     #[inline]
     fn minimap_fow_allows(o: &RenderableObject) -> bool {
-        (o.drawable_shroud.raw_status as u8) <= (PresentationObjectShroudStatus::PartialClear as u8)
+        (o.vision.drawable_shroud.raw_status as u8) <= (PresentationObjectShroudStatus::PartialClear as u8)
     }
 
     /// Units list for GameHud minimap: (id, x, z, team_color_index).
@@ -568,7 +567,7 @@ impl PresentationFrame {
         {
             let mut queue_items: Vec<(String, f32, i32, f32, bool)> = Vec::new();
             let usable = |o: &&RenderableObject| {
-                o.selected && !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked
+                o.selected && o.eligible_for_selection_ui()
             };
             if let Some(id) = self
                 .selected
@@ -577,7 +576,7 @@ impl PresentationFrame {
                 .or_else(|| self.objects.iter().find(usable).map(|o| o.id))
             {
                 if let Some(ro) = self
-                    .objects.matching(id, |o| !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked)
+                    .objects.matching(id, RenderableObject::eligible_for_selection_ui)
                 {
                     if self.is_owned_by_local(ro) {
                         for p in &ro.production.queue {
@@ -1057,7 +1056,7 @@ impl PresentationFrame {
         // selected_unit_display_infos Wave 1106).
         if let Some(id) = panel.primary_object_id {
             if let Some(ro) = self
-                .objects.matching(id, |o| !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked)
+                .objects.matching(id, RenderableObject::eligible_for_selection_ui)
             {
                 panel.production_queue = ro
                     .production.queue
@@ -1085,7 +1084,7 @@ impl PresentationFrame {
                 panel.under_construction = ro.construction.under_construction;
                 panel.construction_percent = ro.construction.construction_percent;
                 panel.applied_upgrades = ro.applied_upgrades.to_vec();
-                panel.upgrade_cameo_names.clone_from(ro.upgrade_cameo_names.as_ref());
+                panel.upgrade_cameo_names.clone_from(ro.commands.upgrade_cameo_names.as_ref());
                 panel.rally_point = ro.production.rally_point.map(|p| [p.x, p.y, p.z]);
                 panel.special_power_ready = ro.special_power.ready;
                 panel.special_power_cooldown_remaining = ro.special_power.cooldown_remaining;
@@ -1163,20 +1162,20 @@ impl PresentationFrame {
             residual.has_production = !ro.production.queue.is_empty();
             residual.occupant_count = ro.occupants.occupant_count as usize;
             residual.rappeller_count = self.host_rappeller_count(ro);
-            residual.hacking_packing_or_unpacking = ro.hacking_packing_or_unpacking;
+            residual.hacking_packing_or_unpacking = ro.orders.hacking_packing_or_unpacking;
             residual.overcharge_active = ro.power.overcharge_enabled;
             residual.special_power_in_use = ro.orders.using_ability;
             residual.weapon_reload_time = ro.weapon.reload_time;
             residual.weapon_fire_status = ro.weapon.fire_status;
             residual.has_primary_weapon = ro.weapon.present;
-            residual.has_secondary_weapon = ro.weapon_set.has_secondary_weapon;
+            residual.has_secondary_weapon = ro.weapon.set.has_secondary_weapon;
             residual.has_tertiary_weapon =
                 ro.weapon.projectile_clip_statuses[2].is_some() || ro.weapon.active_weapon_slot == 2;
             residual.active_weapon_slot = ro.weapon.active_weapon_slot;
-            residual.battle_plan_bombardment = ro.bonuses.battle_plan_bombardment;
-            residual.battle_plan_hold_the_line = ro.bonuses.battle_plan_hold_the_line;
+            residual.battle_plan_bombardment = ro.weapon.bonuses.battle_plan_bombardment;
+            residual.battle_plan_hold_the_line = ro.weapon.bonuses.battle_plan_hold_the_line;
             residual.battle_plan_search_and_destroy =
-                ro.bonuses.battle_plan_search_and_destroy;
+                ro.weapon.bonuses.battle_plan_search_and_destroy;
             residual.script_disabled = ro.disables.script_disabled;
             residual.script_unpowered = ro.disables.script_underpowered;
             residual.unmanned = ro.disables.unmanned;
@@ -1252,10 +1251,7 @@ impl PresentationFrame {
 
         let primary = self.objects.iter().find(|o| {
             Some(o.id) == panel.primary_object_id
-                && !o.destroyed
-                && !o.construction.sold
-                && !o.selection.unselectable
-                && !o.masked
+                && o.eligible_for_selection_ui()
         });
         let controllable = primary.is_some_and(|o| self.is_owned_by_local(o));
         control_bar.sync_selection_controllable_from_presentation(controllable);
@@ -1322,7 +1318,7 @@ impl PresentationFrame {
         );
         let beacon_caption = primary
             .filter(|_| beacon)
-            .and_then(|object| object.beacon_caption.clone())
+            .and_then(|object| object.indicators.beacon_caption.clone())
             .unwrap_or_default();
         control_bar.apply_presentation_beacon_caption(beacon_caption);
         let garrison_max = if controllable || neutral_garrison {
@@ -1398,7 +1394,7 @@ impl PresentationFrame {
         // Disabled completed structures still own their command set
         // (C++ ControlBarCommand.cpp:1048-1078).
         let usable_selected = |o: &&RenderableObject| {
-            o.selected && !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked
+            o.selected && o.eligible_for_selection_ui()
         };
         let selected_count = if !self.selected.is_empty() {
             self.selected
@@ -1508,20 +1504,16 @@ impl PresentationFrame {
 
     /// Selection IDs for multi-consumer apply (player list or object.selected flags).
     pub fn selection_ids_for_consumers(&self) -> Vec<crate::game_logic::ObjectId> {
-        // Consumer selection residual filters sold/unusable ids even
-        // when the frozen selected list still holds them.
-        let usable_id = |id: &ObjectId| {
-            self.objects
-                .iter()
-                .any(|o| o.id == *id && !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked)
-        };
-        let mut ids: Vec<ObjectId> = self.selected.iter().copied().filter(usable_id).collect();
+        let mut ids = Vec::with_capacity(self.selected.len());
+        for &id in &self.selected {
+            if self.objects.matching(id, RenderableObject::eligible_for_selection_ui).is_some() {
+                ids.push(id);
+            }
+        }
         if ids.is_empty() {
-            ids = self
-                .selected_unit_display_infos()
-                .into_iter()
-                .map(|i| i.object_id)
-                .collect();
+            ids.extend(self.objects.iter()
+                .filter(|o| o.selected && o.eligible_for_selection_ui())
+                .map(|o| o.id));
         }
         ids
     }
@@ -1553,23 +1545,12 @@ impl PresentationFrame {
     /// C++ ControlBarCommand.cpp:1048-1078 — disabled completed structures
     /// still populate their command set (Sell/Stop/Rally stay evaluable).
     fn command_set_name_including_disabled(&self) -> Option<&str> {
-        let usable =
-            |o: &&RenderableObject| !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked;
         let primary = self.selected.first().copied().or_else(|| {
-            self.objects
-                .iter()
-                .find(|o| o.selected && usable(o))
-                .map(|o| o.id)
+            self.objects.iter().find(|o| o.selected && o.eligible_for_selection_ui()).map(|o| o.id)
         })?;
-        let o = self
-            .objects.matching(primary, |o| usable(&o))?;
-        if !o.commands.command_set_name.is_empty() {
-            Some(o.commands.command_set_name.as_str())
-        } else if !o.commands.command_set_override.is_empty() {
-            Some(o.commands.command_set_override.as_str())
-        } else {
-            None
-        }
+        let object = self.objects.matching(primary, RenderableObject::eligible_for_selection_ui)?;
+        let name = object.commands.effective_set_name();
+        (!name.is_empty()).then_some(name)
     }
 
     fn host_rappeller_count(&self, ro: &RenderableObject) -> usize {

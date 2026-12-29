@@ -656,12 +656,13 @@ impl GameLogic {
             let roll = self.timing.logic_random.next_real(-roll_max, roll_max);
             object.aircraft.flights.parachute_attachments = Some(Default::default());
             object.set_status_parachuting(true);
-            object.set_status_parachute_open(false);
-            object.status.parachute_start_height = 1e10;
-            object.status.parachute_pitch = 0.;
-            object.status.parachute_roll = 0.;
-            object.status.parachute_pitch_rate = pitch;
-            object.status.parachute_roll_rate = roll;
+            let chute = object.status.parachute_mut();
+            chute.open = false;
+            chute.start_height = 1e10;
+            chute.pitch = 0.;
+            chute.roll = 0.;
+            chute.pitch_rate = pitch;
+            chute.roll_rate = roll;
             object.set_drawable_hidden(true);
         }
     }

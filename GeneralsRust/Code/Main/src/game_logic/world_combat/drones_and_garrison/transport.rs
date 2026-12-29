@@ -33,7 +33,7 @@ impl GameLogic {
         // C++ ActiveBody::onSubdualChange → OpenContain::orderAllPassengersToIdle
         // (flashbang / ECM-jammed Humvee/Chinook). Garrison sibling already
         // gates DISABLED_SUBDUED; transport residual fire did not.
-        if container.status.disabled_subdued {
+        if container.status.disabled.subdued {
             return Ok(());
         }
         // C++ OverlordContain::isPassengerAllowedToFire — nested contain voids fire.

@@ -300,10 +300,10 @@ fn hunt_exits_attack_submachine_before_reentering_parent() {
         attack_events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    unit.status.is_firing_weapon = true;
-    unit.status.is_aiming_weapon = true;
+    unit.status.weapon.firing = true;
+    unit.status.weapon.aiming = true;
     unit.status.attacking = true;
-    unit.status.ignoring_stealth = true;
+    unit.status.weapon.ignoring_stealth = true;
     unit.model_condition_bits |=
         1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_ATTACKING;
     unit.armament.firing.leech_range_active_primary = true;
@@ -313,10 +313,10 @@ fn hunt_exits_attack_submachine_before_reentering_parent() {
     hunt(&mut world, "NamedUnit");
     let unit = world.host_object(id).unwrap();
     assert!(unit.is_hunting());
-    assert!(!unit.status.is_firing_weapon);
-    assert!(!unit.status.is_aiming_weapon);
+    assert!(!unit.status.weapon.firing);
+    assert!(!unit.status.weapon.aiming);
     assert!(!unit.status.attacking);
-    assert!(!unit.status.ignoring_stealth);
+    assert!(!unit.status.weapon.ignoring_stealth);
     assert_eq!(
         unit.model_condition_bits
             & (1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_ATTACKING),
@@ -388,17 +388,17 @@ fn immobile_infantry_rejects_hunt_even_with_owned_ai() {
 #[test]
 fn every_disabled_mask_rejects_hunt_after_normal_selection() {
     let setters: [fn(&mut ObjectStatus); 11] = [
-        |s| s.disabled_underpowered = true,
-        |s| s.disabled_unmanned = true,
-        |s| s.disabled_hacked = true,
-        |s| s.disabled_emp = true,
-        |s| s.disabled_paralyzed = true,
-        |s| s.disabled_subdued = true,
-        |s| s.disabled_freefall = true,
-        |s| s.disabled_default = true,
-        |s| s.disabled_script_disabled = true,
-        |s| s.disabled_script_underpowered = true,
-        |s| s.disabled_held = true,
+        |s| s.disabled.underpowered = true,
+        |s| s.disabled.unmanned = true,
+        |s| s.disabled.hacked = true,
+        |s| s.disabled.emp = true,
+        |s| s.disabled.paralyzed = true,
+        |s| s.disabled.subdued = true,
+        |s| s.disabled.freefall = true,
+        |s| s.disabled.default = true,
+        |s| s.disabled.script_disabled = true,
+        |s| s.disabled.script_underpowered = true,
+        |s| s.disabled.held = true,
     ];
     for (index, disable) in setters.into_iter().enumerate() {
         let (mut world, id, _) = world();
@@ -420,7 +420,7 @@ fn construction_and_weapon_jam_flags_do_not_replace_the_disabled_mask() {
     let (mut world, id, _) = world();
     let unit = world.host_object_mut(id).unwrap();
     unit.status.under_construction = true;
-    unit.status.weapons_jammed = true;
+    unit.status.weapon.jammed = true;
     assert!(unit.is_mobile_for_ai_command());
     hunt(&mut world, "NamedUnit");
     assert!(world.host_object(id).unwrap().is_hunting());

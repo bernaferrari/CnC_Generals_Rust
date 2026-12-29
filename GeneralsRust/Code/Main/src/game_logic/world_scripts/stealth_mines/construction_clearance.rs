@@ -26,14 +26,16 @@ impl GameLogic {
     pub(crate) fn apply_object_status_bits_upgrade_with_effects(
         &mut self,
         id: ObjectId,
-        set: &[&str],
-        clear: &[&str],
+        set: u64,
+        clear: u64,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<(u32, u32)> {
+        use game_engine::common::system::object_status_types::ObjectStatusMaskType as Mask;
+        const STEALTH: u64 = Mask::STEALTHED.bits() | Mask::DETECTED.bits() | Mask::DISGUISED.bits();
+
         let identity = self.live_draw_playback_identity(self.objects.get(&id)?);
         let mut counts = (0, 0);
-        let empty: &[&str] = &[];
-        for (set, clear) in [(set, empty), (empty, clear)] {
+        for (set, clear) in [(set, 0), (0, clear)] {
             if !self
                 .objects
                 .get(&id)
@@ -48,12 +50,10 @@ impl GameLogic {
             let before = object.under_construction_status();
             let before_status = object.object_status_mask_for_queries();
             let shroud_reveal_to_all_range = object.thing().template.vision.shroud_reveal_to_all_range;
-            let (set_count, clear_count) = object.apply_status_bits_upgrade_masks(set, clear);
+            let (set_count, clear_count) = object.upgrade_status_mask(set, clear);
             let changed = before != object.under_construction_status();
             let after_status = object.object_status_mask_for_queries();
-            let mask = crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names;
-            let touched_stealth =
-                (mask(set) | mask(clear)) & mask(&["STEALTHED", "DETECTED", "DISGUISED"]) != 0;
+            let touched_stealth = (set | clear) & STEALTH != 0;
             counts.0 += set_count;
             counts.1 += clear_count;
             // Object.cpp:972–976 performs partition maintenance inside each

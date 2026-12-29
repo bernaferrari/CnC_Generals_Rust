@@ -576,7 +576,7 @@ fn authored_same_id_matches_keep_aircraft_goals_independent() {
         "clearing another match’s goals cannot change attack placement"
     );
     let object = first.objects.get_mut(&hover).unwrap();
-    object.status.disabled_unmanned = true;
+    object.status.disabled.unmanned = true;
     assert!(PathfindingGrid::is_doing_ground_movement(object));
     first.remove_registered_path_goal(hover);
     assert!(

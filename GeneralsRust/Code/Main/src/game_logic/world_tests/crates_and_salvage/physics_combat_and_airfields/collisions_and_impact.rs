@@ -373,7 +373,7 @@ fn tick_physics_collisions_all_crushes_nearby() {
     assert!(n >= 1, "nearby pair must be processed");
     let inf = logic.objects.get(&iid).unwrap();
     assert!(inf.status.destroyed);
-    assert_eq!(inf.status.death_type, HostDeathType::Crushed);
+    assert_eq!(inf.status.death.kind, HostDeathType::Crushed);
     // Overlap advanced: previous set, current cleared.
     let tank = logic.objects.get(&tid).unwrap();
     assert!(tank.motion.collision.collision_interaction.current_overlap.is_none());
@@ -443,7 +443,7 @@ fn try_physics_collide_respects_ignore_and_parachute() {
                 .unwrap_or(false),
         "pilot must be destroyed or removed after unmanned reclaim"
     );
-    assert!(!logic.objects.get(&vid).unwrap().status.disabled_unmanned);
+    assert!(!logic.objects.get(&vid).unwrap().status.disabled.unmanned);
     assert_eq!(logic.objects.get(&vid).unwrap().team, Team::USA);
 }
 
@@ -468,7 +468,7 @@ fn try_physics_collide_unmanned_recrew_requires_ignored_obstacle() {
         "accidental bump must not destroy the infantry"
     );
     assert!(
-        logic.objects.get(&vid).unwrap().status.disabled_unmanned,
+        logic.objects.get(&vid).unwrap().status.disabled.unmanned,
         "accidental bump must not recrew the husk"
     );
     assert_eq!(logic.objects.get(&vid).unwrap().team, Team::Neutral);
@@ -503,7 +503,7 @@ fn apply_overlap_crush_check_crushes_enemy_infantry() {
     assert!(logic.apply_overlap_crush_check(tid, iid, false).unwrap());
     let inf = logic.objects.get(&iid).unwrap();
     assert!(inf.status.destroyed);
-    assert_eq!(inf.status.death_type, HostDeathType::Crushed);
+    assert_eq!(inf.status.death.kind, HostDeathType::Crushed);
 }
 
 #[test]
@@ -551,7 +551,7 @@ fn higher_id_crusher_still_squishes() {
     let _ = logic.tick_physics_collisions_all();
     let inf = logic.objects.get(&iid).unwrap();
     assert!(inf.status.destroyed, "higher-id tank must still crush");
-    assert_eq!(inf.status.death_type, HostDeathType::Crushed);
+    assert_eq!(inf.status.death.kind, HostDeathType::Crushed);
 }
 
 #[test]
@@ -638,7 +638,7 @@ fn allied_player_tank_does_not_crush_friends() {
     assert!(!logic.apply_overlap_crush_check(tid, iid, true).unwrap());
     let inf = logic.objects.get(&iid).unwrap();
     assert!(inf.is_alive());
-    assert_ne!(inf.status.death_type, HostDeathType::Crushed);
+    assert_ne!(inf.status.death.kind, HostDeathType::Crushed);
 
     // Live collide path uses object_relationship, not Team==.
     assert!(logic.try_physics_collide(tid, iid, 8.0).unwrap());

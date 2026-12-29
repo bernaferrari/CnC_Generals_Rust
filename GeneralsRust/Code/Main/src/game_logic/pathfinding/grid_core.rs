@@ -884,7 +884,7 @@ impl PathfindingGrid {
 
     pub(super) fn object_is_pathfind_rubble(obj: &Object) -> bool {
         use generals_sim::object::BodyDamageType;
-        obj.status.keep_as_rubble
+        obj.status.death.keep_as_rubble
             || obj.active_body_ledger.body_damage_state == BodyDamageType::Rubble
             || obj.life.death_effects.keep_object_die.as_ref().is_some_and(|d| d.is_rubble)
     }

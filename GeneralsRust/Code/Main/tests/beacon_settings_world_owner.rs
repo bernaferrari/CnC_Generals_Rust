@@ -147,7 +147,7 @@ fn authored_beacon_cap_and_template_are_session_owned_through_admission_and_rese
     {
         let beacon = two.host_object_mut(id).unwrap();
         beacon.status.effectively_dead = true;
-        beacon.status.on_die_started = true;
+        beacon.status.death.started = true;
     }
     two.destroy_object(id).unwrap();
     assert!(two.host_object(id).is_some(), "destruction remains pending");

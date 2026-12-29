@@ -53,7 +53,7 @@ impl CnCGameEngine {
                 }
                 let name = o.template_name.to_ascii_lowercase();
                 let is_barracks = name.contains("barracks")
-                    || o.building_type
+                    || o.production.building_type
                         == Some(crate::presentation_frame::PresentationBuildingType::Barracks);
                 let is_producer = o.production.can_produce
                     || is_barracks

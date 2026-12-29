@@ -1267,7 +1267,7 @@ End
         world.update_fire_spread().expect("burn tick");
 
         assert_eq!(world.objects[&victim].condition.damage.last_damage_source, Some(victim));
-        assert!(world.objects[&victim].status.on_die_started);
+        assert!(world.objects[&victim].status.death.started);
         assert_eq!(world.roster.players[&2].statistics.units_lost(), 1);
         assert_eq!(world.roster.players[&2].statistics.units_destroyed(), 0);
         assert_eq!(world.roster.players[&0].statistics.units_destroyed(), 0);

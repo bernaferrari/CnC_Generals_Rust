@@ -287,7 +287,7 @@ impl GameLogic {
                         object.id,
                         object.identity.template_name.as_str(),
                         object.status.destroyed,
-                        object.status.on_die_started,
+                        object.status.death.started,
                     )
                 })
                 .collect();

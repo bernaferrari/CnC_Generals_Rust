@@ -397,7 +397,7 @@ impl GameLogic {
                     && m.is_alive()
                     && !m.status.under_construction
                     && !m.status.sold
-                    && !m.status.weapons_jammed
+                    && !m.status.weapon.jammed
                     && !m.has_disabled_type_except_held()
                     && [0, 1, 2]
                         .into_iter()

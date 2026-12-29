@@ -67,7 +67,7 @@ fn authored_airfield_sale_slow_death_world_snapshot_continues_to_original_retire
     for world in [&source, &restored] {
         let body = world.host_object(slow).unwrap();
         assert_eq!(body.active_body_ledger.health.current, 0.0);
-        assert!(body.status.on_die_started);
+        assert!(body.status.death.started);
         assert!(!body.status.destroyed);
         assert_eq!(body.life.native_die_runtime.completed, completed);
         let state = body.life.slow_death.as_ref().unwrap();
@@ -94,7 +94,7 @@ fn authored_airfield_sale_slow_death_world_snapshot_continues_to_original_retire
             let body = world
                 .host_object(slow)
                 .expect("AI queues before physical retirement");
-            assert!(body.status.on_die_started);
+            assert!(body.status.death.started);
             assert_eq!(
                 body.life.native_die_runtime.completed, completed,
                 "frame {frame}: no repeated Die"
@@ -126,7 +126,7 @@ fn authored_airfield_sale_slow_death_world_snapshot_continues_to_original_retire
             assert!(queued(world).is_empty());
             let live = world.host_object(survivor).unwrap();
             assert_eq!(live.active_body_ledger.health.current, 100.0);
-            assert!(!live.status.on_die_started);
+            assert!(!live.status.death.started);
             assert_eq!(live.get_position(), Vec3::new(100.0, 20.0, 100.0));
             assert_eq!(live.work.producer_id, Some(rack));
             assert_eq!(world.aircraft_parking_stall(survivor), Some(3));
@@ -150,7 +150,7 @@ fn authored_airfield_sale_slow_death_world_snapshot_continues_to_original_retire
     for id in peer_slots.into_iter().chain([peer_survivor]) {
         let object = peer.host_object(id).unwrap();
         assert_eq!(object.active_body_ledger.health.current, 100.0);
-        assert!(!object.status.on_die_started);
+        assert!(!object.status.death.started);
         assert!(object.life.slow_death.is_none());
         assert!(peer.airfield_has_reserved_space(peer_rack, id));
     }

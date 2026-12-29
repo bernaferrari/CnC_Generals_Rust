@@ -10,7 +10,7 @@ impl Object {
             None => &default,
         };
         mux.allows(
-            self.status.death_type.ordinal(),
+            self.status.death.kind.ordinal(),
             self.veterancy.experience.level,
             self.structure_topple_status_mask().bits(),
         )
@@ -50,7 +50,7 @@ impl Object {
             (Mask::PARACHUTING, self.status.parachuting),
             (Mask::REPULSOR, self.status.repulsor),
             (Mask::HIJACKED, self.status.hijacked),
-            (Mask::IS_FIRING_WEAPON, self.status.is_firing_weapon),
+            (Mask::IS_FIRING_WEAPON, self.status.weapon.firing),
             (Mask::BRAKING, self.motion.locomotor.is_braking),
             (Mask::STEALTHED, self.status.stealthed),
             (Mask::DETECTED, self.status.detected),
@@ -60,8 +60,8 @@ impl Object {
             (Mask::MASKED, self.status.masked),
             (Mask::IS_ATTACKING, self.status.attacking),
             (Mask::IS_USING_ABILITY, self.status.using_ability),
-            (Mask::IS_AIMING_WEAPON, self.status.is_aiming_weapon),
-            (Mask::IGNORING_STEALTH, self.status.ignoring_stealth),
+            (Mask::IS_AIMING_WEAPON, self.status.weapon.aiming),
+            (Mask::IGNORING_STEALTH, self.status.weapon.ignoring_stealth),
             (Mask::IS_CAR_BOMB, self.status.is_carbomb),
             (Mask::DECK_HEIGHT_OFFSET, self.status.deck_height_offset),
             (Mask::FAERIE_FIRE, self.status.faerie_fire),

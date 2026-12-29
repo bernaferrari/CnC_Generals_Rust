@@ -43,9 +43,9 @@ fn disable_deadlines_expire_independently_on_the_receiving_object() {
     let o = logic.host_object(oid).expect("canonical owner");
     assert_eq!(
         (
-            o.status.disabled_emp_until_frame,
-            o.status.disabled_hacked_until_frame,
-            o.status.disabled_paralyzed_until_frame
+            o.status.disabled.until.emp,
+            o.status.disabled.until.hacked,
+            o.status.disabled.until.paralyzed
         ),
         (500, 600, 700)
     );
@@ -56,11 +56,11 @@ fn disable_deadlines_expire_independently_on_the_receiving_object() {
 
     let (o, receipts) = logic.host_object_and_health_events_mut(oid).unwrap();
     o.tick_disabled_emp(499, receipts);
-    assert!(o.status.disabled_emp);
+    assert!(o.status.disabled.emp);
     o.tick_disabled_emp(500, receipts);
-    assert!(!o.status.disabled_emp);
-    assert_eq!(o.status.disabled_hacked_until_frame, 600);
-    assert_eq!(o.status.disabled_paralyzed_until_frame, 700);
+    assert!(!o.status.disabled.emp);
+    assert_eq!(o.status.disabled.until.hacked, 600);
+    assert_eq!(o.status.disabled.until.paralyzed, 700);
     let current = publish(&mut logic);
     assert!(!actor(&current, oid).disables.emp);
     assert!(actor(&current, oid).disables.hacked && actor(&current, oid).disables.paralyzed);
@@ -404,12 +404,12 @@ fn turret_pose_keeps_the_angles_published_before_later_writes() {
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
 
-    assert_eq!((row.turret.angle_deg, row.turret.pitch_deg), (33.0, 12.0));
-    assert!(row.turret.holding && !row.turret.idle_scanning);
+    assert_eq!((row.weapon.turret.angle_deg, row.weapon.turret.pitch_deg), (33.0, 12.0));
+    assert!(row.weapon.turret.holding && !row.weapon.turret.idle_scanning);
     let turret = &mut logic.host_object_mut(oid).unwrap().turrets.turret_ai;
     turret.turret_angle_deg = 18.0;
-    assert_eq!(actor(&publish(&mut logic), oid).turret.angle_deg, 18.0);
-    assert_eq!(actor(&frame, oid).turret.angle_deg, 33.0);
+    assert_eq!(actor(&publish(&mut logic), oid).weapon.turret.angle_deg, 18.0);
+    assert_eq!(actor(&frame, oid).weapon.turret.angle_deg, 33.0);
 }
 
 #[test]
@@ -440,7 +440,7 @@ fn repulsor_activity_publishes_while_the_object_owns_its_deadline() {
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
 
-    assert!(row.repulsor);
+    assert!(row.orders.repulsor);
     assert_eq!(logic.host_object(oid).unwrap().motion.blocking.repulsor_until_frame, 60);
     logic
         .host_object_mut(oid)
@@ -451,8 +451,8 @@ fn repulsor_activity_publishes_while_the_object_owns_its_deadline() {
         .host_object_mut(oid)
         .unwrap()
         .set_status_repulsor(false);
-    assert!(!actor(&publish(&mut logic), oid).repulsor);
-    assert!(actor(&frame, oid).repulsor);
+    assert!(!actor(&publish(&mut logic), oid).orders.repulsor);
+    assert!(actor(&frame, oid).orders.repulsor);
 }
 
 #[test]
@@ -554,7 +554,7 @@ fn turret_publication_keeps_target_and_slew_state_on_the_owner() {
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
-    assert_eq!((row.turret.angle_deg, row.turret.pitch_deg), (45.0, 10.0));
+    assert_eq!((row.weapon.turret.angle_deg, row.weapon.turret.pitch_deg), (45.0, 10.0));
     let o = logic.host_object(oid).unwrap();
 
     let turret = &o.turrets.turret_ai;
@@ -645,7 +645,7 @@ fn publication_preserves_attack_preparation_shot_limits_and_aim_state() {
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
-    assert_eq!(row.bonuses.continuous_fire_consecutive, 3);
+    assert_eq!(row.weapon.bonuses.continuous_fire_consecutive, 3);
     let o = logic.host_object(oid).unwrap();
 
     assert_eq!(o.armament.firing.pre_attack_target, Some(tgt));

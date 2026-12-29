@@ -518,7 +518,7 @@ fn live_host_script_unmanned_radar_stealth_apply() {
     {
         let tank = logic.host_object(tank_id).expect("unmanned tank");
         assert!(
-            tank.status.disabled_unmanned,
+            tank.status.disabled.unmanned,
             "SET_UNMANNED must stamp DISABLED_UNMANNED"
         );
         assert_eq!(tank.team, Team::Neutral, "unmanned husk moves to Neutral");

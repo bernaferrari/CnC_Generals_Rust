@@ -166,8 +166,8 @@ impl GameLogic {
             u.unit_ai_runtime.clear_attack_original_victim_pos();
             u.release_weapon_lock(WeaponLockType::LockedTemporarily);
             u.set_status_attacking(false);
-            u.status.is_aiming_weapon = false;
-            u.status.is_firing_weapon = false;
+            u.status.weapon.aiming = false;
+            u.status.weapon.firing = false;
             u.set_attack_substate(crate::game_logic::AttackSubState::AimAtTarget);
             u.sync_weapon_model_conditions_from_status();
             if drop_ignore {
@@ -297,8 +297,8 @@ impl GameLogic {
             // It cannot come any nearer. Better to look for another target.
             return Ok(AttackMachineResult::Failure);
         }
-        unit.status.is_aiming_weapon = false;
-        unit.status.is_firing_weapon = false;
+        unit.status.weapon.aiming = false;
+        unit.status.weapon.firing = false;
         unit.sync_weapon_model_conditions_from_status();
         if !self.enter_attack_pursuit(id, victim_id, self.timing.frame) {
             if let Some(unit) = self.objects.get_mut(&id) {

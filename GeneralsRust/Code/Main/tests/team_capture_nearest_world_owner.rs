@@ -84,7 +84,7 @@ fn add_husk(world: &mut GameLogic, at: Vec3) -> generals_main::game_logic::Objec
         .create_object("CaptureHusk", Team::Neutral, at)
         .unwrap();
     let husk = world.host_object_mut(id).unwrap();
-    husk.status.disabled_unmanned = true;
+    husk.status.disabled.unmanned = true;
     husk.owner_player_id = None;
     husk.identity.team_instance_name.clear();
     id
@@ -155,7 +155,7 @@ fn authored_capture_action_is_synchronous_nearest_and_world_owned() {
     );
 
     for id in [peer_near, peer_far, peer_off_map] {
-        peer.host_object_mut(id).unwrap().status.disabled_unmanned = false;
+        peer.host_object_mut(id).unwrap().status.disabled.unmanned = false;
     }
     peer.update_local_script_engine_with_owner(&script_engine())
         .unwrap();
@@ -215,7 +215,7 @@ fn capture_uses_ai_member_center_and_rejects_allied_unmanned_units() {
             .host_object_mut(allied)
             .unwrap()
             .status
-            .disabled_unmanned = true;
+            .disabled.unmanned = true;
     }
     let receiving_near = add_husk(&mut receiving, Vec3::new(80.0, 0.0, 50.0));
     let peer_near = add_husk(&mut peer, Vec3::new(80.0, 0.0, 50.0));

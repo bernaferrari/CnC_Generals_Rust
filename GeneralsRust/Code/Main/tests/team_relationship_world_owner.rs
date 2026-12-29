@@ -1279,7 +1279,7 @@ fn capture_nearest_uses_each_candidate_exact_team_identity() {
         );
         let original_team = team_id_for_member(world, original);
         for id in [original, sibling] {
-            world.host_object_mut(id).unwrap().status.disabled_unmanned = true;
+            world.host_object_mut(id).unwrap().status.disabled.unmanned = true;
         }
         let capturer = world
             .create_object_for_player("RelationCapturer", 1, Vec3::new(10.0, 0.0, 30.0))

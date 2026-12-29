@@ -187,7 +187,7 @@ mod tests {
         let (mut source, held, building) = world();
         let (peer, peer_held, peer_building) = world();
         assert_eq!((held, building), (peer_held, peer_building));
-        source.host_object_mut(held).unwrap().status.disabled_held = true;
+        source.host_object_mut(held).unwrap().status.disabled.held = true;
         for id in [held, building] {
             source
                 .host_object_mut(id)
@@ -215,7 +215,7 @@ mod tests {
                 assert_eq!(object.motion.physics.motive_force_expires, 10);
                 assert!(!object.is_motive(10));
             }
-            world.host_object_mut(held).unwrap().status.disabled_held = false;
+            world.host_object_mut(held).unwrap().status.disabled.held = false;
             world
                 .host_object_mut(held)
                 .unwrap()

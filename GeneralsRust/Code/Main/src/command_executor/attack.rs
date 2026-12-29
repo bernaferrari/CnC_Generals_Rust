@@ -24,7 +24,7 @@ use std::collections::{HashMap, HashSet};
 /// order. Only the latter can replace the rider's own planned route.
 pub(super) fn direct_attack_member(actor: &crate::game_logic::Object) -> bool {
     actor.is_alive()
-        && !actor.status.disabled_held
+        && !actor.status.disabled.held
         && !actor.orders.forbid_player_commands
         && !actor.refuses_ai_orders()
 }
@@ -228,7 +228,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             };
             if ordinary_attack && !direct_attack_member(unit)
-                || !ordinary_attack && unit.status.disabled_held
+                || !ordinary_attack && unit.status.disabled.held
             {
                 continue;
             }

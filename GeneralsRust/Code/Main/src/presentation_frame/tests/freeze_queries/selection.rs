@@ -85,8 +85,8 @@ fn money_crate_identity_freezes_for_click_routing() {
         .iter()
         .find(|o| o.id == heal_id)
         .expect("heal freeze");
-    assert!(salvage_obj.is_crate && salvage_obj.is_salvage_crate);
-    assert!(heal_obj.is_crate && !heal_obj.is_salvage_crate);
+    assert!(salvage_obj.selection.is_crate && salvage_obj.selection.is_salvage_crate);
+    assert!(heal_obj.selection.is_crate && !heal_obj.selection.is_salvage_crate);
 }
 
 #[test]
@@ -396,8 +396,8 @@ fn unit_render_inputs_keep_distinct_source_draw_modules() {
         .iter_mut()
         .find(|object| object.id == id)
         .expect("frozen object");
-    object.model_key = Some("ProbeBody".to_string());
-    object.draw_models = vec![
+    object.visual.model_key = Some("ProbeBody".to_string());
+    object.visual.draw_models = vec![
         AuthoredDrawModel {
             module_index: 0,
             model_key: "ProbeBody".to_string(),
@@ -878,4 +878,38 @@ fn screen_region_queries_keep_inclusive_frustum_edges_in_both_drag_directions() 
             );
         }
     }
+}
+
+#[test]
+fn selection_consumers_preserve_player_order_and_fall_back_to_usable_rows() {
+    use crate::game_logic::{GameLogic, Object, ObjectId, Team, ThingTemplate};
+
+    let mut logic = GameLogic::new();
+    let mut template = ThingTemplate::new("SelectionTest");
+    template.set_health(100.0);
+    let id = ObjectId(42);
+    logic.add_object(Object::new(template, id, Team::USA));
+    let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    let mut primary = frame.objects.by_id(id).unwrap().clone();
+    primary.selected = true;
+    primary.selection.unselectable = false;
+    primary.disables.disabled = true;
+    primary.commands.command_set_name.clear();
+    primary.commands.command_set_override = "Factory".into();
+    let mut masked = primary.clone();
+    masked.stealth.masked = true;
+    let mut second = primary.clone();
+    second.id = ObjectId(43);
+    second.commands.command_set_name = "Repair".into();
+    let other = second.id;
+    frame.objects = vec![masked, second, primary].into();
+    frame.selected = vec![id, other, id];
+    assert_eq!(frame.selection_ids_for_consumers(), [id, other, id]);
+    assert_eq!(frame.selected_command_set_names(), ["Factory", "Repair", "Factory"]);
+    assert_eq!(frame.selected_command_set_name(), None);
+
+    frame.selected = vec![ObjectId(99)];
+    assert_eq!(frame.selection_ids_for_consumers(), [other, id]);
+    frame.objects[1].construction.sold = true;
+    assert_eq!(frame.selection_ids_for_consumers(), [id]);
 }

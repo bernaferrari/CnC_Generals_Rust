@@ -21,19 +21,19 @@ fn source_transport_none_mask_defers_every_disabled_bit_then_runs_when_cleared()
         "source_transport_none_mask_defers_every_disabled_bit_then_runs_when_cleared",
         || {
             let cases: &[fn(&mut Object, bool)] = &[
-                |o, v| o.status.disabled_default = v,
-                |o, v| o.status.disabled_unmanned = v,
-                |o, v| o.status.disabled_underpowered = v,
-                |o, v| o.status.disabled_hacked = v,
-                |o, v| o.status.disabled_emp = v,
-                |o, v| o.status.disabled_paralyzed = v,
-                |o, v| o.status.disabled_subdued = v,
-                |o, v| o.status.disabled_freefall = v,
-                |o, v| o.status.disabled_script_disabled = v,
-                |o, v| o.status.disabled_script_underpowered = v,
-                |o, v| o.status.disabled_held = v,
-                |o, v| o.status.disabled_awestruck = v,
-                |o, v| o.status.disabled_brainwashed = v,
+                |o, v| o.status.disabled.default = v,
+                |o, v| o.status.disabled.unmanned = v,
+                |o, v| o.status.disabled.underpowered = v,
+                |o, v| o.status.disabled.hacked = v,
+                |o, v| o.status.disabled.emp = v,
+                |o, v| o.status.disabled.paralyzed = v,
+                |o, v| o.status.disabled.subdued = v,
+                |o, v| o.status.disabled.freefall = v,
+                |o, v| o.status.disabled.script_disabled = v,
+                |o, v| o.status.disabled.script_underpowered = v,
+                |o, v| o.status.disabled.held = v,
+                |o, v| o.status.disabled.awestruck = v,
+                |o, v| o.status.disabled.brainwashed = v,
             ];
             for set in cases {
                 let (mut world, id) = carrier();

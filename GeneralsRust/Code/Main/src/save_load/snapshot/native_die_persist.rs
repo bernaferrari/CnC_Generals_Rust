@@ -42,7 +42,7 @@ impl NativeDieObjectSnapshot {
         validate_temporal(
             &object.life.native_die_runtime,
             declarations,
-            object.status.on_die_started,
+            object.status.death.started,
             object.status.destroyed
                 || (object.status.effectively_dead && !object.is_inactive_body()),
         )?;

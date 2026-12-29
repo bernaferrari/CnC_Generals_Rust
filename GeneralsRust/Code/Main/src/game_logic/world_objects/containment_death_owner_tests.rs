@@ -148,8 +148,8 @@ fn authored_passenger_death_type_preserves_default_override_and_saved_continuati
             kill(receiving, container);
             let passenger = receiving.host_object(rider).unwrap();
             assert_eq!(passenger.active_body_ledger.health.current, 0.0);
-            assert_eq!(passenger.status.death_type, expected);
-            assert!(passenger.status.on_die_started);
+            assert_eq!(passenger.status.death.kind, expected);
+            assert!(passenger.status.death.started);
             assert!(
                 receiving
                     .host_objects()
@@ -183,7 +183,7 @@ fn unfree_rider_kill_completes_receiving_callbacks_before_container_death_effect
     let passenger = owner.host_object(rider).unwrap();
     assert_eq!(passenger.active_body_ledger.health.current, 0.0);
     assert_eq!(passenger.active_body_ledger.last_damage_timestamp, Some(42));
-    assert!(passenger.status.on_die_started);
+    assert!(passenger.status.death.started);
     assert_eq!(passenger.transit.contained_by, None);
     let witness = |name: &str| {
         owner
@@ -195,7 +195,7 @@ fn unfree_rider_kill_completes_receiving_callbacks_before_container_death_effect
     };
     assert!(witness("OwnedRiderDeathWitness").0 < witness("OwnedContainerDeathWitness").0);
     assert_eq!(peer.host_object(rider).unwrap().active_body_ledger.health.current, 100.0);
-    assert!(!peer.host_object(container).unwrap().status.on_die_started);
+    assert!(!peer.host_object(container).unwrap().status.death.started);
 }
 
 #[test]
@@ -207,7 +207,7 @@ fn unfree_rider_indestructible_kill_does_not_force_death_dispatch() {
     kill(&mut owner, container);
     let passenger = owner.host_object(rider).unwrap();
     assert_eq!(passenger.active_body_ledger.health.current, 100.0);
-    assert!(!passenger.status.on_die_started);
+    assert!(!passenger.status.death.started);
     assert_eq!(passenger.transit.contained_by, None);
     assert!(
         !owner
@@ -230,7 +230,7 @@ fn slow_death_observes_removed_damaged_rider_before_retained_owner_save_and_clon
             .as_ref()
             .is_some_and(|state| state.is_active())
     );
-    assert!(body.status.on_die_started);
+    assert!(body.status.death.started);
     assert!(body.contained_units().is_empty());
     let passenger = owner.host_object(rider).unwrap();
     assert_eq!(passenger.active_body_ledger.health.current, 50.0);
@@ -329,7 +329,7 @@ fn unfree_rider_destroy_flag_skips_body_death_and_its_instant_creation_effect() 
     owner.host_object_mut(rider).unwrap().motion.locomotor.cur_locomotor_name = None;
     kill(&mut owner, container);
     assert!(owner.host_object(rider).unwrap().status.destroyed);
-    assert!(!owner.host_object(rider).unwrap().status.on_die_started);
+    assert!(!owner.host_object(rider).unwrap().status.death.started);
     assert!(
         !owner
             .host_objects()
@@ -350,7 +350,7 @@ fn dead_rider_change_owner_removes_rider_by_direct_destruction() {
     let (mut owner, container, rider) = parsed_world("RiderChangeContain", "", 0);
     kill(&mut owner, container);
     assert!(owner.host_object(rider).unwrap().status.destroyed);
-    assert!(!owner.host_object(rider).unwrap().status.on_die_started);
+    assert!(!owner.host_object(rider).unwrap().status.death.started);
     assert!(
         owner
             .host_object(container)
@@ -386,7 +386,7 @@ fn cave_death_remaps_shared_pool_before_last_entrance_direct_destruction() {
     assert_eq!(peer.host_object(rider).unwrap().transit.contained_by, Some(first));
     kill(&mut owner, second);
     assert!(owner.host_object(rider).unwrap().status.destroyed);
-    assert!(!owner.host_object(rider).unwrap().status.on_die_started);
+    assert!(!owner.host_object(rider).unwrap().status.death.started);
     assert_eq!(owner.host_object(rider).unwrap().transit.contained_by, None);
     assert!(owner.economy.infrastructure.cave_system.contained_for_index(index).is_empty());
     assert!(

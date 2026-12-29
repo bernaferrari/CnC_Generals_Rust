@@ -424,7 +424,7 @@ fn emp_pulse_spawns_effect_spheroid() {
         .find(|object| object.id == sid)
         .expect("presented spheroid");
     assert_eq!(
-        presented.mesh_scale.to_bits(),
+        presented.visual.mesh_scale.to_bits(),
         expected_scale.to_bits(),
         "receiving presentation must consume Drawable instance scale"
     );
@@ -578,7 +578,7 @@ fn emp_pulse_disables_vehicles_in_radius() {
         "EMP residual must not damage vehicle HP"
     );
     assert_eq!(
-        vehicle.status.disabled_emp_until_frame,
+        vehicle.status.disabled.until.emp,
         game_logic.timing.frame + EMP_PULSE_DISABLED_DURATION_FRAMES
     );
 
@@ -638,7 +638,7 @@ fn emp_pulse_disables_vehicles_in_radius() {
         .host_object(vehicle_id)
         .expect("vehicle")
         .status
-        .disabled_emp_until_frame;
+        .disabled.until.emp;
     assert!(until > game_logic.timing.frame);
     // Object.cpp:2317-2335 is called by GameLogic's end-of-frame status
     // phase, not AIUpdate. Execute that phase for both affected objects.

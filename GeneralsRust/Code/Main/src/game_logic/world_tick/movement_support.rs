@@ -303,7 +303,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         for &id in object_ids {
             let Some((pos, fallback)) = self.objects.get(&id).and_then(|obj| {
-                (!(obj.is_disabled() && !obj.status.disabled_freefall))
+                (!(obj.is_disabled() && !obj.status.disabled.freefall))
                     .then_some((obj.get_position(), obj.motion.surface.ground_height))
             }) else {
                 continue;

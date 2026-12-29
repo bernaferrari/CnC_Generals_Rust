@@ -174,7 +174,7 @@ impl Object {
         }
         let is_drone = self.is_kind_of(KindOf::Drone);
         // C++: kill if !KINDOF_DRONE OR dead OR unmanned.
-        if is_drone && self.is_alive() && !self.status.disabled_unmanned {
+        if is_drone && self.is_alive() && !self.status.disabled.unmanned {
             return None;
         }
         Some(ContactDamage::kill())

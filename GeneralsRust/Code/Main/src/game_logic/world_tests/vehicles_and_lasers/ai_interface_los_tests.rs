@@ -282,9 +282,9 @@ fn authored_ai_interface_los_preserves_held_airborne_target_and_leech_exceptions
                 true,
             ));
             assert!(logic.out_of_weapon_range_object(source, target));
-            logic.host_object_mut(source).unwrap().status.disabled_held = true;
+            logic.host_object_mut(source).unwrap().status.disabled.held = true;
             assert!(!logic.out_of_weapon_range_object(source, target));
-            logic.host_object_mut(source).unwrap().status.disabled_held = false;
+            logic.host_object_mut(source).unwrap().status.disabled.held = false;
             let (object, fixture_partition_object) =
                 logic.host_object_and_partition_mut(source).unwrap();
             object.motion.physics_motion.allow_to_fall = true;

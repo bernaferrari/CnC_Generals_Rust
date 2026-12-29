@@ -34,46 +34,46 @@ renderable_wire! {
     id: ObjectId => id,
     template_name: String => template_name,
     #[serde(default)]
-    beacon_caption: Option<String> => beacon_caption,
+    beacon_caption: Option<String> => indicators.beacon_caption,
     #[serde(default)]
-    is_beacon: bool => is_beacon,
+    is_beacon: bool => indicators.is_beacon,
     team: Team => team,
     #[serde(default)]
     owner_player_id: Option<u32> => owner_player_id,
-    team_color: [f32; 4] => team_color,
+    team_color: [f32; 4] => visual.team_color,
     position: Vec3 => position,
     orientation: f32 => orientation,
     #[serde(default)]
-    float_yaw: f32 => buoyancy.yaw,
+    float_yaw: f32 => motion.buoyancy.yaw,
     #[serde(default)]
-    float_pitch: f32 => buoyancy.pitch,
+    float_pitch: f32 => motion.buoyancy.pitch,
     #[serde(default)]
-    float_enabled: bool => buoyancy.enabled,
+    float_enabled: bool => motion.buoyancy.enabled,
     #[serde(default)]
-    float_sink_since: Option<u32> => buoyancy.sink_since,
+    float_sink_since: Option<u32> => motion.buoyancy.sink_since,
     #[serde(default)]
-    float_sink_until: Option<u32> => buoyancy.sink_until,
+    float_sink_until: Option<u32> => motion.buoyancy.sink_until,
     #[serde(default)]
-    topple_lean_radians: f32 => collapse.lean_radians,
-    ash: f32 => collapse.ash,
+    topple_lean_radians: f32 => motion.collapse.lean_radians,
+    ash: f32 => motion.collapse.ash,
     #[serde(default)]
-    topple_dir_x: f32 => collapse.dir_x,
+    topple_dir_x: f32 => motion.collapse.dir_x,
     #[serde(default)]
-    topple_dir_y: f32 => collapse.dir_y,
+    topple_dir_y: f32 => motion.collapse.dir_y,
     #[serde(default, rename = "collapse_lean")]
-    local_lean: [f32; 2] => collapse.local_lean,
+    local_lean: [f32; 2] => motion.collapse.local_lean,
     #[serde(default = "default_shadows_enabled")]
-    shadows_enabled: bool => shadow.enabled,
+    shadows_enabled: bool => visual.shadow.enabled,
     #[serde(default)]
-    shadow_type_bits: u32 => shadow.type_bits,
+    shadow_type_bits: u32 => visual.shadow.type_bits,
     #[serde(default)]
-    shadow_size_x: f32 => shadow.size_x,
+    shadow_size_x: f32 => visual.shadow.size_x,
     #[serde(default = "default_terrain_decal_none")]
-    terrain_decal_type: u8 => decal.kind,
+    terrain_decal_type: u8 => visual.decal.kind,
     #[serde(default)]
-    terrain_decal_size: f32 => decal.size,
+    terrain_decal_size: f32 => visual.decal.size,
     #[serde(default)]
-    terrain_decal_opacity: f32 => decal.opacity,
+    terrain_decal_opacity: f32 => visual.decal.opacity,
     move_destination: Option<Vec3> => orders.move_destination,
     target_location: Option<Vec3> => orders.target_location,
     guard_target: Option<ObjectId> => orders.guard_target,
@@ -90,14 +90,14 @@ renderable_wire! {
     parachuting: bool => motion.parachuting,
     parachute_open: bool => motion.parachute_open,
     #[serde(default)]
-    object_weather: i32 => object_weather,
+    object_weather: i32 => visual.object_weather,
     #[serde(default)]
-    object_time: i32 => object_time,
+    object_time: i32 => visual.object_time,
     captured: bool => capture.captured,
     prone: bool => motion.prone,
     emoticon_name: String => indicators.emoticon_name,
     emoticon_frames_left: i32 => indicators.emoticon_frames_left,
-    is_surrendered: bool => is_surrendered,
+    is_surrendered: bool => orders.is_surrendered,
     formation_id: u32 => motion.formation_id,
     formation_offset: glam::Vec2 => motion.formation_offset,
     over_water: bool => terrain.over_water,
@@ -164,14 +164,14 @@ renderable_wire! {
     health_current: f32 => health_current,
     health_max: f32 => health_max,
     selected: bool => selected,
-    is_deployed: bool => is_deployed,
+    is_deployed: bool => orders.is_deployed,
     selection_flash_remaining: u32 => selection.flash_remaining,
     #[serde(default)]
     selection_flash_color: Option<[f32; 3]> => selection.flash_color,
     destroyed: bool => destroyed,
     #[serde(default)]
     idle_worker_removed: bool => selection.idle_worker_removed,
-    model_condition_bits: u128 => model_condition_bits,
+    model_condition_bits: u128 => visual.model_condition_bits,
     radar_active: bool => vision.radar_active,
     radar_extend_complete: bool => vision.radar_extend_complete,
     production_door_phase: u8 => production.door_phase,
@@ -183,9 +183,9 @@ renderable_wire! {
     #[serde(default)]
     poison_tinted: bool => damage.poison_tinted,
     #[serde(default)]
-    undetected_defector: bool => undetected_defector,
+    undetected_defector: bool => stealth.undetected_defector,
     #[serde(default)]
-    defector_flash: bool => defector_flash,
+    defector_flash: bool => indicators.defector_flash,
     #[serde(default)]
     death_fx_name: Option<String> => damage.death_fx_name,
     death_type_name: String => damage.death_type_name,
@@ -246,21 +246,21 @@ renderable_wire! {
     #[serde(default)]
     disabled_script_disabled: bool => disables.script_disabled,
     #[serde(default)]
-    hacking_packing_or_unpacking: bool => hacking_packing_or_unpacking,
+    hacking_packing_or_unpacking: bool => orders.hacking_packing_or_unpacking,
     weapons_jammed: bool => weapon.weapons_jammed,
-    masked: bool => masked,
+    masked: bool => stealth.masked,
     #[serde(default)]
-    unattackable: bool => unattackable,
+    unattackable: bool => selection.unattackable,
     #[serde(default)]
-    is_force_attackable: bool => is_force_attackable,
+    is_force_attackable: bool => selection.is_force_attackable,
     #[serde(default)]
     always_selectable: bool => selection.always_selectable,
     #[serde(default)]
-    is_crate: bool => is_crate,
+    is_crate: bool => selection.is_crate,
     #[serde(default)]
-    is_salvage_crate: bool => is_salvage_crate,
+    is_salvage_crate: bool => selection.is_salvage_crate,
     ignoring_stealth: bool => stealth.ignoring_stealth,
-    repulsor: bool => repulsor,
+    repulsor: bool => orders.repulsor,
     stealthed: bool => stealth.stealthed,
     detected: bool => stealth.detected,
     effectively_stealthed: bool => stealth.effectively_stealthed,
@@ -287,16 +287,16 @@ renderable_wire! {
     weapon_can_target_air: bool => weapon.can_target_air,
     weapon_can_target_ground: bool => weapon.can_target_ground,
     weapon_projectile_speed: f32 => weapon.projectile_speed,
-    armed_riders_upgrade_weapon_set: bool => weapon_set.armed_riders_upgrade_weapon_set,
-    weapon_set_player_upgrade: bool => weapon_set.player_upgrade,
+    armed_riders_upgrade_weapon_set: bool => weapon.set.armed_riders_upgrade_weapon_set,
+    weapon_set_player_upgrade: bool => weapon.set.player_upgrade,
     second_life: bool => damage.second_life,
     front_crushed: bool => damage.front_crushed,
     back_crushed: bool => damage.back_crushed,
-    user_1: bool => user_1,
-    user_2: bool => user_2,
-    weapon_crate_upgrade: u8 => weapon_set.weapon_crate_upgrade,
-    armor_crate_upgrade: u8 => weapon_set.armor_crate_upgrade,
-    enemy_near: bool => enemy_near,
+    user_1: bool => visual.user_1,
+    user_2: bool => visual.user_2,
+    weapon_crate_upgrade: u8 => weapon.set.weapon_crate_upgrade,
+    armor_crate_upgrade: u8 => weapon.set.armor_crate_upgrade,
+    enemy_near: bool => visual.enemy_near,
     armed: bool => weapon.armed,
     camo_stealth_look: u8 => stealth.camo_stealth_look,
     disguise_as_template: Option<String> => stealth.disguise_as_template,
@@ -305,9 +305,9 @@ renderable_wire! {
     disabled_subdued: bool => disables.subdued,
     is_carbomb: bool => explosives.is_carbomb,
     #[serde(default)]
-    weapon_set_carbomb: bool => weapon_set.carbomb,
+    weapon_set_carbomb: bool => weapon.set.carbomb,
     #[serde(default)]
-    authors_carbomb_weapon_set: bool => weapon_set.authors_carbomb_weapon_set,
+    authors_carbomb_weapon_set: bool => weapon.set.authors_carbomb_weapon_set,
     #[serde(default)]
     bomb_type: u8 => explosives.bomb_type,
     #[serde(default)]
@@ -317,40 +317,40 @@ renderable_wire! {
     detection_range: f32 => stealth.detection_range,
     detection_rate_frames: u32 => stealth.detection_rate_frames,
     innate_stealth: bool => stealth.innate_stealth,
-    weapon_bonus_frenzy_until_frame: u32 => bonuses.frenzy_until_frame,
-    continuous_fire_consecutive: u16 => bonuses.continuous_fire_consecutive,
-    continuous_fire_coast_until_frame: u32 => bonuses.continuous_fire_coast_until_frame,
+    weapon_bonus_frenzy_until_frame: u32 => weapon.bonuses.frenzy_until_frame,
+    continuous_fire_consecutive: u16 => weapon.bonuses.continuous_fire_consecutive,
+    continuous_fire_coast_until_frame: u32 => weapon.bonuses.continuous_fire_coast_until_frame,
     battle_plan_sight_scalar_applied: f32 => vision.battle_plan_sight_scalar_applied,
     special_power_ready: bool => special_power.ready,
     #[serde(default)]
     special_power_module_states: std::sync::Arc<[generals_presentation::SpecialPowerModulePresentationState]> => special_power.module_states,
     special_power_cooldown: f32 => special_power.cooldown,
     special_power_cooldown_remaining: f32 => special_power.cooldown_remaining,
-    object_type: PresentationObjectType => object_type,
+    object_type: PresentationObjectType => commands.object_type,
     applied_upgrades: std::sync::Arc<[String]> => applied_upgrades,
     #[serde(default)]
-    upgrade_cameo_names: std::sync::Arc<[String; 5]> => upgrade_cameo_names,
+    upgrade_cameo_names: std::sync::Arc<[String; 5]> => commands.upgrade_cameo_names,
     #[serde(default)]
-    sub_object_visibility: crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility => sub_object_visibility,
-    has_secondary_weapon: bool => weapon_set.has_secondary_weapon,
-    secondary_weapon_range: f32 => weapon_set.secondary_weapon_range,
-    secondary_weapon_damage: f32 => weapon_set.secondary_weapon_damage,
-    turret_angle_deg: f32 => turret.angle_deg,
-    turret_pitch_deg: f32 => turret.pitch_deg,
-    alt_turret_angle_deg: f32 => turret.alt_turret_angle_deg,
-    alt_turret_pitch_deg: f32 => turret.alt_turret_pitch_deg,
-    turret_idle_scanning: bool => turret.idle_scanning,
-    weapon_bonus_enthusiastic: bool => bonuses.enthusiastic,
-    weapon_bonus_subliminal: bool => bonuses.subliminal,
-    weapon_bonus_horde: bool => bonuses.horde,
-    weapon_bonus_nationalism: bool => bonuses.nationalism,
-    weapon_bonus_frenzy: bool => bonuses.frenzy,
-    weapon_bonus_frenzy_level: u8 => bonuses.frenzy_level,
-    weapon_bonus_battle_plan_bombardment: bool => bonuses.battle_plan_bombardment,
-    weapon_bonus_battle_plan_hold_the_line: bool => bonuses.battle_plan_hold_the_line,
-    weapon_bonus_battle_plan_search_and_destroy: bool => bonuses.battle_plan_search_and_destroy,
-    continuous_fire_level: u8 => bonuses.continuous_fire_level,
-    faerie_fire_until_frame: u32 => bonuses.faerie_fire_until_frame,
+    sub_object_visibility: crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility => visual.sub_object_visibility,
+    has_secondary_weapon: bool => weapon.set.has_secondary_weapon,
+    secondary_weapon_range: f32 => weapon.set.secondary_weapon_range,
+    secondary_weapon_damage: f32 => weapon.set.secondary_weapon_damage,
+    turret_angle_deg: f32 => weapon.turret.angle_deg,
+    turret_pitch_deg: f32 => weapon.turret.pitch_deg,
+    alt_turret_angle_deg: f32 => weapon.turret.alt_turret_angle_deg,
+    alt_turret_pitch_deg: f32 => weapon.turret.alt_turret_pitch_deg,
+    turret_idle_scanning: bool => weapon.turret.idle_scanning,
+    weapon_bonus_enthusiastic: bool => weapon.bonuses.enthusiastic,
+    weapon_bonus_subliminal: bool => weapon.bonuses.subliminal,
+    weapon_bonus_horde: bool => weapon.bonuses.horde,
+    weapon_bonus_nationalism: bool => weapon.bonuses.nationalism,
+    weapon_bonus_frenzy: bool => weapon.bonuses.frenzy,
+    weapon_bonus_frenzy_level: u8 => weapon.bonuses.frenzy_level,
+    weapon_bonus_battle_plan_bombardment: bool => weapon.bonuses.battle_plan_bombardment,
+    weapon_bonus_battle_plan_hold_the_line: bool => weapon.bonuses.battle_plan_hold_the_line,
+    weapon_bonus_battle_plan_search_and_destroy: bool => weapon.bonuses.battle_plan_search_and_destroy,
+    continuous_fire_level: u8 => weapon.bonuses.continuous_fire_level,
+    faerie_fire_until_frame: u32 => weapon.bonuses.faerie_fire_until_frame,
     ai_attitude: i8 => orders.ai_attitude,
     camo_friendly_opacity: f32 => stealth.camo_friendly_opacity,
     vision_spied_mask: u32 => vision.vision_spied_mask,
@@ -359,9 +359,9 @@ renderable_wire! {
     #[serde(default)]
     shroud_clearing_range: f32 => vision.shroud_clearing_range,
     #[serde(default)]
-    crusher_level: u8 => crusher_level,
+    crusher_level: u8 => motion.crusher_level,
     #[serde(default)]
-    crushable_level: u8 => crushable_level,
+    crushable_level: u8 => motion.crushable_level,
     cheer_timer: f32 => indicators.cheer_timer,
     is_humvee_transport: bool => transport.is_humvee_transport,
     is_listening_outpost_transport: bool => transport.is_listening_outpost_transport,
@@ -392,29 +392,29 @@ renderable_wire! {
     #[serde(default)]
     transport_slot_count: usize => transport.transport_slot_count,
     #[serde(default)]
-    is_faction_structure: bool => is_faction_structure,
+    is_faction_structure: bool => selection.is_faction_structure,
     passengers_allowed_to_fire: bool => transport.passengers_allowed_to_fire,
-    display_name: String => display_name,
+    display_name: String => indicators.display_name,
     demo_suicided_detonating: bool => explosives.demo_suicided_detonating,
-    turret_holding: bool => turret.holding,
+    turret_holding: bool => weapon.turret.holding,
     last_damage_source_host: u32 => damage.last_damage_source_host,
     command_set_override: String => commands.command_set_override,
     command_set_name: String => commands.command_set_name,
     is_detector: bool => stealth.is_detector,
     active_weapon_slot: u8 => weapon.active_weapon_slot,
     weapon_fire_status: u8 => weapon.fire_status,
-    is_panicking: bool => is_panicking,
+    is_panicking: bool => orders.is_panicking,
     moving_backwards: bool => motion.moving_backwards,
     overcharge_enabled: bool => power.overcharge_enabled,
     #[serde(default)]
     can_toggle_overcharge: bool => power.can_toggle_overcharge,
-    shock_was_airborne: bool => shock.was_airborne,
-    shock_allow_bounce: bool => shock.allow_bounce,
-    shock_grounded_once: bool => shock.grounded_once,
-    shock_stun_frames: u32 => shock.stun_frames,
+    shock_was_airborne: bool => motion.shock.was_airborne,
+    shock_allow_bounce: bool => motion.shock.allow_bounce,
+    shock_grounded_once: bool => motion.shock.grounded_once,
+    shock_stun_frames: u32 => motion.shock.stun_frames,
     power_plant_rods_extended: bool => power.rods_extended,
     power_plant_rods_done_frame: u32 => power.rods_done_frame,
-    jet_slow_death_active: bool => collapse.jet_slow_death_active,
+    jet_slow_death_active: bool => motion.collapse.jet_slow_death_active,
     anim_steer_turn: u8 => motion.anim_steer_turn,
     show_health_bar: bool => indicators.show_health_bar,
     guard_radius: f32 => orders.guard_radius,
@@ -424,13 +424,13 @@ renderable_wire! {
     is_unit: bool => is_unit,
     is_mobile: bool => is_mobile,
     #[serde(default)]
-    safe_occlusion_frame: u32 => safe_occlusion_frame,
+    safe_occlusion_frame: u32 => vision.safe_occlusion_frame,
     can_produce: bool => production.can_produce,
-    building_type: Option<PresentationBuildingType> => building_type,
-    model_key: Option<String> => model_key,
+    building_type: Option<PresentationBuildingType> => production.building_type,
+    model_key: Option<String> => visual.model_key,
     #[serde(default)]
-    draw_models: std::sync::Arc<[crate::assets::AuthoredDrawModel]> => draw_models,
-    mesh_scale: f32 => mesh_scale,
+    draw_models: std::sync::Arc<[crate::assets::AuthoredDrawModel]> => visual.draw_models,
+    mesh_scale: f32 => visual.mesh_scale,
     selection_radius: f32 => bounds.selection_radius,
     #[serde(default)]
     pick_box_half_extents: Option<[f32; 2]> => bounds.pick_box_half_extents,
@@ -442,27 +442,27 @@ renderable_wire! {
     max_height_above_position: f32 => bounds.max_height_above_position,
     #[serde(default)]
     drawable_hidden: bool => drawable_hidden,
-    engine_bridged: bool => engine_bridged,
-    fow_visibility: ObjectVisibility => fow_visibility,
+    engine_bridged: bool => visual.engine_bridged,
+    fow_visibility: ObjectVisibility => vision.fow_visibility,
     #[serde(default)]
-    drawable_shroud: PresentationDrawableShroudFacts => drawable_shroud,
+    drawable_shroud: PresentationDrawableShroudFacts => vision.drawable_shroud,
     ground_height: f32 => terrain.ground_height,
     ground_height_from_terrain: bool => terrain.ground_height_from_terrain,
     // Even an absent surface contact occupies a position in the client record.
     #[serde(default)]
     surface_contact: Option<crate::presentation_frame::surface_contact::SurfaceContact> => terrain.surface_contact if feature = "game_client",
     #[serde(default)]
-    drawable_fade_mode: u8 => opacity.fade_mode,
+    drawable_fade_mode: u8 => visual.opacity.fade_mode,
     #[serde(default)]
-    drawable_fade_start_frame: u32 => opacity.fade_start_frame,
+    drawable_fade_start_frame: u32 => visual.opacity.fade_start_frame,
     #[serde(default)]
-    drawable_fade_frames: u32 => opacity.fade_frames,
+    drawable_fade_frames: u32 => visual.opacity.fade_frames,
     #[serde(default)]
     gaining_subdual: bool => damage.gaining_subdual,
     #[serde(default = "default_one_f32_presentation")]
-    drawable_explicit_opacity: f32 => opacity.explicit_opacity,
+    drawable_explicit_opacity: f32 => visual.opacity.explicit_opacity,
     #[serde(default)]
-    camo_heat_vision_opacity: f32 => opacity.camo_heat_vision_opacity,
+    camo_heat_vision_opacity: f32 => visual.opacity.camo_heat_vision_opacity,
     #[serde(default = "missing_recrew_kind")]
     reject_unmanned: bool => capture.reject_unmanned,
 }
@@ -471,90 +471,29 @@ impl<'de> Deserialize<'de> for RenderableObjectData {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let saved = Saved::deserialize(deserializer)?;
         Ok(Self {
-            receiving_draw_models: Default::default(),
-            draw_playback_identity: Default::default(),
-            #[cfg(feature = "game_client")]
-            native_emp_update: Default::default(),
             id: saved.id,
             template_name: saved.template_name,
-            beacon_caption: saved.beacon_caption,
-            is_beacon: saved.is_beacon,
             team: saved.team,
             owner_player_id: saved.owner_player_id,
-            team_color: saved.team_color,
             position: saved.position,
             orientation: saved.orientation,
-            object_weather: saved.object_weather,
-            object_time: saved.object_time,
-            is_surrendered: saved.is_surrendered,
             path_waypoints: saved.path_waypoints,
             health_current: saved.health_current,
             health_max: saved.health_max,
             selected: saved.selected,
-            is_deployed: saved.is_deployed,
             destroyed: saved.destroyed,
-            model_condition_bits: saved.model_condition_bits,
-            undetected_defector: saved.undetected_defector,
-            defector_flash: saved.defector_flash,
-            hacking_packing_or_unpacking: saved.hacking_packing_or_unpacking,
-            masked: saved.masked,
-            unattackable: saved.unattackable,
-            is_force_attackable: saved.is_force_attackable,
-            is_crate: saved.is_crate,
-            is_salvage_crate: saved.is_salvage_crate,
-            repulsor: saved.repulsor,
-            user_1: saved.user_1,
-            user_2: saved.user_2,
-            enemy_near: saved.enemy_near,
-            object_type: saved.object_type,
             applied_upgrades: saved.applied_upgrades,
-            upgrade_cameo_names: saved.upgrade_cameo_names,
-            sub_object_visibility: saved.sub_object_visibility,
-            crusher_level: saved.crusher_level,
-            crushable_level: saved.crushable_level,
-            is_faction_structure: saved.is_faction_structure,
-            display_name: saved.display_name,
-            is_panicking: saved.is_panicking,
             kind_of: saved.kind_of,
             is_structure: saved.is_structure,
             is_unit: saved.is_unit,
             is_mobile: saved.is_mobile,
-            safe_occlusion_frame: saved.safe_occlusion_frame,
-            building_type: saved.building_type,
-            model_key: saved.model_key,
-            draw_models: saved.draw_models,
-            mesh_scale: saved.mesh_scale,
             drawable_hidden: saved.drawable_hidden,
-            engine_bridged: saved.engine_bridged,
-            fow_visibility: saved.fow_visibility,
-            drawable_shroud: saved.drawable_shroud,
-            buoyancy: RenderBuoyancy {
-                yaw: saved.float_yaw,
-                pitch: saved.float_pitch,
-                enabled: saved.float_enabled,
-                sink_since: saved.float_sink_since,
-                sink_until: saved.float_sink_until,
-            },
-            collapse: RenderCollapse {
-                lean_radians: saved.topple_lean_radians,
-                ash: saved.ash,
-                dir_x: saved.topple_dir_x,
-                dir_y: saved.topple_dir_y,
-                local_lean: saved.local_lean,
-                jet_slow_death_active: saved.jet_slow_death_active,
-            },
-            shadow: RenderShadow {
-                enabled: saved.shadows_enabled,
-                type_bits: saved.shadow_type_bits,
-                size_x: saved.shadow_size_x,
-                receiver: Default::default(),
-            },
-            decal: RenderTerrainDecal {
-                kind: saved.terrain_decal_type,
-                size: saved.terrain_decal_size,
-                opacity: saved.terrain_decal_opacity,
-            },
             orders: RenderOrders {
+                is_surrendered: saved.is_surrendered,
+                is_deployed: saved.is_deployed,
+                hacking_packing_or_unpacking: saved.hacking_packing_or_unpacking,
+                repulsor: saved.repulsor,
+                is_panicking: saved.is_panicking,
                 move_destination: saved.move_destination,
                 target_location: saved.target_location,
                 guard_target: saved.guard_target,
@@ -568,6 +507,10 @@ impl<'de> Deserialize<'de> for RenderableObjectData {
                 guard_radius: saved.guard_radius,
             },
             indicators: RenderIndicators {
+                beacon_caption: saved.beacon_caption,
+                is_beacon: saved.is_beacon,
+                display_name: saved.display_name,
+                defector_flash: saved.defector_flash,
                 show_healing: saved.show_healing,
                 healing_icon_type: saved.healing_icon_type,
                 emoticon_name: saved.emoticon_name,
@@ -577,6 +520,29 @@ impl<'de> Deserialize<'de> for RenderableObjectData {
                 show_health_bar: saved.show_health_bar,
             },
             motion: RenderMotion {
+                crusher_level: saved.crusher_level,
+                crushable_level: saved.crushable_level,
+                buoyancy: RenderBuoyancy {
+                    yaw: saved.float_yaw,
+                    pitch: saved.float_pitch,
+                    enabled: saved.float_enabled,
+                    sink_since: saved.float_sink_since,
+                    sink_until: saved.float_sink_until,
+                },
+                collapse: RenderCollapse {
+                    lean_radians: saved.topple_lean_radians,
+                    ash: saved.ash,
+                    dir_x: saved.topple_dir_x,
+                    dir_y: saved.topple_dir_y,
+                    local_lean: saved.local_lean,
+                    jet_slow_death_active: saved.jet_slow_death_active,
+                },
+                shock: RenderShock {
+                    was_airborne: saved.shock_was_airborne,
+                    allow_bounce: saved.shock_allow_bounce,
+                    grounded_once: saved.shock_grounded_once,
+                    stun_frames: saved.shock_stun_frames,
+                },
                 parachuting: saved.parachuting,
                 parachute_open: saved.parachute_open,
                 prone: saved.prone,
@@ -602,6 +568,7 @@ impl<'de> Deserialize<'de> for RenderableObjectData {
                 surface_contact: saved.surface_contact,
             },
             production: RenderProduction {
+                building_type: saved.building_type,
                 producer_id: saved.producer_id,
                 queue: saved.production_queue,
                 #[cfg(gpui_menu_native)]
@@ -665,6 +632,11 @@ impl<'de> Deserialize<'de> for RenderableObjectData {
                 cooldown_remaining: saved.special_power_cooldown_remaining,
             },
             selection: RenderSelection {
+                unattackable: saved.unattackable,
+                is_force_attackable: saved.is_force_attackable,
+                is_crate: saved.is_crate,
+                is_salvage_crate: saved.is_salvage_crate,
+                is_faction_structure: saved.is_faction_structure,
                 flash_remaining: saved.selection_flash_remaining,
                 flash_color: saved.selection_flash_color,
                 idle_worker_removed: saved.idle_worker_removed,
@@ -721,6 +693,8 @@ impl<'de> Deserialize<'de> for RenderableObjectData {
                 subdued: saved.disabled_subdued,
             },
             stealth: RenderStealth {
+                undetected_defector: saved.undetected_defector,
+                masked: saved.masked,
                 ignoring_stealth: saved.ignoring_stealth,
                 stealthed: saved.stealthed,
                 detected: saved.detected,
@@ -740,6 +714,41 @@ impl<'de> Deserialize<'de> for RenderableObjectData {
                 is_detector: saved.is_detector,
             },
             weapon: RenderWeapon {
+                set: RenderWeaponSet {
+                    armed_riders_upgrade_weapon_set: saved.armed_riders_upgrade_weapon_set,
+                    player_upgrade: saved.weapon_set_player_upgrade,
+                    weapon_crate_upgrade: saved.weapon_crate_upgrade,
+                    armor_crate_upgrade: saved.armor_crate_upgrade,
+                    carbomb: saved.weapon_set_carbomb,
+                    authors_carbomb_weapon_set: saved.authors_carbomb_weapon_set,
+                    has_secondary_weapon: saved.has_secondary_weapon,
+                    secondary_weapon_range: saved.secondary_weapon_range,
+                    secondary_weapon_damage: saved.secondary_weapon_damage,
+                },
+                turret: RenderTurret {
+                    angle_deg: saved.turret_angle_deg,
+                    pitch_deg: saved.turret_pitch_deg,
+                    alt_turret_angle_deg: saved.alt_turret_angle_deg,
+                    alt_turret_pitch_deg: saved.alt_turret_pitch_deg,
+                    idle_scanning: saved.turret_idle_scanning,
+                    holding: saved.turret_holding,
+                },
+                bonuses: RenderCombatBonuses {
+                    frenzy_until_frame: saved.weapon_bonus_frenzy_until_frame,
+                    continuous_fire_consecutive: saved.continuous_fire_consecutive,
+                    continuous_fire_coast_until_frame: saved.continuous_fire_coast_until_frame,
+                    enthusiastic: saved.weapon_bonus_enthusiastic,
+                    subliminal: saved.weapon_bonus_subliminal,
+                    horde: saved.weapon_bonus_horde,
+                    nationalism: saved.weapon_bonus_nationalism,
+                    frenzy: saved.weapon_bonus_frenzy,
+                    frenzy_level: saved.weapon_bonus_frenzy_level,
+                    battle_plan_bombardment: saved.weapon_bonus_battle_plan_bombardment,
+                    battle_plan_hold_the_line: saved.weapon_bonus_battle_plan_hold_the_line,
+                    battle_plan_search_and_destroy: saved.weapon_bonus_battle_plan_search_and_destroy,
+                    continuous_fire_level: saved.continuous_fire_level,
+                    faerie_fire_until_frame: saved.faerie_fire_until_frame,
+                },
                 has_flame_weapon: Default::default(),
                 attacking: saved.attacking,
                 is_firing_weapon: saved.is_firing_weapon,
@@ -762,17 +771,6 @@ impl<'de> Deserialize<'de> for RenderableObjectData {
                 active_weapon_slot: saved.active_weapon_slot,
                 fire_status: saved.weapon_fire_status,
             },
-            weapon_set: RenderWeaponSet {
-                armed_riders_upgrade_weapon_set: saved.armed_riders_upgrade_weapon_set,
-                player_upgrade: saved.weapon_set_player_upgrade,
-                weapon_crate_upgrade: saved.weapon_crate_upgrade,
-                armor_crate_upgrade: saved.armor_crate_upgrade,
-                carbomb: saved.weapon_set_carbomb,
-                authors_carbomb_weapon_set: saved.authors_carbomb_weapon_set,
-                has_secondary_weapon: saved.has_secondary_weapon,
-                secondary_weapon_range: saved.secondary_weapon_range,
-                secondary_weapon_damage: saved.secondary_weapon_damage,
-            },
             explosives: RenderExplosives {
                 remote_charge_planter: saved.remote_charge_planter,
                 is_carbomb: saved.is_carbomb,
@@ -781,31 +779,10 @@ impl<'de> Deserialize<'de> for RenderableObjectData {
                 demo_suicided_detonating: saved.demo_suicided_detonating,
                 has_mine: saved.has_mine,
             },
-            bonuses: RenderCombatBonuses {
-                frenzy_until_frame: saved.weapon_bonus_frenzy_until_frame,
-                continuous_fire_consecutive: saved.continuous_fire_consecutive,
-                continuous_fire_coast_until_frame: saved.continuous_fire_coast_until_frame,
-                enthusiastic: saved.weapon_bonus_enthusiastic,
-                subliminal: saved.weapon_bonus_subliminal,
-                horde: saved.weapon_bonus_horde,
-                nationalism: saved.weapon_bonus_nationalism,
-                frenzy: saved.weapon_bonus_frenzy,
-                frenzy_level: saved.weapon_bonus_frenzy_level,
-                battle_plan_bombardment: saved.weapon_bonus_battle_plan_bombardment,
-                battle_plan_hold_the_line: saved.weapon_bonus_battle_plan_hold_the_line,
-                battle_plan_search_and_destroy: saved.weapon_bonus_battle_plan_search_and_destroy,
-                continuous_fire_level: saved.continuous_fire_level,
-                faerie_fire_until_frame: saved.faerie_fire_until_frame,
-            },
-            turret: RenderTurret {
-                angle_deg: saved.turret_angle_deg,
-                pitch_deg: saved.turret_pitch_deg,
-                alt_turret_angle_deg: saved.alt_turret_angle_deg,
-                alt_turret_pitch_deg: saved.alt_turret_pitch_deg,
-                idle_scanning: saved.turret_idle_scanning,
-                holding: saved.turret_holding,
-            },
             vision: RenderVision {
+                safe_occlusion_frame: saved.safe_occlusion_frame,
+                fow_visibility: saved.fow_visibility,
+                drawable_shroud: saved.drawable_shroud,
                 radar_active: saved.radar_active,
                 radar_extend_complete: saved.radar_extend_complete,
                 battle_plan_sight_scalar_applied: saved.battle_plan_sight_scalar_applied,
@@ -835,12 +812,6 @@ impl<'de> Deserialize<'de> for RenderableObjectData {
                 transport_slot_count: saved.transport_slot_count,
                 passengers_allowed_to_fire: saved.passengers_allowed_to_fire,
             },
-            shock: RenderShock {
-                was_airborne: saved.shock_was_airborne,
-                allow_bounce: saved.shock_allow_bounce,
-                grounded_once: saved.shock_grounded_once,
-                stun_frames: saved.shock_stun_frames,
-            },
             bounds: RenderBounds {
                 selection_radius: saved.selection_radius,
                 pick_box_half_extents: saved.pick_box_half_extents,
@@ -848,17 +819,48 @@ impl<'de> Deserialize<'de> for RenderableObjectData {
                 health_box_z_offset: saved.health_box_z_offset,
                 max_height_above_position: saved.max_height_above_position,
             },
-            opacity: RenderOpacity {
-                fade_mode: saved.drawable_fade_mode,
-                fade_start_frame: saved.drawable_fade_start_frame,
-                fade_frames: saved.drawable_fade_frames,
-                explicit_opacity: saved.drawable_explicit_opacity,
-                camo_heat_vision_opacity: saved.camo_heat_vision_opacity,
-            },
             commands: RenderCommands {
+                object_type: saved.object_type,
+                upgrade_cameo_names: saved.upgrade_cameo_names,
                 single_use_command_used: saved.single_use_command_used,
                 command_set_override: saved.command_set_override,
                 command_set_name: saved.command_set_name,
+            },
+            visual: RenderVisual {
+                receiving_draw_models: Default::default(),
+                draw_playback_identity: Default::default(),
+                #[cfg(feature = "game_client")]
+                native_emp_update: Default::default(),
+                object_weather: saved.object_weather,
+                object_time: saved.object_time,
+                team_color: saved.team_color,
+                model_condition_bits: saved.model_condition_bits,
+                user_1: saved.user_1,
+                user_2: saved.user_2,
+                enemy_near: saved.enemy_near,
+                sub_object_visibility: saved.sub_object_visibility,
+                model_key: saved.model_key,
+                draw_models: saved.draw_models,
+                mesh_scale: saved.mesh_scale,
+                engine_bridged: saved.engine_bridged,
+                shadow: RenderShadow {
+                    enabled: saved.shadows_enabled,
+                    type_bits: saved.shadow_type_bits,
+                    size_x: saved.shadow_size_x,
+                    receiver: Default::default(),
+                },
+                decal: RenderTerrainDecal {
+                    kind: saved.terrain_decal_type,
+                    size: saved.terrain_decal_size,
+                    opacity: saved.terrain_decal_opacity,
+                },
+                opacity: RenderOpacity {
+                    fade_mode: saved.drawable_fade_mode,
+                    fade_start_frame: saved.drawable_fade_start_frame,
+                    fade_frames: saved.drawable_fade_frames,
+                    explicit_opacity: saved.drawable_explicit_opacity,
+                    camo_heat_vision_opacity: saved.camo_heat_vision_opacity,
+                },
             },
         })
     }
@@ -878,18 +880,23 @@ mod tests {
         world.add_object(Object::new(template, id, Team::USA));
         let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
         let mut row = frame.objects.iter().find(|r| r.id == id).unwrap().clone();
-        row.model_condition_bits = 0;
-        row.buoyancy.yaw = 0.25;
-        row.buoyancy.pitch = -0.5;
-        row.collapse.local_lean = [0.5, 0.75];
-        row.shadow.enabled = false;
-        row.decal.kind = 3;
-        row.opacity.fade_mode = 2;
-        row.opacity.fade_start_frame = 309;
-        row.opacity.fade_frames = 17;
+        row.visual.model_condition_bits = 0;
+        row.indicators.beacon_caption = Some("North".into());
+        row.visual.team_color = [0.25, 0.5, 0.75, 1.0];
+        row.motion.crusher_level = 3;
+        row.orders.is_panicking = true;
+        row.selection.is_force_attackable = true;
+        row.motion.buoyancy.yaw = 0.25;
+        row.motion.buoyancy.pitch = -0.5;
+        row.motion.collapse.local_lean = [0.5, 0.75];
+        row.visual.shadow.enabled = false;
+        row.visual.decal.kind = 3;
+        row.visual.opacity.fade_mode = 2;
+        row.visual.opacity.fade_start_frame = 309;
+        row.visual.opacity.fade_frames = 17;
         row.damage.gaining_subdual = true;
-        row.opacity.explicit_opacity = 0.5;
-        row.opacity.camo_heat_vision_opacity = 0.25;
+        row.visual.opacity.explicit_opacity = 0.5;
+        row.visual.opacity.camo_heat_vision_opacity = 0.25;
         row.capture.reject_unmanned = false;
         row.weapon.has_flame_weapon = true;
 
@@ -899,11 +906,11 @@ mod tests {
         let prefix = generals_save::codec::encode(&(
             id,
             &row.template_name,
-            &row.beacon_caption,
-            row.is_beacon,
+            &row.indicators.beacon_caption,
+            row.indicators.is_beacon,
             row.team,
             row.owner_player_id,
-            row.team_color,
+            row.visual.team_color,
             row.position,
             row.orientation,
             0.25_f32,
@@ -916,16 +923,24 @@ mod tests {
         assert!(encoded.starts_with(&prefix));
         assert!(encoded.ends_with(&suffix));
         let restored: RenderableObject = generals_save::codec::decode_exact(&encoded).unwrap();
-        assert_eq!(restored.buoyancy, row.buoyancy);
-        assert_eq!(restored.opacity, row.opacity);
+        assert_eq!(restored.indicators.beacon_caption, row.indicators.beacon_caption);
+        assert_eq!(restored.visual.team_color, row.visual.team_color);
+        assert_eq!(restored.motion.crusher_level, 3);
+        assert!(restored.orders.is_panicking);
+        assert!(restored.selection.is_force_attackable);
+        assert_eq!(restored.motion.buoyancy, row.motion.buoyancy);
+        assert_eq!(restored.visual.opacity, row.visual.opacity);
         assert!(restored.damage.gaining_subdual);
         assert!(!restored.capture.reject_unmanned);
         assert!(!restored.weapon.has_flame_weapon);
-        assert!(restored.draw_playback_identity.is_none());
+        assert!(restored.visual.draw_playback_identity.is_none());
 
         let mut legacy = serde_json::to_value(&row).unwrap();
         assert_eq!(legacy["collapse_lean"], serde_json::json!([0.5, 0.75]));
         assert_eq!(legacy["float_yaw"], 0.25);
+        assert_eq!(legacy["beacon_caption"], "North");
+        assert_eq!(legacy["crusher_level"], 3);
+        assert!(legacy.get("visual").is_none());
         assert!(legacy.get("buoyancy").is_none());
         assert!(legacy.get("has_flame_weapon").is_none());
         let object = legacy.as_object_mut().unwrap();
@@ -934,9 +949,9 @@ mod tests {
         object.remove("drawable_explicit_opacity");
         object.remove("reject_unmanned");
         let old: RenderableObject = serde_json::from_value(legacy).unwrap();
-        assert!(old.shadow.enabled);
-        assert_eq!(old.decal.kind, 8);
-        assert_eq!(old.opacity.explicit_opacity, 1.0);
+        assert!(old.visual.shadow.enabled);
+        assert_eq!(old.visual.decal.kind, 8);
+        assert_eq!(old.visual.opacity.explicit_opacity, 1.0);
         assert!(old.capture.reject_unmanned);
     }
 }

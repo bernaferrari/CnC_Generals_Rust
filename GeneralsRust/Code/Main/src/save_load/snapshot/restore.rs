@@ -782,31 +782,31 @@ impl SnapshotBuilder {
         object.set_status_stealthed(status.stealthed);
         object.set_status_detected(status.detected);
         object.status.selected = status.selected;
-        object.status.disabled_underpowered = status.disabled_underpowered;
-        object.status.disabled_underpowered_until_frame = status.disabled_underpowered_until_frame;
-        object.status.disabled_default = status.disabled_default;
-        object.status.disabled_freefall = status.disabled_freefall;
-        object.status.disabled_awestruck = status.disabled_awestruck;
-        object.status.disabled_awestruck_until_frame = status.disabled_awestruck_until_frame;
-        object.status.disabled_brainwashed = status.disabled_brainwashed;
-        object.status.disabled_brainwashed_until_frame = status.disabled_brainwashed_until_frame;
-        object.status.disabled_unmanned = status.disabled_unmanned;
-        object.status.disabled_hacked = status.disabled_hacked;
-        object.status.disabled_hacked_until_frame = status.disabled_hacked_until_frame;
-        object.status.disabled_emp = status.disabled_emp;
-        object.status.disabled_emp_until_frame = status.disabled_emp_until_frame;
-        object.status.weapons_jammed = status.weapons_jammed;
-        object.status.disabled_subdued = status.disabled_subdued;
+        object.status.disabled.underpowered = status.disabled_underpowered;
+        object.status.disabled.until.underpowered = status.disabled_underpowered_until_frame;
+        object.status.disabled.default = status.disabled_default;
+        object.status.disabled.freefall = status.disabled_freefall;
+        object.status.disabled.awestruck = status.disabled_awestruck;
+        object.status.disabled.until.awestruck = status.disabled_awestruck_until_frame;
+        object.status.disabled.brainwashed = status.disabled_brainwashed;
+        object.status.disabled.until.brainwashed = status.disabled_brainwashed_until_frame;
+        object.status.disabled.unmanned = status.disabled_unmanned;
+        object.status.disabled.hacked = status.disabled_hacked;
+        object.status.disabled.until.hacked = status.disabled_hacked_until_frame;
+        object.status.disabled.emp = status.disabled_emp;
+        object.status.disabled.until.emp = status.disabled_emp_until_frame;
+        object.status.weapon.jammed = status.weapons_jammed;
+        object.status.disabled.subdued = status.disabled_subdued;
         object.status.is_carbomb = status.is_carbomb;
         object.status.hijacked = status.hijacked;
         object.status.unselectable = status.unselectable;
         object.status.deployed = status.deployed;
-        object.status.disabled_script_disabled = status.disabled_script_disabled;
-        object.status.disabled_script_disabled_until_frame = status.disabled_script_disabled_until_frame;
-        object.status.script_status_disabled = status.script_status_disabled;
-        object.status.disabled_script_underpowered = status.disabled_script_underpowered;
-        object.status.disabled_script_underpowered_until_frame = status.disabled_script_underpowered_until_frame;
-        object.status.script_status_underpowered = status.script_status_underpowered;
+        object.status.disabled.script_disabled = status.disabled_script_disabled;
+        object.status.disabled.until.script_disabled = status.disabled_script_disabled_until_frame;
+        object.status.script.disabled = status.script_status_disabled;
+        object.status.disabled.script_underpowered = status.disabled_script_underpowered;
+        object.status.disabled.until.script_underpowered = status.disabled_script_underpowered_until_frame;
+        object.status.script.underpowered = status.script_status_underpowered;
         object.core.script_unsellable = status.script_unsellable;
         object.core.script_unstealthed = status.script_unstealthed;
         // Drawable residual: restore StealthLook ordinal.
@@ -815,26 +815,27 @@ impl SnapshotBuilder {
         // m_stealthAllowedFrame + m_detectionExpiresFrame. Without the expiry
         // frame, host update_stealth_and_detection requires >0 and DETECTED
         // never clears after load.
-        object.status.disabled_paralyzed = status.disabled_paralyzed;
-        object.status.disabled_paralyzed_until_frame = status.disabled_paralyzed_until_frame;
-        object.status.spy_vision_disabled_until_frame = status.spy_vision_disabled_until_frame;
-        object.status.spy_vision_reset_timers = status.spy_vision_reset_timers;
-        object.status.spy_vision_hack_two_wake_frame = status.spy_vision_hack_two_wake_frame;
+        object.status.disabled.paralyzed = status.disabled_paralyzed;
+        object.status.disabled.until.paralyzed = status.disabled_paralyzed_until_frame;
+        object.status.spy_vision.disabled_until_frame = status.spy_vision_disabled_until_frame;
+        object.status.spy_vision.reset_timers = status.spy_vision_reset_timers;
+        object.status.spy_vision.hack_two_wake_frame = status.spy_vision_hack_two_wake_frame;
         object.status.parachuting = status.parachuting;
-        object.status.parachute_open = status.parachute_open;
-        object.status.parachute_start_height = status.parachute_start_height;
-        object.status.parachute_pitch = status.parachute_pitch;
-        object.status.parachute_roll = status.parachute_roll;
-        object.status.parachute_pitch_rate = status.parachute_pitch_rate;
-        object.status.parachute_roll_rate = status.parachute_roll_rate;
-        object.status.parachute_landing_override = status.parachute_landing_override;
-        object.status.parachute_landing_override_set = status.parachute_landing_override_set;
+        object.status.restore_parachute(generals_sim::object::ParachuteState {
+            open: status.parachute_open,
+            start_height: status.parachute_start_height,
+            pitch: status.parachute_pitch,
+            roll: status.parachute_roll,
+            pitch_rate: status.parachute_pitch_rate,
+            roll_rate: status.parachute_roll_rate,
+            landing_override: status.parachute_landing_override.filter(|_| status.parachute_landing_override_set),
+        });
         object.status.faerie_fire = status.faerie_fire;
         object.condition.damage.faerie_fire_until_frame = status.faerie_fire_until_frame;
         object.condition.damage.status_damage_tracked = status.status_damage_tracked.clone();
         object.condition.damage.status_damage_heal_frame = status.status_damage_heal_frame;
-        object.status.disabled_held = status.disabled_held;
-        object.status.disabled_held_until_frame = status.disabled_held_until_frame;
+        object.status.disabled.held = status.disabled_held;
+        object.status.disabled.until.held = status.disabled_held_until_frame;
 
         object.armament.firing.active_weapon_slot = status.active_weapon_slot;
 

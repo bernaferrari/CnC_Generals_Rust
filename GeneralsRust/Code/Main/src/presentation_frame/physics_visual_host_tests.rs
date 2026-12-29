@@ -496,7 +496,7 @@ fn retail_shell_battleship_keeps_hull_orientation_while_bombarding() {
                     "Battleship '{}' {id:?} snapped hull yaw at tick {tick}: {init_yaw:.4} -> {yaw:.4} (ai={:?}, held={})",
                     obj.identity.name,
                     obj.ai_state(),
-                    obj.status.disabled_held,
+                    obj.status.disabled.held,
                 );
             }
         }

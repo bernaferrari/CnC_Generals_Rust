@@ -31,7 +31,7 @@ impl GameLogic {
                 );
                 // One that has been given a target engages it like anybody else.
                 let engaged = attacker.targeting.target.is_some()
-                    && attacker.status.is_aiming_weapon | attacker.status.is_firing_weapon;
+                    && attacker.status.weapon.aiming | attacker.status.weapon.firing;
                 if is_defense && !engaged {
                     return AdmissionOutcome::BaseDefense;
                 }
@@ -107,7 +107,7 @@ impl GameLogic {
             }
             // HELD fixes position; actual container permission is checked
             // by its Contain interface below, independently of HELD.
-            if attacker.status.weapons_jammed
+            if attacker.status.weapon.jammed
                 || attacker.status.under_construction
                 || attacker.has_disabled_type_except_held()
             {

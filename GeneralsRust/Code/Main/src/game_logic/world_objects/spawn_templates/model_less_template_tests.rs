@@ -59,8 +59,8 @@ fn model_less_template_admits_real_client_only_and_behavior_only_objects_without
         );
         let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
         let record = frame.objects.iter().find(|object| object.id == id).unwrap();
-        assert!(record.model_key.is_none());
-        assert!(record.draw_models.is_empty());
+        assert!(record.visual.model_key.is_none());
+        assert!(record.visual.draw_models.is_empty());
         let input = frame
             .unit_render_inputs()
             .into_iter()
@@ -101,7 +101,7 @@ fn model_less_template_same_id_peer_and_restore_use_their_receiving_data() {
                 .iter()
                 .find(|o| o.id == first)
                 .unwrap()
-                .draw_models
+                .visual.draw_models
                 .is_empty()
         );
         assert!(
@@ -119,7 +119,7 @@ fn model_less_template_same_id_peer_and_restore_use_their_receiving_data() {
             .iter()
             .find(|o| o.id == second)
             .unwrap()
-            .model_key
+            .visual.model_key
             .as_deref(),
         Some("PeerExact")
     );

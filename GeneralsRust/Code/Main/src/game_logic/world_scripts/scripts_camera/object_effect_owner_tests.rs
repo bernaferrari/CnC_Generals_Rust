@@ -78,8 +78,8 @@ fn supplied_script_object_effects_are_synchronous_and_same_id_isolated() {
         &name,
         None,
     );
-    assert!(owner.host_object(id).unwrap().status.disabled_unmanned);
-    assert!(!peer.host_object(id).unwrap().status.disabled_unmanned);
+    assert!(owner.host_object(id).unwrap().status.disabled.unmanned);
+    assert!(!peer.host_object(id).unwrap().status.disabled.unmanned);
     assert_eq!(owner.host_object(id).unwrap().team, Team::Neutral);
     execute(&mut owner, ScriptActionType::DeleteAllUnmanned, "", None);
     assert!(
@@ -125,14 +125,14 @@ fn named_unmanned_releases_power_before_neutral_capture_in_the_receiving_world()
     execute(&mut owner, ScriptActionType::NamedSetUnmannedStatus, "NamedPowerTarget", None);
 
     let vehicle = owner.host_object(id).unwrap();
-    assert!(vehicle.status.disabled_unmanned);
+    assert!(vehicle.status.disabled.unmanned);
     assert_eq!(owner.get_player(1).unwrap().power_produced, 0);
     assert_eq!(vehicle.owner_player_id, Some(9));
     assert_eq!(vehicle.identity.team_instance_id, Some(neutral_team));
     assert_eq!(owner.get_player(9).unwrap().power_produced, 0);
     assert_eq!(peer.get_player(1).unwrap().power_produced, 20);
     assert_eq!(peer.host_object(peer_id).unwrap().owner_player_id, Some(1));
-    assert!(!peer.host_object(peer_id).unwrap().status.disabled_unmanned);
+    assert!(!peer.host_object(peer_id).unwrap().status.disabled.unmanned);
 }
 
 #[test]

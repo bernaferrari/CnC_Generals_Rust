@@ -98,7 +98,7 @@ fn parsed_slow_death_owner() -> (GameLogic, ObjectId, u32) {
     );
     let _ = world.mark_object_for_destruction(id, Some(Team::GLA));
     let owner = world.host_object(id).unwrap();
-    assert!(owner.status.on_die_started);
+    assert!(owner.status.death.started);
     assert!(!owner.status.destroyed);
     assert_eq!(
         owner.active_body_ledger.health.current, 0.0,
@@ -136,7 +136,7 @@ fn explicit_destroy_during_active_slow_death_enqueues_once_without_reentering_di
     );
     assert_eq!(world.objects_to_destroy.front().unwrap().killer, None);
     let owner = world.host_object(id).unwrap();
-    assert!(owner.status.destroyed && owner.status.on_die_started);
+    assert!(owner.status.destroyed && owner.status.death.started);
     let death = owner.life.slow_death.as_ref().unwrap();
     assert_eq!(death.begin_frame, begin);
     assert_eq!(death.destroy_at_frame, due);
@@ -198,7 +198,7 @@ fn ordinary_slow_death_final_frame_requests_final_deletion_without_restart() {
         "final timer completed but deletion was dropped: frame={}, remaining={:?}, queued={}",
         world.getFrame(),
         world.host_object(id).map(|owner| (
-            owner.status.on_die_started,
+            owner.status.death.started,
             owner.status.destroyed,
             owner.life.slow_death.as_ref().map(|death| death.is_done())
         )),
@@ -231,7 +231,7 @@ fn explicit_destroy_after_producer_death_preserves_one_refund_and_queue_identity
     assert_eq!(world.get_player(0).unwrap().effective_supplies(), 100_000);
     assert_eq!(world.get_player(2).unwrap().effective_supplies(), 100_000);
     let owner = world.host_object(id).unwrap();
-    assert!(owner.status.on_die_started);
+    assert!(owner.status.death.started);
     assert!(owner.display.collapse.structure_topple_data.as_ref().unwrap().is_active());
     // An authored animation may remain active, but explicit destroyObject
     // independently requests deletion without repeating the death callback.
@@ -270,7 +270,7 @@ fn repeated_alive_direct_destroy_queues_once_without_entering_die() {
         .unwrap();
     world.destroy_object(id).unwrap();
     // CPP GameLogic3935 / Object722: direct deletion has no onDie.
-    assert!(!world.host_object(id).unwrap().status.on_die_started);
+    assert!(!world.host_object(id).unwrap().status.death.started);
     assert_eq!(
         world
             .objects_to_destroy
@@ -321,7 +321,7 @@ fn ordinary_update_keeps_slow_death_until_the_original_deadline() {
                     let owner = world
                         .host_object(id)
                         .expect("host survives before its original execution deadline");
-                    assert!(owner.status.on_die_started);
+                    assert!(owner.status.death.started);
                     assert!(!owner.status.destroyed);
                     assert_eq!(owner.life.slow_death.as_ref().unwrap().destroy_at_frame, due);
                     assert_eq!(owner.active_body_ledger.health.current, 0.0);
@@ -373,7 +373,7 @@ fn final_slow_death_timer_queues_deletion_once_during_ai_update() {
                 .update_ai(&[id], 1.0 / 30.0)
                 .expect("receiving AI operation succeeds");
             let owner = world.host_object(id).unwrap();
-            assert!(owner.status.on_die_started);
+            assert!(owner.status.death.started);
             assert_eq!(
                 owner.active_body_ledger.health.current, body_before_final_timer,
                 "CPP final destroyObject preserves earlier body state"
@@ -420,7 +420,7 @@ fn parsed_active_slow_death_snapshot_preserves_latch_and_original_deadline_conti
                 }
                 assert_eq!(source.getFrame(), 4);
                 let before = source.host_object(id).unwrap();
-                assert!(before.status.on_die_started);
+                assert!(before.status.death.started);
                 assert!(!before.status.destroyed);
                 let captured_death =
                     serde_json::to_value(before.life.slow_death.as_ref().unwrap()).unwrap();
@@ -451,7 +451,7 @@ fn parsed_active_slow_death_snapshot_preserves_latch_and_original_deadline_conti
                 );
                 assert!(!restored.status.destroyed);
                 assert!(
-                    restored.status.on_die_started,
+                    restored.status.death.started,
                     "native continuation must retain the once-only death-start latch, not rerun onDie after load"
                 );
                 while source.getFrame() <= due {
@@ -465,7 +465,7 @@ fn parsed_active_slow_death_snapshot_preserves_latch_and_original_deadline_conti
                             let owner = world
                                 .host_object(id)
                                 .expect("no early deletion after snapshot");
-                            assert!(owner.status.on_die_started);
+                            assert!(owner.status.death.started);
                             assert_eq!(owner.life.slow_death.as_ref().unwrap().destroy_at_frame, due);
                             assert!(world.objects_to_destroy.iter().all(|event| event.id != id));
                         }
@@ -506,7 +506,7 @@ fn explicit_container_delete_detaches_a_dying_slow_death_passenger_immediately()
     );
     let passenger = world.host_object(child).unwrap();
     assert_eq!(passenger.transit.contained_by, None);
-    assert!(passenger.status.destroyed && passenger.status.on_die_started);
+    assert!(passenger.status.destroyed && passenger.status.death.started);
     assert_eq!(passenger.life.slow_death.as_ref().unwrap().destroy_at_frame, due);
     assert_eq!(
         world

@@ -76,7 +76,7 @@ impl GameLogic {
             .copied()
             .filter(|id| {
                 self.host_object(*id)
-                    .is_some_and(|obj| !obj.status.disabled_held)
+                    .is_some_and(|obj| !obj.status.disabled.held)
             })
             .collect();
         let center_members = if ai_center_members.is_empty() {
@@ -87,7 +87,7 @@ impl GameLogic {
                 .copied()
                 .filter(|id| {
                     self.host_object(*id)
-                        .is_some_and(|obj| !obj.status.disabled_held)
+                        .is_some_and(|obj| !obj.status.disabled.held)
                 })
                 .collect::<Vec<_>>()
         } else {

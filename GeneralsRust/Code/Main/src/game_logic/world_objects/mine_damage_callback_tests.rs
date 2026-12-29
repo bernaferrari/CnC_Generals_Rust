@@ -139,7 +139,7 @@ fn authored_damage_order_observes_regen_clamp_before_later_reaction() {
             0
         );
         assert!(object.status.masked);
-        assert!(!object.status.on_die_started);
+        assert!(!object.status.death.started);
         assert_eq!(
             ammo(&world, id, slot, Role::ReactionReallyDamaged),
             if mine_first { 1 } else { 2 }
@@ -181,7 +181,7 @@ fn later_rubble_reaction_runs_before_body_on_die_even_when_direct_delete_pending
         "original detonateOnce requests direct deletion"
     );
     assert!(
-        !object.status.on_die_started,
+        !object.status.death.started,
         "callback kernel cannot run Body's later onDie"
     );
     assert_eq!(ammo(&world, id, slot, Role::ReactionRubble), 1);
@@ -209,5 +209,5 @@ fn canonical_healing_restores_virtual_count_immediately_without_firing_reaction(
     );
     assert_eq!(ammo(&world, id, slot, Role::ReactionReallyDamaged), 2);
     assert_eq!(world.observations.support.mine_proximity_detonations, 0);
-    assert!(!world.host_object(id).unwrap().status.on_die_started);
+    assert!(!world.host_object(id).unwrap().status.death.started);
 }

@@ -130,7 +130,7 @@ fn passive_windup_and_rejection_keep_ammo_and_never_enter_attack_state() {
     );
     assert_eq!(source.armament.secondary_weapon.as_deref().unwrap().ammo, Some(1));
     assert_eq!(source.ai_state(), AIState::Idle);
-    source.status.weapons_jammed = true;
+    source.status.weapon.jammed = true;
     assert!(
         source
             .prepare_passive_weapon_shot(
@@ -148,7 +148,7 @@ fn passive_windup_and_rejection_keep_ammo_and_never_enter_attack_state() {
             .is_none()
     );
     assert_eq!(source.armament.secondary_weapon.as_deref().unwrap().ammo, Some(1));
-    source.status.weapons_jammed = false;
+    source.status.weapon.jammed = false;
     assert!(
         source
             .prepare_passive_weapon_shot(

@@ -514,7 +514,7 @@ fn tensile_update_rubble_sets_body_rubble_without_destroy_object() {
     assert_eq!(o.active_body_ledger.health.current, 0.0);
     assert!(o.status.effectively_dead, "BODY_RUBBLE → effectivelyDead");
     assert!(!o.status.destroyed, "rubble is not destroyObject");
-    assert!(!o.status.on_die_started, "rubble does not run onDie");
+    assert!(!o.status.death.started, "rubble does not run onDie");
     assert!(!logic.has_pending_destroy_work());
     for _ in 0..3 {
         logic.complete_presentation_observations();
@@ -530,7 +530,7 @@ fn tensile_update_rubble_sets_body_rubble_without_destroy_object() {
     }
     let owner = logic.host_object(a).unwrap();
     assert!(!owner.status.destroyed);
-    assert!(!owner.status.on_die_started);
+    assert!(!owner.status.death.started);
     assert!(!logic.has_pending_destroy_work());
 }
 
@@ -591,7 +591,7 @@ fn upgrade_die_removes_producer_drone_upgrade() {
             .host_object(drone_id)
             .unwrap()
             .status
-            .on_die_started
+            .death.started
     );
     let m = game_logic.host_object(master_id).unwrap();
     assert!(

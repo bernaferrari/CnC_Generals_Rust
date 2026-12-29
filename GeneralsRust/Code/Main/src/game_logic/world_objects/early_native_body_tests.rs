@@ -448,7 +448,7 @@ fn actual_authored_bridge_death_retains_physics_survivor_and_native_receiving_id
     assert_eq!(owner.host_object(no_physics).unwrap().active_body_ledger.health.current, 100.);
     let mut view = View::default();
     damage(&mut owner, span, 201., &mut view);
-    assert!(owner.host_object(span).unwrap().status.on_die_started);
+    assert!(owner.host_object(span).unwrap().status.death.started);
     assert_eq!(
         owner.host_object(physics).unwrap().motion.pathfind_layer,
         generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
@@ -461,7 +461,7 @@ fn actual_authored_bridge_death_retains_physics_survivor_and_native_receiving_id
             .allow_to_fall
     );
     assert_eq!(owner.host_object(physics).unwrap().active_body_ledger.health.current, 100.);
-    assert!(owner.host_object(no_physics).unwrap().status.on_die_started);
+    assert!(owner.host_object(no_physics).unwrap().status.death.started);
     assert!(
         view.0
             .iter()

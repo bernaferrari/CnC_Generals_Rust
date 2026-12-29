@@ -1376,7 +1376,7 @@ fn assert_corpse(world: &GameLogic, id: ObjectId) {
         object.status.destroyed,
         "body death marker is independent of physical removal"
     );
-    assert!(object.status.on_die_started);
+    assert!(object.status.death.started);
     assert!(!object.is_alive());
     assert!(world.objects_to_destroy.iter().all(|event| event.id != id));
 }

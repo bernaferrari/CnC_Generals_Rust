@@ -271,7 +271,7 @@ impl GameLogic {
             // C++ GameLogic.cpp:3677 / ProductionUpdate.cpp:86 — process mask is
             // DISABLED_HELD only. UNDERPOWERED does not intersect, so brownout
             // freezes ProductionUpdate instead of applying 50-80% power-factor.
-            if obj.is_disabled() && !obj.status.disabled_held {
+            if obj.is_disabled() && !obj.status.disabled.held {
                 continue;
             }
             if obj.status.sold {

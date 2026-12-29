@@ -60,7 +60,7 @@ impl PresentationFrame {
             // ActionManager's foreign-controller rule precedes the tracker
             // eligibility check; Cave/Tunnel do not use OpenContain masks.
             let occupied = authoritative_count;
-            if !same_controller && (occupied > 0 || target.is_faction_structure) {
+            if !same_controller && (occupied > 0 || target.selection.is_faction_structure) {
                 return None;
             }
             return capacity.checked_sub(occupied);
@@ -84,7 +84,7 @@ impl PresentationFrame {
         // container that is empty *or* only STEALTH_GARRISON occupied.
         // Frozen stealth count is independent of hide-from-nonallies.
         if !same_controller {
-            if target.is_faction_structure {
+            if target.selection.is_faction_structure {
                 return None;
             }
             let stealth = target.occupants.stealth_garrison_occupant_count as usize;
@@ -300,6 +300,18 @@ impl PresentationFrame {
         cancelled: impl Fn() -> bool,
     ) -> Option<Vec<UnitRenderInput>> {
         debug_assert!(inputs.is_empty());
+        let apply_template = |input: &mut UnitRenderInput, template: &str| {
+            let assets = self.scene.asset_owner.0.as_deref();
+            let model_key = crate::assets::mesh_asset_resolve::model_key_from_presentation(
+                assets, Some(template), template,
+            );
+            let fallback = (!model_key.trim().is_empty()).then(|| crate::assets::AuthoredDrawModel {
+                module_index: 0,
+                model_key,
+                ..Default::default()
+            });
+            input.resolve_draw_models_for_template(assets, template, fallback.as_slice());
+        };
         let make_input =
             |object: &RenderableObject| {
                 let mut input = UnitRenderInput::from_renderable_with_environment(
@@ -327,28 +339,11 @@ impl PresentationFrame {
                 // resident direct Drawable identity. The normal direct-host
                 // path applies `visual_template_name` below regardless of
                 // viewer relation, matching C++ changeVisualDisguise.
-                if object.stealth.disguised && !self.is_allied_with_local(object) {
-                    if let Some(ref disguise_template) = object.stealth.disguise_as_template {
-                        if !disguise_template.is_empty() {
-                            let fallback_model_key =
-                                crate::assets::mesh_asset_resolve::model_key_from_presentation(
-                                    self.scene.asset_owner.0.as_deref(),
-                                    Some(disguise_template.as_str()),
-                                    disguise_template,
-                                );
-                            let fallback_draw_models = (!fallback_model_key.trim().is_empty())
-                                .then(|| crate::assets::AuthoredDrawModel {
-                                    module_index: 0,
-                                    model_key: fallback_model_key,
-                                    ..Default::default()
-                                });
-                            input.resolve_draw_models_for_template(
-                                self.scene.asset_owner.0.as_deref(),
-                                disguise_template,
-                                fallback_draw_models.as_slice(),
-                            );
-                        }
-                    }
+                if object.stealth.disguised && !self.is_allied_with_local(object)
+                    && let Some(template) = object.stealth.disguise_as_template.as_deref()
+                    && !template.is_empty()
+                {
+                    apply_template(&mut input, template);
                 }
                 input
             };
@@ -372,24 +367,7 @@ impl PresentationFrame {
                         input.resolve_draw_models_for_frozen_conditions(self.scene.asset_owner.0.as_deref());
                     }
                 } else {
-                    let fallback_model_key =
-                        crate::assets::mesh_asset_resolve::model_key_from_presentation(
-                            self.scene.asset_owner.0.as_deref(),
-                            Some(visual_template_name),
-                            visual_template_name,
-                        );
-                    let fallback_draw_models = (!fallback_model_key.trim().is_empty()).then(|| {
-                        crate::assets::AuthoredDrawModel {
-                            module_index: 0,
-                            model_key: fallback_model_key,
-                            ..Default::default()
-                        }
-                    });
-                    input.resolve_draw_models_for_template(
-                        self.scene.asset_owner.0.as_deref(),
-                        visual_template_name,
-                        fallback_draw_models.as_slice(),
-                    );
+                    apply_template(input, visual_template_name);
                 }
             }
             if visual_mesh_scale.is_finite() {
@@ -462,7 +440,7 @@ impl PresentationFrame {
         let mesh_allowed = |object: &RenderableObject, allow_destroyed: bool| {
             (allow_destroyed || !object.destroyed)
                 && !object.drawable_hidden
-                && !object.engine_bridged
+                && !object.visual.engine_bridged
                 // Contained units are not drawn as free world meshes
                 // unless they are the C++ OverlordContain friend_getRider()
                 // (W3DOverlordTankDraw.cpp:45-78 draws the rider after the hull)
@@ -494,7 +472,7 @@ impl PresentationFrame {
             if index % 64 == 0 && cancelled() {
                 return None;
             }
-            if object.engine_bridged {
+            if object.visual.engine_bridged {
                 // RenderBridge owns this ID even if a host Drawable is resident.
                 if let Some((_, owned)) = residents.get_mut(&object.id) {
                     *owned = true;
@@ -531,110 +509,42 @@ impl PresentationFrame {
 
     /// ControlBar::showRallyPoint creates a client-only drawable.
     pub(crate) fn rally_point_marker_inputs(&self) -> Vec<UnitRenderInput> {
-        let mut inputs = Vec::new();
-        let mut leftover_any = false;
         #[cfg(feature = "game_client")]
         {
-            for (draw_id, state) in
-                gamelogic::helpers::TheGameClient.leftover_drawables_named("RallyPointMarker")
-            {
-                leftover_any = true;
-                let Some(base) = self
-                    .objects
-                    .iter()
+            let leftovers = gamelogic::helpers::TheGameClient
+                .leftover_drawables_named(UnitRenderInput::RALLY_POINT_MARKER);
+            if !leftovers.is_empty() {
+                let Some(base) = self.objects.iter()
                     .find(|o| o.selected && o.production.rally_point.is_some())
                     .or_else(|| self.objects.iter().find(|o| o.production.rally_point.is_some()))
                 else {
-                    continue;
+                    return Vec::new();
                 };
-                let mut marker = base.clone();
-                marker.id = crate::game_logic::ObjectId(0xC000_0000 | draw_id);
-                marker.template_name = "RallyPointMarker".to_string();
-                marker.position =
-                    glam::Vec3::new(state.position.x, state.position.y, state.position.z);
-                marker.orientation = state.orientation;
-                marker.team_color = [
-                    state.indicator_color.r as f32 / 255.0,
-                    state.indicator_color.g as f32 / 255.0,
-                    state.indicator_color.b as f32 / 255.0,
-                    1.0,
-                ];
-                marker.selected = false;
-                marker.production.rally_point = None;
-                marker.destroyed = false;
-                marker.occupants.contained_by = None;
-                marker.draw_playback_identity = None;
-                marker.receiving_draw_models = None;
-                marker.drawable_shroud = Default::default();
-                let mut input = UnitRenderInput::from_renderable_with_environment(
-                    self.scene.asset_owner.0.as_deref(),
-                    &marker,
-                    self.world_env.is_snow,
-                    self.world_env.night_model_condition,
-                    self.frame.0,
-                );
-                input.draw_models = crate::assets::resolve_presentation_draw_models_for_conditions(
-                    self.scene.asset_owner.0.as_deref(),
-                    "RallyPointMarker",
-                    &[],
-                    input.model_condition_bits_with_combat_flags(),
-                )
-                .into();
-                input.model_key = input
-                    .draw_models
-                    .first()
-                    .map(|model| model.model_key.clone())
-                    .unwrap_or_default();
-                inputs.push(input);
+                return leftovers.into_iter().map(|(draw_id, state)| {
+                    let position = glam::Vec3::new(state.position.x, state.position.y, state.position.z);
+                    let mut input = UnitRenderInput::rally_point_marker(self, base, draw_id, position);
+                    input.orientation = state.orientation;
+                    input.team_color = [
+                        state.indicator_color.r as f32 / 255.0,
+                        state.indicator_color.g as f32 / 255.0,
+                        state.indicator_color.b as f32 / 255.0,
+                        1.0,
+                    ];
+                    input
+                }).collect();
             }
         }
-        if leftover_any {
-            return inputs;
-        }
-        for object in &self.objects {
-            if object.destroyed || !object.selected {
-                continue;
-            }
-            let Some(rp) = object.production.rally_point else {
-                continue;
-            };
-            if !object.is_structure
-                && !Self::object_has_kind(object, crate::game_logic::KindOf::AutoRallypoint)
+
+        self.objects.iter().filter_map(|object| {
+            let point = object.production.rally_point?;
+            if object.destroyed || !object.selected
+                || !(object.is_structure
+                    || Self::object_has_kind(object, crate::game_logic::KindOf::AutoRallypoint))
             {
-                continue;
+                return None;
             }
-            let mut marker = object.clone();
-            marker.id = crate::game_logic::ObjectId(0xC000_0000 | object.id.0);
-            marker.template_name = "RallyPointMarker".to_string();
-            marker.position = rp;
-            marker.selected = false;
-            marker.production.rally_point = None;
-            marker.occupants.contained_by = None;
-            marker.draw_playback_identity = None;
-            marker.receiving_draw_models = None;
-            marker.drawable_shroud = Default::default();
-            let mut input = UnitRenderInput::from_renderable_with_environment(
-                self.scene.asset_owner.0.as_deref(),
-                &marker,
-                self.world_env.is_snow,
-                self.world_env.night_model_condition,
-                self.frame.0,
-            );
-            input.draw_models = crate::assets::resolve_presentation_draw_models_for_conditions(
-                self.scene.asset_owner.0.as_deref(),
-                "RallyPointMarker",
-                &[],
-                input.model_condition_bits_with_combat_flags(),
-            )
-            .into();
-            input.model_key = input
-                .draw_models
-                .first()
-                .map(|model| model.model_key.clone())
-                .unwrap_or_default();
-            inputs.push(input);
-        }
-        inputs
+            Some(UnitRenderInput::rally_point_marker(self, object, object.id.0, point))
+        }).collect()
     }
 
     /// C++ `OverlordContain::friend_getRider` is the first contained portable
@@ -698,39 +608,15 @@ impl PresentationFrame {
 
     /// Projectile mesh pass inputs from frozen in-flight projectiles (model_key residual).
     pub fn projectile_render_inputs(&self) -> Vec<ProjectileRenderInput> {
-        let mut out = Vec::new();
-        for p in &self.effects.projectiles {
-            if let Some(input) = ProjectileRenderInput::from_presentation(p) {
-                out.push(input);
-            }
-        }
-        out.sort_by_key(|p| p.id.0);
-        out
-    }
-
-    /// A missile retained in the drawable roster already has a mesh owner.
-    /// Leave the public flight and visibility records intact for other clients.
-    pub(crate) fn standalone_projectile_render_inputs(&self) -> Vec<ProjectileRenderInput> {
-        self.filter_standalone_projectiles(self.projectile_render_inputs())
-    }
-
-    pub(super) fn filter_standalone_projectiles(
-        &self,
-        mut inputs: Vec<ProjectileRenderInput>,
-    ) -> Vec<ProjectileRenderInput> {
-        if !inputs.is_empty() {
-            // Only index the few flying IDs, even in large battles.
-            let mut standalone: game_engine::common::fast_hash::FxHashSet<_> =
-                inputs.iter().map(|input| input.id).collect();
-            for object in &self.objects {
-                standalone.remove(&object.id);
-                if standalone.is_empty() {
-                    break;
-                }
-            }
-            inputs.retain(|input| standalone.contains(&input.id));
-        }
+        let mut inputs: Vec<_> = self.effects.projectiles.iter()
+            .filter_map(ProjectileRenderInput::from_presentation)
+            .collect();
+        inputs.sort_by_key(|p| p.id.0);
         inputs
+    }
+
+    pub(crate) fn standalone_projectile_render_inputs(&self) -> Vec<ProjectileRenderInput> {
+        self.objects.filter_standalone_projectiles(self.projectile_render_inputs())
     }
 
     /// Structures with a non-empty production queue (ControlBar residual feed).
@@ -757,63 +643,38 @@ impl PresentationFrame {
             .collect()
     }
 
-    /// Net power from non-destroyed objects (presentation economy residual).
     /// Count presentation objects with host turret idle-scan.
     pub fn turret_idle_scan_count(&self) -> usize {
         // Residual counts exclude sold.
         self.objects
             .iter()
-            .filter(|o| o.turret.idle_scanning && !o.destroyed && !o.construction.sold)
+            .filter(|o| o.weapon.turret.idle_scanning && !o.destroyed && !o.construction.sold)
             .count()
     }
 
-    /// Count presentation objects with host horde weapon-bonus.
-    /// Count presentation objects with host detector.
-    /// CommandSet name residual for the primary selected object.
-    /// Prefers `command_set_override`; empty when unset (template default left to boot path).
+    /// The primary command set excludes disabled objects.
     pub fn selected_command_set_name(&self) -> Option<&str> {
-        // Primary selection residual fail-closed on sold/unselectable/
-        // masked/disabled (not only destroyed) so ControlBar does not show a
-        // command set for unusable selected objects.
-        let usable = |o: &&RenderableObject| {
-            o.selected && !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked && !o.disables.disabled
-        };
-        let primary = self
-            .selected
-            .first()
-            .copied()
-            .or_else(|| self.objects.iter().find(usable).map(|o| o.id))?;
-        let o = self.objects.by_id(primary)?;
-        if o.destroyed || o.construction.sold || o.selection.unselectable || o.masked || o.disables.disabled {
-            return None;
-        }
-        if !o.commands.command_set_name.is_empty() {
-            return Some(o.commands.command_set_name.as_str());
-        }
-        if o.commands.command_set_override.is_empty() {
-            None
-        } else {
-            Some(o.commands.command_set_override.as_str())
-        }
+        let usable = |o: &RenderableObject| o.eligible_for_selection_ui() && !o.disables.disabled;
+        let primary = self.selected.first().copied().or_else(|| {
+            self.objects.iter().find(|o| o.selected && usable(o)).map(|o| o.id)
+        })?;
+        let object = self.objects.by_id(primary).filter(|o| usable(o))?;
+        let name = object.commands.effective_set_name();
+        (!name.is_empty()).then_some(name)
     }
 
     /// Each selected object's frozen command set, including empty sets.
     /// A missing set must clear the multi-selection intersection.
     pub fn selected_command_set_names(&self) -> Vec<String> {
-        let usable = |o: &RenderableObject| !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.masked;
         let mut names = Vec::with_capacity(self.selected.len());
         let mut append = |id| {
-            let Some(ro) = self.objects.matching(id, usable) else {
+            let Some(ro) = self.objects.matching(id, RenderableObject::eligible_for_selection_ui) else {
                 return;
             };
-            names.push(if ro.commands.command_set_name.is_empty() {
-                ro.commands.command_set_override.clone()
-            } else {
-                ro.commands.command_set_name.clone()
-            });
+            names.push(ro.commands.effective_set_name().to_owned());
         };
         if self.selected.is_empty() {
-            for row in self.objects.iter().filter(|o| o.selected && usable(o)) {
+            for row in self.objects.iter().filter(|o| o.selected && o.eligible_for_selection_ui()) {
                 append(row.id);
             }
         } else {
@@ -873,7 +734,7 @@ impl PresentationFrame {
         // Residual counts exclude sold.
         self.objects
             .iter()
-            .filter(|o| o.bonuses.continuous_fire_level > 0 && !o.destroyed && !o.construction.sold)
+            .filter(|o| o.weapon.bonuses.continuous_fire_level > 0 && !o.destroyed && !o.construction.sold)
             .count()
     }
 
@@ -884,9 +745,9 @@ impl PresentationFrame {
             .filter(|o| {
                 !o.destroyed
                     && !o.construction.sold
-                    && (o.bonuses.battle_plan_bombardment
-                        || o.bonuses.battle_plan_hold_the_line
-                        || o.bonuses.battle_plan_search_and_destroy)
+                    && (o.weapon.bonuses.battle_plan_bombardment
+                        || o.weapon.bonuses.battle_plan_hold_the_line
+                        || o.weapon.bonuses.battle_plan_search_and_destroy)
             })
             .count()
     }
@@ -895,7 +756,7 @@ impl PresentationFrame {
         // Residual counts exclude sold.
         self.objects
             .iter()
-            .filter(|o| o.bonuses.horde && !o.destroyed && !o.construction.sold)
+            .filter(|o| o.weapon.bonuses.horde && !o.destroyed && !o.construction.sold)
             .count()
     }
 
@@ -1042,7 +903,7 @@ impl PresentationFrame {
     /// True when snapshot object carries `kind` residual.
     pub fn object_has_kind(obj: &RenderableObject, kind: crate::game_logic::KindOf) -> bool {
         match kind {
-            crate::game_logic::KindOf::ForceAttackable => obj.is_force_attackable,
+            crate::game_logic::KindOf::ForceAttackable => obj.selection.is_force_attackable,
             crate::game_logic::KindOf::AlwaysSelectable => obj.selection.always_selectable,
             crate::game_logic::KindOf::RejectUnmanned => obj.capture.reject_unmanned,
             _ => obj.kind_of.iter().any(|k| *k == kind),
@@ -1057,7 +918,7 @@ impl PresentationFrame {
         UnitControlSystem::presentation_is_selectable(obj)
             && !obj.is_structure
             && !Self::object_has_kind(obj, KindOf::Structure)
-            && obj.object_type != PresentationObjectType::Building
+            && obj.commands.object_type != PresentationObjectType::Building
     }
 
     /// Same-template locally-owned mass-selectables (`similarUnitSelection`, InGameUI.cpp:150).
@@ -1204,7 +1065,7 @@ impl PresentationFrame {
         self.objects.by_id(target_id)
             .map(|o| {
                 self.is_enemy_of_local(o)
-                    && o.fow_visibility.visibility_alpha >= 0.95
+                    && o.vision.fow_visibility.visibility_alpha >= 0.95
                     && UnitControlSystem::presentation_is_attackable(o)
             })
             .unwrap_or(false)
@@ -1252,7 +1113,7 @@ impl PresentationFrame {
             .iter()
             .find(|o| {
                 usable(o)
-                    && o.building_type
+                    && o.production.building_type
                         .map(PresentationBuildingType::is_unit_producer)
                         .unwrap_or(false)
             })
@@ -1271,39 +1132,28 @@ impl PresentationFrame {
                     && !o.construction.under_construction
                     && !o.disables.disabled
                     && o.production.can_produce
-                    && o.building_type
+                    && o.production.building_type
                         .map(PresentationBuildingType::is_unit_producer)
                         .unwrap_or(false)
             })
             .collect()
     }
 
-    /// Runtime-host residual: first alive enemy attackable.
-
-    /// Unique non-empty model keys from alive objects (GPU preload residual).
+    /// Non-empty live model keys in first-use order. The primary key is a
+    /// fallback for older snapshots without an authored draw list.
     pub fn unique_model_keys(&self) -> Vec<String> {
-        let mut keys = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        for o in &self.objects {
-            if o.destroyed {
-                continue;
-            }
-            if o.draw_models.is_empty() {
-                if let Some(k) = o.model_key.as_ref() {
-                    if !k.is_empty() && seen.insert(k.clone()) {
-                        keys.push(k.clone());
-                    }
-                }
-            } else {
-                for draw_model in o.draw_models.iter() {
-                    if !draw_model.model_key.is_empty() && seen.insert(draw_model.model_key.clone())
-                    {
-                        keys.push(draw_model.model_key.clone());
-                    }
-                }
-            }
-        }
-        keys
+        self.objects
+            .iter()
+            .filter(|object| !object.destroyed)
+            .flat_map(|object| {
+                let models = &object.visual.draw_models;
+                let fallback = object.visual.model_key.as_deref().filter(|_| models.is_empty());
+                fallback.into_iter().chain(models.iter().map(|m| m.model_key.as_str()))
+            })
+            .filter(|&key| !key.is_empty() && seen.insert(key))
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Structures holding supply crates (ControlBar / gather UI).
@@ -1316,9 +1166,9 @@ impl PresentationFrame {
                     && !o.construction.sold
                     && (o.supply.authored_warehouse_boxes > 0 || o.supply.stored_supplies > 0)
                     && (o.is_structure
-                        || o.building_type.is_some()
-                        || o.object_type == PresentationObjectType::Building
-                        || o.object_type == PresentationObjectType::Supply)
+                        || o.production.building_type.is_some()
+                        || o.commands.object_type == PresentationObjectType::Building
+                        || o.commands.object_type == PresentationObjectType::Supply)
             })
             .collect()
     }
@@ -1352,7 +1202,7 @@ impl PresentationFrame {
             .iter()
             .find(|o| {
                 self.is_enemy_of_local(o)
-                    && o.fow_visibility.visibility_alpha >= 0.95
+                    && o.vision.fow_visibility.visibility_alpha >= 0.95
                     && UnitControlSystem::presentation_is_attackable(o)
             })
             .map(|o| o.id)
@@ -1381,13 +1231,13 @@ impl PresentationFrame {
         // pick fogged/black enemies the local player cannot see.
         let visible_enemy = |o: &&RenderableObject| {
             self.is_enemy_of_local(o)
-                && o.fow_visibility.visibility_alpha >= 0.95
+                && o.vision.fow_visibility.visibility_alpha >= 0.95
                 && UnitControlSystem::presentation_is_attackable(o)
         };
         let mobile = self.objects.iter().find(|o| {
             visible_enemy(o)
                 && !Self::object_has_kind(o, KindOf::Structure)
-                && o.object_type != PresentationObjectType::Building
+                && o.commands.object_type != PresentationObjectType::Building
         });
         mobile
             .or_else(|| self.objects.iter().find(visible_enemy))

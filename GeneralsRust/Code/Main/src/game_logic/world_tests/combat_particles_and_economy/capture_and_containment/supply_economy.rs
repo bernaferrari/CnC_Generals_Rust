@@ -642,7 +642,7 @@ fn retail_harvesters_parse_and_accept_gather_through_live_command_authority() {
                 can_repair: false,
                 is_damaged: false,
                 is_vehicle: true,
-                is_aircraft: collector.object_type
+                is_aircraft: collector.commands.object_type
                     == crate::presentation_frame::PresentationObjectType::Aircraft,
                 is_above_terrain: false,
                 is_infantry: false,

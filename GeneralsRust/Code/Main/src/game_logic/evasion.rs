@@ -23,7 +23,7 @@ fn drives(o: &Object) -> bool {
 
 /// Whether he has a weapon against that at all, near or far.
 fn answers(o: &Object, foe: &Object) -> bool {
-    if foe.is_effectively_stealthed() && !o.status.ignoring_stealth { return false; }
+    if foe.is_effectively_stealthed() && !o.status.weapon.ignoring_stealth { return false; }
     let mask = foe.weapon_target_anti_mask();
     (0..3).any(|slot| o.armament.slot(slot).is_some_and(|w| w.damage > 0. && !o.slot_uses_disarm(slot)
         && o.weapon_allows_target_anti_mask(w, Some(slot), mask)))

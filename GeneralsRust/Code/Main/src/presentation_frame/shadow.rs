@@ -126,24 +126,24 @@ impl<'a> ShadowCatalog<'a> {
         direct: Option<&'a PresentationDirectHostDrawable>,
         opacity: f32,
     ) -> UnitShadow {
-        let receiver = &object.shadow.receiver;
-        let shroud = object.drawable_shroud;
-        let bits = object.shadow.type_bits;
+        let receiver = &object.visual.shadow.receiver;
+        let shroud = object.vision.drawable_shroud;
+        let bits = object.visual.shadow.type_bits;
         let enhanced = object.motion.stride_from_speed;
-        let sinking_hull = enhanced && object.buoyancy.sink_since.is_some();
+        let sinking_hull = enhanced && object.motion.buoyancy.sink_since.is_some();
         // GameClient.cpp:694 hides shadows from Fogged onward.
         if bits == SHADOW_NONE
-            || (!object.shadow.enabled && !receiver.contact_only)
+            || (!object.visual.shadow.enabled && !receiver.contact_only)
             || opacity <= 0.
             || (object.destroyed && !receiver.slow_death && !sinking_hull)
             || (shroud.lifetime.is_direct_host_object()
                 && shroud.raw_status as u8 >= PresentationObjectShroudStatus::Fogged as u8)
-            || object.fow_visibility.fully_obscures_drawable()
+            || object.vision.fow_visibility.fully_obscures_drawable()
         {
             return UnitShadow::default();
         }
         let source = if bits & SHADOW_VOLUME != 0 {
-            if !object.shadow.enabled || (object.destroyed && !sinking_hull) {
+            if !object.visual.shadow.enabled || (object.destroyed && !sinking_hull) {
                 return UnitShadow::default();
             }
             ShadowSource::Volume
@@ -199,8 +199,8 @@ mod tests {
         world.host_object_mut(id).unwrap().motion.pathfind_layer = PathfindLayerEnum::Wall as u8;
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
         let actor = frame.objects.iter_mut().find(|o| o.id == id).unwrap();
-        actor.fow_visibility = crate::fow_rendering::ObjectVisibility::FULLY_VISIBLE;
-        actor.drawable_shroud.raw_status = PresentationObjectShroudStatus::Clear;
+        actor.vision.fow_visibility = crate::fow_rendering::ObjectVisibility::FULLY_VISIBLE;
+        actor.vision.drawable_shroud.raw_status = PresentationObjectShroudStatus::Clear;
         (world, frame, id)
     }
 
@@ -232,7 +232,7 @@ mod tests {
     fn hidden_or_retired_mesh_cannot_leave_a_second_caster_in_the_direct_roster() {
         let (_, mut frame, id) = wall_frame(21., "retired");
         let actor = frame.objects.iter_mut().find(|o| o.id == id).unwrap();
-        actor.opacity.explicit_opacity = 0.;
+        actor.visual.opacity.explicit_opacity = 0.;
         let rows = frame.unit_render_inputs();
         assert_eq!(rows.iter().filter(|r| r.id == id).count(), 1);
         assert_eq!(
@@ -240,8 +240,8 @@ mod tests {
             ShadowSource::Hidden
         );
         let actor = frame.objects.iter_mut().find(|o| o.id == id).unwrap();
-        actor.opacity.explicit_opacity = 1.;
-        actor.drawable_shroud.raw_status = PresentationObjectShroudStatus::Fogged;
+        actor.visual.opacity.explicit_opacity = 1.;
+        actor.vision.drawable_shroud.raw_status = PresentationObjectShroudStatus::Fogged;
         let rows = frame.unit_render_inputs();
         assert_eq!(
             rows.iter().find(|r| r.id == id).unwrap().shadow.source,

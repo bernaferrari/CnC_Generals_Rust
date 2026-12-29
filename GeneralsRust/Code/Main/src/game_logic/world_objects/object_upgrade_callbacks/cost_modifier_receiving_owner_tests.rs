@@ -222,7 +222,7 @@ End
             .find(|object| object.id == payload)
             .unwrap();
         assert_eq!(drawable.owner_player_id, Some(2));
-        assert_eq!(drawable.team_color, [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(drawable.visual.team_color, [0.0, 0.0, 1.0, 1.0]);
 
         let builder = SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&receiver).unwrap();
@@ -458,7 +458,7 @@ fn mounted_stock_refinery_rubble_immediately_returns_its_bonus_to_neutral() {
             // authored KeepObjectDie never schedules physical retirement.
             let neutral_team = world.host_default_team_id(0).unwrap();
             let rubble = world.host_object(refinery).expect("retained stock rubble");
-            assert!(rubble.status.on_die_started && rubble.status.effectively_dead);
+            assert!(rubble.status.death.started && rubble.status.effectively_dead);
             assert_eq!(
                 stock_quotes(&world),
                 [STOCK_DISCOUNTED_PRICE, STOCK_PRICE, STOCK_PRICE]

@@ -488,7 +488,7 @@ impl GameLogic {
         let at = me.get_position();
         me.roused(self.timing.frame) || self.partition_manager.any_in_radius_buckets(at.x, at.z, 45., |id| {
             self.objects.get(&ObjectId(id)).is_some_and(|o| {
-                o.owner_player_id == me.owner_player_id && o.is_kind_of(KindOf::Infantry) && o.status.is_firing_weapon
+                o.owner_player_id == me.owner_player_id && o.is_kind_of(KindOf::Infantry) && o.status.weapon.firing
             })
         })
     }

@@ -393,7 +393,7 @@ fn actual_map_rejects_nested_garrison_body_error_before_later_objects() {
                     assert_eq!(source.object.active_body_ledger.health.current, 100.0);
                     assert!(source.object.status.destroyed);
                     assert!(
-                        !source.object.status.on_die_started,
+                        !source.object.status.death.started,
                         "failed map cleanup is direct deletion, not body death"
                     );
                     assert_ne!(source.object.display.visual_object_generation, 0);

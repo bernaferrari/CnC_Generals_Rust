@@ -50,7 +50,7 @@ impl GameLogic {
                 // AutoHealBehavior.h:115 processes exactly DISABLED_HELD, so an
                 // EMP'd / underpowered / hacked / paralyzed healer does not
                 // tick its heal clocks unless it is also HELD.
-                if obj.has_disabled_type() && !obj.status.disabled_held {
+                if obj.has_disabled_type() && !obj.status.disabled.held {
                     return None;
                 }
                 Some(*id)
@@ -265,7 +265,7 @@ impl GameLogic {
                     // update runs only when no disabled type is set or HELD is
                     // among them; a disabled (EMP / underpowered / hacked /
                     // paralyzed / subdued) unit does not self-heal.
-                    && (!o.has_disabled_type() || o.status.disabled_held)
+                    && (!o.has_disabled_type() || o.status.disabled.held)
             })
             .map(|(id, _)| *id)
             .collect();

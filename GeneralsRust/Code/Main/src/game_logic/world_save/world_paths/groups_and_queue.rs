@@ -94,7 +94,7 @@ impl GameLogic {
         let mut count = 0.0f32;
         for &(id, _) in goals {
             if let Some(o) = self.objects.lookup(&id) {
-                if o.status.disabled_held || !(o.is_mobile() || o.can_attack()) {
+                if o.status.disabled.held || !(o.is_mobile() || o.can_attack()) {
                     continue;
                 }
                 let p = o.get_position();
@@ -116,7 +116,7 @@ impl GameLogic {
                         || o.identity.object_type == crate::game_logic::ObjectType::Aircraft;
                     let infantry = o.is_kind_of(crate::game_logic::KindOf::Infantry);
                     let vehicle = o.is_kind_of(crate::game_logic::KindOf::Vehicle);
-                    if o.status.disabled_held || !(o.is_mobile() || o.can_attack()) {
+                    if o.status.disabled.held || !(o.is_mobile() || o.can_attack()) {
                         return None;
                     }
                     if !(infantry || (vehicle && !aircraft)) {
@@ -184,8 +184,8 @@ impl GameLogic {
                         formation_id: obj.motion.navigation.formation_id,
                         formation_offset: obj.motion.navigation.formation_offset,
                         alive: obj.is_alive(),
-                        held_or_contained: obj.status.disabled_held || obj.transit.contained_by.is_some(),
-                        disabled_held: obj.status.disabled_held,
+                        held_or_contained: obj.status.disabled.held || obj.transit.contained_by.is_some(),
+                        disabled_held: obj.status.disabled.held,
                         immobile: obj.is_kind_of(crate::game_logic::KindOf::Immobile),
                         structure: obj.is_kind_of(crate::game_logic::KindOf::Structure),
                         has_ai: obj.is_mobile() || obj.can_attack(),
@@ -243,7 +243,7 @@ impl GameLogic {
                 continue;
             }
             if self.objects.lookup(&unit_id).is_some_and(|o| {
-                o.status.disabled_held
+                o.status.disabled.held
                     || !(o.is_mobile() || o.can_attack())
                     || o.is_kind_of(crate::game_logic::KindOf::MobNexus)
                     || o.refuses_ai_orders()
@@ -352,7 +352,7 @@ impl GameLogic {
             let Some(unit) = self.objects.lookup(&id) else {
                 continue;
             };
-            if unit.status.disabled_held
+            if unit.status.disabled.held
                 || !unit.has_ai_update_interface()
                 || unit.refuses_ai_orders()
             {

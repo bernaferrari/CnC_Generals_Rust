@@ -329,7 +329,7 @@ fn fake_building_sabotage_uses_unresistable_detonated() {
     };
     assert!(destroyed, "UNRESISTABLE max-health must kill fake");
     let f = &logic.objects[&fid];
-    assert_eq!(f.status.death_type, HostDeathType::Detonated);
+    assert_eq!(f.status.death.kind, HostDeathType::Detonated);
     assert!(f.status.destroyed || !f.is_alive());
 }
 
@@ -608,8 +608,8 @@ fn internet_center_sabotage_disables_spy_vision_and_hackers() {
     assert_eq!(hackers, 1, "contained hacker disabled");
     assert!(logic.objects[&c1].is_spy_vision_disabled(logic.timing.frame));
     assert!(logic.objects[&c2].is_spy_vision_disabled(logic.timing.frame));
-    assert!(logic.objects[&c1].status.disabled_hacked);
-    assert!(logic.objects[&hid].status.disabled_hacked);
+    assert!(logic.objects[&c1].status.disabled.hacked);
+    assert!(logic.objects[&hid].status.disabled.hacked);
     logic
         .special_ops.unit_abilities.saboteur
         .record_internet_spy_vision_disable(centers, hackers);
@@ -834,7 +834,7 @@ End";
         .host_object(factory)
         .unwrap()
         .status
-        .disabled_hacked_until_frame;
+        .disabled.until.hacked;
     assert_eq!(
         factory_until,
         50 + 120,
@@ -859,7 +859,7 @@ End";
         .host_object(internet)
         .unwrap()
         .status
-        .disabled_hacked_until_frame;
+        .disabled.until.hacked;
     assert_eq!(
         internet_until,
         70 + 60,

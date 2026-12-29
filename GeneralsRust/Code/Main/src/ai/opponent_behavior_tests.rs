@@ -560,7 +560,7 @@ fn the_drop_party_needs_ground_units_that_can_take_orders() {
         .filter(|o| o.is_kind_of(KindOf::Infantry)).map(|o| o.id).collect();
     fighters.sort_unstable();
     // The nearest three look like the fastest choice, but cannot walk there.
-    world.host_object_mut(fighters[5]).unwrap().status.disabled_emp = true;
+    world.host_object_mut(fighters[5]).unwrap().status.disabled.emp = true;
     world.host_object_mut(fighters[4]).unwrap().status.parachuting = true;
     world.host_object_mut(fighters[3]).unwrap().orders.forbid_player_commands = true;
     assert_eq!(sent(&mut world, &mut ai), 2);
@@ -607,7 +607,7 @@ fn a_restored_drop_party_reacquires_its_opponent_and_leaves_the_empty_site() {
     assert!(party.iter().all(|&id| resumed.general.party.has(id)));
 
     // The unavailable member cannot defend or contribute to a capture.
-    loaded.host_object_mut(party[0]).unwrap().status.disabled_emp = true;
+    loaded.host_object_mut(party[0]).unwrap().status.disabled.emp = true;
     assert_eq!(sent(&mut loaded, &mut resumed), 3);
     assert_eq!(resumed.enemy_player_id, Some(ENEMY));
     assert!(!resumed.general.party.has(party[0]));
@@ -627,14 +627,14 @@ fn disabled_units_cannot_launch_or_pad_a_wave() {
     let (mut world, _) = world(0);
     let home = Vec3::new(60., 0., 60.);
     let men = riflemen(&mut world, AI, 12, home);
-    world.host_object_mut(men[0]).unwrap().status.disabled_emp = true;
+    world.host_object_mut(men[0]).unwrap().status.disabled.emp = true;
     let mut ai = opponent(&world);
     ai.base_center = home;
     ai.base_radius = 120.;
     on_his_turn(&mut world, 0);
     ai.lead_free_army(&mut world);
     assert!(ai.general.force().is_empty());
-    world.host_object_mut(men[0]).unwrap().status.disabled_emp = false;
+    world.host_object_mut(men[0]).unwrap().status.disabled.emp = false;
     on_his_turn(&mut world, 1);
     ai.lead_free_army(&mut world);
     assert_eq!(ai.general.force().len(), 8);

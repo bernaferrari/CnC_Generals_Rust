@@ -230,7 +230,7 @@ fn leaflet_drop_disables_enemy_infantry_and_vehicles() {
         "Leaflet residual must not damage vehicle HP"
     );
     assert_eq!(
-        vehicle.status.disabled_emp_until_frame,
+        vehicle.status.disabled.until.emp,
         death_frame + LEAFLET_DISABLED_DURATION_FRAMES
     );
 
@@ -345,7 +345,7 @@ fn leaflet_drop_disables_enemy_infantry_and_vehicles() {
         .host_object(enemy_vehicle_id)
         .expect("vehicle")
         .status
-        .disabled_emp_until_frame;
+        .disabled.until.emp;
     assert!(until > game_logic.timing.frame);
     game_logic.set_fixture_object_position(
         enemy_vehicle_id,

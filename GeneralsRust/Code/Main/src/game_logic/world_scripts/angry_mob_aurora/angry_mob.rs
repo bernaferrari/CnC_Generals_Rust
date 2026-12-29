@@ -271,10 +271,10 @@ impl GameLogic {
                 if obj.unfinished_for_targeting() {
                     return None;
                 }
-                if obj.status.disabled_unmanned
-                    || obj.status.disabled_hacked
-                    || obj.status.disabled_emp
-                    || obj.status.disabled_subdued
+                if obj.status.disabled.unmanned
+                    || obj.status.disabled.hacked
+                    || obj.status.disabled.emp
+                    || obj.status.disabled.subdued
                 {
                     return None;
                 }

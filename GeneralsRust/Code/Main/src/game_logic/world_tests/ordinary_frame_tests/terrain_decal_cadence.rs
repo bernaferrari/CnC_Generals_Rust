@@ -108,9 +108,9 @@ fn terrain_decal_fade_publishes_once_per_completed_frame() {
         // Drawable::updateDrawable submits the sample before advancing the fade.
         let expected = (frame - 1) as f32 * CRATE_DECAL_FADE_IN_RATE;
         assert!(
-            (crate_row.decal.opacity - expected).abs() < 1e-6,
+            (crate_row.visual.decal.opacity - expected).abs() < 1e-6,
             "frame {frame}: expected published opacity {expected}, got {}",
-            crate_row.decal.opacity
+            crate_row.visual.decal.opacity
         );
     }
 }

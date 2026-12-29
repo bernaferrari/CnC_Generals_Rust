@@ -439,7 +439,7 @@ fn flame_kill_sets_burned_death_type() {
         &mut health_events,
     );
     assert!(dead);
-    assert_eq!(o.status.death_type, HostDeathType::Burned);
+    assert_eq!(o.status.death.kind, HostDeathType::Burned);
 }
 
 #[test]

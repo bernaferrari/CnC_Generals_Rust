@@ -90,7 +90,7 @@ impl GameLogic {
         if obj.status.under_construction {
             return Ok(());
         }
-        let Some(splash) = death_weapon_for_dying_object(&obj.identity.template_name, obj.status.death_type)
+        let Some(splash) = death_weapon_for_dying_object(&obj.identity.template_name, obj.status.death.kind)
         else {
             return Ok(());
         };
@@ -275,7 +275,7 @@ impl GameLogic {
         if self.objects_to_destroy.iter().any(|event| event.id == id) {
             return Ok(());
         }
-        if object.status.on_die_started {
+        if object.status.death.started {
             if let Some(object) = self.objects.get_mut(&id) {
                 object.set_locomotor_goal_none();
                 object.movement.clear_path();
@@ -355,7 +355,7 @@ impl GameLogic {
         // The same numeric ID can be replaced by a callback. Only the birth
         // whose onDie starts in this operation can receive the Team callback.
         let dying_generation = self.objects.get(&id).and_then(|object| {
-            (!object.status.on_die_started).then_some(object.display.visual_object_generation)
+            (!object.status.death.started).then_some(object.display.visual_object_generation)
         });
         let dying_epoch = self.view.visual_world_epoch;
         let death_position = self
@@ -484,12 +484,12 @@ impl GameLogic {
         if self
             .objects
             .get(&id)
-            .is_some_and(|o| o.status.on_die_started)
+            .is_some_and(|o| o.status.death.started)
         {
             return Ok(());
         }
         if let Some(obj) = self.objects.get_mut(&id) {
-            obj.status.on_die_started = true;
+            obj.status.death.started = true;
             if let Some(credit) = killer {
                 obj.life.demise.deferred_destruction_credit = Some(credit);
             }
@@ -553,7 +553,7 @@ impl GameLogic {
         });
         if is_bridge_member {
             if let Some(obj) = self.objects.get_mut(&id) {
-                if !obj.status.keep_as_rubble {
+                if !obj.status.death.keep_as_rubble {
                     obj.convert_bridge_to_rubble_husk(self.timing.frame);
                 }
             }
@@ -611,7 +611,7 @@ impl GameLogic {
         // C++ SpawnBehavior::onDie SpawnedRequireSpawner — kill remaining slaves.
         let spawn_death_type = input
             .map(|input| input.death_type)
-            .or_else(|| self.objects.get(&id).map(|object| object.status.death_type))
+            .or_else(|| self.objects.get(&id).map(|object| object.status.death.kind))
             .unwrap_or(crate::game_logic::host_usa_pilot::HostDeathType::Normal);
         self.apply_spawned_require_spawner_on_die_with_effects(
             id,
@@ -625,7 +625,7 @@ impl GameLogic {
         // C++ InstantDeathBehavior::onDie — FX/OCL/Weapon then destroyObject.
         let death_type = input
             .map(|input| input.death_type)
-            .or_else(|| self.objects.get(&id).map(|object| object.status.death_type));
+            .or_else(|| self.objects.get(&id).map(|object| object.status.death.kind));
         if let Some(death_type) = death_type {
             if self.try_apply_instant_death_with_effects(id, death_type, presentation_effects)? {
                 self.queue_after_death_completion(id, killer);
@@ -802,7 +802,7 @@ impl GameLogic {
         if collapse_done || topple_done {
             return Ok(false);
         }
-        if obj.status.keep_as_rubble {
+        if obj.status.death.keep_as_rubble {
             return Ok(true);
         }
         if !obj.begin_keep_object_die(
@@ -899,7 +899,7 @@ impl GameLogic {
         for obj in self.objects.registered_values_mut() {
             // C++ DamDie.cpp:71-84 enables only KINDOF_WAVEGUIDE objects.
             if obj.is_kind_of(crate::game_logic::KindOf::WaveGuide) {
-                obj.status.disabled_default = false;
+                obj.status.disabled.default = false;
                 if obj.display.collapse.wave_guide_data.is_none() {
                     let mut wg = crate::game_logic::host_wave_guide::HostWaveGuideData::default();
                     wg.facing = obj.get_orientation();

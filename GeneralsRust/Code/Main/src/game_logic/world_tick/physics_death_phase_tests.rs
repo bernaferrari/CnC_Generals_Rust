@@ -203,7 +203,7 @@ fn installed_overlap_completes_death_and_promotion_before_armor_in_both_crush_pa
                     vec![(DIE, Some(CRUSHER.0)), (VETERAN, Some(CRUSHER.0))],
                     "actual world onDie and kill promotion must complete before outer Armor"
                 );
-                assert!(owner.objects[&victim].status.on_die_started);
+                assert!(owner.objects[&victim].status.death.started);
                 assert!(
                     owner.objects[&victim]
                         .life.native_die_runtime
@@ -223,7 +223,7 @@ fn installed_overlap_completes_death_and_promotion_before_armor_in_both_crush_pa
                 assert!(owner.view.session_view.impulse.intensity > 0.);
                 assert_eq!(peer.view.session_view.impulse.intensity, 0.);
                 assert_eq!(peer.objects[&victim].active_body_ledger.health.current, 100.);
-                assert!(!peer.objects[&victim].status.on_die_started);
+                assert!(!peer.objects[&victim].status.death.started);
                 let builder = crate::save_load::snapshot::SnapshotBuilder::new();
                 let saved = builder.create_world_snapshot(&owner).unwrap();
                 let bytes = generals_save::codec::encode(&saved).unwrap();
@@ -236,7 +236,7 @@ fn installed_overlap_completes_death_and_promotion_before_armor_in_both_crush_pa
                 builder
                     .restore_from_snapshot(&decoded, &mut restored)
                     .unwrap();
-                assert!(restored.objects[&victim].status.on_die_started);
+                assert!(restored.objects[&victim].status.death.started);
                 assert_eq!(
                     restored.objects[&victim].life.native_die_runtime.completed,
                     owner.objects[&victim].life.native_die_runtime.completed
@@ -314,11 +314,11 @@ fn saved_physics_continues_through_world_collision_callbacks_in_order() {
                 assert_eq!(a.motion.shock.stun_frames, b.motion.shock.stun_frames);
                 assert_eq!(a.motion.shock.allow_bounce, b.motion.shock.allow_bounce);
                 assert_eq!(a.motion.physics_motion.was_airborne_last_frame, b.motion.physics_motion.was_airborne_last_frame);
-                assert_eq!(a.status.on_die_started, b.status.on_die_started);
+                assert_eq!(a.status.death.started, b.status.death.started);
                 assert_eq!(a.active_body_ledger.health.current, b.active_body_ledger.health.current);
             }
             assert_eq!(peer.objects[&victim].active_body_ledger.health.current, 100.);
-            assert!(!peer.objects[&victim].status.on_die_started);
+            assert!(!peer.objects[&victim].status.death.started);
             assert_eq!(peer.objects[&CRUSHER].get_position(), Vec3::new(-20., 0., 0.));
             assert_eq!(peer.view.session_view.impulse.intensity, 0.);
         },
@@ -440,7 +440,7 @@ fn own_troops_and_unmanned_vehicles_never_trigger_either_crush_path() {
         if own {
             driver.owner_player_id = Some(1);
         } else {
-            driver.status.disabled_unmanned = true;
+            driver.status.disabled.unmanned = true;
         }
         w.set_fixture_object_position(CRUSHER, Vec3::new(-0.5, 0., 0.));
         w.dispatch_host_collide_modules(victim, CRUSHER).unwrap();

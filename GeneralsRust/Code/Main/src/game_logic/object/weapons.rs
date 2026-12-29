@@ -545,7 +545,7 @@ impl Object {
         if self.is_kind_of(KindOf::Infantry) && self.status.moving {
             return;
         }
-        if !self.status.is_firing_weapon && !self.status.attacking {
+        if !self.status.weapon.firing && !self.status.attacking {
             return;
         }
         let base = match self.armament.firing.active_weapon_slot {
@@ -558,7 +558,7 @@ impl Object {
             WeaponFireStatus::BetweenFiringShots => Some(base + 2),
             WeaponFireStatus::ReloadingClip => Some(base + 3),
             WeaponFireStatus::ReadyToFire | WeaponFireStatus::OutOfAmmo => {
-                if self.status.is_firing_weapon {
+                if self.status.weapon.firing {
                     Some(base + 1)
                 } else {
                     None
@@ -567,7 +567,7 @@ impl Object {
         };
         if let Some(i) = idx {
             self.model_condition_bits |= 1u128 << WEAPON_MC_BITS[i];
-        } else if self.status.is_firing_weapon {
+        } else if self.status.weapon.firing {
             self.model_condition_bits |= 1u128 << WEAPON_MC_BITS[base + 1];
         }
     }
@@ -797,7 +797,7 @@ impl Object {
         // C++ Object::canFireWeapon: DISABLED_SUBDUED / weapons_jammed.
         // Shock stun residual blocks weapon fire while flailing/stunned.
         // C++ Object::isAbleToAttack: UNDER_CONSTRUCTION / SOLD cannot fire.
-        if self.status.weapons_jammed
+        if self.status.weapon.jammed
             || self.is_disabled()
             || self.is_shock_stunned()
             || self.status.under_construction
@@ -846,7 +846,7 @@ impl Object {
         frame: u32,
         rof: f32,
     ) -> bool {
-        if self.status.weapons_jammed
+        if self.status.weapon.jammed
             || self.is_disabled()
             || self.is_shock_stunned()
             || self.status.under_construction
@@ -871,7 +871,7 @@ impl Object {
         current_time: f32,
         rate: impl FnOnce() -> f32,
     ) -> bool {
-        if self.status.weapons_jammed
+        if self.status.weapon.jammed
             || self.is_disabled()
             || self.is_shock_stunned()
             || self.status.under_construction

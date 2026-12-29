@@ -226,335 +226,147 @@ impl GameLogic {
             should_open_parachute, tick_parachute_height_with_state, tick_parachute_sway,
         };
 
-        let (
-            pos,
-            is_pilot,
-            is_chute,
-            is_infantry_rider,
-            contained_by,
-            chute_open,
-            start_h,
-            pitch,
-            roll,
-            pitch_rate,
-            roll_rate,
-            landing_override,
-        ) = match self.objects.get(&pilot_id) {
-            Some(obj) if obj.is_alive() && obj.is_parachuting() => {
-                let name = obj.identity.template_name.as_str();
-                (
-                    obj.get_position(),
-                    is_pilot_template(name),
-                    name.eq_ignore_ascii_case(HIJACKER_PARACHUTE_NAME),
-                    obj.is_kind_of(KindOf::Infantry) || obj.identity.object_type == ObjectType::Infantry,
-                    obj.transit.contained_by,
-                    obj.is_parachute_open(),
-                    obj.status.parachute_start_height,
-                    obj.status.parachute_pitch,
-                    obj.status.parachute_roll,
-                    obj.status.parachute_pitch_rate,
-                    obj.status.parachute_roll_rate,
-                    obj.parachute_landing_override(),
-                )
-            }
-            _ => return Ok(()),
+        let Some(object) = self.objects.get(&pilot_id) else {
+            return Ok(());
         };
-
-        // Riders inside AmericaParachute: chute drives sink; just soft-sync.
-        if let Some(cid) = contained_by {
-            if self
-                .objects
-                .get(&cid)
-                .map(|c| {
-                    c.identity.template_name
-                        .eq_ignore_ascii_case(HIJACKER_PARACHUTE_NAME)
-                        && c.is_alive()
-                })
-                .unwrap_or(false)
-            {
-                if let Some(chute) = self.objects.get(&cid) {
-                    let cp = chute.get_position();
-                    let open = chute.is_parachute_open();
-                    if self.set_owned_object_position_with_effects(pilot_id, cp, self.timing.frame, effects) {
-                        let Some(r) = self.objects.get_mut(&pilot_id) else { return Ok(()) };
-                        if open && !r.is_parachute_open() {
-                            r.open_eject_parachute();
-                        }
-                    }
-                }
-                return Ok(());
-            }
-        }
-
-        // Drive sink for: AmericaParachute containers, ejected pilots, and
-        // parachuting infantry (hijacker residual without/with container).
-        if !(is_chute || is_pilot || is_infantry_rider) {
+        if !object.is_alive() || !object.is_parachuting() {
             return Ok(());
         }
 
+        // The container drives descent. A passenger only follows its position and opening.
+        if let Some(container) = object.transit.contained_by
+            && let Some(chute) = self.objects.get(&container)
+            && chute
+                .identity
+                .template_name
+                .eq_ignore_ascii_case(HIJACKER_PARACHUTE_NAME)
+            && chute.is_alive()
+        {
+            self.sync_eject_rider(
+                pilot_id,
+                chute.get_position(),
+                chute.is_parachute_open(),
+                effects,
+            );
+            return Ok(());
+        }
+
+        let name = object.identity.template_name.as_str();
+        let is_chute = name.eq_ignore_ascii_case(HIJACKER_PARACHUTE_NAME);
+        if !is_chute
+            && !is_pilot_template(name)
+            && !object.is_kind_of(KindOf::Infantry)
+            && object.identity.object_type != ObjectType::Infantry
+        {
+            return Ok(());
+        }
+
+        let pos = object.get_position();
         let ground = self.terrain_ground_height_at(pos).unwrap_or(0.);
-        // OpenDist residual: freefall until fallen ≥ 100, then open chute.
-        let mut just_opened = false;
-        let mut open = chute_open;
-        if !open && should_open_parachute(start_h, pos.y) {
-            open = true;
-            just_opened = true;
-        }
+        let chute = object.status.parachute();
+        let just_opened = !chute.open && should_open_parachute(chute.start_height, pos.y);
+        let open = chute.open || just_opened;
         let (new_y, landed) = tick_parachute_height_with_state(pos.y, ground, open);
-        // Pitch/roll sway residual only while chute open (C++ m_opened gate).
-        let mut did_sway = false;
-        let sway = if open && !just_opened && !landed {
-            did_sway = true;
-            Some(tick_parachute_sway(
-                pitch,
-                roll,
-                pitch_rate,
-                roll_rate,
+        // Opening seeds the sway rates. Integration starts on the next frame.
+        let sway = (chute.open && !landed).then(|| {
+            tick_parachute_sway(
+                chute.pitch,
+                chute.roll,
+                chute.pitch_rate,
+                chute.roll_rate,
                 (new_y - ground).max(0.0),
-            ))
-        } else {
-            None
-        };
+            )
+        });
 
-        // C++ ParachuteContain::update open: findPositionAround(0, 100) unless override.
-        let mut resolved_override = landing_override;
-        if just_opened && resolved_override.is_none() {
+        let mut destination = chute.landing_override;
+        if just_opened && destination.is_none() {
             use crate::game_logic::host_ocl_special_power::find_ocl_passable_around;
-            if let Some(found) =
-                find_ocl_passable_around(pos, 100.0, |p| self.parachute_open_lz_clear(p))
-            {
-                resolved_override = Some(found);
-            }
+            destination = find_ocl_passable_around(pos, 100.0, |p| self.parachute_open_lz_clear(p));
         }
-
-        // C++ open chute → aiMoveToPosition(landingOverride / found LZ).
-        let mut nx = pos.x;
-        let mut nz = pos.z;
-        let mut did_override_step = false;
-        if open && !landed {
-            if let Some(target) = resolved_override {
+        let (x, z, did_override_step) =
+            if let Some(target) = destination.filter(|_| open && !landed) {
                 use crate::game_logic::host_usa_pilot::{
                     PARACHUTE_LANDING_OVERRIDE_SPEED, step_parachute_landing_override,
                 };
-                let (sx, sz, moved) = step_parachute_landing_override(
+                step_parachute_landing_override(
                     pos.x,
                     pos.z,
                     target.x,
                     target.z,
                     PARACHUTE_LANDING_OVERRIDE_SPEED,
-                );
-                if moved {
-                    nx = sx;
-                    nz = sz;
-                    did_override_step = true;
-                }
+                )
+            } else {
+                (pos.x, pos.z, false)
+            };
+        let land_pos = Vec3::new(x, new_y, z);
+        // Position callbacks may change the passenger list. On landing, release
+        // the riders present at impact. In flight, sync the list after callbacks.
+        let riders_to_release = (is_chute && landed).then(|| object.contained_units());
+        if just_opened && let Some(object) = self.objects.get_mut(&pilot_id) {
+            object.open_eject_parachute();
+            if let Some(target) = destination {
+                object.set_parachute_override_destination(target);
             }
         }
-
-        let land_pos = Vec3::new(nx, if landed { ground } else { new_y }, nz);
-        let riders_to_release: Vec<ObjectId> = if is_chute && landed {
-            self.objects
-                .get(&pilot_id)
-                .map(|c| c.contained_units())
-                .unwrap_or_default()
-        } else {
-            Vec::new()
+        if !self.set_owned_object_position_with_effects(
+            pilot_id,
+            land_pos,
+            self.timing.frame,
+            effects,
+        ) {
+            return Ok(());
+        }
+        let Some(object) = self.objects.get_mut(&pilot_id) else {
+            return Ok(());
         };
+        if let Some(angles) = sway {
+            let chute = object.status.parachute_mut();
+            (chute.pitch, chute.roll, chute.pitch_rate, chute.roll_rate) = angles;
+        }
 
-        if let Some(obj) = self.objects.get_mut(&pilot_id) {
-            if just_opened {
-                obj.open_eject_parachute();
-                if let Some(lz) = resolved_override {
-                    obj.set_parachute_override_destination(lz);
+        if is_chute {
+            if let Some(riders) = riders_to_release {
+                self.release_eject_riders(pilot_id, &riders, land_pos, effects)?;
+            } else {
+                for rider in object.contained_units() {
+                    self.sync_eject_rider(rider, land_pos, open, effects);
                 }
             }
-
-            let mut p = obj.get_position();
-            p.x = land_pos.x;
-            p.z = land_pos.z;
-            p.y = new_y;
-            if landed {
-                p.y = ground;
-            }
-            let _ = obj;
-            if !self.set_owned_object_position_with_effects(pilot_id, p, self.timing.frame, effects) {
-                return Ok(());
-            }
-            let Some(obj) = self.objects.get_mut(&pilot_id) else { return Ok(()) };
-            if let Some((np, nr, npr, nrr)) = sway {
-                obj.status.parachute_pitch = np;
-                obj.status.parachute_roll = nr;
-                obj.status.parachute_pitch_rate = npr;
-                obj.status.parachute_roll_rate = nrr;
-            }
-            if landed && !is_chute {
-                obj.clear_eject_parachuting();
-            }
-        }
-        if landed && !is_chute {
-            // C++ ParachuteContain::onRemoving water/cliff/impassable/off-map.
+            self.remove_empty_eject_chute(pilot_id, effects);
+        } else if landed {
+            object.clear_eject_parachuting();
             self.apply_parachute_landing_legality_kill_with_effects(pilot_id, land_pos, effects)?;
             self.apply_parachute_land_ai(pilot_id, effects)?;
         }
 
-        // Sync contained riders to chute while descending.
-        if is_chute && !landed {
-            let ids = self
-                .objects
-                .get(&pilot_id)
-                .map(|c| c.contained_units())
-                .unwrap_or_default();
-            for rid in ids {
-                if self.set_owned_object_position_with_effects(rid, land_pos, self.timing.frame, effects) {
-                    let Some(r) = self.objects.get_mut(&rid) else { continue };
-                    if open && !r.is_parachute_open() {
-                        r.open_eject_parachute();
-                    }
-                }
-            }
-        }
-
-        // C++ ParachuteContain::onCollide(null): removeAllContained.
-        if is_chute && landed {
-            for rid in &riders_to_release {
-                if let Some(chute) = self.objects.get_mut(&pilot_id) {
-                    let _ = chute.exit_transport_with_partition_owner(
-                        *rid,
-                        &mut self.events.ownership_events,
-                        &mut self.partition_manager,
-                    );
-                }
-                if let Some(r) = self.objects.get_mut(rid) {
-                    let containment_actor_id = r.id;
-                    Self::set_owned_containment_in_parts(
-                        &mut self.objects,
-                        &mut self.partition_manager,
-                        &mut self.roster.ai_groups,
-                        &mut self.pathfinding_system,
-                        containment_actor_id,
-                        None,
-                        true,
-                    );
-                    let r = self
-                        .objects
-                        .get_mut(&containment_actor_id)
-                        .expect("containment operation preserves this birth");
-                    r.set_ai_state(
-                        AIState::Idle,
-                        self.timing.frame,
-                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    );
-                    let _ = r;
-                    if !self.set_owned_object_position_with_effects(
-                        containment_actor_id, land_pos, self.timing.frame, effects,
-                    ) {
-                        continue;
-                    }
-                    let Some(r) = self.objects.get_mut(&containment_actor_id) else { continue };
-                    r.clear_eject_parachuting();
-                    // Partition restore residual after chute dump.
-                    r.set_status_masked(false);
-                    r.set_status_unselectable(false);
-                    r.set_status_no_collisions(false);
-                    r.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
-                    r.targeting.target = None;
-                }
-            }
-            for rid in &riders_to_release {
-                // C++ ParachuteContain::onRemoving after removeAllContained.
-                self.apply_parachute_landing_legality_kill_with_effects(*rid, land_pos, effects)?;
-            }
-            for rid in &riders_to_release {
-                self.apply_parachute_land_ai(*rid, effects)?;
-            }
-            self.weapons.bombs.car_bomb.record_airborne_parachute_land();
-        }
-
-        // C++ ParachuteContain::update (ParachuteContain.cpp:411-413):
-        // "If we have lost our passenger for whatever reason, die early."
-        // Leftover parachute_contain.rs:853-855 — altitude-independent empty kill
-        // after OpenContain sweep, before water slop. HELD skips the kill
-        // (C++ update returns before the empty-count check).
-        if is_chute {
-            let ids = self
-                .objects
-                .get(&pilot_id)
-                .map(|c| c.contained_units())
-                .unwrap_or_default();
-            for rid in ids {
-                let gone = self
-                    .objects
-                    .get(&rid)
-                    .map(|o| !o.is_alive())
-                    .unwrap_or(true);
-                if gone {
-                    if let Some(chute) = self.objects.get_mut(&pilot_id) {
-                        let _ = chute.exit_transport_with_partition_owner(
-                            rid,
-                            &mut self.events.ownership_events,
-                            &mut self.partition_manager,
-                        );
-                    }
-                    if let Some(r) = self.objects.get_mut(&rid) {
-                        if r.transit.contained_by == Some(pilot_id) {
-                            let containment_actor_id = r.id;
-                            Self::set_owned_containment_in_parts(
-                                &mut self.objects,
-                                &mut self.partition_manager,
-                                &mut self.roster.ai_groups,
-                                &mut self.pathfinding_system,
-                                containment_actor_id,
-                                None,
-                                true,
-                            );
-                            let r = self
-                                .objects
-                                .get_mut(&containment_actor_id)
-                                .expect("containment operation preserves this birth");
-                        }
-                    }
-                }
-            }
-            let held = self
-                .objects
-                .get(&pilot_id)
-                .is_some_and(|c| c.status.disabled_held);
-            let empty = self
-                .objects
-                .get(&pilot_id)
-                .map(|c| c.contained_units().is_empty())
-                .unwrap_or(true);
-            if !held && empty {
-                if let Some(chute) = self.objects.get_mut(&pilot_id) {
-                    chute.clear_eject_parachuting();
-                    let hp = chute.active_body_ledger.health.current.max(1.0);
-                    {
-                        chute.internal_change_health(-chute.active_body_ledger.health.current);
-                    }
-                    chute.status.destroyed = true;
-                }
-                let _ = self.mark_object_for_destruction_with_effects(pilot_id, None, effects);
-            }
-        }
-
         if just_opened {
-            self.special_ops.unit_abilities.usa_pilot.record_parachute_open();
+            self.special_ops
+                .unit_abilities
+                .usa_pilot
+                .record_parachute_open();
             self.queue_audio_event(
                 AudioEventRequest::new(PILOT_PARACHUTE_OPEN_AUDIO)
                     .with_position(Vec3::new(pos.x, new_y, pos.z))
                     .with_priority(145),
             );
         }
-        if did_sway {
-            self.special_ops.unit_abilities.usa_pilot.record_parachute_sway_tick();
+        if sway.is_some() {
+            self.special_ops
+                .unit_abilities
+                .usa_pilot
+                .record_parachute_sway_tick();
         }
         if did_override_step {
-            self.special_ops.unit_abilities.usa_pilot.record_landing_override_step();
+            self.special_ops
+                .unit_abilities
+                .usa_pilot
+                .record_landing_override_step();
         }
         if landed {
-            self.special_ops.unit_abilities.usa_pilot.record_parachute_land();
+            self.special_ops
+                .unit_abilities
+                .usa_pilot
+                .record_parachute_land();
             self.queue_audio_event(
                 AudioEventRequest::new(PILOT_PARACHUTE_LAND_AUDIO)
                     .with_position(Vec3::new(pos.x, ground, pos.z))
@@ -562,6 +374,145 @@ impl GameLogic {
             );
         }
         Ok(())
+    }
+
+    fn sync_eject_rider(
+        &mut self,
+        rider_id: ObjectId,
+        position: Vec3,
+        open: bool,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) {
+        if self.set_owned_object_position_with_effects(
+            rider_id,
+            position,
+            self.timing.frame,
+            effects,
+        ) && open
+            && let Some(rider) = self.objects.get_mut(&rider_id)
+            && !rider.is_parachute_open()
+        {
+            rider.open_eject_parachute();
+        }
+    }
+
+    fn detach_eject_rider(&mut self, rider_id: ObjectId) {
+        Self::set_owned_containment_in_parts(
+            &mut self.objects,
+            &mut self.partition_manager,
+            &mut self.roster.ai_groups,
+            &mut self.pathfinding_system,
+            rider_id,
+            None,
+            true,
+        );
+    }
+
+    /// ParachuteContain::onCollide removes all riders before checking landing
+    /// legality. All damage callbacks must finish before any landing AI runs.
+    fn release_eject_riders(
+        &mut self,
+        chute_id: ObjectId,
+        riders: &[ObjectId],
+        land_pos: Vec3,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        for &id in riders {
+            if let Some(chute) = self.objects.get_mut(&chute_id) {
+                let _ = chute.exit_transport_with_partition_owner(
+                    id,
+                    &mut self.events.ownership_events,
+                    &mut self.partition_manager,
+                );
+            }
+            let Some(rider) = self.objects.get(&id) else {
+                continue;
+            };
+            let rider_id = rider.id;
+            self.detach_eject_rider(rider_id);
+            let rider = self
+                .objects
+                .get_mut(&rider_id)
+                .expect("containment preserves the rider");
+            rider.set_ai_state(
+                AIState::Idle,
+                self.timing.frame,
+                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+            );
+            if !self.set_owned_object_position_with_effects(
+                rider_id,
+                land_pos,
+                self.timing.frame,
+                effects,
+            ) {
+                continue;
+            }
+            let Some(rider) = self.objects.get_mut(&rider_id) else {
+                continue;
+            };
+            rider.clear_eject_parachuting();
+            rider.set_status_masked(false);
+            rider.set_status_unselectable(false);
+            rider.set_status_no_collisions(false);
+            rider.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
+                &mut self.queued_audio_events,
+            ));
+            rider.targeting.target = None;
+        }
+        for &id in riders {
+            self.apply_parachute_landing_legality_kill_with_effects(id, land_pos, effects)?;
+        }
+        for &id in riders {
+            self.apply_parachute_land_ai(id, effects)?;
+        }
+        self.weapons.bombs.car_bomb.record_airborne_parachute_land();
+        Ok(())
+    }
+
+    /// ParachuteContain::update kills an empty chute even above ground, unless held.
+    fn remove_empty_eject_chute(
+        &mut self,
+        chute_id: ObjectId,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) {
+        if let Some(chute) = self.objects.get(&chute_id) {
+            // Most airborne chutes have a live rider. Avoid copying the roster
+            // unless removal can actually mutate it.
+            let riders = chute.contained_unit_ids();
+            if !riders.is_empty()
+                && riders
+                    .iter()
+                    .all(|id| self.objects.get(id).is_some_and(|r| r.is_alive()))
+            {
+                return;
+            }
+            for id in chute.contained_units() {
+                if self.objects.get(&id).is_some_and(|rider| rider.is_alive()) {
+                    continue;
+                }
+                if let Some(chute) = self.objects.get_mut(&chute_id) {
+                    let _ = chute.exit_transport_with_partition_owner(
+                        id,
+                        &mut self.events.ownership_events,
+                        &mut self.partition_manager,
+                    );
+                }
+                if let Some(rider) = self.objects.get(&id)
+                    && rider.transit.contained_by == Some(chute_id)
+                {
+                    self.detach_eject_rider(rider.id);
+                }
+            }
+        }
+        if let Some(chute) = self.objects.get_mut(&chute_id) {
+            if chute.status.disabled.held || !chute.contained_unit_ids().is_empty() {
+                return;
+            }
+            chute.clear_eject_parachuting();
+            chute.internal_change_health(-chute.active_body_ledger.health.current);
+            chute.status.destroyed = true;
+        }
+        let _ = self.mark_object_for_destruction_with_effects(chute_id, None, effects);
     }
 
     fn apply_parachute_landing_legality_kill_with_effects(
@@ -577,7 +528,7 @@ impl GameLogic {
         let Some(rider) = self.objects.get(&rider_id) else {
             return Ok(());
         };
-        if !rider.is_alive() || rider.status.destroyed {
+        if !rider.is_alive() {
             return Ok(());
         }
 
@@ -588,27 +539,21 @@ impl GameLogic {
         });
 
         if water_kill {
-            if let Some(r) = self.objects.get_mut(&rider_id) {
-                let _ = {
-                    let owned_victim_id = r.id;
-                    let owned_damage_type = crate::game_logic::combat::DamageType::Water;
-                    self.apply_settled_damage_owned_with_effects(
-                        owned_victim_id,
-                        PHYSICS_HUGE_DAMAGE_AMOUNT,
-                        None,
-                        owned_damage_type,
-                        HostDeathType::Flooded,
-                        None,
-                        effects,
-                    )
-                }?;
-            }
+            self.apply_settled_damage_owned_with_effects(
+                rider.id,
+                PHYSICS_HUGE_DAMAGE_AMOUNT,
+                None,
+                crate::game_logic::combat::DamageType::Water,
+                HostDeathType::Flooded,
+                None,
+                effects,
+            )?;
         }
 
         let still_alive = self
             .objects
             .get(&rider_id)
-            .is_some_and(|r| r.is_alive() && !r.status.destroyed && r.active_body_ledger.health.current > 0.0);
+            .is_some_and(|r| r.is_alive() && r.active_body_ledger.health.current > 0.0);
         if !still_alive {
             let _ = self.mark_object_for_destruction_with_effects(rider_id, None, effects);
             return Ok(());
@@ -621,34 +566,31 @@ impl GameLogic {
                 PathfindCellType::Cliff | PathfindCellType::Water | PathfindCellType::Impassable
             );
         let cliff_terrain = self.terrain_is_cliff_at(land_pos);
-        let off_map = land_pos.x < self.battle.bounds.world_min.x
-            || land_pos.x > self.battle.bounds.world_max.x
-            || land_pos.z < self.battle.bounds.world_min.z
-            || land_pos.z > self.battle.bounds.world_max.z;
+        let off_map = self.parachute_off_map(land_pos);
 
         if !(off_map || bad_cell || cliff_terrain) {
             return Ok(());
         }
 
         if let Some(r) = self.objects.get_mut(&rider_id) {
-            let hp = r.active_body_ledger.health.current.max(1.0);
-            {
-                r.internal_change_health(-r.active_body_ledger.health.current);
-            }
+            r.internal_change_health(-r.active_body_ledger.health.current);
             r.status.destroyed = true;
         }
         let _ = self.mark_object_for_destruction_with_effects(rider_id, None, effects);
         Ok(())
     }
 
-    /// C++ PartitionManager::findPositionAround clear-cell residual for chute open.
-    fn parachute_open_lz_clear(&self, pos: glam::Vec3) -> bool {
-        use generals_sim::pathfinding::PathfindCellType;
-        if pos.x < self.battle.bounds.world_min.x
+    fn parachute_off_map(&self, pos: Vec3) -> bool {
+        pos.x < self.battle.bounds.world_min.x
             || pos.x > self.battle.bounds.world_max.x
             || pos.z < self.battle.bounds.world_min.z
             || pos.z > self.battle.bounds.world_max.z
-        {
+    }
+
+    /// C++ PartitionManager::findPositionAround clear-cell residual for chute open.
+    fn parachute_open_lz_clear(&self, pos: glam::Vec3) -> bool {
+        use generals_sim::pathfinding::PathfindCellType;
+        if self.parachute_off_map(pos) {
             return false;
         }
         if self.is_underwater_at(pos) || self.terrain_is_cliff_at(pos) {

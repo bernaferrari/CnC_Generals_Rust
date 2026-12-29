@@ -246,7 +246,7 @@ impl GameLogic {
                 // death-start through the sim-owned post-team phase. Physical
                 // retirement must not replay it for deferred or restored deaths.
                 let frame = self.timing.frame;
-                let death_type = obj.status.death_type;
+                let death_type = obj.status.death.kind;
                 let skip_generic_death_fx = obj
                     .life.slow_death
                     .as_ref()
@@ -795,7 +795,7 @@ mod tests {
         let dying = logic
             .host_object(first)
             .expect("entrance stays installed during onDie");
-        assert!(dying.status.on_die_started);
+        assert!(dying.status.death.started);
         // The explicitly admitted continuation retains the entrance, while
         // its synchronous TunnelContain callback has already completed.
         assert!(
@@ -823,7 +823,7 @@ mod tests {
         assert_eq!(logic.economy.infrastructure.tunnel_network.contain_count(key), 1);
 
         let _ = logic.mark_object_for_destruction(second, None);
-        assert!(logic.host_object(second).unwrap().status.on_die_started);
+        assert!(logic.host_object(second).unwrap().status.death.started);
         assert!(logic.economy.infrastructure.tunnel_network.tunnel_ids_for(key).is_empty());
         assert_eq!(logic.economy.infrastructure.tunnel_network.contain_count(key), 0);
         assert_eq!(logic.economy.infrastructure.tunnel_network.tunnels_destroyed, before + 2);
@@ -833,7 +833,7 @@ mod tests {
             .host_object(rider)
             .expect("queued child stays installed until removal");
         assert!(child.status.destroyed);
-        assert!(!child.status.on_die_started);
+        assert!(!child.status.death.started);
         assert_eq!(child.transit.contained_by, None);
         let _ = logic.mark_object_for_destruction(second, None);
         let _ = logic.destroy_object(second);
@@ -1430,7 +1430,7 @@ End
             25.0,
             "CPP awards kill experience before physical destruction"
         );
-        assert!(logic.host_object(victim).unwrap().status.on_die_started);
+        assert!(logic.host_object(victim).unwrap().status.death.started);
         assert_eq!(
             logic.host_object(victim).map(|o| o.condition.damage.last_damage_source),
             Some(Some(killer)),

@@ -184,7 +184,7 @@ fn last_virtual_charge_fires_once_before_direct_retirement_without_self_damage()
         "weapon excludes SELF, direct delete cannot fabricate Body damage"
     );
     assert!(
-        !mine.status.on_die_started,
+        !mine.status.death.started,
         "CPP terminal detonateOnce requests deletion independently of onDie"
     );
     assert_eq!(
@@ -249,7 +249,7 @@ fn reciprocal_mine_callbacks_observe_source_charge_before_outer_decrement() {
             (object.active_body_ledger.health.current - crate::game_logic::host_mines::MINE_MIN_HEALTH).abs() < 0.0001
         );
         assert!(object.status.masked);
-        assert!(!object.status.on_die_started);
+        assert!(!object.status.death.started);
     }
     assert_eq!(peer.observations.support.mine_proximity_detonations, 0);
     assert_eq!(

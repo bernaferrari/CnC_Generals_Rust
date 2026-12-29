@@ -101,7 +101,7 @@ fn viewer_relative_stealth_matches_cxx_allies_and_inactive_local_rules() {
     );
 
     let mut dead_enemy = active_enemy.clone();
-    dead_enemy.drawable_shroud.effectively_dead = true;
+    dead_enemy.vision.drawable_shroud.effectively_dead = true;
     assert!(
         !active.local_viewer_hides_stealthed(&dead_enemy),
         "C++ StealthUpdate returns StealthLook::None before evaluating relations for dead objects"
@@ -429,16 +429,16 @@ fn drawable_shroud_facts_stay_frozen_until_next_receiving_frame() {
         .find(|object| object.id == id)
         .unwrap();
     assert_eq!(
-        frozen_object.drawable_shroud.lifetime,
+        frozen_object.vision.drawable_shroud.lifetime,
         PresentationDrawableLifetime::DirectHostObject
     );
     assert_eq!(
-        frozen_object.drawable_shroud.raw_status,
+        frozen_object.vision.drawable_shroud.raw_status,
         PresentationObjectShroudStatus::Clear
     );
-    assert!(frozen_object.drawable_shroud.effectively_dead);
+    assert!(frozen_object.vision.drawable_shroud.effectively_dead);
     assert_eq!(
-        frozen_object.drawable_shroud.direct_game_client_status(),
+        frozen_object.vision.drawable_shroud.direct_game_client_status(),
         Some((generals_sim::object::ObjectShroudStatus::Clear, true))
     );
 
@@ -453,7 +453,7 @@ fn drawable_shroud_facts_stay_frozen_until_next_receiving_frame() {
             .iter()
             .find(|object| object.id == id)
             .unwrap()
-            .drawable_shroud
+            .vision.drawable_shroud
             .effectively_dead,
         "an installed presentation frame must not reread live GameLogic"
     );
@@ -464,7 +464,7 @@ fn drawable_shroud_facts_stay_frozen_until_next_receiving_frame() {
             .iter()
             .find(|object| object.id == id)
             .unwrap()
-            .drawable_shroud
+            .vision.drawable_shroud
             .effectively_dead,
         "the next frame captures the new host value"
     );
@@ -474,7 +474,7 @@ fn drawable_shroud_facts_stay_frozen_until_next_receiving_frame() {
         .iter_mut()
         .find(|object| object.id == id)
         .unwrap()
-        .drawable_shroud
+        .vision.drawable_shroud
         .raw_status = PresentationObjectShroudStatus::Fogged;
     assert_ne!(
         frozen.presentation_hash(),
@@ -488,7 +488,7 @@ fn drawable_shroud_facts_stay_frozen_until_next_receiving_frame() {
         .find(|row| row.object.id == id)
         .unwrap();
     assert_eq!(
-        direct.object.drawable_shroud.direct_game_client_status(),
+        direct.object.vision.drawable_shroud.direct_game_client_status(),
         Some((generals_sim::object::ObjectShroudStatus::Clear, false))
     );
 }
@@ -538,7 +538,7 @@ fn direct_host_shroud_facts_use_raw_membership_not_visibility_alpha() {
             .iter()
             .find(|object| object.id == id)
             .unwrap()
-            .drawable_shroud
+            .vision.drawable_shroud
             .raw_status,
         PresentationObjectShroudStatus::Clear
     );
@@ -560,7 +560,7 @@ fn direct_host_shroud_facts_use_raw_membership_not_visibility_alpha() {
             .iter()
             .find(|object| object.id == id)
             .unwrap()
-            .drawable_shroud
+            .vision.drawable_shroud
             .raw_status,
         PresentationObjectShroudStatus::Fogged
     );
@@ -581,7 +581,7 @@ fn direct_host_shroud_facts_use_raw_membership_not_visibility_alpha() {
             .iter()
             .find(|object| object.id == id)
             .unwrap()
-            .drawable_shroud
+            .vision.drawable_shroud
             .raw_status,
         PresentationObjectShroudStatus::Shrouded
     );

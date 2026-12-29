@@ -145,24 +145,24 @@ fn capture_nearest_is_synchronous_and_world_owned_with_same_ids() {
         let object = world.host_object_mut(candidate).unwrap();
         object.team = Team::Neutral;
         object.owner_player_id = None;
-        object.status.disabled_unmanned = true;
+        object.status.disabled.unmanned = true;
     }
     for (world, candidate) in [(&mut first, first_far), (&mut second, second_far)] {
         let object = world.host_object_mut(candidate).unwrap();
         object.team = Team::Neutral;
         object.owner_player_id = None;
-        object.status.disabled_unmanned = true;
+        object.status.disabled.unmanned = true;
     }
     for (world, candidate) in [(&mut first, first_off_map), (&mut second, second_off_map)] {
         let object = world.host_object_mut(candidate).unwrap();
-        object.status.disabled_unmanned = true;
+        object.status.disabled.unmanned = true;
     }
     for (world, candidate) in [(&mut first, first_ally), (&mut second, second_ally)] {
         world
             .host_object_mut(candidate)
             .unwrap()
             .status
-            .disabled_unmanned = true;
+            .disabled.unmanned = true;
     }
     let first_team = install_roster(&mut first, "CaptureRoster", first_unit);
     let second_team = install_roster(&mut second, "CaptureRoster", second_unit);
@@ -202,17 +202,17 @@ fn capture_nearest_is_synchronous_and_world_owned_with_same_ids() {
         .host_object_mut(first_candidate)
         .unwrap()
         .status
-        .disabled_unmanned = false;
+        .disabled.unmanned = false;
     first
         .host_object_mut(first_far)
         .unwrap()
         .status
-        .disabled_unmanned = false;
+        .disabled.unmanned = false;
     first
         .host_object_mut(first_ally)
         .unwrap()
         .status
-        .disabled_unmanned = true;
+        .disabled.unmanned = true;
     let (counter, observations) = capture_nearest(&mut first, first_team, first_unit);
     assert_eq!(counter, 1);
     assert_eq!(
@@ -226,7 +226,7 @@ fn capture_nearest_is_synchronous_and_world_owned_with_same_ids() {
         "an allied unmanned Object is not eligible after enemy candidates are removed"
     );
     for id in [second_candidate, second_far, second_off_map, second_ally] {
-        second.host_object_mut(id).unwrap().status.disabled_unmanned = false;
+        second.host_object_mut(id).unwrap().status.disabled.unmanned = false;
     }
     let (counter, observations) = capture_nearest(&mut second, second_team, second_unit);
     assert_eq!(counter, 1);

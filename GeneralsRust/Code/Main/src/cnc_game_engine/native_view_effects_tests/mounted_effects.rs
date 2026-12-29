@@ -152,7 +152,7 @@ End
             .host_object(victim)
             .unwrap()
             .status
-            .disabled_emp_until_frame,
+            .disabled.until.emp,
         343
     );
     let instances = world

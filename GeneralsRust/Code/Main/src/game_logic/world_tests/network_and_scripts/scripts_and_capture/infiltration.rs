@@ -406,11 +406,11 @@ fn saboteur_military_factory_disables_production() {
     );
     let factory = game_logic.host_object(target_id).expect("factory");
     assert!(
-        factory.is_hacked_disabled() || factory.status.disabled_hacked,
+        factory.is_hacked_disabled() || factory.status.disabled.hacked,
         "factory must be DISABLED_HACKED residual"
     );
     assert!(
-        factory.status.disabled_hacked_until_frame > 10,
+        factory.status.disabled.until.hacked > 10,
         "disable timer residual"
     );
 }
@@ -651,7 +651,7 @@ fn retail_pilot_metadata_drives_starting_veteran_and_same_owner_recrew() {
         );
         t.set_team_with_partition_owner(Team::Neutral, ownership_events, partition_manager);
         t.veterancy.experience.level = VeterancyLevel::Rookie;
-        assert_eq!(t.status.unmanned_owner_player_id, Some(1));
+        assert_eq!(t.status.crew.player_id, Some(1));
     }
     assert!(
         !game_logic.can_execute_pilot_recrew(pilot_id, foreign_tank_id),
@@ -701,7 +701,7 @@ fn retail_pilot_metadata_drives_starting_veteran_and_same_owner_recrew() {
         );
         t.set_team_with_partition_owner(Team::Neutral, ownership_events, partition_manager);
         t.veterancy.experience.level = VeterancyLevel::Rookie;
-        assert_eq!(t.status.unmanned_owner_player_id, Some(0));
+        assert_eq!(t.status.crew.player_id, Some(0));
     }
     assert!(
         !game_logic.can_execute_pilot_recrew(name_only_id, tank_id),

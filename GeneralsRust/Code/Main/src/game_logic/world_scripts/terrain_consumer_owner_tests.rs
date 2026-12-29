@@ -113,7 +113,7 @@ fn wave(world: &mut GameLogic) -> ObjectId {
         active_frame: 1,
         ..Default::default()
     }));
-    obj.status.disabled_default = false;
+    obj.status.disabled.default = false;
     world.timing.frame = 10000;
     id
 }

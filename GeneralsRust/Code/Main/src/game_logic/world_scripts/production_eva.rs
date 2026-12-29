@@ -1337,7 +1337,7 @@ impl GameLogic {
             return Ok(false);
         }
         if let Some(object) = self.objects.get_mut(&vehicle_id) {
-            if !object.status.disabled_unmanned {
+            if !object.status.disabled.unmanned {
                 object.apply_kill_pilot_unmanned_at_frame(
                     &mut self.feedback.health_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),

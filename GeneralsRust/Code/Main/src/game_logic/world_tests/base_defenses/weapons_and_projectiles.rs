@@ -1816,7 +1816,7 @@ fn assert_fire_object_player_credit(world: &GameLogic, victim: ObjectId) {
     assert_eq!(world.roster.players[&2].statistics.units_lost(), 1);
     assert_eq!(world.roster.players[&0].statistics.units_lost(), 0);
     assert!(
-        world.objects[&victim].status.on_die_started,
+        world.objects[&victim].status.death.started,
         "the lethal flame tick must enter the normal death path"
     );
 }

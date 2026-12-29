@@ -340,7 +340,7 @@ impl GameLogic {
         }
         let Some(cid) = attacker.container_id() else { return Ok(()) };
         let Some(container) = self.objects.get(&cid) else { return Ok(()) };
-        if container.status.disabled_subdued
+        if container.status.disabled.subdued
             || container.is_tunnel_network_style_container()
             || !container.is_garrison_contain()
         {

@@ -37,284 +37,483 @@ pub struct PilotFindVehicleState {
     pub did_move_to_base: bool,
 }
 
-/// Dynamic status and continuation owned by one Object.
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
-pub struct ObjectStatus {
-    /// C++ Object::OFF_MAP private status; persisted by the object continuation.
-    #[serde(skip)]
-    pub off_map: bool,
-    /// `Object::m_scriptStatus` is distinct from the disabled mask, which may
-    /// also be changed by a containing object or its SpawnBehavior owner.
-    /// The world save carries the script bit separately from the disabled mask.
-    #[serde(skip)]
-    pub script_status_disabled: bool,
-    #[serde(skip)]
-    pub script_status_underpowered: bool,
-    #[serde(skip)]
-    pub disabled_script_disabled_until_frame: u32,
-    #[serde(skip)]
-    pub disabled_script_underpowered_until_frame: u32,
-    /// Original disabled mask bits 8/9, saved by the world continuation.
-    #[serde(skip)]
-    pub disabled_awestruck: bool,
-    #[serde(skip)]
-    pub disabled_brainwashed: bool,
-    #[serde(skip)]
-    pub disabled_awestruck_until_frame: u32,
-    #[serde(skip)]
-    pub disabled_brainwashed_until_frame: u32,
+/// Active disable reasons. A stored deadline alone does not imply an active bit.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct DisableState {
+    pub awestruck: bool,
+    pub brainwashed: bool,
+    pub underpowered: bool,
+    pub default: bool,
+    pub unmanned: bool,
+    pub hacked: bool,
+    pub emp: bool,
+    pub paralyzed: bool,
+    pub subdued: bool,
+    pub freefall: bool,
+    pub script_disabled: bool,
+    pub script_underpowered: bool,
+    pub held: bool,
+    pub until: DisableDeadlines,
+}
 
-    pub destroyed: bool,
-    /// C++ `Object::onDie` ran once for this death (die modules must not re-fire).
-    #[serde(default)]
-    pub on_die_started: bool,
-    /// C++ InGameUI idle-worker removal receipt for this dead object. Main
-    /// derives worker membership rather than retaining C++'s UI object list.
-    #[serde(default)]
+/// Absolute logic frames. World continuations carry the non-archived deadlines separately.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct DisableDeadlines {
+    pub script_disabled: u32,
+    pub script_underpowered: u32,
+    pub awestruck: u32,
+    pub brainwashed: u32,
+    pub underpowered: u32,
+    pub hacked: u32,
+    pub emp: u32,
+    pub paralyzed: u32,
+    pub held: u32,
+}
+
+/// Pending passenger commands consumed by the owning world after a damage edge.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct PassengerOrders {
+    pub kill_garrisoned: u32,
+    pub garrison_really_damaged_eject: bool,
+    pub subdual_passenger_idle: bool,
+    pub internet_center_resume_hack: bool,
+}
+
+/// SpyVisionUpdate sabotage and wake scheduling.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct SpyVisionStatus {
+    pub disabled_until_frame: u32,
+    pub reset_timers: bool,
+    pub hack_two_wake_frame: u32,
+}
+
+/// A disguise changes its model at the midpoint of the transition.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct DisguiseTransition {
+    pub frames: u32,
+    pub gaining: bool,
+    pub halfpoint_reached: bool,
+    pub opacity: f32,
+}
+
+/// Ownership before a vehicle lost its pilot and became neutral.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct UnmannedOwner {
+    pub team: Option<Team>,
+    pub player_id: Option<u32>,
+}
+
+/// Post-ejection damage immunity, independent of defection visuals.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct EjectionProtection {
+    pub invulnerable: bool,
+    pub until_frame: u32,
+}
+
+/// Weapon and targeting activity. Jamming blocks fire without stopping movement.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct WeaponActivity {
+    pub firing: bool,
+    pub ignoring_stealth: bool,
+    pub aiming: bool,
+    pub jammed: bool,
+}
+
+/// Script requests are independent of disables propagated by a parent.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct ScriptStatus {
+    pub disabled: bool,
+    pub underpowered: bool,
+}
+
+/// One-shot death bookkeeping and rubble policy.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct DeathStatus {
+    pub started: bool,
     pub idle_worker_removed: bool,
-    /// C++ isEffectivelyDead residual (rubble kept in world).
-    #[serde(default)]
-    pub effectively_dead: bool,
-    /// C++ KeepObjectDie rubble residual (object stays after death).
-    #[serde(default)]
     pub keep_as_rubble: bool,
-    /// C++ OBJECT_STATUS_REPULSOR residual (script SetRepulsor / dead civs).
-    #[serde(default)]
+    pub kind: crate::damage::DeathOutcome,
+}
+
+/// Sway, freefall origin and optional landing target for a deployed chute.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct ParachuteState {
+    pub open: bool,
+    pub start_height: f32,
+    pub pitch: f32,
+    pub roll: f32,
+    pub pitch_rate: f32,
+    pub roll_rate: f32,
+    pub landing_override: Option<glam::Vec3>,
+}
+
+/// State kept while descending a combat-drop rope.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct RappelState {
+    pub dest_y: f32,
+    pub target_is_bldg: bool,
+    pub target: Option<ObjectId>,
+    pub saved_speed: f32,
+}
+
+impl DisableState {
+    #[inline]
+    pub fn any_except_held(&self) -> bool {
+        self.underpowered
+            | self.unmanned
+            | self.hacked
+            | self.emp
+            | self.paralyzed
+            | self.subdued
+            | self.freefall
+            | self.default
+            | self.script_disabled
+            | self.script_underpowered
+            | self.awestruck
+            | self.brainwashed
+    }
+
+    pub fn power_interrupted(&self) -> bool {
+        self.underpowered || self.emp || self.subdued || self.hacked
+    }
+}
+
+/// Dynamic status of one object. Ground units carry no chute or rope payload.
+#[derive(Debug, Default, Clone)]
+pub struct ObjectStatus {
+    pub off_map: bool,
+    pub destroyed: bool,
+    pub effectively_dead: bool,
     pub repulsor: bool,
     pub under_construction: bool,
-    /// C++ OBJECT_STATUS_SOLD residual (BuildAssistant sell process).
-    #[serde(default)]
     pub sold: bool,
-    /// C++ OBJECT_STATUS_RECONSTRUCTING residual (RebuildHoleBehavior).
-    #[serde(default)]
     pub reconstructing: bool,
-    /// Selection of the associated drawable (C++ Drawable::m_selected).
     pub selected: bool,
-    /// C++ OBJECT_STATUS_DEPLOYED residual (DeployStyle AI / artillery unpack).
-    #[serde(default)]
     pub deployed: bool,
     pub moving: bool,
     pub attacking: bool,
-    /// C++ OBJECT_STATUS_IS_FIRING_WEAPON residual (AttackFireWeaponState).
-    #[serde(default)]
-    pub is_firing_weapon: bool,
-    /// C++ OBJECT_STATUS_IGNORING_STEALTH residual.
-    #[serde(default)]
-    pub ignoring_stealth: bool,
-    /// C++ OBJECT_STATUS_IS_AIMING_WEAPON residual (AttackAimAtTargetState).
-    #[serde(default)]
-    pub is_aiming_weapon: bool,
-    /// C++ OBJECT_STATUS_IS_USING_ABILITY residual (SpecialAbilityUpdate prep/fire).
-    /// CamoNetting StealthForbiddenConditions USING_ABILITY residual gate.
-    #[serde(default)]
     pub using_ability: bool,
     pub airborne_target: bool,
-    /// C++ OBJECT_STATUS_STEALTHED residual.
     pub stealthed: bool,
-    /// C++ OBJECT_STATUS_DETECTED residual (revealed by detector / temporary reveal).
-    /// Stealthed + not detected => not targetable / not visible to enemies.
     pub detected: bool,
-    /// C++ DISABLED_UNDERPOWERED: set when player's power supply < demand.
-    pub disabled_underpowered: bool,
-    /// Object::setDisabled stores FOREVER even when frame equality leaves the bit clear.
-    #[serde(skip)]
-    pub disabled_underpowered_until_frame: u32,
-    /// C++ DISABLED_DEFAULT residual (WaveGuide starts disabled until DamDie).
-    #[serde(default)]
-    pub disabled_default: bool,
-    /// C++ DISABLED_UNMANNED residual (DAMAGE_KILLPILOT / Jarmen Kell snipe).
-    /// Vehicle stays alive but cannot act; team is typically Neutral.
-    #[serde(default)]
-    pub disabled_unmanned: bool,
-    /// C++ DAMAGE_DEPLOY residual edge (AssaultTransport beginAssault signal).
-    #[serde(default)]
-    pub pending_deploy_assault: bool,
-    /// C++ DAMAGE_KILL_GARRISONED residual: floor(amount) occupants pending clear.
-    #[serde(default)]
-    pub pending_kill_garrisoned: u32,
-    /// C++ GarrisonContain::onBodyDamageStateChange — walk occupants out on
-    /// the edge into BODY_REALLYDAMAGED (unless GARRISONABLE_UNTIL_DESTROYED).
-    #[serde(default)]
-    pub pending_garrison_really_damaged_eject: bool,
-    /// C++ ActiveBody::onSubdualChange → OpenContain::orderAllPassengersToIdle.
-    /// HostObject cannot mutate occupants; GameLogic flushes this edge.
-    #[serde(default)]
-    pub pending_subdual_passenger_idle: bool,
-    /// C++ Patch 1.01 IC un-subdual → orderAllPassengersToHackInternet.
-    #[serde(default)]
-    pub pending_internet_center_resume_hack: bool,
-    /// C++ DISABLED_HACKED residual (Black Lotus DisableVehicleHack).
-    /// Vehicle stays alive on its team but cannot move/attack until frame expires.
-    #[serde(default)]
-    pub disabled_hacked: bool,
-    /// Absolute host logic frame when DISABLED_HACKED expires (0 = inactive).
-    #[serde(default)]
-    pub disabled_hacked_until_frame: u32,
-    /// C++ DISABLED_EMP residual (EMPUpdate / SuperweaponEMPPulse).
-    /// Vehicle/structure stays alive but cannot move/attack/produce until frame expires.
-    #[serde(default)]
-    pub disabled_emp: bool,
-    /// Absolute host logic frame when DISABLED_EMP expires (0 = inactive).
-    #[serde(default)]
-    pub disabled_emp_until_frame: u32,
-    /// C++ DISABLED_PARALYZED residual (BattlePlanChangeParalyzeTime).
-    /// Army members freeze on Strategy Center plan change until frame expires.
-    #[serde(default)]
-    pub disabled_paralyzed: bool,
-    /// Absolute host logic frame when DISABLED_PARALYZED expires (0 = inactive).
-    #[serde(default)]
-    pub disabled_paralyzed_until_frame: u32,
-    /// Fire-only residual: weapons cannot fire (`canFireWeapon`).
-    /// C++ MODELCONDITION_JAMMED is missile-jam; vehicle ECM uses DISABLED_SUBDUED.
-    /// Does **not** skip update modules or freeze movement.
-    #[serde(default)]
-    pub weapons_jammed: bool,
-    /// C++ DISABLED_SUBDUED (ActiveBody::onSubdualChange). Full halt:
-    /// GameLogic skips update modules (AIUpdate processes only DISABLED_HELD).
-    /// ECM vehicle disabler + Microwave building disabler both set this
-    /// when `isSubdued()` (`currentSubdual >= maxHealth`).
-    #[serde(default)]
-    pub disabled_subdued: bool,
-    /// C++ DISABLED_FREEFALL residual (PhysicsBehavior IS_IN_FREEFALL while airborne).
-    #[serde(default)]
-    pub disabled_freefall: bool,
-    /// C++ OBJECT_STATUS_IS_CARBOMB residual (ConvertToCarBombCrateCollide).
-    /// Vehicle uses SuicideCarBomb weapon set residual and detonates on attack fire.
-    #[serde(default)]
     pub is_carbomb: bool,
-    /// C++ OBJECT_STATUS_HIJACKED residual (ConvertToHijackedVehicleCrateCollide).
-    #[serde(default)]
     pub hijacked: bool,
-    /// C++ Object::m_privateStatus CAPTURED residual (setCaptured).
-    /// Sticky once true (C++ rarely clears).
-    #[serde(default)]
     pub private_captured: bool,
-    /// C++ OBJECT_STATUS_NO_COLLISIONS residual (hijacker in vehicle / parachute).
-    #[serde(default)]
     pub no_collisions: bool,
-    /// C++ OBJECT_STATUS_MASKED residual (not selectable/targetable by AI/player).
-    #[serde(default)]
     pub masked: bool,
-    /// C++ OBJECT_STATUS_UNSELECTABLE residual.
-    #[serde(default)]
     pub unselectable: bool,
-    /// C++ OBJECT_STATUS_DISGUISED residual (Bomb Truck StealthUpdate disguise).
-    /// Disguised units are not pure-stealth invisible; enemies see disguise team.
-    #[serde(default)]
     pub disguised: bool,
-
-    /// C++ StealthUpdate m_disguiseTransitionFrames residual.
-    #[serde(default)]
-    pub disguise_transition_frames: u32,
-    /// C++ m_transitioningToDisguise residual (true = gaining look).
-    #[serde(default)]
-    pub disguise_transitioning_to: bool,
-    /// C++ m_disguiseHalfpointReached residual (model swap at mid transition).
-    #[serde(default)]
-    pub disguise_halfpoint_reached: bool,
-    /// Host residual opacity factor during disguise transition (0..1 presentation).
-    #[serde(default)]
-    pub disguise_transition_opacity: f32,
-    /// C++ SpyVisionUpdate::setDisabledUntilFrame residual (Internet Center sabotage).
-    #[serde(default)]
-    pub spy_vision_disabled_until_frame: u32,
-    /// C++ SpyVisionUpdate m_resetTimersNextUpdate (sabotage/EMP edge).
-    #[serde(default)]
-    pub spy_vision_reset_timers: bool,
-    /// C++ SpyVisionUpdate self-powered Hack II next wake (after interval).
-    #[serde(default)]
-    pub spy_vision_hack_two_wake_frame: u32,
-    /// C++ OBJECT_STATUS_FAERIE_FIRE residual (AvengerTargetDesignator paint).
-    /// Attackers shooting a painted target gain TARGET_FAERIE_FIRE 150% ROF.
-    #[serde(default)]
     pub faerie_fire: bool,
-    /// C++ OBJECT_STATUS_BOOBY_TRAPPED residual (Rebel SpecialAbilityBoobyTrap).
-    #[serde(default)]
     pub booby_trapped: bool,
-    /// Host residual: OCL_EjectPilotOnGround InvulnerableTime post-eject shield.
-    /// C++ goInvulnerable / UNDETECTED_DEFECTOR residual (damage blocked host-side).
-    #[serde(default)]
-    pub eject_invulnerable: bool,
-    /// Absolute host logic frame when eject InvulnerableTime expires (0 = inactive).
-    #[serde(default)]
-    pub eject_invulnerable_until_frame: u32,
-    /// C++ OBJECT_STATUS_PARACHUTING residual (OCL_EjectPilotViaParachute /
-    /// AmericaParachute host residual). Pilot sinks until ground.
-    #[serde(default)]
     pub parachuting: bool,
-    /// AmericaParachute OpenClose residual: chute has opened after OpenDist freefall.
-    #[serde(default)]
-    pub parachute_open: bool,
-    /// Spawn height (y) when parachuting began — OpenDist freefall distance residual.
-    #[serde(default)]
-    pub parachute_start_height: f32,
-    /// AmericaParachute pitch/roll sway residual (radians). C++ ParachuteContain
-    /// `m_pitch` / `m_roll` spring-damper while chute open.
-    #[serde(default)]
-    pub parachute_pitch: f32,
-    #[serde(default)]
-    pub parachute_roll: f32,
-    /// AmericaParachute pitch/roll rates residual (radians per logic frame).
-    #[serde(default)]
-    pub parachute_pitch_rate: f32,
-    #[serde(default)]
-    pub parachute_roll_rate: f32,
-    /// C++ ParachuteContain::m_landingOverride residual (DeliverPayload aim).
-    #[serde(default)]
-    pub parachute_landing_override: Option<glam::Vec3>,
-    /// C++ ParachuteContain::m_isLandingOverrideSet residual.
-    #[serde(default)]
-    pub parachute_landing_override_set: bool,
-    /// C++ `AIRappelState` residual — descending a combat-drop rope.
-    #[serde(default)]
-    pub rappelling: bool,
-    /// Host-Y dest (C++ `m_destZ`: layer height + structure roof).
-    #[serde(default)]
-    pub rappel_dest_y: f32,
-    /// C++ `m_targetIsBldg`.
-    #[serde(default)]
-    pub rappel_target_is_bldg: bool,
-    /// C++ rappel goal object (garrison structure).
-    #[serde(default)]
-    pub rappel_target: Option<ObjectId>,
-    /// Locomotor max speed saved across `setDesiredSpeed(m_rappelSpeed)`.
-    #[serde(default)]
-    pub rappel_saved_speed: f32,
-    /// Original controlling team when DISABLED_UNMANNED was applied.
-    /// Host killpilot sets team Neutral; this preserves PartitionFilterPlayer residual.
-    #[serde(default)]
-    pub unmanned_owner_team: Option<Team>,
-    /// Exact controlling-player provenance captured with `DISABLED_UNMANNED`.
-    /// A kill-pilot transition normally makes the vehicle Neutral and clears
-    /// `Object::owner_player_id`; retaining this separately lets the pilot
-    /// `VeterancyCrateCollide IsPilot` path require the same C++ controlling
-    /// player rather than treating a shared faction as one owner.
-    #[serde(default)]
-    pub unmanned_owner_player_id: Option<u32>,
-    /// Residual death type for DieMux DeathTypes filters (EjectPilotDie etc).
-    /// Default Normal (combat residual). Set to Crushed/Splatted for crush deaths.
-    #[serde(default)]
-    pub death_type: crate::damage::DeathOutcome,
-    /// C++ OBJECT_STATUS_DECK_HEIGHT_OFFSET residual (parked on airfield/carrier).
-    #[serde(default)]
     pub deck_height_offset: bool,
-    /// C++ OBJECT_STATUS_WET residual (WaveGuideUpdate doDamage once-gate).
-    #[serde(default)]
     pub wet: bool,
-    /// C++ DISABLED_SCRIPT_DISABLED (WB/script Enabled=No).
-    #[serde(default)]
-    pub disabled_script_disabled: bool,
-    /// C++ DISABLED_SCRIPT_UNDERPOWERED (WB/script Powered=No).
-    #[serde(default)]
-    pub disabled_script_underpowered: bool,
-    /// C++ DISABLED_HELD (Battle Bus second-life hulk / contain freeze).
-    #[serde(default)]
-    pub disabled_held: bool,
-    /// C++ m_disabledTillFrame[DISABLED_HELD], carried by the native disabled
-    /// continuation when it cannot be derived from the legacy active bit.
-    #[serde(skip)]
-    pub disabled_held_until_frame: u32,
-    /// C++ OBJECT_STATUS_MISSILE_KILLING_SELF (MissileAIUpdate::detonate → KillSelf).
-    #[serde(default)]
-    pub missile_killing_self: bool,
+    pub disabled: DisableState,
+    pub passengers: PassengerOrders,
+    pub spy_vision: SpyVisionStatus,
+    pub disguise: DisguiseTransition,
+    pub crew: UnmannedOwner,
+    pub ejection: EjectionProtection,
+    pub weapon: WeaponActivity,
+    pub script: ScriptStatus,
+    pub death: DeathStatus,
+    parachute: Option<Box<ParachuteState>>,
+    pub rappel: Option<Box<RappelState>>,
+}
+
+impl ObjectStatus {
+    pub fn parachute(&self) -> &ParachuteState {
+        self.parachute.as_deref().unwrap_or(&ParachuteState::STOWED)
+    }
+
+    pub fn parachute_mut(&mut self) -> &mut ParachuteState {
+        self.parachute.get_or_insert_with(Default::default)
+    }
+
+    pub fn restore_parachute(&mut self, state: ParachuteState) {
+        self.parachute = (state != ParachuteState::STOWED).then(|| Box::new(state));
+    }
+
+    pub fn begin_freefall(&mut self, start_height: f32) {
+        self.parachuting = true;
+        self.airborne_target = true;
+        *self.parachute_mut() = ParachuteState {
+            start_height,
+            landing_override: self.parachute().landing_override,
+            ..ParachuteState::STOWED
+        };
+    }
+
+    pub fn land(&mut self) {
+        self.parachuting = false;
+        self.airborne_target = false;
+        self.parachute = None;
+    }
+
+    fn saved_rappel(&self) -> RappelState {
+        self.rappel.as_deref().copied().unwrap_or_default()
+    }
+
+    // Retain the positions of two retired, write-only flags in old archives.
+    fn retired_flag(&self) -> bool {
+        false
+    }
+}
+
+impl ParachuteState {
+    const STOWED: Self = Self {
+        open: false,
+        start_height: 0.0,
+        pitch: 0.0,
+        roll: 0.0,
+        pitch_rate: 0.0,
+        roll_rate: 0.0,
+        landing_override: None,
+    };
+}
+
+// The archive is a flat record, including for positional serializers.
+// Skip fields carried only by the world's continuation.
+crate::flat_snapshot! {
+    ObjectStatus, "ObjectStatus", {
+        destroyed: bool => destroyed,
+        #[serde(default)] on_die_started: bool => death.started,
+        #[serde(default)] idle_worker_removed: bool => death.idle_worker_removed,
+        #[serde(default)] effectively_dead: bool => effectively_dead,
+        #[serde(default)] keep_as_rubble: bool => death.keep_as_rubble,
+        #[serde(default)] repulsor: bool => repulsor,
+        under_construction: bool => under_construction,
+        #[serde(default)] sold: bool => sold,
+        #[serde(default)] reconstructing: bool => reconstructing,
+        selected: bool => selected,
+        #[serde(default)] deployed: bool => deployed,
+        moving: bool => moving,
+        attacking: bool => attacking,
+        #[serde(default)] is_firing_weapon: bool => weapon.firing,
+        #[serde(default)] ignoring_stealth: bool => weapon.ignoring_stealth,
+        #[serde(default)] is_aiming_weapon: bool => weapon.aiming,
+        #[serde(default)] using_ability: bool => using_ability,
+        airborne_target: bool => airborne_target,
+        stealthed: bool => stealthed,
+        detected: bool => detected,
+        disabled_underpowered: bool => disabled.underpowered,
+        #[serde(default)] disabled_default: bool => disabled.default,
+        #[serde(default)] disabled_unmanned: bool => disabled.unmanned,
+        #[serde(default)] pending_deploy_assault: bool => retired_flag(),
+        #[serde(default)] pending_kill_garrisoned: u32 => passengers.kill_garrisoned,
+        #[serde(default)] pending_garrison_really_damaged_eject: bool => passengers.garrison_really_damaged_eject,
+        #[serde(default)] pending_subdual_passenger_idle: bool => passengers.subdual_passenger_idle,
+        #[serde(default)] pending_internet_center_resume_hack: bool => passengers.internet_center_resume_hack,
+        #[serde(default)] disabled_hacked: bool => disabled.hacked,
+        #[serde(default)] disabled_hacked_until_frame: u32 => disabled.until.hacked,
+        #[serde(default)] disabled_emp: bool => disabled.emp,
+        #[serde(default)] disabled_emp_until_frame: u32 => disabled.until.emp,
+        #[serde(default)] disabled_paralyzed: bool => disabled.paralyzed,
+        #[serde(default)] disabled_paralyzed_until_frame: u32 => disabled.until.paralyzed,
+        #[serde(default)] weapons_jammed: bool => weapon.jammed,
+        #[serde(default)] disabled_subdued: bool => disabled.subdued,
+        #[serde(default)] disabled_freefall: bool => disabled.freefall,
+        #[serde(default)] is_carbomb: bool => is_carbomb,
+        #[serde(default)] hijacked: bool => hijacked,
+        #[serde(default)] private_captured: bool => private_captured,
+        #[serde(default)] no_collisions: bool => no_collisions,
+        #[serde(default)] masked: bool => masked,
+        #[serde(default)] unselectable: bool => unselectable,
+        #[serde(default)] disguised: bool => disguised,
+        #[serde(default)] disguise_transition_frames: u32 => disguise.frames,
+        #[serde(default)] disguise_transitioning_to: bool => disguise.gaining,
+        #[serde(default)] disguise_halfpoint_reached: bool => disguise.halfpoint_reached,
+        #[serde(default)] disguise_transition_opacity: f32 => disguise.opacity,
+        #[serde(default)] spy_vision_disabled_until_frame: u32 => spy_vision.disabled_until_frame,
+        #[serde(default)] spy_vision_reset_timers: bool => spy_vision.reset_timers,
+        #[serde(default)] spy_vision_hack_two_wake_frame: u32 => spy_vision.hack_two_wake_frame,
+        #[serde(default)] faerie_fire: bool => faerie_fire,
+        #[serde(default)] booby_trapped: bool => booby_trapped,
+        #[serde(default)] eject_invulnerable: bool => ejection.invulnerable,
+        #[serde(default)] eject_invulnerable_until_frame: u32 => ejection.until_frame,
+        #[serde(default)] parachuting: bool => parachuting,
+        #[serde(default)] parachute_open: bool => parachute().open,
+        #[serde(default)] parachute_start_height: f32 => parachute().start_height,
+        #[serde(default)] parachute_pitch: f32 => parachute().pitch,
+        #[serde(default)] parachute_roll: f32 => parachute().roll,
+        #[serde(default)] parachute_pitch_rate: f32 => parachute().pitch_rate,
+        #[serde(default)] parachute_roll_rate: f32 => parachute().roll_rate,
+        #[serde(default)] parachute_landing_override: Option<glam::Vec3> => parachute().landing_override,
+        #[serde(default)] parachute_landing_override_set: bool => parachute().landing_override.is_some(),
+        #[serde(default)] rappelling: bool => rappel.is_some(),
+        #[serde(default)] rappel_dest_y: f32 => saved_rappel().dest_y,
+        #[serde(default)] rappel_target_is_bldg: bool => saved_rappel().target_is_bldg,
+        #[serde(default)] rappel_target: Option<ObjectId> => saved_rappel().target,
+        #[serde(default)] rappel_saved_speed: f32 => saved_rappel().saved_speed,
+        #[serde(default)] unmanned_owner_team: Option<Team> => crew.team,
+        #[serde(default)] unmanned_owner_player_id: Option<u32> => crew.player_id,
+        #[serde(default)] death_type: crate::damage::DeathOutcome => death.kind,
+        #[serde(default)] deck_height_offset: bool => deck_height_offset,
+        #[serde(default)] wet: bool => wet,
+        #[serde(default)] disabled_script_disabled: bool => disabled.script_disabled,
+        #[serde(default)] disabled_script_underpowered: bool => disabled.script_underpowered,
+        #[serde(default)] disabled_held: bool => disabled.held,
+        #[serde(default)] missile_killing_self: bool => retired_flag(),
+    } |saved| {
+        let _ = (saved.pending_deploy_assault, saved.missile_killing_self);
+        let mut status = ObjectStatus {
+            destroyed: saved.destroyed,
+            effectively_dead: saved.effectively_dead,
+            repulsor: saved.repulsor,
+            under_construction: saved.under_construction,
+            sold: saved.sold,
+            reconstructing: saved.reconstructing,
+            selected: saved.selected,
+            deployed: saved.deployed,
+            moving: saved.moving,
+            attacking: saved.attacking,
+            using_ability: saved.using_ability,
+            airborne_target: saved.airborne_target,
+            stealthed: saved.stealthed,
+            detected: saved.detected,
+            is_carbomb: saved.is_carbomb,
+            hijacked: saved.hijacked,
+            private_captured: saved.private_captured,
+            no_collisions: saved.no_collisions,
+            masked: saved.masked,
+            unselectable: saved.unselectable,
+            disguised: saved.disguised,
+            faerie_fire: saved.faerie_fire,
+            booby_trapped: saved.booby_trapped,
+            parachuting: saved.parachuting,
+            deck_height_offset: saved.deck_height_offset,
+            wet: saved.wet,
+            disabled: DisableState {
+                underpowered: saved.disabled_underpowered,
+                default: saved.disabled_default,
+                unmanned: saved.disabled_unmanned,
+                hacked: saved.disabled_hacked,
+                emp: saved.disabled_emp,
+                paralyzed: saved.disabled_paralyzed,
+                subdued: saved.disabled_subdued,
+                freefall: saved.disabled_freefall,
+                script_disabled: saved.disabled_script_disabled,
+                script_underpowered: saved.disabled_script_underpowered,
+                held: saved.disabled_held,
+                until: DisableDeadlines {
+                    hacked: saved.disabled_hacked_until_frame,
+                    emp: saved.disabled_emp_until_frame,
+                    paralyzed: saved.disabled_paralyzed_until_frame,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            passengers: PassengerOrders {
+                kill_garrisoned: saved.pending_kill_garrisoned,
+                garrison_really_damaged_eject: saved.pending_garrison_really_damaged_eject,
+                subdual_passenger_idle: saved.pending_subdual_passenger_idle,
+                internet_center_resume_hack: saved.pending_internet_center_resume_hack,
+            },
+            spy_vision: SpyVisionStatus {
+                disabled_until_frame: saved.spy_vision_disabled_until_frame,
+                reset_timers: saved.spy_vision_reset_timers,
+                hack_two_wake_frame: saved.spy_vision_hack_two_wake_frame,
+            },
+            disguise: DisguiseTransition {
+                frames: saved.disguise_transition_frames,
+                gaining: saved.disguise_transitioning_to,
+                halfpoint_reached: saved.disguise_halfpoint_reached,
+                opacity: saved.disguise_transition_opacity,
+            },
+            crew: UnmannedOwner {
+                team: saved.unmanned_owner_team,
+                player_id: saved.unmanned_owner_player_id,
+            },
+            ejection: EjectionProtection {
+                invulnerable: saved.eject_invulnerable,
+                until_frame: saved.eject_invulnerable_until_frame,
+            },
+            weapon: WeaponActivity {
+                firing: saved.is_firing_weapon,
+                ignoring_stealth: saved.ignoring_stealth,
+                aiming: saved.is_aiming_weapon,
+                jammed: saved.weapons_jammed,
+            },
+            death: DeathStatus {
+                started: saved.on_die_started,
+                idle_worker_removed: saved.idle_worker_removed,
+                keep_as_rubble: saved.keep_as_rubble,
+                kind: saved.death_type,
+            },
+            rappel: saved.rappelling.then(|| Box::new(RappelState {
+                dest_y: saved.rappel_dest_y,
+                target_is_bldg: saved.rappel_target_is_bldg,
+                target: saved.rappel_target,
+                saved_speed: saved.rappel_saved_speed,
+            })),
+            ..Default::default()
+        };
+        status.restore_parachute(ParachuteState {
+            open: saved.parachute_open,
+            start_height: saved.parachute_start_height,
+            pitch: saved.parachute_pitch,
+            roll: saved.parachute_roll,
+            pitch_rate: saved.parachute_pitch_rate,
+            roll_rate: saved.parachute_roll_rate,
+            landing_override: saved.parachute_landing_override.filter(|_| saved.parachute_landing_override_set),
+        });
+        status
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ordinary_objects_read_and_restore_without_descent_allocations() {
+        let status = ObjectStatus::default();
+        assert!(!status.parachute().open);
+        assert!(status.parachute.is_none());
+        let mut legacy = serde_json::to_value(&status).unwrap();
+        legacy["pending_deploy_assault"] = true.into();
+        legacy["missile_killing_self"] = true.into();
+        legacy["rappel_saved_speed"] = 4.into();
+        legacy["parachute_landing_override"] = serde_json::json!([1, 2, 3]);
+        let restored: ObjectStatus = serde_json::from_value(legacy).unwrap();
+        assert!(restored.rappel.is_none());
+        assert!(restored.parachute.is_none());
+        assert_eq!(
+            serde_json::to_value(restored).unwrap(),
+            serde_json::to_value(status).unwrap()
+        );
+    }
+
+    #[test]
+    fn flat_status_preserves_active_descent_and_separates_world_deadlines() {
+        let mut status = ObjectStatus::default();
+        status.disabled.held = true;
+        status.disabled.until.held = 17;
+        status.disabled.until.emp = 33;
+        status.parachute_mut().landing_override = Some(glam::Vec3::X);
+        status.begin_freefall(80.0);
+        status.parachute_mut().open = true;
+        status.rappel = Some(Box::new(RappelState {
+            target: Some(ObjectId(2)),
+            ..Default::default()
+        }));
+        let saved = serde_json::to_value(&status).unwrap();
+        assert!(saved.get("disabled").is_none());
+        assert!(saved.get("disabled_held_until_frame").is_none());
+        assert_eq!(saved["disabled_emp_until_frame"], 33);
+        assert_eq!(saved["parachute_landing_override_set"], true);
+        assert_eq!(saved["rappelling"], true);
+
+        let mut restored: ObjectStatus = serde_json::from_value(saved).unwrap();
+        assert!(restored.disabled.held);
+        assert_eq!(restored.disabled.until.held, 0);
+        assert!(!restored.disabled.emp);
+        assert_eq!(restored.disabled.until.emp, 33);
+        assert_eq!(restored.parachute(), status.parachute());
+        assert_eq!(restored.rappel, status.rappel);
+        restored.land();
+        assert!(restored.parachute.is_none());
+        assert!(!restored.parachuting && !restored.airborne_target);
+        assert!(status.parachute().open);
+    }
 }

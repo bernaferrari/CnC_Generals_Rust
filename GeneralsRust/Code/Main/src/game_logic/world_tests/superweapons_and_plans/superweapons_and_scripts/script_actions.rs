@@ -144,7 +144,7 @@ End";
     set_held(&mut world, true);
     assert!(world.objects[&plant].is_held_disabled());
     assert_eq!(world.roster.players[&0].power_produced, 20, "setDisabledUntil(FOREVER)");
-    assert!(world.objects[&consumer].status.disabled_underpowered);
+    assert!(world.objects[&consumer].status.disabled.underpowered);
     assert!(!world.roster.players[&0].has_radar());
     set_held(&mut world, true);
     assert_eq!(world.roster.players[&0].power_produced, 20);
@@ -233,7 +233,7 @@ End";
         "SCRIPT_DISABLED withdraws the producer before returning"
     );
     assert!(!world.roster.players[&0].has_radar());
-    assert!(world.objects[&consumer].status.disabled_underpowered);
+    assert!(world.objects[&consumer].status.disabled.underpowered);
     run(&mut world, ScriptActionType::PlayerDisableFactories);
     assert_eq!(world.roster.players[&0].power_produced, 0);
 
@@ -241,7 +241,7 @@ End";
     assert!(world.apply_owned_emp_disabled(plant, 6));
     run(&mut world, ScriptActionType::PlayerEnableFactories);
     assert!(!world.objects[&plant].is_script_disabled());
-    assert!(world.objects[&plant].status.disabled_emp);
+    assert!(world.objects[&plant].status.disabled.emp);
     assert_eq!(world.roster.players[&0].power_produced, 0);
     world.set_current_frame(6);
     world.expire_owned_disabled_statuses();
@@ -252,10 +252,10 @@ End";
     assert_eq!(world.roster.players[&0].power_produced, 0);
     run(&mut world, ScriptActionType::PlayerEnableFactories);
     assert_eq!(world.roster.players[&0].power_produced, 20);
-    assert!(!world.objects[&consumer].status.disabled_underpowered);
+    assert!(!world.objects[&consumer].status.disabled.underpowered);
     assert_eq!(peer.roster.players[&0].power_produced, 20);
     assert!(peer.roster.players[&0].has_radar());
-    assert!(!peer.objects[&peer_consumer].status.disabled_underpowered);
+    assert!(!peer.objects[&peer_consumer].status.disabled.underpowered);
 }
 
 #[test]

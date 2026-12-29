@@ -270,7 +270,7 @@ fn actual_source_parachute_update_has_no_manual_sink_or_fabricated_landing_overr
             .unwrap()
     );
     assert_eq!(world.objects.get(&chute).unwrap().get_position().y, 400.);
-    assert!(!world.objects.get(&chute).unwrap().status.parachute_open);
+    assert!(!world.objects.get(&chute).unwrap().status.parachute().open);
     assert!(world.objects.get(&chute).unwrap().display.appearance.drawable_hidden);
     assert!(world.set_owned_object_position_with_effects(
         chute,
@@ -284,7 +284,7 @@ fn actual_source_parachute_update_has_no_manual_sink_or_fabricated_landing_overr
             .unwrap()
     );
     let object = world.objects.get(&chute).unwrap();
-    assert!(object.status.parachute_open);
+    assert!(object.status.parachute().open);
     assert!(!object.display.appearance.drawable_hidden);
     assert_eq!(
         object.get_position().y,
@@ -330,7 +330,7 @@ fn actual_parachute_update_peer_drop_does_not_change_start_height_or_open_state(
     assert_eq!(chute, peer_chute);
     peer.tick_parachute_contain_owned(peer_chute, &mut effects)
         .unwrap();
-    assert!(peer.objects.get(&peer_chute).unwrap().status.parachute_open);
+    assert!(peer.objects.get(&peer_chute).unwrap().status.parachute().open);
     drop(peer);
     world
         .tick_parachute_contain_owned(chute, &mut effects)
@@ -341,10 +341,10 @@ fn actual_parachute_update_peer_drop_does_not_change_start_height_or_open_state(
             .get(&chute)
             .unwrap()
             .status
-            .parachute_start_height,
+            .parachute().start_height,
         400.
     );
-    assert!(!world.objects.get(&chute).unwrap().status.parachute_open);
+    assert!(!world.objects.get(&chute).unwrap().status.parachute().open);
 }
 
 #[test]
@@ -580,7 +580,7 @@ fn actual_parachute_missing_optional_set_retains_current_locomotor_without_failu
         ),
         before
     );
-    assert!(!object.status.parachute_open);
+    assert!(!object.status.parachute().open);
 }
 
 #[test]
@@ -661,7 +661,7 @@ End
         )
         .unwrap();
     assert_eq!(
-        world.objects.get(&chute).unwrap().status.death_type,
+        world.objects.get(&chute).unwrap().status.death.kind,
         host_usa_pilot::HostDeathType::Normal,
         "onCollide kills the actual chute before falling damage can choose SPLATTED"
     );

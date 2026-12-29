@@ -535,7 +535,7 @@ fn connected_caves_read_the_receiving_worlds_shared_inventory() {
     game.try_physics_collide(rider, a, 1.0).unwrap();
     assert!(game.cave_networks().is_in_network(7, rider));
     assert_eq!(game.host_object(rider).unwrap().ai_state(), AIState::Docked);
-    assert!(game.host_object(rider).unwrap().status.disabled_held);
+    assert!(game.host_object(rider).unwrap().status.disabled.held);
     assert_eq!(game.host_authoritative_contained_units(a), vec![rider]);
     assert_eq!(game.host_authoritative_contained_units(b), vec![rider]);
     assert_eq!(game.host_authoritative_occupant_count(a), Some(1));
@@ -566,9 +566,9 @@ fn connected_caves_read_the_receiving_worlds_shared_inventory() {
         restored.cave_networks().index_of(b),
         restored.cave_networks().is_in_network(7, rider),
     );
-    assert!(restored.host_object(rider).unwrap().status.disabled_held);
+    assert!(restored.host_object(rider).unwrap().status.disabled.held);
     assert!(peer.host_authoritative_contained_units(peer_b).is_empty());
     assert!(game.exit_cave_unit(rider, b));
-    assert!(!game.host_object(rider).unwrap().status.disabled_held);
+    assert!(!game.host_object(rider).unwrap().status.disabled.held);
     assert!(game.host_authoritative_contained_units(a).is_empty());
 }

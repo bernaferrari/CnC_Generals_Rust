@@ -237,7 +237,7 @@ impl GameLogic {
                 // deployed, docked, or garrisoned mobiles stay processCollision.
                 b.is_kind_of(crate::game_logic::KindOf::Immobile),
                 a.is_kind_of(crate::game_logic::KindOf::Infantry),
-                b.status.disabled_unmanned,
+                b.status.disabled.unmanned,
                 a.motion.blocking.ignored_obstacle_id == Some(b_id),
                 b.motion.blocking.ignored_obstacle_id == Some(a_id),
             )
@@ -309,7 +309,7 @@ impl GameLogic {
             let a_unm = self
                 .objects
                 .get(&a_id)
-                .map(|o| o.status.disabled_unmanned)
+                .map(|o| o.status.disabled.unmanned)
                 .unwrap_or(false);
             if b_inf
                 && a_unm
@@ -1077,7 +1077,7 @@ impl GameLogic {
                     v.internal_change_health(-v.active_body_ledger.health.current);
                 }
                 v.status.destroyed = true;
-                v.status.death_type = crate::game_logic::host_usa_pilot::HostDeathType::Exploded;
+                v.status.death.kind = crate::game_logic::host_usa_pilot::HostDeathType::Exploded;
             }
             if let Some(weapon) = weapon {
                 self.queue_audio_event(

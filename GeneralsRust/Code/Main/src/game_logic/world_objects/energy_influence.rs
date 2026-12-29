@@ -664,8 +664,8 @@ mod tests {
         assert_eq!(world.roster.players[&1].radar_count, 0);
         for id in [plant, spawned] {
             let object = &world.objects[&id];
-            assert!(object.status.disabled_script_disabled);
-            assert!(object.status.disabled_script_underpowered);
+            assert!(object.status.disabled.script_disabled);
+            assert!(object.status.disabled.script_underpowered);
             assert!(!object.is_script_disabled());
             assert!(!object.is_script_underpowered(), "inherited mask is independent");
         }
@@ -743,7 +743,7 @@ mod tests {
 
         world.set_current_frame(10);
         assert!(world.apply_emp_pulse_disable_field_at(1, Vec3::ZERO, None));
-        let emp_deadline = world.objects[&id].status.disabled_emp_until_frame;
+        let emp_deadline = world.objects[&id].status.disabled.until.emp;
         assert_eq!(timer(&world), (8.0, 2), "one pause from the EMP field");
         assert!(world.apply_emp_pulse_disable_field_at(1, Vec3::ZERO, None));
         assert!(world.apply_owned_hacked_disabled(id, 30));
@@ -828,7 +828,7 @@ End";
                 assert!(world.toggle_overcharge_object(plant));
             }
             assert!(world.apply_owned_emp_disabled(plant, 30));
-            assert!(world.objects[&consumer].status.disabled_underpowered);
+            assert!(world.objects[&consumer].status.disabled.underpowered);
             assert_eq!(world.roster.players[&1].power_produced, 0);
 
             let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -838,17 +838,17 @@ End";
             let mut restored = fixture();
             builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
             for _ in 0..2 {
-                assert!(restored.objects[&plant].status.disabled_emp);
+                assert!(restored.objects[&plant].status.disabled.emp);
                 assert_eq!(restored.roster.players[&1].power_produced, if overcharge { 25 } else { 20 });
                 assert_eq!(restored.roster.players[&1].power_consumed, 10);
                 assert_eq!(
-                    restored.objects[&consumer].status.disabled_underpowered,
+                    restored.objects[&consumer].status.disabled.underpowered,
                     !plant_loaded_last && !overcharge,
                     "the last relevant Team, mask, or upgrade post-process step wins"
                 );
                 restored.update_player_resources(0.0);
             }
-            assert!(world.objects[&consumer].status.disabled_underpowered);
+            assert!(world.objects[&consumer].status.disabled.underpowered);
         }
     }
 
@@ -963,10 +963,10 @@ End
         assert_eq!(ids, peer_ids);
         world.set_current_frame(4);
         world.sabotage_player_power(1, 20);
-        assert!(ids.iter().all(|id| world.objects[id].status.disabled_underpowered));
+        assert!(ids.iter().all(|id| world.objects[id].status.disabled.underpowered));
         assert_eq!(world.roster.players[&1].power_produced, 0, "child producer callback");
         assert_eq!(world.roster.players[&1].radar_count, 0, "child radar callback");
-        assert!(ids.iter().all(|id| !restored.objects[id].status.disabled_underpowered));
+        assert!(ids.iter().all(|id| !restored.objects[id].status.disabled.underpowered));
 
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
@@ -974,10 +974,10 @@ End
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
         for (owner, credited_base) in [(&mut world, 0), (&mut restored, 20)] {
-            assert!(ids.iter().all(|id| owner.objects[id].status.disabled_underpowered));
+            assert!(ids.iter().all(|id| owner.objects[id].status.disabled.underpowered));
             owner.set_current_frame(21);
             owner.expire_player_power_sabotage(1);
-            assert!(ids.iter().all(|id| !owner.objects[id].status.disabled_underpowered));
+            assert!(ids.iter().all(|id| !owner.objects[id].status.disabled.underpowered));
             assert_eq!(owner.roster.players[&1].power_produced, credited_base + 20);
             assert_eq!(owner.roster.players[&1].radar_count, 1);
             owner.update_player_resources(0.0);
@@ -995,7 +995,7 @@ End
         let assert_deadlines = |owner: &GameLogic| {
             for id in ids {
                 let object = &owner.objects[&id];
-                assert!(!object.status.disabled_underpowered);
+                assert!(!object.status.disabled.underpowered);
                 assert_eq!(object.underpowered_disable_deadline(), FOREVER);
             }
         };
@@ -1015,16 +1015,16 @@ End
         let (peer, peer_ids) = spawned_radar_world();
         assert_eq!(ids, peer_ids);
         assert!(world.apply_emp_pulse_disable_field_at(1, Vec3::ZERO, None));
-        assert!(world.host_object(ids[1]).unwrap().status.disabled_emp);
+        assert!(world.host_object(ids[1]).unwrap().status.disabled.emp);
         assert_eq!(world.roster.players[&1].radar_count, 0);
         assert_eq!(world.roster.players[&1].power_produced, 0);
-        let deadline = world.host_object(ids[0]).unwrap().status.disabled_emp_until_frame;
+        let deadline = world.host_object(ids[0]).unwrap().status.disabled.until.emp;
         assert!(deadline > world.timing.frame);
         for id in ids {
             let status = &world.host_object(id).unwrap().status;
-            assert!(status.disabled_emp);
-            assert_eq!(status.disabled_emp_until_frame, deadline);
-            assert!(!peer.host_object(id).unwrap().status.disabled_emp);
+            assert!(status.disabled.emp);
+            assert_eq!(status.disabled.until.emp, deadline);
+            assert!(!peer.host_object(id).unwrap().status.disabled.emp);
         }
         world.set_current_frame(u64::from(world.timing.frame) + 1);
         assert!(world.apply_emp_pulse_disable_field_at(1, Vec3::ZERO, None));
@@ -1039,11 +1039,11 @@ End
         for (disable, deadline) in [
             (
                 GameLogic::apply_owned_hacked_disabled as fn(&mut GameLogic, ObjectId, u32) -> bool,
-                (|object: &Object| object.status.disabled_hacked_until_frame) as fn(&Object) -> u32,
+                (|object: &Object| object.status.disabled.until.hacked) as fn(&Object) -> u32,
             ),
             (
                 GameLogic::apply_owned_paralyzed_disabled,
-                |object: &Object| object.status.disabled_paralyzed_until_frame,
+                |object: &Object| object.status.disabled.until.paralyzed,
             ),
         ] {
             let (mut world, ids) = spawned_radar_world();
@@ -1144,7 +1144,7 @@ End
         assert!(matches!(child.ai_state(), AIState::Idle));
         assert!(!child.status.moving);
         assert!(child.is_hacked_disabled());
-        assert_eq!(child.status.disabled_hacked_until_frame, 60);
+        assert_eq!(child.status.disabled.until.hacked, 60);
         let bystander = world.host_object(bystander).unwrap();
         assert!(matches!(bystander.ai_state(), AIState::Moving));
         assert!(bystander.status.moving);
@@ -1160,14 +1160,14 @@ End
         assert!(world.apply_owned_hacked_disabled(child, 30));
         world.update_ai(&[parent, child, grandchild], LOGIC_FRAME_TIMESTEP).unwrap();
 
-        assert_eq!(world.objects[&parent].status.disabled_hacked_until_frame, 80);
+        assert_eq!(world.objects[&parent].status.disabled.until.hacked, 80);
         for id in [child, grandchild] {
-            assert_eq!(world.objects[&id].status.disabled_hacked_until_frame, 30);
+            assert_eq!(world.objects[&id].status.disabled.until.hacked, 30);
         }
         world.set_current_frame(30);
         world.expire_owned_disabled_statuses();
-        assert!(world.objects[&parent].status.disabled_hacked);
-        assert!(!world.objects[&child].status.disabled_hacked);
+        assert!(world.objects[&parent].status.disabled.hacked);
+        assert!(!world.objects[&child].status.disabled.hacked);
         assert_eq!(world.roster.players[&1].power_produced, 20);
         assert_eq!(world.roster.players[&1].radar_count, 1);
     }
@@ -1325,15 +1325,15 @@ End
         for (receiver, credited_base) in [(&mut world, 0), (&mut restored, 20)] {
             receiver.set_current_frame(99);
             receiver.expire_owned_disabled_statuses();
-            assert!(receiver.host_object(child).unwrap().status.disabled_emp);
+            assert!(receiver.host_object(child).unwrap().status.disabled.emp);
             assert_eq!(receiver.roster.players[&1].power_produced, credited_base);
 
             receiver.set_current_frame(100);
             receiver.expire_owned_disabled_statuses();
             for id in [parent, child, grandchild] {
-                assert!(!receiver.host_object(id).unwrap().status.disabled_emp);
+                assert!(!receiver.host_object(id).unwrap().status.disabled.emp);
             }
-            assert!(receiver.host_object(grandchild).unwrap().status.disabled_hacked);
+            assert!(receiver.host_object(grandchild).unwrap().status.disabled.hacked);
             assert_eq!(receiver.roster.players[&1].power_produced, credited_base + 20);
             assert_eq!(receiver.roster.players[&1].radar_count, 1);
         }
@@ -1427,7 +1427,7 @@ End";
             );
             assert_eq!(world.roster.players[&1].power_available, -10);
             assert!(!world.roster.players[&1].has_radar());
-            assert!(world.objects[&scaffold].status.disabled_underpowered);
+            assert!(world.objects[&scaffold].status.disabled.underpowered);
             world.events.economy_events.complete_boundary();
             let receipts = world.events.economy_events.take_completed();
             assert_eq!(receipts.last().unwrap().power_available, -10);
@@ -1441,11 +1441,11 @@ End";
             );
             assert_eq!(world.roster.players[&1].power_available, 0);
             assert!(world.roster.players[&1].has_radar());
-            assert!(!world.objects[&scaffold].status.disabled_underpowered);
+            assert!(!world.objects[&scaffold].status.disabled.underpowered);
 
             assert!(peer.roster.players[&1].has_radar());
             assert_eq!(peer.roster.players[&1].power_produced, 20);
-            assert!(!peer.objects[&scaffold].status.disabled_underpowered);
+            assert!(!peer.objects[&scaffold].status.disabled.underpowered);
         }
 
         let (mut world, plant, _) = power_scaffold_world();
@@ -1555,7 +1555,7 @@ End";
         assert!(world.apply_owned_emp_disabled(plant, 30));
         assert_eq!(world.roster.players[&1].power_available, -10);
         assert!(!world.roster.players[&1].has_radar());
-        assert!(world.objects[&consumer].status.disabled_underpowered);
+        assert!(world.objects[&consumer].status.disabled.underpowered);
 
         let instant = world
             .create_instant_line_build_object_for_player(
@@ -1571,7 +1571,7 @@ End";
         assert_eq!(world.roster.players[&1].power_produced, 20, "Player completion");
         assert_eq!(world.roster.players[&1].power_available, 10);
         assert!(world.roster.players[&1].has_radar());
-        assert!(!world.objects[&consumer].status.disabled_underpowered);
+        assert!(!world.objects[&consumer].status.disabled.underpowered);
 
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
@@ -1588,8 +1588,8 @@ End";
             assert_eq!(owner.roster.players[&1].power_produced, 20);
             assert_eq!(owner.roster.players[&1].power_consumed, 10);
             assert!(owner.roster.players[&1].has_radar());
-            assert!(!owner.objects[&consumer].status.disabled_underpowered);
-            assert!(owner.objects[&plant].status.disabled_emp);
+            assert!(!owner.objects[&consumer].status.disabled.underpowered);
+            assert!(owner.objects[&plant].status.disabled.emp);
             assert!(owner.apply_owned_emp_disabled(instant, 12));
             assert_eq!(owner.roster.players[&1].power_produced, 0);
             assert!(!owner.roster.players[&1].has_radar());
@@ -1630,15 +1630,15 @@ End";
                     .unwrap();
             };
             hit(&mut world, 60.);
-            assert!(!world.objects[&plant].status.disabled_subdued);
+            assert!(!world.objects[&plant].status.disabled.subdued);
             assert_eq!(world.roster.players[&1].power_available, 10);
             hit(&mut world, 60.);
-            assert!(world.objects[&plant].status.disabled_subdued);
+            assert!(world.objects[&plant].status.disabled.subdued);
             assert_eq!(world.objects[&plant].active_body_ledger.health.current, 100.);
             assert_eq!(world.roster.players[&1].power_produced, 0, "threshold-crossing hit");
             assert_eq!(world.roster.players[&1].power_available, -10);
             assert!(!world.roster.players[&1].has_radar());
-            assert!(world.objects[&consumer].status.disabled_underpowered);
+            assert!(world.objects[&consumer].status.disabled.underpowered);
 
             hit(&mut world, 20.);
             if emp_overlaps_decay {
@@ -1655,16 +1655,16 @@ End";
 
             for (owner, credited_base) in [(&mut world, 0), (&mut restored, 20)] {
                 assert_eq!(owner.roster.players[&1].power_produced, credited_base);
-                assert!(owner.objects[&plant].status.disabled_subdued);
+                assert!(owner.objects[&plant].status.disabled.subdued);
                 for frame in 6..=15 {
                     owner.set_current_frame(frame);
                     owner.update_ai(&[plant], LOGIC_FRAME_TIMESTEP).unwrap();
-                    if !owner.objects[&plant].status.disabled_subdued {
+                    if !owner.objects[&plant].status.disabled.subdued {
                         break;
                     }
                     assert_eq!(owner.roster.players[&1].power_produced, credited_base);
                 }
-                assert!(!owner.objects[&plant].status.disabled_subdued);
+                assert!(!owner.objects[&plant].status.disabled.subdued);
                 assert_eq!(
                     owner.roster.players[&1].power_produced,
                     credited_base + if emp_overlaps_decay { 0 } else { 20 },
@@ -1673,16 +1673,16 @@ End";
                 let brownout = emp_overlaps_decay && credited_base == 0;
                 assert_eq!(owner.roster.players[&1].has_radar(), !brownout);
                 assert_eq!(
-                    owner.objects[&consumer].status.disabled_underpowered,
+                    owner.objects[&consumer].status.disabled.underpowered,
                     brownout
                 );
                 if emp_overlaps_decay {
-                    assert!(owner.objects[&plant].status.disabled_emp);
+                    assert!(owner.objects[&plant].status.disabled.emp);
                     owner.set_current_frame(30);
                     owner.expire_owned_disabled_statuses();
                     assert_eq!(owner.roster.players[&1].power_produced, credited_base + 20);
                     assert!(owner.roster.players[&1].has_radar());
-                    assert!(!owner.objects[&consumer].status.disabled_underpowered);
+                    assert!(!owner.objects[&consumer].status.disabled.underpowered);
                 }
             }
         }
@@ -1758,7 +1758,7 @@ End";
             assert_eq!(energy(owner), (production, 10, production - 10));
             owner.set_current_frame(6);
             owner.expire_owned_disabled_statuses();
-            assert!(!owner.objects[&plant].status.disabled_emp);
+            assert!(!owner.objects[&plant].status.disabled.emp);
             assert_eq!(
                 energy(owner),
                 (production, 15, production - 15),
@@ -1784,7 +1784,7 @@ End";
         world.sabotage_player_power(1, 10);
         assert!(world.apply_owned_emp_disabled(plant, 6));
         assert_eq!(world.roster.players[&1].power_produced, 0);
-        assert!(world.objects[&scaffold].status.disabled_underpowered);
+        assert!(world.objects[&scaffold].status.disabled.underpowered);
 
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
@@ -1797,25 +1797,25 @@ End";
             owner.set_current_frame(6);
             owner.roster.players.get_mut(&1).unwrap().power_available = 999;
             owner.expire_owned_disabled_statuses();
-            assert!(!owner.objects[&plant].status.disabled_emp);
+            assert!(!owner.objects[&plant].status.disabled.emp);
             assert_eq!(owner.roster.players[&1].power_produced, credited_base + 20);
             assert_eq!(owner.roster.players[&1].energy_production_at(6), 0);
             assert_eq!(owner.roster.players[&1].power_available, 0);
             assert!(!owner.roster.players[&1].has_radar());
             assert!(owner.objects[&scaffold].status.under_construction);
             assert!(
-                owner.objects[&scaffold].status.disabled_underpowered,
+                owner.objects[&scaffold].status.disabled.underpowered,
                 "an EMP expiry still signals the current sabotage brownout to POWERED scaffolds"
             );
 
             owner.set_current_frame(11);
             owner.expire_player_power_sabotage(1);
-            assert!(!owner.objects[&scaffold].status.disabled_underpowered);
+            assert!(!owner.objects[&scaffold].status.disabled.underpowered);
             assert_eq!(owner.roster.players[&1].power_produced, credited_base + 20);
         }
         assert!(peer.roster.players[&1].has_radar());
         assert_eq!(peer.roster.players[&1].power_produced, 20);
-        assert!(!peer.objects[&scaffold].status.disabled_underpowered);
+        assert!(!peer.objects[&scaffold].status.disabled.underpowered);
 
         // At deadline equality an actual producer signal can restore radar
         // and POWERED actors even before Player::update clears the timer.
@@ -1835,7 +1835,7 @@ End";
         assert_eq!(peer.roster.players[&1].power_sabotaged_till_frame, 6);
         assert_eq!(peer.roster.players[&1].power_produced, 20);
         assert!(peer.roster.players[&1].has_radar());
-        assert!(!peer.objects[&peer_scaffold].status.disabled_underpowered);
+        assert!(!peer.objects[&peer_scaffold].status.disabled.underpowered);
     }
 
     #[test]
@@ -1862,7 +1862,7 @@ End";
                 .host_object(scaffold)
                 .unwrap()
                 .status
-                .disabled_underpowered,
+                .disabled.underpowered,
             "CPP doPowerDisable has no construction exclusion"
         );
         assert!(!world.get_player(1).unwrap().has_radar());
@@ -1874,7 +1874,7 @@ End";
                 .host_object(scaffold)
                 .unwrap()
                 .status
-                .disabled_underpowered
+                .disabled.underpowered
         );
         assert!(
             !world.get_player(1).unwrap().has_radar(),
@@ -1894,7 +1894,7 @@ End";
         crate::ai::AIManager::update_owned(&mut world, 0.);
         assert_eq!(world.get_player(1).unwrap().power_sabotaged_till_frame, 0);
         assert!(world.get_player(1).unwrap().has_radar());
-        assert!(!world.host_object(scaffold).unwrap().status.disabled_underpowered);
+        assert!(!world.host_object(scaffold).unwrap().status.disabled.underpowered);
     }
     #[test]
     fn null_controller_keeps_factory_team_and_grid_independent_of_later_same_faction_player() {
@@ -1927,14 +1927,14 @@ End";
                 .host_object(owned)
                 .unwrap()
                 .status
-                .disabled_underpowered
+                .disabled.underpowered
         );
         assert!(
             !world
                 .host_object(unowned)
                 .unwrap()
                 .status
-                .disabled_underpowered
+                .disabled.underpowered
         );
         let mut invalid = Object::new(
             world.host_object(unowned).unwrap().thing().template.clone(),

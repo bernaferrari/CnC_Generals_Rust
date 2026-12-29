@@ -246,13 +246,13 @@ fn script_flag_and_disabled_mask_are_distinct_and_survive_restore() {
     let child = a.host_object_mut(id).unwrap();
     child.set_status_disabled_script_disabled(true);
     assert!(!child.is_script_disabled());
-    assert!(child.status.disabled_script_disabled);
+    assert!(child.status.disabled.script_disabled);
     // An independently set script flag can outlive the propagated mask.
     run(&mut b, ScriptActionType::PlayerDisableFactories, true);
     let scripted = b.host_object_mut(id).unwrap();
     scripted.set_status_disabled_script_disabled(false);
     assert!(scripted.is_script_disabled());
-    assert!(!scripted.status.disabled_script_disabled);
+    assert!(!scripted.status.disabled.script_disabled);
 
     let builder = generals_main::save_load::snapshot::SnapshotBuilder::new();
     let saved_a = builder.create_world_snapshot(&a).unwrap();
@@ -267,10 +267,10 @@ fn script_flag_and_disabled_mask_are_distinct_and_survive_restore() {
         .unwrap();
     let a_child = restored_a.host_object(id).unwrap();
     assert!(!a_child.is_script_disabled());
-    assert!(a_child.status.disabled_script_disabled);
+    assert!(a_child.status.disabled.script_disabled);
     let b_child = restored_b.host_object(id).unwrap();
     assert!(b_child.is_script_disabled());
-    assert!(!b_child.status.disabled_script_disabled);
+    assert!(!b_child.status.disabled.script_disabled);
     run(
         &mut restored_b,
         ScriptActionType::PlayerEnableFactories,
@@ -286,7 +286,7 @@ fn script_flag_and_disabled_mask_are_distinct_and_survive_restore() {
             .host_object(id)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
 }
 
@@ -353,14 +353,14 @@ fn factory_disable_visits_only_its_ordered_spawn_children_in_each_world() {
     );
     for child in &children {
         let object = alpha.host_object(*child).unwrap();
-        assert!(object.status.disabled_script_disabled);
+        assert!(object.status.disabled.script_disabled);
         assert!(!object.is_script_disabled());
         assert!(
             !beta
                 .host_object(*child)
                 .unwrap()
                 .status
-                .disabled_script_disabled
+                .disabled.script_disabled
         );
     }
     assert!(
@@ -368,13 +368,13 @@ fn factory_disable_visits_only_its_ordered_spawn_children_in_each_world() {
             .host_object(unrelated)
             .unwrap()
             .status
-            .disabled_script_disabled
+            .disabled.script_disabled
     );
     run(&mut beta, ScriptActionType::PlayerDisableFactories, true);
     for child in &children {
         let object = beta.host_object(*child).unwrap();
         assert!(!object.has_ai_update_interface());
-        assert!(object.status.disabled_script_disabled);
+        assert!(object.status.disabled.script_disabled);
     }
 
     // The child's own script bit remains distinct when the parent's clear
@@ -397,12 +397,12 @@ fn factory_disable_visits_only_its_ordered_spawn_children_in_each_world() {
     for child in &children {
         let object = restored.host_object(*child).unwrap();
         assert!(object.is_script_disabled());
-        assert!(!object.status.disabled_script_disabled);
+        assert!(!object.status.disabled.script_disabled);
         assert!(
             beta.host_object(*child)
                 .unwrap()
                 .status
-                .disabled_script_disabled
+                .disabled.script_disabled
         );
     }
 }

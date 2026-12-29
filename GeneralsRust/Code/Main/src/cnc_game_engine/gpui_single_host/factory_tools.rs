@@ -41,9 +41,9 @@ fn local_building(frame: &PresentationFrame, o: &RenderableObject) -> bool {
         && !o.construction.sold
         && o.health_current > 0.
         && !o.drawable_hidden
-        && !o.masked
+        && !o.stealth.masked
         && o.occupants.contained_by.is_none()
-        && !o.fow_visibility.fully_obscures_drawable()
+        && !o.vision.fow_visibility.fully_obscures_drawable()
         && frame.is_owned_by_local(o)
 }
 
@@ -476,9 +476,9 @@ mod tests {
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
         let i = frame.objects.iter().position(|o| o.id == id).unwrap();
         frame.objects[i].production.can_produce = true;
-        frame.objects[i].fow_visibility = crate::fow_rendering::ObjectVisibility::FOGGED;
+        frame.objects[i].vision.fow_visibility = crate::fow_rendering::ObjectVisibility::FOGGED;
         assert!(!factory(&frame, &frame.objects[i]));
-        frame.objects[i].fow_visibility = crate::fow_rendering::ObjectVisibility::VISIBLE;
+        frame.objects[i].vision.fow_visibility = crate::fow_rendering::ObjectVisibility::VISIBLE;
         frame.objects[i].construction.under_construction = false;
         assert!(factory(&frame, &frame.objects[i]));
         assert_eq!(inspection(&frame.objects[i]), Some(Inspection::Idle));
@@ -503,10 +503,10 @@ mod tests {
         assert_eq!(progress(o), Some(0.65));
         o.production.queue[0].progress_ratio = f32::NAN;
         assert_eq!(progress(o), None);
-        o.masked = true;
+        o.stealth.masked = true;
         assert!(!factory(&frame, &frame.objects[i]));
         let o = &mut frame.objects[i];
-        o.masked = false;
+        o.stealth.masked = false;
         assert!(repeat_compatible(o, "TestUnit"));
         assert!(!repeat_compatible(o, "OtherUnit"));
         o.production.queue[0].is_upgrade = true;

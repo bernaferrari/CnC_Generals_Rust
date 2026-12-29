@@ -67,7 +67,7 @@ fn presentation_is_shrubbery_pick(o: &crate::presentation_frame::RenderableObjec
 
 fn presentation_is_force_attackable_pick(o: &crate::presentation_frame::RenderableObject) -> bool {
     use crate::game_logic::KindOf;
-    o.is_force_attackable
+    o.selection.is_force_attackable
         || crate::presentation_frame::PresentationFrame::object_has_kind(o, KindOf::ForceAttackable)
 }
 
@@ -273,7 +273,7 @@ pub(super) fn can_edit_actor(
             || shown.destroyed
             || shown.construction.sold
             || shown.drawable_hidden
-            || shown.draw_playback_identity.as_ref()
+            || shown.visual.draw_playback_identity.as_ref()
                 .is_none_or(|birth| *birth != world.live_draw_playback_identity(actor))
         {
             return false;
@@ -410,7 +410,7 @@ fn modern_combat_unit(unit: &crate::presentation_frame::RenderableObject) -> boo
     use crate::presentation_frame::PresentationFrame;
 
     unit.is_mobile
-        && (unit.weapon.present || unit.weapon_set.has_secondary_weapon || unit.weapon.armed)
+        && (unit.weapon.present || unit.weapon.set.has_secondary_weapon || unit.weapon.armed)
         && !unit.construction.under_construction
         && !unit.disables.unmanned
         && unit.position.is_finite()
@@ -519,7 +519,7 @@ pub(super) fn available_builder(
             && !live.busy(false)
             && live.ai_state() == AIState::Idle
             && world.is_object_locally_controlled(worker.id)
-            && worker.draw_playback_identity.as_ref()
+            && worker.visual.draw_playback_identity.as_ref()
                 .is_some_and(|birth| *birth == world.live_draw_playback_identity(live))
     })
 }
@@ -1652,7 +1652,7 @@ pub(super) fn selection_starts_with_structure(
     selected.first().and_then(|&id| frame.objects.by_id(id)).is_some_and(|obj| {
         obj.is_structure
             || crate::presentation_frame::PresentationFrame::object_has_kind(obj, KindOf::Structure)
-            || obj.object_type == crate::presentation_frame::PresentationObjectType::Building
+            || obj.commands.object_type == crate::presentation_frame::PresentationObjectType::Building
     })
 }
 

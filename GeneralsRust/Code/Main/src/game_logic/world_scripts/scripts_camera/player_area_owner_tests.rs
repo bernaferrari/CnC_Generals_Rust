@@ -832,12 +832,12 @@ fn skirmish_counts_use_actual_owner_and_neutral_identity() {
         .host_object_mut(neutral)
         .unwrap()
         .status
-        .disabled_unmanned = true;
+        .disabled.unmanned = true;
     owner
         .host_object_mut(victim)
         .unwrap()
         .status
-        .disabled_unmanned = true; // wrong owner is excluded.
+        .disabled.unmanned = true; // wrong owner is excluded.
     let driver = HostScriptExecutionDriver::new(&mut owner);
     assert_eq!(
         driver.skirmish_census(ScriptSkirmishCensus::Captured(1)),

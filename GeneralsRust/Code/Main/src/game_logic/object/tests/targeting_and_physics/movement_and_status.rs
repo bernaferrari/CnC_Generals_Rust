@@ -13,7 +13,7 @@ fn extra_friction_overlap_force_and_rest_kill() {
     let mut td = ThingTemplate::new("Chunk");
     td.add_kind_of(KindOf::Projectile);
     let mut debris = Object::new(td, ObjectId(7001), Team::USA);
-    debris.status.disabled_unmanned = true;
+    debris.status.disabled.unmanned = true;
     debris.set_extra_friction(-0.01);
     debris.set_locomotor_physics_options();
     assert!((debris.motion.physics_motion.extra_friction + 0.01).abs() < 1e-6);
@@ -170,7 +170,7 @@ fn live_host_script_visual_status_apply() {
         i32::MAX,
         "duration < 0 is FOREVER"
     );
-    assert!(obj.status.disabled_held, "NAMED_SET_HELD DISABLED_HELD");
+    assert!(obj.status.disabled.held, "NAMED_SET_HELD DISABLED_HELD");
     assert!(obj.is_physics_held());
     assert!(!obj.can_move());
     assert_eq!(obj.display.appearance.custom_indicator_color, Some(0xFFFF_0000));
@@ -188,7 +188,7 @@ fn live_host_script_visual_status_apply() {
     execute(&mut logic, NamedFlash, vec![unit(), int(2)]);
 
     let obj = logic.host_object(id).expect("toggled");
-    assert!(!obj.status.disabled_held);
+    assert!(!obj.status.disabled.held);
     assert_eq!(obj.display.appearance.custom_indicator_color, None, "color 0 removes custom");
     assert!(!obj.status.repulsor);
     assert_eq!(obj.display.appearance.emoticon.name, "EmoticonCheer");

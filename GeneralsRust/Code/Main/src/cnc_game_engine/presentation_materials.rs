@@ -44,7 +44,7 @@ pub(super) fn capture_from_logic(
         .map(|(direct, object)| {
             let frozen = &direct.object;
             let (_, effectively_dead) = frozen
-                .drawable_shroud
+                .vision.drawable_shroud
                 .direct_game_client_status()
                 .ok_or_else(|| {
                     format!(

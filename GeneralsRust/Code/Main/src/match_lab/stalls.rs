@@ -82,7 +82,7 @@ pub(crate) fn describe(world: &GameLogic, o: &Object) -> String {
         let slot = o.armament.selected_slot().unwrap_or(0);
         let _ = write!(s, " | on {} #{} at {:.0},{:.0} centre {:.0} edge {:.0} range {:.0} in {} view blocked {} aims {} fires {} turret {:?} {:.0} on {:?} enabled {} yaw to it {:.0} unpacked {:?} loaded at {:?}", v.identity.template_name, v.id.0, p.x, p.z,
             o.distance_to_pos(p), o.distance_to_object(v), o.armament.slot(slot).map_or(0., |w| w.range), o.is_within_attack_range_for_slot(slot, v),
-            world.attack_view_blocked(o.id, Some(v.id), p), o.status.is_aiming_weapon, o.status.is_firing_weapon,
+            world.attack_view_blocked(o.id, Some(v.id), p), o.status.weapon.aiming, o.status.weapon.firing,
             o.turrets.turret_ai.turret_substate, o.turrets.turret_ai.turret_angle_deg, o.turrets.turret_ai.turret_target_id.map(|id| id.0), o.turrets.turret_ai.turret_enabled, -o.relative_angle_2d_to(p).to_degrees(),
             o.squad.deploy_style.as_ref().map(|d| d.state), o.armament.slot(slot).map(|w| w.next_fire_frame));
     }

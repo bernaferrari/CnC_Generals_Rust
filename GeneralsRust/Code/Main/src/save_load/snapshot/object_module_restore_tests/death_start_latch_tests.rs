@@ -50,16 +50,16 @@ fn fixture() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     // two rows are encoding controls: phase/HP must never infer the latch.
     let _ = source.mark_object_for_destruction(kept, None);
     let kept_object = source.host_object(kept).unwrap();
-    assert!(kept_object.status.on_die_started);
-    assert!(kept_object.status.keep_as_rubble && !kept_object.status.destroyed);
+    assert!(kept_object.status.death.started);
+    assert!(kept_object.status.death.keep_as_rubble && !kept_object.status.destroyed);
     assert!(kept_object.life.slow_death.is_none());
     let object = source.host_object_mut(phase_only).unwrap();
     let mut death = HostSlowDeathData::default();
     death.phase = crate::game_logic::host_slow_death::HostSlowDeathPhase::WaitingToSink;
     object.life.slow_death = Some(Box::new(death));
     object.active_body_ledger.health.current = 0.0;
-    assert!(!object.status.on_die_started);
-    assert!(!source.host_object(inactive).unwrap().status.on_die_started);
+    assert!(!object.status.death.started);
+    assert!(!source.host_object(inactive).unwrap().status.death.started);
     (source, kept, inactive, phase_only)
 }
 
@@ -76,7 +76,7 @@ fn saved_death_start_is_independent_of_dead_health_and_slow_death_phase() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
     assert!(
-        restored.host_object(kept).unwrap().status.on_die_started,
+        restored.host_object(kept).unwrap().status.death.started,
         "restored actual KeepObject must retain the functional callback latch"
     );
     assert!(
@@ -84,14 +84,14 @@ fn saved_death_start_is_independent_of_dead_health_and_slow_death_phase() {
             .host_object(inactive)
             .unwrap()
             .status
-            .on_die_started
+            .death.started
     );
     assert!(
         !restored
             .host_object(phase_only)
             .unwrap()
             .status
-            .on_die_started,
+            .death.started,
         "death phase and dead HP cannot invent a callback latch"
     );
     assert_eq!(
@@ -104,7 +104,7 @@ fn saved_death_start_is_independent_of_dead_health_and_slow_death_phase() {
             .phase,
         crate::game_logic::host_slow_death::HostSlowDeathPhase::WaitingToSink
     );
-    assert!(source.host_object(kept).unwrap().status.on_die_started);
+    assert!(source.host_object(kept).unwrap().status.death.started);
 }
 
 #[test]
@@ -123,31 +123,31 @@ fn saved_false_death_start_overwrites_an_equal_id_receiving_world() {
         .host_object_mut(inactive)
         .unwrap()
         .status
-        .on_die_started = true;
+        .death.started = true;
     restored
         .host_object_mut(phase_only)
         .unwrap()
         .status
-        .on_die_started = true;
+        .death.started = true;
     let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
-    assert!(restored.host_object(kept).unwrap().status.on_die_started);
+    assert!(restored.host_object(kept).unwrap().status.death.started);
     assert!(
         !restored
             .host_object(inactive)
             .unwrap()
             .status
-            .on_die_started
+            .death.started
     );
     assert!(
         !restored
             .host_object(phase_only)
             .unwrap()
             .status
-            .on_die_started
+            .death.started
     );
 }
 

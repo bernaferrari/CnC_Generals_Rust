@@ -41,7 +41,7 @@ fn frame_keeps_receiving_actor_max_health_and_motion() {
     assert_eq!(row.motion.velocity, Vec3::new(1.5, 0.0, 2.5));
     assert_eq!(row.motion.move_max_speed, 22.0);
     assert!(row.selected);
-    assert_eq!(row.team_color, [0.2, 0.4, 0.6, 1.0]);
+    assert_eq!(row.visual.team_color, [0.2, 0.4, 0.6, 1.0]);
     assert_eq!(row.damage.body_damage_state, BodyDamageType::Damaged.ordinal());
     assert_eq!((row.health_current, row.health_max), (99.0, 180.0));
 }

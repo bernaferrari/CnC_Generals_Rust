@@ -40,7 +40,7 @@ fn emp_unit_does_not_move_its_turret() {
     unit.turrets.turret_ai.turret_angle_deg = 40.0;
     unit.turrets.turret_ai.turret_natural_angle_deg = 0.0;
     unit.turrets.turret_ai.turret_turn_rate_rad = 1.0;
-    unit.status.disabled_emp = true;
+    unit.status.disabled.emp = true;
     logic.objects.insert(id, unit);
     logic.tick_all_turret_state_machines(&[id], 0.0, 1);
     let obj = logic.objects.get(&id).expect("tank");

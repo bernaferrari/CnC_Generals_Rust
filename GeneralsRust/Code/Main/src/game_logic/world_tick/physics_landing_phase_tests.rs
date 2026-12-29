@@ -139,7 +139,7 @@ fn assert_dead_owner(world: &GameLogic, id: ObjectId) {
     let object = &world.objects[&id];
     assert_eq!(object.active_body_ledger.health.current, 0.);
     assert!(
-        object.status.on_die_started,
+        object.status.death.started,
         "actual installed onDie, not standalone peel"
     );
     for tag in ["FX", "Keep"] {
@@ -166,7 +166,7 @@ fn assert_dead_owner(world: &GameLogic, id: ObjectId) {
         "KeepObjectDie leaves identity installed"
     );
     assert_eq!(world.objects_to_destroy.len(), 0);
-    assert!(!object.status.disabled_freefall);
+    assert!(!object.status.disabled.freefall);
 }
 
 #[test]
@@ -202,7 +202,7 @@ fn bulk_stamp_kill_bit_runs_installed_die_before_armor_and_survives_encoded_cont
             // Armor coefficient zero proves Object::kill's m_kill path; merely
             // sending current HP as ordinary UNRESISTABLE damage leaves 40 HP.
             assert_eq!(peer.objects[&id].active_body_ledger.health.current, 100.);
-            assert!(!peer.objects[&id].status.on_die_started);
+            assert!(!peer.objects[&id].status.death.started);
             assert_eq!(peer.view.session_view.impulse.intensity, 0.);
             let post = builder.create_world_snapshot(&owner).unwrap();
             let post_bytes = generals_save::codec::encode(&post).unwrap();
@@ -258,7 +258,7 @@ fn actual_shock_stun_fall_completes_installed_die_before_self_source_armor() {
                 0
             );
             assert_eq!(peer.objects[&id].active_body_ledger.health.current, 100.);
-            assert!(!peer.objects[&id].status.on_die_started);
+            assert!(!peer.objects[&id].status.death.started);
             assert_eq!(peer.view.session_view.impulse.intensity, 0.);
         },
     );
@@ -287,7 +287,7 @@ fn stamp_clears_freefall_before_resting_request_and_rereads_effective_death_for_
         request.kind,
         crate::game_logic::combat::DamageType::Unresistable
     );
-    assert!(!object.status.disabled_freefall, "CPP875 precedes kill891");
+    assert!(!object.status.disabled.freefall, "CPP875 precedes kill891");
     assert!(!object.motion.physics_motion.is_in_freefall);
     assert_eq!(
         object.model_condition_bits
@@ -313,7 +313,7 @@ fn stamp_clears_freefall_before_resting_request_and_rereads_effective_death_for_
         0
     );
     assert!(
-        !owner.objects[&id].status.on_die_started,
+        !owner.objects[&id].status.death.started,
         "already-dead Body cannot invoke onDie again"
     );
 }

@@ -67,8 +67,8 @@ fn trial(definitions: &RetailWorldDefinitions, name: &str, tell: bool) -> Result
             return Ok(None);
         }
         if let Some(foe) = world.host_object_mut(foe_id) {
-            foe.status.weapons_jammed = true;
-            foe.status.disabled_held = true;
+            foe.status.weapon.jammed = true;
+            foe.status.disabled.held = true;
         }
         let health = |world: &GameLogic| world.host_object(foe_id).filter(|o| o.is_alive()).map_or(0., |o| o.active_body_ledger.health.current);
         world.with_own_services_mut(GameLogic::update);

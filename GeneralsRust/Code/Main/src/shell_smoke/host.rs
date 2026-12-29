@@ -173,7 +173,7 @@ pub(super) fn run_host_session(
                     .authored_draw_models_for_conditions(0)
                     .is_some_and(|models| models.is_empty())
             });
-            o.model_key.is_none() && !o.destroyed && !authored_model_less
+            o.visual.model_key.is_none() && !o.destroyed && !authored_model_less
         });
 
     Ok(HostSession {

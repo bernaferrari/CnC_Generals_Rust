@@ -142,7 +142,7 @@ fn base_condition_bits_from_object(obj: &crate::game_logic::Object, frame: u32) 
             }
         } else if (obj.status.attacking || braced)
             && obj.armament.firing.weapon_fire_status == WeaponFireStatus::ReadyToFire
-            && (braced || obj.status.is_aiming_weapon || obj.status.is_firing_weapon)
+            && (braced || obj.status.weapon.aiming || obj.status.weapon.firing)
         {
             // Hold the between-shots pose through a ready tick during a burst.
             bits |= 1u128 << between;
@@ -267,15 +267,15 @@ pub(super) fn object_condition_facts(
         enemy_near: obj.shows_enemy_near(),
         front_crushed: obj.active_body_ledger.front_crushed,
         is_deployed: obj.status.deployed,
-        is_firing_weapon: obj.status.is_firing_weapon,
-        is_aiming_weapon: obj.status.is_aiming_weapon || braced,
+        is_firing_weapon: obj.status.weapon.firing,
+        is_aiming_weapon: obj.status.weapon.aiming || braced,
         is_panicking: obj.orders.is_panicking,
         is_structure: obj.is_kind_of(KindOf::Structure),
         is_surrendered: obj.orders.is_surrendered,
         is_unit: obj.is_kind_of(KindOf::Infantry)
             || obj.is_kind_of(KindOf::Vehicle)
             || obj.is_kind_of(KindOf::Aircraft),
-        jammed: obj.status.weapons_jammed,
+        jammed: obj.status.weapon.jammed,
         jet_slow_death_active: obj.life.demise.jet_slow_death.is_some(),
         logic_frame: frame,
         model_condition_bits: base_condition_bits_from_object(obj, frame),

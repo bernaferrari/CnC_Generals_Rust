@@ -28,11 +28,11 @@ fn own_team_objects_are_fully_visible_in_presentation_fow() {
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
     assert!(
-        ro.fow_visibility.should_render(),
+        ro.vision.fow_visibility.should_render(),
         "own-team dozer must be presentation-visible"
     );
     assert!(
-        ro.fow_visibility.visibility_alpha >= 1.0,
+        ro.vision.fow_visibility.visibility_alpha >= 1.0,
         "own-team FOW must be FULLY_VISIBLE, not fogged/hidden"
     );
     assert!(ro.is_mobile, "USA_Dozer must be presentation-mobile");
@@ -43,7 +43,7 @@ fn own_team_objects_are_fully_visible_in_presentation_fow() {
         frame.objects.iter().any(|o| o.id == id
             && o.team == Team::USA
             && o.is_mobile
-            && o.fow_visibility.should_render()),
+            && o.vision.fow_visibility.should_render()),
         "own-team mobile dozer must remain in the presentation object list"
     );
 }

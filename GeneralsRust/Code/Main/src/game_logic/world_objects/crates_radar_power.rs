@@ -828,7 +828,7 @@ impl GameLogic {
                 Some(obj) if obj.is_alive() && obj.is_parachuting() => (
                     obj.get_position(),
                     obj.is_parachute_open(),
-                    obj.status.parachute_start_height,
+                    obj.status.parachute().start_height,
                     obj.parachute_pitch(),
                     obj.parachute_roll(),
                     obj.parachute_landing_override(),
@@ -1134,7 +1134,7 @@ impl GameLogic {
                 }
                 let bit = 1u32 << owner;
                 if (brownout_mask & bit) != 0
-                    || object.status.disabled_underpowered
+                    || object.status.disabled.underpowered
                     || object.underpowered_disable_deadline() != 0
                 {
                     needs_member_mask |= bit;

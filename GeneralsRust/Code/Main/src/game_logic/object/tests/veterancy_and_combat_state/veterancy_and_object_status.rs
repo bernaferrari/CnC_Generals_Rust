@@ -309,7 +309,7 @@ fn pilot_recrew_adds_pilot_levels_not_max() {
     let mut _ownership_output = crate::game_logic::host_owner_log::OwnershipEvents::default();
 
     let mut vehicle = make_test_object();
-    vehicle.status.disabled_unmanned = true;
+    vehicle.status.disabled.unmanned = true;
     vehicle.veterancy.experience.level = VeterancyLevel::Elite;
     assert!(vehicle.apply_pilot_recrew(
         Team::USA,
@@ -519,7 +519,7 @@ fn unmanned_enter_wipes_veterancy_and_auto_heal() {
 #[test]
 fn battle_bus_second_life_is_held() {
     let mut obj = make_test_object();
-    obj.status.disabled_held = true;
+    obj.status.disabled.held = true;
     assert!(obj.is_disabled());
     assert!(obj.is_physics_held());
     assert!(!obj.can_move());

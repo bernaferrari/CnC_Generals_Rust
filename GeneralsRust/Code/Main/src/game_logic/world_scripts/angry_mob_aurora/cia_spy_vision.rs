@@ -430,7 +430,7 @@ impl GameLogic {
             } else {
                 center.apply_upgrade_tag(UPGRADE_CHINA_SATELLITE_HACK_TWO);
                 if spec.interval_frames > 0 && expires_frame != u32::MAX {
-                    center.status.spy_vision_hack_two_wake_frame =
+                    center.status.spy_vision.hack_two_wake_frame =
                         expires_frame.saturating_add(spec.interval_frames);
                 }
             }
@@ -492,13 +492,13 @@ impl GameLogic {
             if obj.is_spy_vision_disabled(frame) {
                 continue;
             }
-            let reset = obj.status.spy_vision_reset_timers;
+            let reset = obj.status.spy_vision.reset_timers;
             let has_one = obj.has_upgrade_tag(UPGRADE_CHINA_SATELLITE_HACK_ONE);
             let has_two = obj.has_upgrade_tag(UPGRADE_CHINA_SATELLITE_HACK_TWO);
-            let wake_two = obj.status.spy_vision_hack_two_wake_frame;
+            let wake_two = obj.status.spy_vision.hack_two_wake_frame;
             if reset {
                 if let Some(obj) = self.objects.get_mut(&id) {
-                    obj.status.spy_vision_reset_timers = false;
+                    obj.status.spy_vision.reset_timers = false;
                 }
                 if has_one {
                     if let Some(spec) = satellite_hack_spy_spec(UPGRADE_CHINA_SATELLITE_HACK_ONE) {
@@ -508,7 +508,7 @@ impl GameLogic {
                 if has_two {
                     if let Some(spec) = satellite_hack_spy_spec(UPGRADE_CHINA_SATELLITE_HACK_TWO) {
                         if let Some(obj) = self.objects.get_mut(&id) {
-                            obj.status.spy_vision_hack_two_wake_frame =
+                            obj.status.spy_vision.hack_two_wake_frame =
                                 frame.saturating_add(spec.interval_frames);
                         }
                     }

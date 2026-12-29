@@ -41,7 +41,7 @@ mod tests {
             .unwrap();
         let models = frame.poses.direct_host_drawables[index]
             .object
-            .receiving_draw_models
+            .visual.receiving_draw_models
             .clone()
             .unwrap();
 
@@ -54,12 +54,12 @@ mod tests {
             entry.visual_template_name = template.to_owned();
             entry.receiving_visual_draw_models = Some(models.clone());
             entry.visual_mesh_scale = visual_scale;
-            entry.object.mesh_scale = base_scale;
+            entry.object.visual.mesh_scale = base_scale;
             entry.object.construction.under_construction = true;
             entry.object.construction.construction_percent = 0.37;
             entry.object.bounds.max_height_above_position = 23.0;
-            entry.object.buoyancy.yaw = 0.55;
-            entry.object.buoyancy.pitch = 0.66;
+            entry.object.motion.buoyancy.yaw = 0.55;
+            entry.object.motion.buoyancy.pitch = 0.66;
 
             let old = frame
                 .native_resident_drawable_inputs()
@@ -171,24 +171,24 @@ impl<'a> NativeDrawSource<'a> {
         } else {
             (
                 &object.template_name,
-                object.receiving_draw_models.as_deref(),
-                object.mesh_scale,
+                object.visual.receiving_draw_models.as_deref(),
+                object.visual.mesh_scale,
             )
         };
         let mesh_scale = if scale.is_finite() {
             scale
-        } else if object.mesh_scale.is_finite() {
-            object.mesh_scale
+        } else if object.visual.mesh_scale.is_finite() {
+            object.visual.mesh_scale
         } else {
             1.0
         };
         Self {
-            identity: object.draw_playback_identity.as_ref(),
+            identity: object.visual.draw_playback_identity.as_ref(),
             receiving,
             template,
             mesh_scale,
-            float_yaw: object.buoyancy.yaw,
-            float_pitch: object.buoyancy.pitch,
+            float_yaw: object.motion.buoyancy.yaw,
+            float_pitch: object.motion.buoyancy.pitch,
             under_construction: object.construction.under_construction,
             construction_percent: object.construction.construction_percent,
             max_height_above_position: object.bounds.max_height_above_position,

@@ -297,7 +297,7 @@ impl RenderPipeline {
                 continue;
             }
             self.model_warmup.actors.insert(row.template_name.clone());
-            let Some(plan) = &row.receiving_draw_models else { continue };
+            let Some(plan) = &row.visual.receiving_draw_models else { continue };
             if row.is_structure {
                 plan.structure_models(weather).for_each(&mut add);
             } else {

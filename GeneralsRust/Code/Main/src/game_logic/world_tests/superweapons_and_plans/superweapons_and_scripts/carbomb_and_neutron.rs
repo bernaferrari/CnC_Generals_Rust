@@ -449,7 +449,7 @@ End
     ).unwrap();
     let car = sniped.host_object(sniped_car).unwrap();
     assert!(!car.is_alive());
-    assert!(car.status.disabled_unmanned);
+    assert!(car.status.disabled.unmanned);
     assert_eq!(car.team, Team::Neutral);
     assert_eq!(sniped.host_object(nearby).unwrap().active_body_ledger.health.current, nearby_hp);
 
@@ -458,7 +458,7 @@ End
     neutron.apply_neutron_blast_at(Vec3::ZERO, Team::USA, None, false).unwrap();
     let car = neutron.host_object(neutron_car).unwrap();
     assert!(!car.is_alive());
-    assert!(car.status.disabled_unmanned);
+    assert!(car.status.disabled.unmanned);
     assert_eq!(car.team, Team::Neutral);
     assert_eq!(neutron.host_object(neutron_nearby).unwrap().active_body_ledger.health.current, nearby_hp);
 
@@ -480,7 +480,7 @@ End
     unconverted.apply_neutron_blast_at(Vec3::new(20.0, 0.0, 0.0), Team::USA, None, false).unwrap();
     let car = unconverted.host_object(id).unwrap();
     assert!(!car.is_alive());
-    assert!(car.status.disabled_unmanned);
+    assert!(car.status.disabled.unmanned);
     assert_eq!(car.veterancy.experience.level, crate::game_logic::VeterancyLevel::Elite);
     assert_eq!(car.veterancy.experience.current, 200.0);
     assert!(car.condition.healing.default_auto_heal.as_ref().is_some_and(|heal| heal.upgrade_active));
@@ -497,9 +497,9 @@ fn kill_pilot_and_neutron_preserve_other_disables_until_their_deadlines() {
         vehicle.set_status_disabled_hacked(true);
         vehicle.set_status_disabled_emp(true);
         vehicle.set_status_disabled_paralyzed(true);
-        vehicle.status.disabled_hacked_until_frame = 50;
-        vehicle.status.disabled_emp_until_frame = 60;
-        vehicle.status.disabled_paralyzed_until_frame = 70;
+        vehicle.status.disabled.until.hacked = 50;
+        vehicle.status.disabled.until.emp = 60;
+        vehicle.status.disabled.until.paralyzed = 70;
         (world, id)
     }
 
@@ -520,32 +520,32 @@ fn kill_pilot_and_neutron_preserve_other_disables_until_their_deadlines() {
         }
         let target = owner.host_object(id).unwrap();
         assert!(target.is_alive());
-        assert!(target.status.disabled_unmanned);
-        assert!(target.status.disabled_hacked && target.status.disabled_emp && target.status.disabled_paralyzed);
+        assert!(target.status.disabled.unmanned);
+        assert!(target.status.disabled.hacked && target.status.disabled.emp && target.status.disabled.paralyzed);
         assert_eq!(
-            (target.status.disabled_hacked_until_frame, target.status.disabled_emp_until_frame, target.status.disabled_paralyzed_until_frame),
+            (target.status.disabled.until.hacked, target.status.disabled.until.emp, target.status.disabled.until.paralyzed),
             (50, 60, 70),
         );
         let untouched = peer.host_object(peer_id).unwrap();
-        assert!(!untouched.status.disabled_unmanned);
-        assert!(untouched.status.disabled_hacked && untouched.status.disabled_emp && untouched.status.disabled_paralyzed);
+        assert!(!untouched.status.disabled.unmanned);
+        assert!(untouched.status.disabled.hacked && untouched.status.disabled.emp && untouched.status.disabled.paralyzed);
 
         owner.timing.frame = 50;
         owner.expire_owned_disabled_statuses();
         let target = owner.host_object(id).unwrap();
-        assert!(!target.status.disabled_hacked);
-        assert!(target.status.disabled_emp && target.status.disabled_paralyzed && target.status.disabled_unmanned);
+        assert!(!target.status.disabled.hacked);
+        assert!(target.status.disabled.emp && target.status.disabled.paralyzed && target.status.disabled.unmanned);
         owner.timing.frame = 60;
         owner.expire_owned_disabled_statuses();
         let target = owner.host_object(id).unwrap();
-        assert!(!target.status.disabled_emp);
-        assert!(target.status.disabled_paralyzed && target.status.disabled_unmanned);
+        assert!(!target.status.disabled.emp);
+        assert!(target.status.disabled.paralyzed && target.status.disabled.unmanned);
         owner.timing.frame = 70;
         owner.expire_owned_disabled_statuses();
         let target = owner.host_object(id).unwrap();
-        assert!(!target.status.disabled_paralyzed);
-        assert!(target.status.disabled_unmanned);
-        assert!(peer.host_object(peer_id).unwrap().status.disabled_hacked);
+        assert!(!target.status.disabled.paralyzed);
+        assert!(target.status.disabled.unmanned);
+        assert!(peer.host_object(peer_id).unwrap().status.disabled.hacked);
     }
 }
 

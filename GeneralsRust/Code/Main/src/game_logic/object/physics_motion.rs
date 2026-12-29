@@ -274,14 +274,14 @@ impl Object {
             self.motion.collision.crusher_level,
             other.motion.collision.crushable_level,
             self.protected_from_crushing(other, is_ally),
-            self.status.disabled_unmanned,
+            self.status.disabled.unmanned,
         )
     }
 
     /// C++ Object::canCrushOrSquish default TEST_CRUSH_OR_SQUISH
     /// (Object.cpp:1109-1137): SquishCollide module OR crusherLevel > crushableLevel.
     pub fn can_crush_or_squish(&self, other: &Object, is_ally: bool) -> bool {
-        if self.motion.collision.crusher_level == 0 || self.status.disabled_unmanned
+        if self.motion.collision.crusher_level == 0 || self.status.disabled.unmanned
             || self.protected_from_crushing(other, is_ally)
         {
             return false;

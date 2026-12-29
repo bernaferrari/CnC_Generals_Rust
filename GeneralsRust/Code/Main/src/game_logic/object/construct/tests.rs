@@ -378,7 +378,7 @@ mod defection_timer_owner_tests {
         for dead in [false, true] {
             let mut obj = object();
             obj.begin_undetected_defection(10, 30, true);
-            obj.status.is_firing_weapon = true;
+            obj.status.weapon.firing = true;
             obj.status.effectively_dead = dead;
             let flash = obj.tick_defection_helper(40, true);
             let timer = obj.abilities.interactions.defection_helper.as_ref().unwrap();

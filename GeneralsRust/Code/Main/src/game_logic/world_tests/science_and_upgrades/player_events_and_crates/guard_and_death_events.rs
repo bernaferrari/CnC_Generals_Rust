@@ -281,7 +281,7 @@ fn death_start_idle_worker_removal_updates_presentation_membership() {
     logic
         .mark_object_for_destruction(id, None)
         .expect("death start");
-    assert!(logic.objects[&id].status.idle_worker_removed);
+    assert!(logic.objects[&id].status.death.idle_worker_removed);
     let after = PresentationFrame::try_build_from_logic(&mut logic, 0).expect("frame after");
     assert!(
         !after

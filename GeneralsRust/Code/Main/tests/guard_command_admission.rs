@@ -88,7 +88,7 @@ fn disabled_actor_cannot_enter_either_guard_order() {
     let id = world
         .create_object("GuardAdmission", Team::USA, Vec3::ZERO)
         .unwrap();
-    world.host_object_mut(id).unwrap().status.disabled_emp = true;
+    world.host_object_mut(id).unwrap().status.disabled.emp = true;
     let before = world.host_object(id).unwrap().ai_state();
     assert!(!world.unit_command_guard_position(id, Vec3::new(10., 0., 20.)));
     assert!(!world.unit_command_guard_object(id, id));
@@ -113,7 +113,7 @@ fn guard_retaliation_exits_before_ineligible_guard_order_is_rejected() {
         frame,
         &mut ObjectAudio::queue(&mut audio),
     );
-    actor.status.disabled_emp = true;
+    actor.status.disabled.emp = true;
     assert!(!world.unit_command_guard_position(id, Vec3::new(10., 0., 20.)));
     let actor = world.host_object(id).unwrap();
     assert_ne!(actor.ai_state(), AIState::GuardRetaliating);
@@ -151,16 +151,16 @@ fn guard_orders_exit_the_receiving_attack_state() {
         let actor = world.host_object(id).unwrap();
         assert!(
             !actor.status.attacking
-                && !actor.status.is_firing_weapon
-                && !actor.status.is_aiming_weapon
+                && !actor.status.weapon.firing
+                && !actor.status.weapon.aiming
         );
         assert_eq!(actor.targeting.target, None);
         let foreign = peer.host_object(id).unwrap();
         assert_eq!(foreign.ai_state(), AIState::Attacking);
         assert!(
             foreign.status.attacking
-                && foreign.status.is_firing_weapon
-                && foreign.status.is_aiming_weapon
+                && foreign.status.weapon.firing
+                && foreign.status.weapon.aiming
         );
         assert_eq!(foreign.targeting.target, Some(id));
     }
@@ -205,13 +205,13 @@ fn replacing_retaliation_exits_its_active_attack_without_touching_peer() {
     assert_eq!(actor.guard_retaliate_anchor(), None);
     assert_eq!(actor.targeting.target, None);
     assert!(
-        !actor.status.attacking && !actor.status.is_firing_weapon && !actor.status.is_aiming_weapon
+        !actor.status.attacking && !actor.status.weapon.firing && !actor.status.weapon.aiming
     );
     let other = peer.host_object(id).unwrap();
     assert_eq!(other.ai_state(), AIState::GuardRetaliating);
     assert_eq!(other.guard_retaliate_victim(), Some(id));
     assert!(
-        other.status.attacking && other.status.is_firing_weapon && other.status.is_aiming_weapon
+        other.status.attacking && other.status.weapon.firing && other.status.weapon.aiming
     );
     assert_eq!(team_target(&owner, id), None);
     assert_eq!(team_target(&peer, id), Some(id.0));

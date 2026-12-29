@@ -320,9 +320,9 @@ fn zero_maximum_bridge_healing_keeps_canonical_dead_body_and_retained_husk() {
     assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::Rubble);
     // Existing retained-husk adapter state is explicit fixture setup, not a
     // claim that this bounded test executed all original bridge death modules.
-    object.status.keep_as_rubble = true;
+    object.status.death.keep_as_rubble = true;
     object.status.destroyed = true;
-    object.status.on_die_started = true;
+    object.status.death.started = true;
     // CPP constructor classifies damage state without setting effectivelyDead;
     // this flag belongs to the prior lethal operation represented by the husk.
     object.status.effectively_dead = true;
@@ -337,9 +337,9 @@ fn zero_maximum_bridge_healing_keeps_canonical_dead_body_and_retained_husk() {
     assert_eq!(object.active_body_ledger.health.maximum, 0.0);
     assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::Rubble);
     assert!(object.status.effectively_dead);
-    assert!(object.status.keep_as_rubble);
+    assert!(object.status.death.keep_as_rubble);
     assert!(object.status.destroyed);
-    assert!(object.status.on_die_started);
+    assert!(object.status.death.started);
     assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
     assert_eq!(object.active_body_ledger.last_healing_timestamp, Some(123));
 }
@@ -383,7 +383,7 @@ fn receiving_world_above_max_healing_preserves_damage_reaction_weapons() {
     );
     assert_eq!(object.abilities.powers.temporary_weapon_runtime, before);
     assert!(object.condition.damage.poisoned_behavior.as_ref().unwrap().is_active());
-    assert!(!object.status.on_die_started);
+    assert!(!object.status.death.started);
     assert!(!object.status.destroyed);
     assert_eq!(object.veterancy.experience.current, 0.0);
     assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
@@ -394,7 +394,7 @@ fn receiving_world_above_max_healing_preserves_damage_reaction_weapons() {
     assert!(foreign.condition.damage.poisoned_behavior.as_ref().unwrap().is_active());
     assert_eq!(foreign.active_body_ledger.last_damage_info_type, Some(DamageType::Bullet));
     assert_eq!(foreign.active_body_ledger.last_healing_timestamp, None);
-    assert!(!foreign.status.on_die_started);
+    assert!(!foreign.status.death.started);
     assert_eq!(foreign.veterancy.experience.current, 0.0);
 }
 
@@ -471,7 +471,7 @@ fn healing_damage_with_kill_input_does_not_mutate_body_or_history() {
     assert_eq!(object.active_body_ledger.last_healing_timestamp, None);
     assert!(object.condition.damage.poisoned_behavior.as_ref().unwrap().is_active());
     assert_eq!(object.condition.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
-    assert!(!object.status.on_die_started);
+    assert!(!object.status.death.started);
 }
 
 #[test]
@@ -512,9 +512,9 @@ fn dead_bridge_rejects_damage_healing_and_accepts_direct_healing() {
     );
     let mut object = Object::new(template, ObjectId(955), Team::USA);
     object.internal_change_health(-100.0);
-    object.status.keep_as_rubble = true;
+    object.status.death.keep_as_rubble = true;
     object.status.destroyed = true;
-    object.status.on_die_started = true;
+    object.status.death.started = true;
     assert!(object.status.effectively_dead);
     begin(&mut object, 30.0).finish_standalone(&mut object, None, &false);
     assert_eq!(
@@ -523,9 +523,9 @@ fn dead_bridge_rejects_damage_healing_and_accepts_direct_healing() {
     );
     assert_eq!(object.active_body_ledger.last_healing_timestamp, None);
     assert!(object.status.effectively_dead);
-    assert!(object.status.keep_as_rubble);
+    assert!(object.status.death.keep_as_rubble);
     assert!(object.status.destroyed);
-    assert!(object.status.on_die_started);
+    assert!(object.status.death.started);
     begin_with_context(
         &mut object,
         30.0,
@@ -536,9 +536,9 @@ fn dead_bridge_rejects_damage_healing_and_accepts_direct_healing() {
     assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
     assert_eq!(object.active_body_ledger.last_healing_timestamp, Some(123));
     assert!(!object.status.effectively_dead);
-    assert!(!object.status.keep_as_rubble);
+    assert!(!object.status.death.keep_as_rubble);
     assert!(!object.status.destroyed);
-    assert!(!object.status.on_die_started);
+    assert!(!object.status.death.started);
 }
 
 #[test]
@@ -564,5 +564,5 @@ fn receiving_positive_healing_preserves_prior_damage_reaction_without_firing_it(
     let object = world.host_object(id).unwrap();
     assert_eq!(object.active_body_ledger.health.current, 30.0);
     assert_eq!(object.abilities.powers.temporary_weapon_runtime, before);
-    assert!(!object.status.on_die_started);
+    assert!(!object.status.death.started);
 }

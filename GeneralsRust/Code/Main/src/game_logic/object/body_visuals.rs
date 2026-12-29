@@ -295,7 +295,7 @@ impl Object {
             && !self.is_kind_of(crate::game_logic::KindOf::GarrisonableUntilDestroyed)
             && !self.contained_units().is_empty()
         {
-            self.status.pending_garrison_really_damaged_eject = true;
+            self.status.passengers.garrison_really_damaged_eject = true;
         }
         // C++ ActiveBody.cpp:1219 — skip evaluateVisualCondition while
         // OBJECT_STATUS_UNDER_CONSTRUCTION (no damaged-art health visuals).

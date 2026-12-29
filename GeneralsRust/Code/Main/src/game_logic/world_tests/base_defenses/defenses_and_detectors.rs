@@ -936,7 +936,7 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
         .host_object_mut(hf_id)
         .unwrap()
         .status
-        .weapons_jammed = true;
+        .weapon.jammed = true;
     for step in 0..120 {
         game_logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
         if step < 8 || step == 119 {

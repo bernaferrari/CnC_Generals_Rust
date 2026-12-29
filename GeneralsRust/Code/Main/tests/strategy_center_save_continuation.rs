@@ -361,7 +361,7 @@ fn admit(logic: &mut GameLogic, case: Case, journal: &mut fs::File) -> Ids {
         assert_eq!(object.turrets.turret_ai.turret_substate, TurretSubState::Aim);
         assert_eq!(object.targeting.target, Some(target));
         assert_eq!(object.turrets.turret_ai.turret_target_id, Some(target));
-        assert!(object.status.attacking && object.status.is_aiming_weapon);
+        assert!(object.status.attacking && object.status.weapon.aiming);
         assert!(!object.turrets.turret_ai.turret_mood_target);
     }
     ids
@@ -504,7 +504,7 @@ fn observe(logic: &GameLogic, ids: Ids, processed: Option<u32>) -> Value {
         },
         "body_observations":{
             "attack_substate":format!("{:?}",center.attack_substate()),
-            "aiming":center.status.is_aiming_weapon,"firing":center.status.is_firing_weapon,
+            "aiming":center.status.weapon.aiming,"firing":center.status.weapon.firing,
             "consecutive_shots_at_target":center.armament.firing.consecutive_shots_at_target,
             "weapon_fire_status":format!("{:?}",center.armament.firing.weapon_fire_status),
             "fire_intent_count":center.armament.firing.fire_intent_count,

@@ -41,7 +41,7 @@ fn receiving_frame_freezes_movement_color_selection_and_body_state() {
     assert_eq!(row.motion.move_max_speed, 18.5);
     assert!(row.selected);
     assert_eq!(
-        row.team_color,
+        row.visual.team_color,
         [25.0 / 255.0, 51.0 / 255.0, 76.0 / 255.0, 1.0]
     );
     assert_eq!(

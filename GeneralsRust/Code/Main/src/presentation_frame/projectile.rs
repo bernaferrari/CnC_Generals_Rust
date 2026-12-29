@@ -17,19 +17,7 @@ pub struct ProjectileRenderInput {
 
 impl ProjectileRenderInput {
     pub fn from_presentation(p: &PresentationProjectile) -> Option<Self> {
-        if p.model_hidden {
-            return None;
-        }
-        let model_key = if p.model_key.is_empty() {
-            crate::assets::mesh_asset_resolve::model_key_from_projectile_object(
-                &p.projectile_object_name,
-            )
-        } else {
-            p.model_key.clone()
-        };
-        if model_key.is_empty() {
-            return None;
-        }
+        let model_key = p.visible_model_key()?.into_owned();
         Some(Self {
             id: p.id,
             projectile_object_name: p.projectile_object_name.clone(),
@@ -101,6 +89,31 @@ pub struct PresentationProjectile {
 }
 
 impl PresentationProjectile {
+    /// Rendering needs an owned key. Interpolation only needs to know whether
+    /// a mesh exists, so reuse the key frozen with this shot when available.
+    fn visible_model_key(&self) -> Option<std::borrow::Cow<'_, str>> {
+        if self.model_hidden {
+            return None;
+        }
+        if !self.model_key.is_empty() {
+            return Some(self.model_key.as_str().into());
+        }
+        let key = crate::assets::mesh_asset_resolve::model_key_from_projectile_object(
+            &self.projectile_object_name,
+        );
+        (!key.is_empty()).then(|| key.into())
+    }
+
+    pub(super) fn visible_root(&self) -> Option<glam::Mat4> {
+        self.visible_model_key()?;
+        Some(ProjectileRenderInput::flight_matrix(
+            self.position,
+            self.velocity,
+            self.target_position,
+            1.0,
+        ))
+    }
+
     pub(super) fn from_receiving_combat(
         p: &crate::game_logic::combat::Projectile,
         logic: &GameLogic,

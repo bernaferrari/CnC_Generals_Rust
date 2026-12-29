@@ -67,7 +67,7 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
     let Some(o) = pf.objects.iter().find(|o| {
         o.id == id
             && pf.is_owned_by_local(o)
-            && !o.masked
+            && !o.stealth.masked
             && !o.destroyed
             && !o.construction.sold
             && !o.selection.unselectable
@@ -274,7 +274,7 @@ pub fn actions(pf: &PresentationFrame, world: &GameLogic) -> Vec<Action> {
             && !o.destroyed
             && !o.construction.sold
             && !o.construction.under_construction
-            && !o.masked
+            && !o.stealth.masked
     }) {
         if !o.special_power.module_states.iter().any(|s| {
             special_power_type_from_template_name(&s.template_name)
@@ -341,7 +341,7 @@ pub fn resolve(
             o.id.0 == id
                 && !o.destroyed
                 && !o.construction.sold
-                && !o.masked
+                && !o.stealth.masked
                 && !pf.local_viewer_hides_stealthed(o)
         }) else {
             bail!("Target unavailable")

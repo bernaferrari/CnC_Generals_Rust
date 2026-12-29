@@ -110,8 +110,8 @@ impl GameLogic {
             .identity.team_instance_id
             .or_else(|| owner.and_then(|id| self.host_default_team_id(id)));
         let hull = self.objects.get_mut(&vehicle_id).expect("receiving hull birth");
-        hull.status.unmanned_owner_team = None;
-        hull.status.unmanned_owner_player_id = None;
+        hull.status.crew.team = None;
+        hull.status.crew.player_id = None;
         hull.set_private_captured(true);
 
         match team {
@@ -541,7 +541,7 @@ impl GameLogic {
         }
 
         let pos = container.get_position();
-        let unmanned = container.status.disabled_unmanned;
+        let unmanned = container.status.disabled.unmanned;
         let is_garrison = container.is_garrison_contain();
         let uses_exit_busy = container.uses_transport_contain_exit_busy();
         let can_contain = container.can_contain();

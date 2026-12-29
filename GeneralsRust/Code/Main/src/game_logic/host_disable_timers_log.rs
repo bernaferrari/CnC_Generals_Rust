@@ -84,8 +84,8 @@ mod owned_audio_tests {
         {
             let (object, outputs) = owner.host_object_and_health_events_mut(id).unwrap();
             object.tick_disabled_emp(11, outputs); // another power disable remains
-            assert!(!object.status.disabled_emp);
-            assert!(object.status.disabled_hacked);
+            assert!(!object.status.disabled.emp);
+            assert!(object.status.disabled.hacked);
             object.tick_disabled_hacked(20, outputs);
             assert!(!object.is_power_style_disabled());
         }
@@ -161,18 +161,18 @@ mod owned_audio_tests {
                 outputs,
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             );
-            assert!(object.status.disabled_subdued);
+            assert!(object.status.disabled.subdued);
             // C++ SubdualDamageHelper.cpp:36-40: healRate=1 heals on tick 1.
             object.tick_subdual_damage(
                 outputs,
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             );
-            assert!(!object.status.disabled_subdued);
+            assert!(!object.status.disabled.subdued);
             object.tick_subdual_damage(
                 outputs,
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             );
-            assert!(!object.status.disabled_subdued);
+            assert!(!object.status.disabled.subdued);
             object.apply_kill_pilot_unmanned(
                 outputs,
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
@@ -234,7 +234,7 @@ mod owned_audio_tests {
             peer.host_object(id)
                 .unwrap()
                 .status
-                .disabled_emp_until_frame,
+                .disabled.until.emp,
             30
         );
         let (object, outputs) = peer.host_object_and_health_events_mut(id).unwrap();
@@ -245,7 +245,7 @@ mod owned_audio_tests {
             restored_frame.audio.disable_audio_receipts[0].event_name,
             cue(&peer, "VehicleReenabled")
         );
-        assert!(owner.host_object(id).unwrap().status.disabled_emp);
+        assert!(owner.host_object(id).unwrap().status.disabled.emp);
         assert_eq!(
             PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap()
                 .audio.disable_audio_receipts

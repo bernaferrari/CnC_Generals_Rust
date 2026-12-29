@@ -258,7 +258,7 @@ fn actual_accepted_shots_use_receiving_clock_and_strict_pre_shot_coast_once() {
             assert_eq!(actor.armament.firing.consecutive_shots_at_target, if retained { count + 1 } else { 0 });
             assert_eq!(actor.armament.firing.consecutive_shot_target, if retained { Some(target) } else { None });
             assert_eq!(actor.armament.discharge.continuous_fire_level, if retained { level } else { 0 });
-            game.objects.get_mut(&shooter).unwrap().status.weapons_jammed = true;
+            game.objects.get_mut(&shooter).unwrap().status.weapon.jammed = true;
             let before = game.objects[&shooter].armament.firing.consecutive_shots_at_target;
             assert!(!game.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
             assert_eq!(game.objects[&shooter].armament.firing.consecutive_shots_at_target, before);

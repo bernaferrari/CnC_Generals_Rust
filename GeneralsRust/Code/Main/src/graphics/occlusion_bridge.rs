@@ -286,15 +286,15 @@ pub(crate) fn stage_occluded_player_color_pass(
             .filter(|_| outline_units
             && object.is_unit
             && !object.construction.sold
-            && !object.masked
+            && !object.stealth.masked
             && object.occupants.contained_by.is_none()
-            && !object.fow_visibility.fully_obscures_drawable()
+            && !object.vision.fow_visibility.fully_obscures_drawable()
             && !frame.local_viewer_hides_stealthed(object));
         selected_count += usize::from(edge == Some(Edge::Selected));
         let marker = luminance
             .filter(|_| is_potential_occludee(object, frame.frame.0))
             .map(|luminance| {
-                let [r, g, b, _] = object.team_color;
+                let [r, g, b, _] = object.visual.team_color;
                 // W3DScene.cpp scales HSV value, which scales each RGB component.
                 let index = units.len();
                 units.push(Unit {
@@ -343,7 +343,7 @@ pub(crate) fn stage_occluded_player_color_pass(
 }
 
 fn is_potential_occludee(object: &RenderableObject, frame: u32) -> bool {
-    object.safe_occlusion_frame <= frame
+    object.vision.safe_occlusion_frame <= frame
         && [
             KindOf::Score,
             KindOf::ScoreCreate,

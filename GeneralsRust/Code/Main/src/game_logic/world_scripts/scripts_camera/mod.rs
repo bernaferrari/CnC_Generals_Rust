@@ -31,7 +31,7 @@ fn host_discovered_by_player_names(
     obj: &crate::game_logic::object::Object,
 ) -> Vec<String> {
     use generals_sim::object::ObjectShroudStatus;
-    if obj.status.disabled_held {
+    if obj.status.disabled.held {
         return Vec::new();
     }
     let mut names = Vec::new();
@@ -82,7 +82,7 @@ fn host_query_object_status_bits(obj: &crate::game_logic::object::Object) -> u64
     if s.wet {
         bits |= Mask::WET.bits();
     }
-    if s.is_firing_weapon {
+    if s.weapon.firing {
         bits |= Mask::IS_FIRING_WEAPON.bits();
     }
     if s.sold {
@@ -100,10 +100,10 @@ fn host_query_object_status_bits(obj: &crate::game_logic::object::Object) -> u64
     if s.using_ability {
         bits |= Mask::USING_ABILITY.bits();
     }
-    if s.is_aiming_weapon {
+    if s.weapon.aiming {
         bits |= Mask::IS_AIMING_WEAPON.bits();
     }
-    if s.ignoring_stealth {
+    if s.weapon.ignoring_stealth {
         bits |= Mask::IGNORING_STEALTH.bits();
     }
     if s.is_carbomb {
@@ -143,7 +143,7 @@ mod booby_status_observation_tests {
         object.status.detected = true;
         object.status.under_construction = true;
         object.status.using_ability = true;
-        object.status.ignoring_stealth = true;
+        object.status.weapon.ignoring_stealth = true;
         object.status.deployed = true;
 
         assert_eq!(

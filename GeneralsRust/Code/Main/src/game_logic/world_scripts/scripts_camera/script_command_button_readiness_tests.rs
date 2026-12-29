@@ -123,7 +123,7 @@ fn command_button_conditions_read_the_receiving_exact_module_and_type() {
         .host_object_mut(exact)
         .unwrap()
         .status
-        .disabled_unmanned = true;
+        .disabled.unmanned = true;
     assert!(condition(&mut world, false, ROSTER, BUTTON));
     assert!(!condition(&mut peer, false, ROSTER, BUTTON));
     assert!(

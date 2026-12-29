@@ -216,7 +216,7 @@ fn retail_helix_contain_inside_source_ocl_attaches_in_each_receiving_world() {
         let payload = world.host_object(child).unwrap();
         assert_eq!(host.transit.passengers.overlord_portable_occupant, Some(child));
         assert_eq!(payload.transit.contained_by, Some(source));
-        assert!(!payload.status.disabled_held, "Helix portable slot bypasses onContaining");
+        assert!(!payload.status.disabled.held, "Helix portable slot bypasses onContaining");
         assert!(!host.transit.occupants.contains(&child));
         assert!((world.receiving_weapon_bonus_fields_for_slot(payload, 0).1 - 1.0).abs() < 0.001);
         assert!(!host.is_enclosing_container_for(payload));
@@ -259,14 +259,14 @@ fn timed_hull_disable_reaches_the_helix_addon_and_leaves_passengers_held() {
     assert_eq!(ids, peer_ids);
     let [hull, addon, passenger] = ids;
     assert!(owner.apply_owned_emp_disabled(hull, 60));
-    assert!(owner.host_object(hull).unwrap().status.disabled_emp);
+    assert!(owner.host_object(hull).unwrap().status.disabled.emp);
     let addon_status = &owner.host_object(addon).unwrap().status;
-    assert!(addon_status.disabled_emp);
-    assert_eq!(addon_status.disabled_emp_until_frame, 60);
-    assert!(!owner.host_object(passenger).unwrap().status.disabled_emp);
+    assert!(addon_status.disabled.emp);
+    assert_eq!(addon_status.disabled.until.emp, 60);
+    assert!(!owner.host_object(passenger).unwrap().status.disabled.emp);
     assert!(owner.host_object(passenger).unwrap().is_held_disabled());
     for id in [hull, addon, passenger] {
-        assert!(!peer.host_object(id).unwrap().status.disabled_emp);
+        assert!(!peer.host_object(id).unwrap().status.disabled.emp);
     }
 }
 
@@ -279,7 +279,7 @@ fn helix_portable_rider_fires_its_own_weapon_without_passenger_upgrade() {
     ).unwrap()[0];
     {
         let object = world.host_object_mut(rider).unwrap();
-        assert!(!object.status.disabled_held);
+        assert!(!object.status.disabled.held);
         // The rider fires its own authored WeaponSet slot; Object::can_attack
         // reads the slots, not a bare `weapon` field.
         crate::fixture_content::arm_with_stats(

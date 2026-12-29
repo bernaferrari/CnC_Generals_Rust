@@ -135,8 +135,8 @@ impl Object {
             };
             if decision.clearing_admitted {
                 let kills = decision.kills_to_make.max(0) as u32;
-                self.status.pending_kill_garrisoned =
-                    self.status.pending_kill_garrisoned.saturating_add(kills);
+                self.status.passengers.kill_garrisoned =
+                    self.status.passengers.kill_garrisoned.saturating_add(kills);
             }
             let actual_damage = if amount > 0.0 || context.is_kill() {
                 self.stamp_last_damage_cpp(source, damage_type, frame, context);
@@ -180,7 +180,7 @@ impl Object {
             if self.status.effectively_dead && !is_bridge {
                 return DamageApplication::complete(false);
             }
-            if self.status.destroyed && !self.status.keep_as_rubble && !is_bridge {
+            if self.status.destroyed && !self.status.death.keep_as_rubble && !is_bridge {
                 return DamageApplication::complete(false);
             }
             let slow_dying = self.life.slow_death.as_ref().is_some_and(|s| s.is_active())
@@ -189,14 +189,14 @@ impl Object {
                     .life.demise.helicopter_slow_death
                     .as_ref()
                     .is_some_and(|h| h.is_active());
-            if !is_bridge && (self.status.keep_as_rubble || slow_dying) {
+            if !is_bridge && (self.status.death.keep_as_rubble || slow_dying) {
                 return DamageApplication::complete(false);
             }
             let old_state = self.active_body_ledger.body_damage_state;
             let before_hp = self.active_body_ledger.health.current;
             let amount = crate::game_logic::armor::adjust_damage(self, damage_type, damage);
             if amount > 0.0 {
-                let was_rubble = self.status.keep_as_rubble;
+                let was_rubble = self.status.death.keep_as_rubble;
                 let was_destroyed = self.status.destroyed;
                 if is_bridge {
                     self.revive_from_bridge_rubble();
@@ -215,7 +215,7 @@ impl Object {
                 if is_bridge && self.active_body_ledger.health.current <= 0.0 {
                     // Clearing the retained-husk adapter cannot revive a
                     // zero-maximum Body. Final health owns the dead flag.
-                    self.status.keep_as_rubble = was_rubble;
+                    self.status.death.keep_as_rubble = was_rubble;
                     self.status.destroyed = was_destroyed;
                 }
                 self.active_body_ledger.last_healing_timestamp = Some(frame);
@@ -231,7 +231,7 @@ impl Object {
                 if self.active_body_ledger.health.current > before_hp {
                     self.clear_poisoned_on_healing();
                     if is_bridge {
-                        self.status.on_die_started = false;
+                        self.status.death.started = false;
                         // Repair starts a new death episode on this same
                         // installed bridge. The completed module receipts
                         // belong to the old episode, like the onDie latch.
@@ -297,7 +297,7 @@ impl Object {
                         self.active_body_ledger.health.current = 0.0;
                         self.status.effectively_dead = true;
                         self.status.destroyed = true;
-                        self.status.death_type = death_type;
+                        self.status.death.kind = death_type;
                         let transition = if yield_kill_pilot {
                             self.refresh_model_condition_bits_yield_transition(
                                 context.source(),
@@ -592,7 +592,7 @@ impl Object {
             return DamageApplication::complete(false);
         }
         // OCL InvulnerableTime (post-eject pilot shield).
-        if self.status.eject_invulnerable {
+        if self.status.ejection.invulnerable {
             return DamageApplication::complete(false);
         }
         let prev_health = self.active_body_ledger.health.current;
@@ -711,7 +711,7 @@ impl Object {
         {
             if !self.status.destroyed {
                 self.status.destroyed = true;
-                self.status.death_type = death_type;
+                self.status.death.kind = death_type;
                 self.set_ai_state(
                     AIState::Idle,
                     frame,

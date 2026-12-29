@@ -63,7 +63,7 @@ fn kill_pilot_and_kill_garrisoned_complete_without_target_lock_reentry() {
         .expect("KillPilot must complete without reentrant target lock");
     assert!(!result.unwrap().destroyed);
     let object = owner.host_object(vehicle).unwrap();
-    assert!(object.status.disabled_unmanned);
+    assert!(object.status.disabled.unmanned);
     assert_eq!(object.active_body_ledger.health.current, 100.0);
 
     let context =
@@ -84,5 +84,5 @@ fn kill_pilot_and_kill_garrisoned_complete_without_target_lock_reentry() {
     assert_eq!(building.active_body_ledger.health.current, 100.0);
     // ActiveBody.cpp:421-460 kills the occupants synchronously inside the damage
     // call, so the recorded count is already flushed when it returns.
-    assert_eq!(building.status.pending_kill_garrisoned, 0);
+    assert_eq!(building.status.passengers.kill_garrisoned, 0);
 }

@@ -992,8 +992,8 @@ fn spy_vision_update_timers_survive_snapshot_and_keep_sabotage_dark() {
     {
         let obj = source.host_object_mut(id).expect("obj");
         obj.apply_spy_vision_disabled_until(350);
-        obj.status.spy_vision_reset_timers = true;
-        obj.status.spy_vision_hack_two_wake_frame = 500;
+        obj.status.spy_vision.reset_timers = true;
+        obj.status.spy_vision.hack_two_wake_frame = 500;
     }
 
     let builder = SnapshotBuilder::new();
@@ -1011,9 +1011,9 @@ fn spy_vision_update_timers_survive_snapshot_and_keep_sabotage_dark() {
         .expect("restore");
     {
         let obj = restored.host_object(id).expect("restored");
-        assert_eq!(obj.status.spy_vision_disabled_until_frame, 350);
-        assert!(obj.status.spy_vision_reset_timers);
-        assert_eq!(obj.status.spy_vision_hack_two_wake_frame, 500);
+        assert_eq!(obj.status.spy_vision.disabled_until_frame, 350);
+        assert!(obj.status.spy_vision.reset_timers);
+        assert_eq!(obj.status.spy_vision.hack_two_wake_frame, 500);
         assert!(
             obj.is_spy_vision_disabled(200),
             "sabotage disable must still be dark at the saved frame"
@@ -1025,7 +1025,7 @@ fn spy_vision_update_timers_survive_snapshot_and_keep_sabotage_dark() {
         let obj = restored.host_object_mut(id).expect("pre-expiry");
         obj.tick_spy_vision_disabled(349);
         assert!(obj.is_spy_vision_disabled(349));
-        assert_eq!(obj.status.spy_vision_disabled_until_frame, 350);
+        assert_eq!(obj.status.spy_vision.disabled_until_frame, 350);
     }
 
     restored.timing.frame = 350;
@@ -1035,9 +1035,9 @@ fn spy_vision_update_timers_survive_snapshot_and_keep_sabotage_dark() {
         !obj.is_spy_vision_disabled(350),
         "disabledUntilFrame must expire on the saved frame after load"
     );
-    assert_eq!(obj.status.spy_vision_disabled_until_frame, 0);
+    assert_eq!(obj.status.spy_vision.disabled_until_frame, 0);
     assert_eq!(
-        obj.status.spy_vision_hack_two_wake_frame, 500,
+        obj.status.spy_vision.hack_two_wake_frame, 500,
         "Hack II wake must survive disable expiry"
     );
 }
@@ -1075,8 +1075,8 @@ fn disabled_paralyzed_freeze_survives_snapshot_until_saved_frame() {
         .expect("restore");
     {
         let obj = restored.host_object(id).expect("restored");
-        assert!(obj.status.disabled_paralyzed);
-        assert_eq!(obj.status.disabled_paralyzed_until_frame, 140);
+        assert!(obj.status.disabled.paralyzed);
+        assert_eq!(obj.status.disabled.until.paralyzed, 140);
         assert!(obj.is_disabled(), "plan-change freeze must hold after load");
     }
 
@@ -1084,18 +1084,18 @@ fn disabled_paralyzed_freeze_survives_snapshot_until_saved_frame() {
     {
         let obj = restored.host_object_mut(id).expect("pre-expiry");
         obj.tick_disabled_paralyzed(139);
-        assert!(obj.status.disabled_paralyzed);
-        assert_eq!(obj.status.disabled_paralyzed_until_frame, 140);
+        assert!(obj.status.disabled.paralyzed);
+        assert_eq!(obj.status.disabled.until.paralyzed, 140);
     }
 
     restored.timing.frame = 140;
     let obj = restored.host_object_mut(id).expect("post-expiry");
     obj.tick_disabled_paralyzed(140);
     assert!(
-        !obj.status.disabled_paralyzed,
+        !obj.status.disabled.paralyzed,
         "paralyze must expire on the saved frame after load"
     );
-    assert_eq!(obj.status.disabled_paralyzed_until_frame, 0);
+    assert_eq!(obj.status.disabled.until.paralyzed, 0);
 }
 
 #[test]
@@ -1119,10 +1119,10 @@ fn parachute_contain_mid_fall_survives_snapshot() {
         let obj = source.host_object_mut(id).expect("obj");
         obj.apply_eject_parachuting();
         obj.open_eject_parachute();
-        obj.status.parachute_pitch = 0.15;
-        obj.status.parachute_roll = -0.08;
-        obj.status.parachute_pitch_rate = 0.02;
-        obj.status.parachute_roll_rate = -0.01;
+        obj.status.parachute_mut().pitch = 0.15;
+        obj.status.parachute_mut().roll = -0.08;
+        obj.status.parachute_mut().pitch_rate = 0.02;
+        obj.status.parachute_mut().roll_rate = -0.01;
         obj.set_parachute_override_destination(landing);
     }
 
@@ -1148,11 +1148,11 @@ fn parachute_contain_mid_fall_survives_snapshot() {
     let loaded = restored.host_object(id).expect("restored");
     assert!(loaded.is_parachuting());
     assert!(loaded.is_parachute_open());
-    assert!(loaded.status.parachute_start_height > 0.0);
+    assert!(loaded.status.parachute().start_height > 0.0);
     assert!((loaded.parachute_pitch() - 0.15).abs() < f32::EPSILON);
-    assert!((loaded.status.parachute_roll + 0.08).abs() < f32::EPSILON);
-    assert!((loaded.status.parachute_pitch_rate - 0.02).abs() < f32::EPSILON);
-    assert!((loaded.status.parachute_roll_rate + 0.01).abs() < f32::EPSILON);
+    assert!((loaded.status.parachute().roll + 0.08).abs() < f32::EPSILON);
+    assert!((loaded.status.parachute().pitch_rate - 0.02).abs() < f32::EPSILON);
+    assert!((loaded.status.parachute().roll_rate + 0.01).abs() < f32::EPSILON);
     assert_eq!(loaded.parachute_landing_override(), Some(landing));
     assert!(loaded.has_parachute_landing_override());
 }

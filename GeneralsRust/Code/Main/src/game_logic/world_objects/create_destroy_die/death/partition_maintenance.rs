@@ -151,7 +151,7 @@ impl ObjectDeathPartitionMaintenanceHost for OwnedObjectDeathPartitionHost<'_> {
         let template = object.get_template();
         Some(ObjectDeathPartitionFacts {
             exact_instance_live: self.exact_instance_live(id),
-            on_die_started: object.status.on_die_started,
+            on_die_started: object.status.death.started,
             position: object.get_position(),
             controlling_player_mask: controlling_player.map(|player| 1u32 << player.min(31)),
             controlling_player_index: controlling_player,

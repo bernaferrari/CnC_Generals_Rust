@@ -134,13 +134,13 @@ fn emp_cancels_the_receiving_authored_dozers_entered_repair() {
 
     assert!(owner.apply_emp_pulse_disable_field_at(0, Vec3::ZERO, None));
     let dozer = owner.host_object(id).unwrap();
-    assert!(dozer.status.disabled_emp);
+    assert!(dozer.status.disabled.emp);
     assert_eq!(dozer.work.dozer_tasks.current, DozerTask::Invalid);
     assert_eq!(dozer.dozer_task_repair_target(), None);
     assert_eq!(dozer.model_condition_bits & constructing, 0);
 
     let peer_dozer = peer.host_object(peer_id).unwrap();
-    assert!(!peer_dozer.status.disabled_emp);
+    assert!(!peer_dozer.status.disabled.emp);
     assert_eq!(peer_dozer.work.dozer_tasks.current, DozerTask::Repair);
     assert_eq!(peer_dozer.dozer_task_repair_target(), Some(peer_target));
 
@@ -152,7 +152,7 @@ fn emp_cancels_the_receiving_authored_dozers_entered_repair() {
     assert_eq!(queued.host_object(queued_id).unwrap().work.dozer_tasks.current, DozerTask::Invalid);
     assert!(queued.apply_emp_pulse_disable_field_at(0, Vec3::ZERO, None));
     let queued_dozer = queued.host_object(queued_id).unwrap();
-    assert!(queued_dozer.status.disabled_emp);
+    assert!(queued_dozer.status.disabled.emp);
     assert_eq!(queued_dozer.dozer_task_repair_target(), Some(queued_target));
 }
 

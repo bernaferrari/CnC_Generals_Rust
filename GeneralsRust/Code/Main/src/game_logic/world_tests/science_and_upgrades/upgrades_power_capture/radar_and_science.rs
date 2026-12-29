@@ -600,15 +600,15 @@ fn infantry_recrew_preserves_hacked_until_its_own_deadline() {
 
         let crewed = world.host_object(hull).unwrap();
         assert!(!crewed.is_unmanned());
-        assert!(crewed.status.disabled_hacked, "recrew through Enter={via_enter}");
-        assert_eq!(crewed.status.disabled_hacked_until_frame, 50);
+        assert!(crewed.status.disabled.hacked, "recrew through Enter={via_enter}");
+        assert_eq!(crewed.status.disabled.until.hacked, 50);
         assert_eq!(crewed.owner_player_id, Some(2));
         assert_eq!(world.get_player(2).unwrap().power_produced, 0);
         assert!(world.host_object(infantry).is_none_or(|object| object.status.destroyed));
 
         world.timing.frame = 50;
         world.expire_owned_disabled_statuses();
-        assert!(!world.host_object(hull).unwrap().status.disabled_hacked);
+        assert!(!world.host_object(hull).unwrap().status.disabled.hacked);
         assert_eq!(world.get_player(2).unwrap().power_produced, 20);
     }
 }

@@ -714,7 +714,7 @@ impl CombatSystem {
                             before,
                             destroyed,
                             target.active_body_ledger.health.is_alive(),
-                            target.status.on_die_started,
+                            target.status.death.started,
                         );
                         self.queue_under_attack_if_dealt(
                             *target_id,
@@ -902,7 +902,7 @@ impl CombatSystem {
                             before,
                             destroyed,
                             obj.active_body_ledger.health.is_alive(),
-                            obj.status.on_die_started,
+                            obj.status.death.started,
                         );
                         self.queue_under_attack_if_dealt(*vid, *damage_type, actual_damage_dealt);
                         if let Some(force) =

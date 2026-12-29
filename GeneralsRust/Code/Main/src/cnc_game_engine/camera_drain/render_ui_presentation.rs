@@ -510,14 +510,14 @@ impl CnCGameEngine {
                     template_name: o.template_name.clone(),
                     position: [o.position.x, o.position.y, o.position.z],
                     orientation: o.orientation,
-                    float_yaw: o.buoyancy.yaw,
-                    float_pitch: o.buoyancy.pitch,
+                    float_yaw: o.motion.buoyancy.yaw,
+                    float_pitch: o.motion.buoyancy.pitch,
                     destroyed: o.destroyed,
-                    model_condition_bits: o.model_condition_bits,
+                    model_condition_bits: o.visual.model_condition_bits,
                     body_damage_state: o.damage.body_damage_state,
                     // Overlay residual (vet/construct) on Wave 965 kind/stealth/color/health.
                     kind_names: Self::presentation_kind_names(&self.render.kind_name_cache, &o.kind_of),
-                    team_color: o.team_color,
+                    team_color: o.visual.team_color,
                     effectively_stealthed: o.stealth.effectively_stealthed,
                     // C++ StealthUpdate resolves the look for this viewer:
                     // undetected enemy stealth is invisible, while allied
@@ -555,11 +555,11 @@ impl CnCGameEngine {
                         || o.disables.subdued
                         || o.disables.underpowered,
                     // C++ ICON_CARBOMB only when WEAPONSET_CARBOMB && local owner.
-                    is_carbomb: o.weapon_set.carbomb
+                    is_carbomb: o.weapon.set.carbomb
                         && o.owner_player_id == Some(pres.local.player_id),
                     bomb_type: o.explosives.bomb_type,
                     bomb_timer_seconds: o.explosives.bomb_timer_seconds,
-                    weapon_bonus_enthusiastic: o.bonuses.enthusiastic,
+                    weapon_bonus_enthusiastic: o.weapon.bonuses.enthusiastic,
                     // Healing icon.
                     show_healing: o.indicators.show_healing,
                     healing_icon_type: o.indicators.healing_icon_type,
@@ -572,7 +572,7 @@ impl CnCGameEngine {
                     formation_id: o.motion.formation_id,
                     // C++ Drawable captions are explicit beacon text; authored
                     // Object names are not captions.
-                    caption: o.beacon_caption.clone().unwrap_or_default(),
+                    caption: o.indicators.beacon_caption.clone().unwrap_or_default(),
                     module_admission: direct
                         .receiving_client_template
                         .as_deref()
@@ -660,7 +660,7 @@ impl CnCGameEngine {
                 Some((
                     object.id.0,
                     binding_key,
-                    object.drawable_shroud.direct_game_client_status(),
+                    object.vision.drawable_shroud.direct_game_client_status(),
                 ))
             })
             .collect::<Vec<_>>();

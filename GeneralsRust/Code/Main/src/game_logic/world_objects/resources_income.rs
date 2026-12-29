@@ -607,10 +607,10 @@ impl GameLogic {
         let mut idle_containers: Vec<ObjectId> = Vec::new();
         let mut hack_containers: Vec<ObjectId> = Vec::new();
         for (id, obj) in self.objects.registered() {
-            if obj.status.pending_subdual_passenger_idle {
+            if obj.status.passengers.subdual_passenger_idle {
                 idle_containers.push(*id);
             }
-            if obj.status.pending_internet_center_resume_hack {
+            if obj.status.passengers.internet_center_resume_hack {
                 hack_containers.push(*id);
             }
         }
@@ -656,7 +656,7 @@ impl GameLogic {
                             occ.thing().template.powers.hack_internet_ai_update,
                             occ.is_alive(),
                             occ.team == Team::Neutral,
-                            occ.status.disabled_hacked,
+                            occ.status.disabled.hacked,
                         )
                     })
                 else {
@@ -757,7 +757,7 @@ impl GameLogic {
                 });
                 let c_subdued = container
                     .and_then(|cid| self.objects.get(&cid))
-                    .is_some_and(|object| object.status.disabled_subdued);
+                    .is_some_and(|object| object.status.disabled.subdued);
                 Some(HackerSnap {
                     id: *id,
                     birth: std::sync::Arc::downgrade(&obj.display.visual_draw_identity_token),
@@ -773,7 +773,7 @@ impl GameLogic {
                     }),
                     alive: obj.is_alive(),
                     neutral: obj.team == Team::Neutral,
-                    disabled_hacked: obj.status.disabled_hacked,
+                    disabled_hacked: obj.status.disabled.hacked,
                     container_subdued: c_subdued,
                     moving: obj.status.moving,
                     ai_state: obj.ai_state().clone(),
@@ -1036,7 +1036,7 @@ impl GameLogic {
         is_legal_hacker_income_source(
             obj.is_alive(),
             obj.team == Team::Neutral,
-            obj.status.disabled_hacked,
+            obj.status.disabled.hacked,
         )
         .then_some(metadata)
     }

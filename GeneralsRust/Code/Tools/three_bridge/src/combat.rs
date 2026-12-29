@@ -361,8 +361,8 @@ impl MissileHistory {
                     && !o.stealth.effectively_stealthed
                     && !o.stealth.disguised
                     && o.occupants.contained_by.is_none()
-                    && o.opacity.explicit_opacity > 0.
-                    && (frame.fow_shell_bypass || o.fow_visibility.visibility_alpha > 0.)
+                    && o.visual.opacity.explicit_opacity > 0.
+                    && (frame.fow_shell_bypass || o.vision.fow_visibility.visibility_alpha > 0.)
                     && !o.is_structure
                     && o.motion.velocity.length_squared() > 0.
                     && (o

@@ -1103,7 +1103,7 @@ impl RenderPipeline {
                     o.motion.stride_from_speed
                         && o.motion.moving
                         && matches!(
-                            o.object_type,
+                            o.commands.object_type,
                             crate::presentation_frame::PresentationObjectType::Infantry
                         )
                 }) && super::stride_fallback::is_walk_clip(&expected.hierarchy_animation),
@@ -1611,7 +1611,7 @@ End
                 .host_object_mut(id)
                 .expect("vehicle")
                 .status
-                .disabled_emp = true;
+                .disabled.emp = true;
             (world, id)
         }
 
@@ -1630,7 +1630,7 @@ End
             .host_object_mut(id)
             .unwrap()
             .status
-            .disabled_underpowered = true;
+            .disabled.underpowered = true;
         let low_power = PresentationFrame::try_build_from_logic(&mut helipad, 0).unwrap();
         let low_power = low_power.objects.iter().find(|object| object.id == id);
         assert!(!should_animate_for_presentation(low_power, true));

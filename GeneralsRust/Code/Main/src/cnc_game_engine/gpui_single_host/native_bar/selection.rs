@@ -115,7 +115,7 @@ pub(super) fn render_multi_selection(
             let Some(unit) = engine.presentation_ro(id) else {
                 continue;
             };
-            if unit.destroyed || unit.construction.sold || unit.masked || unit.selection.unselectable {
+            if unit.destroyed || unit.construction.sold || unit.stealth.masked || unit.selection.unselectable {
                 continue;
             }
             let owned = frame.is_owned_by_local(unit);

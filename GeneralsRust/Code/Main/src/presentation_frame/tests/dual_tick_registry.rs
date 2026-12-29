@@ -149,7 +149,7 @@ fn shipped_hud_consumer_uses_snapshot_owned_fields() {
     assert_eq!(obj.health_max, 75.0);
     assert_eq!(obj.team, Team::USA);
     assert!(obj.selected);
-    assert_eq!(obj.model_key.as_deref(), Some("HudUnitModel"));
+    assert_eq!(obj.visual.model_key.as_deref(), Some("HudUnitModel"));
 
     let mut ui = crate::ui::GameUIState::default();
     snap.apply_to_ui_state(&mut ui);
@@ -319,7 +319,7 @@ fn usa_ranger_presentation_model_key_non_empty_for_mesh_resolve() {
         .expect("ranger");
     let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let ro = snap.objects.iter().find(|o| o.id == id).expect("in snap");
-    let key = ro.model_key.as_deref().unwrap_or("");
+    let key = ro.visual.model_key.as_deref().unwrap_or("");
     assert!(
         !key.is_empty(),
         "USA_Ranger presentation model_key must be non-empty for mesh resolve"
@@ -334,9 +334,9 @@ fn usa_ranger_presentation_model_key_non_empty_for_mesh_resolve() {
     assert_eq!(unit.model_key.to_ascii_lowercase(), "airngr_skn");
     // Combat unit mesh scale residual freezes at 1.0.
     assert!(
-        (ro.mesh_scale - 1.0).abs() < 0.001,
+        (ro.visual.mesh_scale - 1.0).abs() < 0.001,
         "USA_Ranger mesh_scale residual must be 1.0, got {}",
-        ro.mesh_scale
+        ro.visual.mesh_scale
     );
     assert!((unit.mesh_scale - 1.0).abs() < 0.001);
 }
@@ -359,7 +359,7 @@ fn mesh_scale_preserved_on_presentation_frame() {
         .expect("humvee");
     let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let ro = snap.objects.iter().find(|o| o.id == id).expect("in snap");
-    assert!((ro.mesh_scale - 1.0).abs() < 0.001);
+    assert!((ro.visual.mesh_scale - 1.0).abs() < 0.001);
     let unit = snap
         .unit_render_inputs()
         .into_iter()
@@ -427,12 +427,12 @@ fn presentation_build_includes_unit_render_fields_and_positions() {
     let expected_team_color = logic
         .player_house_color_rgba(ro.owner_player_id)
         .unwrap_or([0.1, 0.2, 0.9, 1.0]);
-    assert_eq!(ro.team_color, expected_team_color);
-    assert_eq!(ro.model_key.as_deref(), Some("AVTank"));
+    assert_eq!(ro.visual.team_color, expected_team_color);
+    assert_eq!(ro.visual.model_key.as_deref(), Some("AVTank"));
     assert_eq!(ro.template_name, "MeshUnit");
     assert!(ro.selected);
     assert!(!ro.destroyed);
-    assert!(!ro.engine_bridged);
+    assert!(!ro.visual.engine_bridged);
     assert!((ro.bounds.selection_radius - 11.0).abs() < 0.01);
 
     // unit_render_inputs is the production pure-frame collection path.
@@ -446,7 +446,7 @@ fn presentation_build_includes_unit_render_fields_and_positions() {
     assert!((inputs[0].position.x - 3.0).abs() < 0.01);
     assert!(inputs[0].selected);
     assert!(!inputs[0].engine_bridged);
-    assert_eq!(inputs[0].fow_visibility, ro.fow_visibility);
+    assert_eq!(inputs[0].fow_visibility, ro.vision.fow_visibility);
 
     // Mutate authority after snapshot — inputs must stay frozen.
     if let Some((o, fixture_partition)) = logic.host_object_and_partition_mut(id) {
@@ -467,7 +467,7 @@ fn presentation_build_includes_unit_render_fields_and_positions() {
     assert!(inputs_after[0].selected);
     assert!(!inputs_after[0].engine_bridged);
     assert_eq!(
-        inputs_after[0].fow_visibility, ro.fow_visibility,
+        inputs_after[0].fow_visibility, ro.vision.fow_visibility,
         "FOW on unit inputs must stay frozen after live world mutation"
     );
 }
@@ -500,7 +500,7 @@ fn presentation_fow_matches_bridge_at_build_and_stays_frozen() {
     let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let ro = snap.objects.iter().find(|o| o.id == id).expect("in snap");
     assert_eq!(
-        ro.fow_visibility, bridge_at_build,
+        ro.vision.fow_visibility, bridge_at_build,
         "presentation FOW must match FOW bridge at build time"
     );
     assert_eq!(snap.fow_for_object(id), Some(bridge_at_build));
@@ -558,12 +558,12 @@ fn presentation_fow_matches_bridge_at_build_and_stays_frozen() {
         snap.objects
             .iter()
             .find(|o| o.id == id)
-            .map(|o| o.fow_visibility),
+            .map(|o| o.vision.fow_visibility),
         snap2
             .objects
             .iter()
             .find(|o| o.id == id)
-            .map(|o| o.fow_visibility)
+            .map(|o| o.vision.fow_visibility)
     );
 }
 
@@ -591,7 +591,7 @@ fn presentation_fow_shell_bypass_forces_fully_visible() {
     let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(snap.fow_shell_bypass);
     let ro = snap.objects.iter().find(|o| o.id == id).expect("in snap");
-    assert_eq!(ro.fow_visibility, ObjectVisibility::FULLY_VISIBLE);
+    assert_eq!(ro.vision.fow_visibility, ObjectVisibility::FULLY_VISIBLE);
     assert!(snap.unit_render_inputs()[0].fow_should_render());
     // Terrain overlay inactive under shell bypass (fail-open / no darkening).
     assert!(!snap.terrain_fow_overlay_active());
@@ -866,7 +866,7 @@ fn unit_render_inputs_keep_resident_direct_destroyed_drawable_without_duplicate(
         .iter_mut()
         .find(|object| object.id == alive_id)
         .unwrap()
-        .engine_bridged = true;
+        .visual.engine_bridged = true;
     let inputs = snap.unit_render_inputs();
     let emitted: Vec<_> = inputs.iter().map(|input| input.id).collect();
     assert_eq!(emitted, [other_id, dead_id]);
@@ -909,7 +909,7 @@ fn modern_display_preferences_style_retained_models_without_identifying_disguise
         .find(|d| d.object.id == id)
         .unwrap();
     let original = [0.4, 0.4, 0.4, 1.0];
-    direct.object.team_color = original;
+    direct.object.visual.team_color = original;
     direct.object.owner_player_id = Some(snap.local.player_id);
     direct.object.selection.flash_remaining = 12;
     direct.object.selection.flash_color = Some([1., 1., 1.]);
@@ -939,7 +939,7 @@ fn modern_display_preferences_style_retained_models_without_identifying_disguise
         .find(|d| d.object.id == id)
         .unwrap()
         .object;
-    assert_eq!(object.team_color, original);
+    assert_eq!(object.visual.team_color, original);
     assert_eq!(object.selection.flash_remaining, 12);
 }
 

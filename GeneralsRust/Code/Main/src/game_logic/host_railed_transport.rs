@@ -1137,7 +1137,7 @@ End
         assert_eq!(second.objects[&other_rider].get_position(), Vec3::new(20.0, 0.0, 0.0));
         second.railed_dock_update(other_ferry, other_config, &mut Default::default()).unwrap();
         assert_eq!(second.objects[&other_rider].get_position(), Vec3::new(17.5, 0.0, 0.0));
-        assert!(first.objects[&rider].status.disabled_held);
+        assert!(first.objects[&rider].status.disabled.held);
         let old = first.objects[&ferry].transit.railed_dock.docking.unwrap();
         let replacement = first.objects[&rider].clone();
         first.destroy_object(rider).unwrap();
@@ -1524,7 +1524,7 @@ End
         assert_eq!(world.objects[&ferry].transit.railed_dock.unload_count, 0);
         assert_eq!(world.objects[&ferry].transit.railed_dock.push_per_frame, 5.0);
         assert_eq!(world.objects[&first].transit.contained_by, None);
-        assert!(world.objects[&first].status.disabled_held);
+        assert!(world.objects[&first].status.disabled.held);
         assert_eq!(world.get_player(1).unwrap().power_produced, 0, "unloading re-applies the hold");
         assert_eq!(world.objects[&second].transit.contained_by, Some(ferry));
         let width = world.pathfinding_system.grid.width() as u32;
@@ -1537,7 +1537,7 @@ End
             world.railed_dock_update(ferry, config, &mut effects).unwrap();
         }
         assert!(!world.objects[&ferry].transit.railed_dock.busy());
-        assert!(!world.objects[&first].status.disabled_held);
+        assert!(!world.objects[&first].status.disabled.held);
         assert_eq!(world.get_player(1).unwrap().power_produced, 20, "only the released passenger produces power");
         assert_eq!(world.objects[&first].orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI);

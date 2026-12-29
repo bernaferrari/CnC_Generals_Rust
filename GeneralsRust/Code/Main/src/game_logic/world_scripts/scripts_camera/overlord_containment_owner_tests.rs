@@ -136,10 +136,10 @@ fn overlord_enter_uses_actual_payload_roster_and_preserves_same_id_peer() {
             .contained_units()
             .is_empty()
     );
-    owner.host_object_mut(hull).unwrap().status.disabled_subdued = true;
+    owner.host_object_mut(hull).unwrap().status.disabled.subdued = true;
     assert!(!owner.can_unit_enter_normal_target(peer_unit, hull));
     assert!(!owner.evacuate_container_now(hull, false).unwrap());
-    owner.host_object_mut(hull).unwrap().status.disabled_subdued = false;
+    owner.host_object_mut(hull).unwrap().status.disabled.subdued = false;
     assert!(owner.evacuate_container_now(hull, false).unwrap());
     assert_eq!(owner.host_object(unit).unwrap().ai_state(), AIState::Exiting);
     owner.update_ai(&[unit], 1.0 / 30.0).unwrap();
