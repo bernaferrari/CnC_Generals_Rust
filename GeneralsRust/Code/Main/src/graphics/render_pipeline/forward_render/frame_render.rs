@@ -301,9 +301,7 @@ impl ForwardPass {
                     continue;
                 }
 
-                let field_livery = item
-                    .field_skin
-                    .then(|| field_model::livery(item.house_color));
+                let field_livery = own_colours(item);
                 let mesh_key = (
                     item.model_name.as_str(),
                     item.mesh_index,

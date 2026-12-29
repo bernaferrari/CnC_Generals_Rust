@@ -33,6 +33,9 @@ impl RenderPipeline {
             let tint = glam::Vec3::new(tint[0], tint[1], tint[2]);
             item.material.diffuse_color *= tint;
             item.material.emissive_color += tint * 0.15;
+            // A tinted plan must not lend its colour to the real building.
+            let [r, g, b] = tint.to_array().map(|v| (v * 255.) as u32);
+            item.material_key += &format!("::plan{r:x}.{g:x}.{b:x}");
         }
     }
 

@@ -67,10 +67,28 @@ pub(super) fn mesh_cache_key(key: &mut String, item: &RenderItem) {
     push_usize_ascii(key, item.mesh_index);
     key.push_str("::");
     key.push_str(&item.material_key);
-    if item.field_skin {
-        key.push_str("::field");
-        push_usize_ascii(key, field_model::livery(item.house_color) as usize);
+    if let Some(livery) = own_colours(item) {
+        key.push_str(if item.field_skin { "::field" } else { "::dyed" });
+        push_usize_ascii(key, livery as usize);
     }
+}
+
+/// The authored materials of a trim part all carry the artist's stand-in
+/// colour. Give them the owner's.
+fn in_colours<'a>(mesh: &'a crate::assets::models::W3DMesh, item: &RenderItem) -> std::borrow::Cow<'a, crate::assets::models::W3DMesh> {
+    let Some(dye) = item.dye.filter(|_| !mesh.vertex_materials.is_empty()) else { return std::borrow::Cow::Borrowed(mesh) };
+    let mut mesh = mesh.clone();
+    for material in &mut mesh.vertex_materials {
+        for part in [&mut material.ambient, &mut material.diffuse] {
+            [part.r, part.g, part.b] = dye.to_array().map(|v| (v.clamp(0., 1.) * 255.).round() as u8);
+        }
+    }
+    std::borrow::Cow::Owned(mesh)
+}
+
+/// Models that wear their owner's colour are kept apart, one for each colour.
+pub(super) fn own_colours(item: &RenderItem) -> Option<u32> {
+    (item.field_skin || item.dye.is_some()).then(|| field_model::livery(item.house_color))
 }
 
 impl ForwardPass {
@@ -374,32 +392,33 @@ impl ForwardPass {
         if let Some(model) = self.mesh_cache.get(self.mesh_cache_key.as_str()) {
             return Ok(Some(Arc::clone(model)));
         }
+        let material = &item.shared_material();
 
         if item.model_name == field_model::crane::MODEL {
             let (skin, pixels) = field_model::crane::build(item.mesh_index);
             let key = self.mesh_cache_key.clone();
-            return Ok(self.painted_model(key, &skin, None, pixels, 1, &item.material));
+            return Ok(self.painted_model(key, &skin, None, pixels, 1, material));
         }
 
         if item.model_name == field_model::worksite::MODEL {
             let (skin, pixels) = field_model::worksite::build(item.mesh_index);
             let key = self.mesh_cache_key.clone();
-            return Ok(self.painted_model(key, &skin, None, pixels, 1, &item.material));
+            return Ok(self.painted_model(key, &skin, None, pixels, 1, material));
         }
 
         if item.model_name == field_model::missile::MODEL {
             let Some((skin, pixels)) = field_model::missile::rocket(item.mesh_index) else { return Ok(None) };
             let key = self.mesh_cache_key.clone();
-            return Ok(self.painted_model(key, &skin, None, pixels, 1, &item.material));
+            return Ok(self.painted_model(key, &skin, None, pixels, 1, material));
         }
 
         if let Some(shape) = &item.ruin {
             let key = self.mesh_cache_key.clone();
             if item.mesh_index == usize::MAX {
-                return Ok(self.painted_model(key, &shape.core, None, super::super::ruins::shatter::colors(), 1, &item.material));
+                return Ok(self.painted_model(key, &shape.core, None, super::super::ruins::shatter::colors(), 1, material));
             }
             let Some((_, skin)) = shape.skins.iter().find(|(index, _)| *index == item.mesh_index) else { return Ok(None) };
-            let model = Arc::new(self.build_mesh_model(&key, skin, &item.material)?);
+            let model = Arc::new(self.build_mesh_model(&key, &in_colours(skin, item), material)?);
             self.mesh_cache.insert(key, model.clone());
             return Ok(Some(model));
         }
@@ -428,22 +447,22 @@ impl ForwardPass {
             self.field_models.replacement(mesh, item.house_color, w3d_model.hierarchy_for_sampled_hlod_or_legacy())
         {
             let Some(pixels) = palette else {
-                let model = Arc::new(self.build_mesh_model(&cache_key, &skin, &item.material)?);
+                let model = Arc::new(self.build_mesh_model(&cache_key, &in_colours(&skin, item), material)?);
                 self.mesh_cache.insert(cache_key, model.clone());
                 return Ok(Some(model));
             };
-            if let Some(model) = self.painted_model(cache_key.clone(), &skin, distant.as_deref(), pixels, rows, &item.material) {
+            if let Some(model) = self.painted_model(cache_key.clone(), &skin, distant.as_deref(), pixels, rows, material) {
                 log::info!("Loaded field skin for {}", mesh.name);
                 return Ok(Some(model));
             }
         }
-        if let Some(mesh_model) = w3d_model.ww3d_mesh_models.get(&mesh.name) {
+        if item.dye.is_none() && let Some(mesh_model) = w3d_model.ww3d_mesh_models.get(&mesh.name) {
             let mesh_model = Arc::clone(mesh_model);
             self.mesh_cache.insert(cache_key, mesh_model.clone());
             return Ok(Some(mesh_model));
         }
 
-        let mesh_model = Arc::new(self.build_mesh_model(&cache_key, mesh, &item.material)?);
+        let mesh_model = Arc::new(self.build_mesh_model(&cache_key, &in_colours(mesh, item), material)?);
         self.mesh_cache.insert(cache_key, mesh_model.clone());
         Ok(Some(mesh_model))
     }

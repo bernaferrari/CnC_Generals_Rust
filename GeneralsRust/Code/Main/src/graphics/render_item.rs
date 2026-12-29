@@ -693,6 +693,10 @@ pub struct RenderItem {
     pub(crate) scene_light_tint: Option<DrawableSceneLightTint>,
     /// C++ `m_hexColor` / player indicator color applied to HOUSECOLOR / ZHC.
     pub house_color: [f32; 4],
+    /// The player's colour, on the parts that wear it.
+    pub(crate) dye: Option<Vec3>,
+    /// Diffuse and emissive before any passing tint, for the shared model.
+    plain: Option<[Vec3; 2]>,
     /// The object's template has `Shadow = SHADOW_VOLUME` and shadows are on:
     /// its meshes are stencil shadow-volume casters (C++ W3DVolumetricShadow).
     pub casts_volume_shadow: bool,
@@ -778,6 +782,8 @@ impl RenderItem {
             status_tint: [0.0; 3],
             scene_light_tint: None,
             house_color: [0.0; 4],
+            dye: None,
+            plain: None,
             casts_volume_shadow: false,
             shadow_length_scale: 0.0,
             shadow_only: false,
@@ -895,6 +901,7 @@ impl RenderItem {
             return;
         }
         self.selection_flash_intensity = i;
+        self.remember_plain();
         let r = flash_color[0] * i;
         let g = flash_color[1] * i;
         let b = flash_color[2] * i;
@@ -936,6 +943,7 @@ impl RenderItem {
     /// C++ TINT_STATUS_POISONED residual — greenish diffuse bias.
     pub fn apply_poison_tint(&mut self) {
         self.poison_tinted = true;
+        self.remember_plain();
         const POISON: [f32; 3] = [0.15, 0.85, 0.20];
         const BLEND: f32 = 0.45;
         let d = &mut self.material.diffuse_color;
@@ -954,6 +962,7 @@ impl RenderItem {
         if rgb.iter().all(|c| c.abs() < 1e-5) {
             return;
         }
+        self.remember_plain();
         let e = &mut self.material.emissive_color;
         e.x = (e.x + rgb[0]).clamp(-1.0, 2.0);
         e.y = (e.y + rgb[1]).clamp(-1.0, 2.0);
@@ -969,6 +978,7 @@ impl RenderItem {
         if !opacity.is_finite() || opacity <= 0.0 {
             return;
         }
+        self.remember_plain();
         let o = opacity.clamp(0.0, 1.0);
         const HEAT: [f32; 3] = [1.0, 0.35, 0.05];
         let e = &mut self.material.emissive_color;
@@ -1007,10 +1017,27 @@ impl RenderItem {
         if house_mesh {
             // C++ Recolor_Vertex_Material: Set_Ambient + Set_Diffuse to house RGB.
             self.material.diffuse_color = rgb;
+            self.dye = Some(rgb);
         } else if house_tex {
             // Approximate Recolor_Texture via leftover HOUSE_COLOR_SCALE[0] (255).
             self.material.diffuse_color = house_color_palette_shade(team_color, 0).unwrap_or(rgb);
         }
+    }
+
+    fn remember_plain(&mut self) {
+        self.plain.get_or_insert([self.material.diffuse_color, self.material.emissive_color]);
+    }
+
+    /// What every copy of this model shares: its own paint and its owner's
+    /// colour, never the flash or poison that happens to be on this one.
+    pub(crate) fn shared_material(&self) -> W3DMaterial {
+        let mut material = self.material.clone();
+        if let Some([diffuse, emissive]) = self.plain {
+            material.diffuse_color = diffuse;
+            material.emissive_color = emissive;
+        }
+        if let Some(dye) = self.dye { material.diffuse_color = dye; }
+        material
     }
 
     /// Apply the frozen Drawable-level visual state shared by all render
