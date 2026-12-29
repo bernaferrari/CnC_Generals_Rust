@@ -405,6 +405,35 @@ fn a_completed_sidestep_returns_before_the_yield_timeout_and_a_new_order_cancels
 }
 
 #[test]
+fn stop_cancels_a_saved_return_without_releasing_the_rest_of_the_column() {
+    let (mut world, ids) = parked_tanks(&[388., 500.]);
+    let (id, other) = (ids[0], ids[1]);
+    let post = Vec2::splat(400.);
+    let next = Vec2::new(500., 400.);
+    let room = &mut world.fieldcraft.room;
+    room.assign([(id, post), (other, next)].into_iter());
+    room.ask(id, post, 0);
+    room.lingers.insert(id, 9);
+    let unit = world.host_object_mut(id).unwrap();
+    unit.movement_yield
+        .arm_move_away(other, Some(unit.get_position()), 300);
+    assert!(world.unit_command_stop(id).unwrap());
+
+    let saved = generals_save::encode(&world.fieldcraft.room).unwrap();
+    world.fieldcraft.room = generals_save::decode(&saved).unwrap();
+    let room = &world.fieldcraft.room;
+    assert!(!room.bound_for(id, post));
+    assert!(!room.lingers(id, 1));
+    assert!(room.errand(id).is_none());
+    assert!(room.bound_for(other, next));
+    world.frame = 42;
+    world.go_back();
+    let stopped = &world.objects[&id];
+    assert!(!stopped.movement_yield.is_moving_away());
+    assert!(stopped.movement.target_position.is_none());
+}
+
+#[test]
 fn displaced_walker_keeps_its_post_until_the_return_trip_ends() {
     let mut world = GameLogic::new();
     world.motion_rules = MotionRules::Enhanced;

@@ -755,6 +755,7 @@ impl GameLogic {
             .unwrap_or_default();
         let ok = self.unit_command_stop_self_with_effects(id, effects)?;
         if ok {
+            self.fieldcraft.room.release_post(id);
             self.cancel_shelter_rally(id);
             self.clear_replaced_attack_order(id);
             let jet_airborne_return = self.objects.get(&id).is_some_and(|unit| {
@@ -767,6 +768,7 @@ impl GameLogic {
             });
             if !jet_airborne_return {
                 if let Some(unit) = self.objects.get_mut(&id) {
+                    unit.movement_yield.finish_move_away();
                     unit.last_command_source = source;
                 }
                 for occ in occupants {

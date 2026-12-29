@@ -95,6 +95,20 @@ impl ElbowRoom {
         !self.lingers.is_empty() && self.lingers.get(&id).is_some_and(|until| now < *until)
     }
 
+    // A return trip, retries and the departure delay all belong to one order.
+    fn reset_post_motion(&mut self, id: ObjectId) {
+        self.errands.remove(&id);
+        self.shuffles.remove(&id);
+        self.stalls.remove(&id);
+        self.lingers.remove(&id);
+    }
+
+    /// An accepted Stop cancels the destination. A normal arrival keeps it.
+    pub(super) fn release_post(&mut self, id: ObjectId) {
+        self.reset_post_motion(id);
+        self.berths.remove(&id);
+    }
+
     /// Assign a new order ID to all posts, including stationary members.
     pub(super) fn assign(&mut self, places: impl ExactSizeIterator<Item = (ObjectId, Vec2)>) {
         self.orders = self.orders.wrapping_add(1);
@@ -102,9 +116,7 @@ impl ElbowRoom {
         let threshold = generals_sim::object::group_movement::MASS_ORDER;
         let mass = places.len() >= threshold;
         for (id, at) in places {
-            // A fresh order supersedes any pending walk back to the old post.
-            self.errands.remove(&id);
-            self.shuffles.remove(&id);
+            self.reset_post_motion(id);
             self.berths.insert(
                 id,
                 Berth {

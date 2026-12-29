@@ -390,7 +390,8 @@ fn waiting_rank_keeps_its_footprint_but_only_plans_after_rerouting() {
 }
 
 #[cfg(test)]
-fn check_waiting_formation(count: usize) {
+fn check_waiting_formation(formation_size: usize) {
+    use generals_sim::object::group_movement::MASS_ORDER;
     let mut world = GameLogic::new();
     world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     world.pathfinding_system.grid = PathfindingGrid::new(800., 800., 10.);
@@ -398,7 +399,9 @@ fn check_waiting_formation(count: usize) {
     template.add_kind_of(KindOf::Vehicle).set_health(100.);
     let mut posts = Vec::new();
     let waiting = ObjectId(1);
-    for i in 0..count as u32 {
+    // Parallel prediction depends on total traffic. Even a two-unit order
+    // must ignore a stale route while the rest of the battle is moving.
+    for i in 0..MASS_ORDER as u32 {
         let id = ObjectId(i + 1);
         let mut actor = Object::new(template.clone(), id, Team::USA);
         actor.loco_appearance = LocomotorAppearance::Treads;
@@ -420,7 +423,10 @@ fn check_waiting_formation(count: usize) {
         posts.push((id, post.xz()));
         world.objects.insert(id, actor);
     }
-    world.fieldcraft.room.assign(posts.into_iter());
+    world
+        .fieldcraft
+        .room
+        .assign(posts.into_iter().take(formation_size));
     let mut crowd = Crowd::survey(&world);
     world.look_ahead(&mut crowd);
     let slot = crowd.places[&waiting] as usize;
