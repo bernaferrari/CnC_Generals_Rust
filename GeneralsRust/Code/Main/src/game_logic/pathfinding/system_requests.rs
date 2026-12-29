@@ -1163,29 +1163,27 @@ impl PathfindingSystem {
             let Some(crate_pf) = self.crate_astar.as_ref() else {
                 return None;
             };
-            match crate_pf
-                .finder
-                .find_path_with_start_layer_and_layers_counted(
-                    start_c,
-                    goal_c,
+            match crate_pf.finder.search(
+                start_c,
+                goal_c,
+                surfaces,
+                SearchOptions {
                     start_layer,
                     dest_layer,
-                    surfaces,
                     is_crusher,
-                    MAX_PATH_ITERATIONS,
-                    false,
-                    ignore_cells.as_ref(),
-                    Some(extra_ref as &dyn Fn(GridCoord, PathfindLayerEnum) -> u32),
+                    ignore_cells: ignore_cells.as_ref(),
+                    extra_cost: Some(extra_ref),
                     downhill_only,
-                    Some(&ground_h as &dyn Fn(GridCoord) -> f32),
-                    None,
-                    Some(&line_ok as &dyn Fn(GridCoord, PathfindLayerEnum) -> bool),
-                    seed_line,
-                    start_is_obstacle,
-                    Some(&cell_allowed as &dyn Fn(GridCoord) -> bool),
-                    dozer_ok_ref,
-                    Some(&blocked_by_ally),
-                ) {
+                    ground_height: Some(&ground_h),
+                    line_cell_ok: Some(&line_ok),
+                    seed_line_to_goal: seed_line,
+                    starts_tunneling: start_is_obstacle,
+                    cell_allowed: Some(&cell_allowed),
+                    dozer_obstacle_ok: dozer_ok_ref,
+                    blocked_by_ally: Some(&blocked_by_ally),
+                    ..Default::default()
+                },
+            ) {
                 Ok((path, examined)) => (Some(path), examined),
                 Err(examined) => (None, examined),
             }

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use generals_sim::pathfinding::{
-    AStarPathfinder, COST_DIAGONAL, GridCoord, LAYER_Z_CLOSE_ENOUGH_F, MAX_PATH_ITERATIONS,
+    AStarPathfinder, COST_DIAGONAL, GridCoord, LAYER_Z_CLOSE_ENOUGH_F, SearchOptions,
     OCCUPANCY_REJECT_COST, PathfindCellType, PathfindLayerEnum, SURFACE_AIR, SURFACE_CLIFF,
     SURFACE_GROUND, SURFACE_RUBBLE, SURFACE_WATER,
 };

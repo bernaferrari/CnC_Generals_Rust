@@ -1,6 +1,5 @@
-use super::*;
 use super::open_set::{SearchVisit, SearchVisits};
-use super::passability::ObstacleIgnore;
+use super::*;
 
 #[test]
 fn obstacle_removal_uses_the_resolved_layer_and_owner() {
@@ -31,23 +30,11 @@ fn ordinary_search_does_not_detour_around_water_for_an_invented_cost() {
     let start = GridCoord::new(1, 2);
     let goal = GridCoord::new(13, 2);
     let (path, _) = finder
-        .find_path_ex6(
+        .search_coordinates(
             start,
             goal,
             SURFACE_GROUND | SURFACE_WATER,
-            false,
-            2000,
-            false,
-            None,
-            None,
-            false,
-            None,
-            None,
-            None,
-            false,
-            false,
-            None,
-            None,
+            SearchOptions::default(),
         )
         .expect("water-capable unit should reach the goal");
     let expected: Vec<_> = (1..=13).map(|x| GridCoord::new(x, 2)).collect();
@@ -174,7 +161,7 @@ fn test_simple_pathfinding() {
     let goal = GridCoord::new(5, 5);
 
     let path = pathfinder
-        .find_path(start, goal, 0xFFFFFFFF, false, 1000, false, None)
+        .ground_path(start, goal, 0xFFFFFFFF, GroundOptions::default())
         .map(|(p, _)| p);
     assert!(path.is_some());
 
@@ -195,29 +182,25 @@ fn cliff_cost_uses_explicit_ground_heights() {
     let steep_height = |cell: GridCoord| cell.x as f32 * PATHFIND_CELL_SIZE_F;
 
     let flat = pathfinder
-        .find_path_ex_with_ground_height(
+        .ground_path(
             start,
             goal,
             SURFACE_GROUND | SURFACE_CLIFF,
-            false,
-            1000,
-            false,
-            None,
-            None,
-            Some(&flat_height),
+            GroundOptions {
+                ground_height: Some(&flat_height),
+                ..Default::default()
+            },
         )
         .expect("flat cliff route");
     let steep = pathfinder
-        .find_path_ex_with_ground_height(
+        .ground_path(
             start,
             goal,
             SURFACE_GROUND | SURFACE_CLIFF,
-            false,
-            1000,
-            false,
-            None,
-            None,
-            Some(&steep_height),
+            GroundOptions {
+                ground_height: Some(&steep_height),
+                ..Default::default()
+            },
         )
         .expect("steep cliff route");
 
@@ -239,7 +222,7 @@ fn test_pathfinding_with_obstacles() {
 
     // Should find path around the wall
     let path = pathfinder
-        .find_path(start, goal, 0x01, false, 1000, false, None)
+        .ground_path(start, goal, 0x01, GroundOptions::default())
         .map(|(p, _)| p);
     assert!(path.is_some());
 
@@ -274,7 +257,7 @@ fn test_no_path_exists() {
     let goal = GridCoord::new(9, 5);
 
     let path = pathfinder
-        .find_path(start, goal, 0x01, false, 1000, false, None)
+        .ground_path(start, goal, 0x01, GroundOptions::default())
         .map(|(p, _)| p);
     assert!(path.is_none());
 }
@@ -291,11 +274,19 @@ fn test_crusher_pathfinding() {
 
     // Solid building: both crushers and non-crushers path around.
     let path_normal = pathfinder
-        .find_path(start, goal, SURFACE_GROUND, false, 1000, false, None)
+        .ground_path(start, goal, SURFACE_GROUND, GroundOptions::default())
         .map(|(p, _)| p);
     assert!(path_normal.is_some());
     let path_crusher = pathfinder
-        .find_path(start, goal, SURFACE_GROUND, true, 1000, false, None)
+        .ground_path(
+            start,
+            goal,
+            SURFACE_GROUND,
+            GroundOptions {
+                is_crusher: true,
+                ..Default::default()
+            },
+        )
         .map(|(p, _)| p);
     assert!(path_crusher.is_some());
     assert_eq!(path_crusher.unwrap().len(), path_normal.unwrap().len());
@@ -314,12 +305,20 @@ fn crusher_find_path_only_crosses_fence_obstacles_like_cpp() {
     let goal = GridCoord::new(8, 2);
 
     assert!(
-        pf.find_path(start, goal, SURFACE_GROUND, true, 2000, false, None)
-            .is_none(),
+        pf.ground_path(
+            start,
+            goal,
+            SURFACE_GROUND,
+            GroundOptions {
+                is_crusher: true,
+                ..Default::default()
+            }
+        )
+        .is_none(),
         "crusher must not path through solid CELL_OBSTACLE buildings"
     );
     assert!(
-        pf.find_path(start, goal, SURFACE_GROUND, false, 2000, false, None)
+        pf.ground_path(start, goal, SURFACE_GROUND, GroundOptions::default())
             .is_none()
     );
     assert!(!pf.is_passable(GridCoord::new(4, 2), SURFACE_GROUND, true));
@@ -340,12 +339,20 @@ fn crusher_find_path_only_crosses_fence_obstacles_like_cpp() {
         "crusher may enter fence cells"
     );
     assert!(
-        pf.find_path(start, goal, SURFACE_GROUND, false, 2000, false, None)
+        pf.ground_path(start, goal, SURFACE_GROUND, GroundOptions::default())
             .is_none(),
         "non-crusher must not path through a fence wall"
     );
     let (path, iters) = pf
-        .find_path(start, goal, SURFACE_GROUND, true, 2000, false, None)
+        .ground_path(
+            start,
+            goal,
+            SURFACE_GROUND,
+            GroundOptions {
+                is_crusher: true,
+                ..Default::default()
+            },
+        )
         .expect("crusher must path through a fence wall");
     assert!(iters >= 1);
     assert_eq!(path.first().copied(), Some(start));
@@ -367,24 +374,7 @@ fn diagonal_squeeze_one_orthogonal_open_allows_path() {
     let start = GridCoord::new(0, 0);
     let goal = GridCoord::new(1, 1);
     let (path, iters) = pf
-        .find_path_ex6(
-            start,
-            goal,
-            SURFACE_GROUND,
-            false,
-            200,
-            false,
-            None,
-            None,
-            false,
-            None,
-            None,
-            None,
-            false,
-            false,
-            None,
-            None,
-        )
+        .search_coordinates(start, goal, SURFACE_GROUND, SearchOptions::default())
         .expect("diagonal crack must be usable when one orthogonal is open");
     assert!(iters >= 1);
     assert_eq!(
@@ -405,25 +395,8 @@ fn diagonal_squeeze_both_orthogonals_blocked_no_path() {
     let start = GridCoord::new(0, 0);
     let goal = GridCoord::new(1, 1);
     assert!(
-        pf.find_path_ex6(
-            start,
-            goal,
-            SURFACE_GROUND,
-            false,
-            200,
-            false,
-            None,
-            None,
-            false,
-            None,
-            None,
-            None,
-            false,
-            false,
-            None,
-            None,
-        )
-        .is_none(),
+        pf.search_coordinates(start, goal, SURFACE_GROUND, SearchOptions::default())
+            .is_none(),
         "must not squeeze a diagonal when both orthogonals are blocked"
     );
 }
@@ -438,7 +411,7 @@ fn line_seed_stops_at_blocked_diagonal_intermediate_cell() {
     let start = GridCoord::new(0, 0);
     let goal = GridCoord::new(1, 1);
     assert!(
-        pf.find_path(start, goal, SURFACE_GROUND, false, 200, false, None)
+        pf.ground_path(start, goal, SURFACE_GROUND, GroundOptions::default())
             .is_none(),
         "line seed and ordinary neighbors must not cross the blocked corner"
     );
@@ -468,12 +441,12 @@ fn air_paths_over_solid_obstacle_ground_does_not() {
         "AIR locomotor must enter CELL_OBSTACLE"
     );
     assert!(
-        pf.find_path(start, goal, SURFACE_GROUND, false, 2000, false, None)
+        pf.ground_path(start, goal, SURFACE_GROUND, GroundOptions::default())
             .is_none(),
         "ground unit must not path through a solid building wall"
     );
     let (path, iters) = pf
-        .find_path(start, goal, SURFACE_AIR, false, 2000, false, None)
+        .ground_path(start, goal, SURFACE_AIR, GroundOptions::default())
         .expect("AIR locomotor must path over solid building obstacle");
     assert!(iters >= 1);
     assert_eq!(path.first().copied(), Some(start));
@@ -497,11 +470,11 @@ fn air_paths_over_impassable_cells_ground_does_not() {
     assert!(!pf.is_passable(GridCoord::new(4, 2), SURFACE_GROUND, false));
     assert!(pf.is_passable(GridCoord::new(4, 2), SURFACE_AIR, false));
     assert!(
-        pf.find_path(start, goal, SURFACE_GROUND, false, 2000, false, None)
+        pf.ground_path(start, goal, SURFACE_GROUND, GroundOptions::default())
             .is_none()
     );
     let (path, _) = pf
-        .find_path(start, goal, SURFACE_AIR, false, 2000, false, None)
+        .ground_path(start, goal, SURFACE_AIR, GroundOptions::default())
         .expect("AIR locomotor must path over CELL_IMPASSABLE");
     assert!(path.iter().any(|c| c.x == 4), "AIR path: {:?}", path);
 }
@@ -511,14 +484,11 @@ fn zone_impassable_adds_cost_penalty() {
     let mut pf = AStarPathfinder::new(30, 30);
     let a = GridCoord::new(2, 2);
     let (path1, cells1) = pf
-        .find_path(
+        .ground_path(
             a,
             GridCoord::new(25, 2),
             SURFACE_GROUND,
-            false,
-            8000,
-            false,
-            None,
+            GroundOptions::default(),
         )
         .expect("path");
     assert!(path1.len() > 1);
@@ -527,14 +497,11 @@ fn zone_impassable_adds_cost_penalty() {
     assert!(!pf.is_zone_passable(GridCoord::new(25, 2)));
     assert!(pf.is_zone_passable(a));
     let (path2, cells2) = pf
-        .find_path(
+        .ground_path(
             a,
             GridCoord::new(25, 2),
             SURFACE_GROUND,
-            false,
-            8000,
-            false,
-            None,
+            GroundOptions::default(),
         )
         .expect("path with zone penalty");
     assert!(path2.len() > 1);
@@ -557,7 +524,7 @@ fn hierarchical_zone_prune_marks_corridor() {
         "off-corridor block must stay pruned"
     );
     let (path, _n) = pf
-        .find_path(start, goal, SURFACE_GROUND, false, 2000, false, None)
+        .ground_path(start, goal, SURFACE_GROUND, GroundOptions::default())
         .expect("corridor A* must still reach the far cell");
     assert!(path.len() > 2);
     assert_eq!(*path.last().unwrap(), goal);
@@ -609,8 +576,14 @@ fn examine_cells_line_seed_half_ortho_cost() {
     let start = GridCoord::new(2, 2);
     let goal = GridCoord::new(10, 2);
     let path = pf
-        .find_path_ex4(
-            start, goal, 0xFFFF, false, 5000, false, None, None, false, None, None, None, true,
+        .search_coordinates(
+            start,
+            goal,
+            0xFFFF,
+            SearchOptions {
+                seed_line_to_goal: true,
+                ..Default::default()
+            },
         )
         .expect("path");
     assert!(path.0.len() >= 2);
@@ -645,42 +618,26 @@ fn tunneling_invalid_step_allows_obstacle_with_surcharge() {
     // Ground-only: 0xFFFF includes AIR, which can overfly CELL_OBSTACLE.
     let force = |c: GridCoord| c == start;
     assert!(
-        pf.find_path_ex5(
+        pf.search_coordinates(
             start,
             goal,
             SURFACE_GROUND,
-            false,
-            5000,
-            false,
-            None,
-            None,
-            false,
-            None,
-            Some(&force as &dyn Fn(GridCoord) -> bool),
-            None,
-            false,
-            false,
-            None,
+            SearchOptions {
+                force_passable: Some(&force),
+                ..Default::default()
+            }
         )
         .is_none()
     );
     let path = pf
-        .find_path_ex5(
+        .search_coordinates(
             start,
             goal,
             SURFACE_GROUND,
-            false,
-            5000,
-            false,
-            None,
-            None,
-            false,
-            None,
-            None,
-            None,
-            false,
-            true,
-            None,
+            SearchOptions {
+                starts_tunneling: true,
+                ..Default::default()
+            },
         )
         .expect("CPP tunneling leaves an actual obstacle start without force-passable override");
     assert_eq!(*path.0.first().unwrap(), start);
@@ -693,10 +650,15 @@ fn tunnel_route(
     goal: GridCoord,
     cell_allowed: &dyn Fn(GridCoord) -> bool,
 ) -> Option<(Vec<GridCoord>, usize)> {
-    pf.find_path_with_start_layer(
-        start, goal, PathfindLayerEnum::Ground, PathfindLayerEnum::Ground,
-        SURFACE_GROUND, false, 50, false, None, None, false, None, None, None,
-        false, true, Some(cell_allowed), None,
+    pf.search_coordinates(
+        start,
+        goal,
+        SURFACE_GROUND,
+        SearchOptions {
+            starts_tunneling: true,
+            cell_allowed: Some(cell_allowed),
+            ..Default::default()
+        },
     )
 }
 
@@ -721,22 +683,16 @@ fn tunneling_expands_through_consecutive_occupancy_rejections() {
     let allowed = |cell| [start, occupied1, occupied2, exit].contains(&cell);
 
     let (path, _) = pf
-        .find_path_ex5(
+        .search_coordinates(
             start,
             exit,
             SURFACE_GROUND,
-            false,
-            100,
-            false,
-            None,
-            Some(&extra as &dyn Fn(GridCoord, PathfindLayerEnum) -> u32),
-            false,
-            None,
-            None,
-            None,
-            false,
-            true,
-            Some(&allowed as &dyn Fn(GridCoord) -> bool),
+            SearchOptions {
+                extra_cost: Some(&extra),
+                starts_tunneling: true,
+                cell_allowed: Some(&allowed),
+                ..Default::default()
+            },
         )
         .expect("tunneling must cross consecutive invalid footprints");
     assert_eq!(path, [start, occupied1, occupied2, exit]);
@@ -780,7 +736,8 @@ fn tunnel_survives_a_pinched_cell_and_stops_at_the_open_exit() {
     pf.set_cell_type(after_exit, PathfindCellType::Clear);
 
     let allowed = |cell: GridCoord| cell.y == 3 && (3..=8).contains(&cell.x);
-    let (path, _) = tunnel_route(&pf, start, exit, &allowed).expect("tunnel through the pinched cell");
+    let (path, _) =
+        tunnel_route(&pf, start, exit, &allowed).expect("tunnel through the pinched cell");
     assert_eq!(path, [start, pinched, gap, exit]);
     assert!(tunnel_route(&pf, start, after_exit, &allowed).is_none());
 }
@@ -799,15 +756,14 @@ fn examine_neighbors_on_list_never_reopens_or_recosts() {
         0u32
     };
     let (path, iters) = pf
-        .find_path_ex(
+        .ground_path(
             start,
             goal,
             SURFACE_GROUND,
-            false,
-            2000,
-            false,
-            None,
-            Some(&extra as &dyn Fn(GridCoord, PathfindLayerEnum) -> u32),
+            GroundOptions {
+                extra_cost: Some(&extra),
+                ..Default::default()
+            },
         )
         .expect("open 5x5 must path");
     assert!(iters >= 1);
@@ -924,7 +880,7 @@ fn cpp_open_list_cheaper_line_seed_reinserts_after_peer_and_skips_stale_entry() 
         goal,
         SURFACE_GROUND,
         false,
-        ObstacleIgnore::Cells(None),
+        None,
         None,
         Some(&only_target_on_line),
         None,
@@ -960,47 +916,21 @@ fn dozer_hack_obstacle_and_no_diagonal_squeeze() {
     pf.set_cell_type(GridCoord::new(0, 1), PathfindCellType::Impassable);
 
     assert!(
-        pf.find_path_ex6(
-            start,
-            goal,
-            SURFACE_GROUND,
-            false,
-            200,
-            false,
-            None,
-            None,
-            false,
-            None,
-            None,
-            None,
-            false,
-            false,
-            None,
-            None,
-        )
-        .is_none(),
-        "find_path_ex6 with dozer_obstacle_ok=None matches non-dozer"
+        pf.search_coordinates(start, goal, SURFACE_GROUND, SearchOptions::default())
+            .is_none(),
+        "search with dozer_obstacle_ok=None matches non-dozer"
     );
 
     let ok = |c: GridCoord| c == dozer_cell;
     let (path, _) = pf
-        .find_path_ex6(
+        .search_coordinates(
             start,
             goal,
             SURFACE_GROUND,
-            false,
-            200,
-            false,
-            None,
-            None,
-            false,
-            None,
-            None,
-            None,
-            false,
-            false,
-            None,
-            Some(&ok as &dyn Fn(GridCoord) -> bool),
+            SearchOptions {
+                dozer_obstacle_ok: Some(&ok),
+                ..Default::default()
+            },
         )
         .expect("dozer_obstacle_ok must allow stepping on CELL_OBSTACLE");
     assert_eq!(
@@ -1013,23 +943,14 @@ fn dozer_hack_obstacle_and_no_diagonal_squeeze() {
     // Callback true on Impassable still must NOT dozerHack (C++ requires CELL_OBSTACLE).
     let always = |_c: GridCoord| true;
     let (path2, _) = pf
-        .find_path_ex6(
+        .search_coordinates(
             start,
             goal,
             SURFACE_GROUND,
-            false,
-            200,
-            false,
-            None,
-            None,
-            false,
-            None,
-            None,
-            None,
-            false,
-            false,
-            None,
-            Some(&always as &dyn Fn(GridCoord) -> bool),
+            SearchOptions {
+                dozer_obstacle_ok: Some(&always),
+                ..Default::default()
+            },
         )
         .expect("dozer still paths via the obstacle cell");
     assert_eq!(path2, vec![start, dozer_cell, goal]);
@@ -1050,10 +971,13 @@ fn check_change_layers_missing_top_falls_back_to_closed_ground() {
     let mut open_set = OpenSet::new();
     let mut visits = SearchVisits::default();
     let ground = (start, PathfindLayerEnum::Ground);
-    visits.insert(ground, SearchVisit {
-        closed: true,
-        ..SearchVisit::open(40, None, false)
-    });
+    visits.insert(
+        ground,
+        SearchVisit {
+            closed: true,
+            ..SearchVisit::open(40, None, false)
+        },
+    );
     assert!(!pf.check_change_layers(
         start,
         PathfindLayerEnum::Ground,
@@ -1176,24 +1100,7 @@ fn cpp_equal_cost_tie_break_fifo_selects_right_corridor_end_to_end() {
     let goal = GridCoord::new(2, 2);
 
     let (path, iterations) = pf
-        .find_path_ex6(
-            start,
-            goal,
-            SURFACE_GROUND,
-            false,
-            500,
-            false,
-            None,
-            None,
-            false,
-            None,
-            None,
-            None,
-            false, // seed_line_to_goal = false: isolate the 8-neighbour pass
-            false,
-            None,
-            None,
-        )
+        .search_coordinates(start, goal, SURFACE_GROUND, SearchOptions::default())
         .expect("symmetric corridors must path");
 
     // Pins AIPathfind.cpp:1503: the right corridor is expanded first because
@@ -1328,7 +1235,7 @@ fn cpp_cheaper_rediscovery_reinserts_after_older_peer_and_before_later_peer() {
         goal,
         SURFACE_GROUND,
         false,
-        ObstacleIgnore::Cells(None),
+        None,
         None,
         Some(&stop_before_goal),
         None,
@@ -1410,7 +1317,7 @@ fn line_seed_passes_the_resolved_previous_layer_to_occupancy() {
         goal,
         SURFACE_GROUND,
         false,
-        ObstacleIgnore::Cells(None),
+        None,
         None,
         Some(&observe),
         None,
@@ -1436,30 +1343,20 @@ fn search_reports_accepted_ally_blockers_and_cliff_cells() {
     finder.set_cell_type(cliff, PathfindCellType::Cliff);
     let observe = |coord, _layer| coord == blocked;
     let (path, _) = finder
-        .find_path_with_start_layer_and_layers(
+        .search(
             GridCoord::new(0, 0),
             GridCoord::new(3, 0),
-            PathfindLayerEnum::Ground,
-            PathfindLayerEnum::Ground,
             SURFACE_GROUND | SURFACE_CLIFF,
-            false,
-            100,
-            false,
-            None,
-            None,
-            false,
-            None,
-            None,
-            None,
-            false,
-            false,
-            None,
-            None,
-            Some(&observe),
+            SearchOptions {
+                blocked_by_ally: Some(&observe),
+                ..Default::default()
+            },
         )
         .unwrap();
     assert_eq!(
-        path.iter().map(|node| (node.coord, node.blocked_by_ally, node.is_cliff)).collect::<Vec<_>>(),
+        path.iter()
+            .map(|node| (node.coord, node.blocked_by_ally, node.is_cliff))
+            .collect::<Vec<_>>(),
         vec![
             (GridCoord::new(0, 0), false, false),
             (blocked, true, false),
@@ -1474,11 +1371,15 @@ fn line_seed_nodes_do_not_query_or_inherit_ally_blockers() {
     let finder = AStarPathfinder::new(4, 1);
     let observe = |_, _| -> bool { panic!("line-seeded cells are not neighbor expansions") };
     let (path, _) = finder
-        .find_path_with_start_layer_and_layers(
-            GridCoord::new(0, 0), GridCoord::new(3, 0),
-            PathfindLayerEnum::Ground, PathfindLayerEnum::Ground,
-            SURFACE_GROUND, false, 100, false, None, None, false, None, None, None,
-            true, false, None, None, Some(&observe),
+        .search(
+            GridCoord::new(0, 0),
+            GridCoord::new(3, 0),
+            SURFACE_GROUND,
+            SearchOptions {
+                seed_line_to_goal: true,
+                blocked_by_ally: Some(&observe),
+                ..Default::default()
+            },
         )
         .unwrap();
     assert_eq!(path.len(), 4);
@@ -1493,15 +1394,21 @@ fn layer_transition_does_not_inherit_ally_blocker() {
     finder.set_cell_connect_layer(transition, PathfindLayerEnum::Top);
     let observe = |coord, _| coord == transition;
     let (path, _) = finder
-        .find_path_with_start_layer_and_layers(
-            GridCoord::new(0, 0), transition,
-            PathfindLayerEnum::Ground, PathfindLayerEnum::Top,
-            SURFACE_GROUND, false, 100, false, None, None, false, None, None, None,
-            false, false, None, None, Some(&observe),
+        .search(
+            GridCoord::new(0, 0),
+            transition,
+            SURFACE_GROUND,
+            SearchOptions {
+                dest_layer: PathfindLayerEnum::Top,
+                blocked_by_ally: Some(&observe),
+                ..Default::default()
+            },
         )
         .unwrap();
     assert_eq!(
-        path.iter().map(|node| (node.coord, node.layer, node.blocked_by_ally)).collect::<Vec<_>>(),
+        path.iter()
+            .map(|node| (node.coord, node.layer, node.blocked_by_ally))
+            .collect::<Vec<_>>(),
         vec![
             (GridCoord::new(0, 0), PathfindLayerEnum::Ground, false),
             (transition, PathfindLayerEnum::Ground, true),
@@ -1515,11 +1422,23 @@ fn exact_search_charges_exhaustion_but_skips_provably_blocked_destinations() {
     let finder = AStarPathfinder::new(5, 1);
     let goal = GridCoord::new(4, 0);
     let search = |blocked, partial, seed| {
-        let cost = |pos, _| if pos == blocked { OCCUPANCY_REJECT_COST } else { 0 };
-        finder.find_path_with_start_layer_and_layers_counted(
-            GridCoord::new(0, 0), goal, PathfindLayerEnum::Ground, PathfindLayerEnum::Ground,
-            SURFACE_GROUND, false, 100, partial, None, Some(&cost), false, None, None,
-            None, seed, false, None, None, None,
+        let cost = |pos, _| {
+            if pos == blocked {
+                OCCUPANCY_REJECT_COST
+            } else {
+                0
+            }
+        };
+        finder.search(
+            GridCoord::new(0, 0),
+            goal,
+            SURFACE_GROUND,
+            SearchOptions {
+                allow_partial: partial,
+                extra_cost: Some(&cost),
+                seed_line_to_goal: seed,
+                ..Default::default()
+            },
         )
     };
     assert_eq!(search(goal, false, false).unwrap_err(), 0);
@@ -1544,10 +1463,20 @@ fn translated_crowd_lanes_do_not_expand_neighbors_on_open_ground() {
         for y in 0..32 {
             let start = GridCoord::new(x, y);
             let goal = GridCoord::new(x + 17, y + 3);
-            let (path, charge) = finder.find_path_with_start_layer_and_layers_counted(
-                start, goal, ground, ground, SURFACE_GROUND, false, 100, false, None,
-                Some(&cost), false, None, None, None, true, false, None, None, None,
-            ).unwrap();
+            let (path, charge) = finder
+                .search(
+                    start,
+                    goal,
+                    SURFACE_GROUND,
+                    SearchOptions {
+                        start_layer: ground,
+                        dest_layer: ground,
+                        extra_cost: Some(&cost),
+                        seed_line_to_goal: true,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
             assert_eq!(charge, 2);
             assert_eq!(path.first().unwrap().coord, start);
             assert_eq!(path.last().unwrap().coord, goal);
@@ -1563,34 +1492,34 @@ fn occupied_goal_rejects_immediately_when_bridge_is_distant() {
     // early-out must still fire: C++ ground pathing cannot step onto that
     // distant layer, so flooding the whole map is wasted work.
     let mut pf = AStarPathfinder::new(20, 20);
-    pf.set_cell_type_on_layer(GridCoord::new(18, 18), PathfindLayerEnum::Top, PathfindCellType::Clear);
+    pf.set_cell_type_on_layer(
+        GridCoord::new(18, 18),
+        PathfindLayerEnum::Top,
+        PathfindCellType::Clear,
+    );
     let start = GridCoord::new(2, 2);
     let goal = GridCoord::new(8, 8);
     let extra = |cell: GridCoord, _layer: PathfindLayerEnum| {
-        if cell == goal { OCCUPANCY_REJECT_COST } else { 0 }
+        if cell == goal {
+            OCCUPANCY_REJECT_COST
+        } else {
+            0
+        }
     };
-    let result = pf.find_path_with_start_layer_and_layers_policy(
+    let result = pf.search(
         start,
         goal,
-        PathfindLayerEnum::Ground,
-        PathfindLayerEnum::Ground,
         SURFACE_GROUND,
-        false,
-        100,
-        false,
-        ObstacleIgnore::Cells(None),
-        Some(&extra as &dyn Fn(GridCoord, PathfindLayerEnum) -> u32),
-        false,
-        None,
-        None,
-        None,
-        false,
-        false,
-        None,
-        None,
-        None,
+        SearchOptions {
+            extra_cost: Some(&extra),
+            ..Default::default()
+        },
     );
-    assert_eq!(result, Err(0), "distant bridge must not defeat the occupied-goal early-out");
+    assert_eq!(
+        result,
+        Err(0),
+        "distant bridge must not defeat the occupied-goal early-out"
+    );
 }
 
 #[test]
@@ -1598,32 +1527,28 @@ fn occupied_goal_near_elevated_layer_still_searches() {
     // A bridge cell adjacent to the goal can legitimately receive the path,
     // so the early-out must not fire and the search must examine cells.
     let mut pf = AStarPathfinder::new(20, 20);
-    pf.set_cell_type_on_layer(GridCoord::new(8, 9), PathfindLayerEnum::Top, PathfindCellType::Clear);
+    pf.set_cell_type_on_layer(
+        GridCoord::new(8, 9),
+        PathfindLayerEnum::Top,
+        PathfindCellType::Clear,
+    );
     let start = GridCoord::new(2, 2);
     let goal = GridCoord::new(8, 8);
     let extra = |cell: GridCoord, _layer: PathfindLayerEnum| {
-        if cell == goal { OCCUPANCY_REJECT_COST } else { 0 }
+        if cell == goal {
+            OCCUPANCY_REJECT_COST
+        } else {
+            0
+        }
     };
-    let result = pf.find_path_with_start_layer_and_layers_policy(
+    let result = pf.search(
         start,
         goal,
-        PathfindLayerEnum::Ground,
-        PathfindLayerEnum::Ground,
         SURFACE_GROUND,
-        false,
-        100,
-        false,
-        ObstacleIgnore::Cells(None),
-        Some(&extra as &dyn Fn(GridCoord, PathfindLayerEnum) -> u32),
-        false,
-        None,
-        None,
-        None,
-        false,
-        false,
-        None,
-        None,
-        None,
+        SearchOptions {
+            extra_cost: Some(&extra),
+            ..Default::default()
+        },
     );
     assert!(
         !matches!(result, Err(0)),
@@ -1639,14 +1564,27 @@ fn a_boxed_in_goal_is_refused_without_searching_the_map() {
         // Parked tanks all round the goal, perhaps with one place left free.
         let parked = move |c: GridCoord, _: PathfindLayerEnum| {
             let ring = (c.x - goal.x).abs().max((c.y - goal.y).abs()) == 5;
-            if ring && !(gap && c == GridCoord::new(105, 62)) { OCCUPANCY_REJECT_COST } else { 0 }
+            if ring && !(gap && c == GridCoord::new(105, 62)) {
+                OCCUPANCY_REJECT_COST
+            } else {
+                0
+            }
         };
-        finder.find_path_with_start_layer_and_layers_counted(
-            start, goal, PathfindLayerEnum::Ground, PathfindLayerEnum::Ground, SURFACE_GROUND, false,
-            100_000, false, None, Some(&parked), false, None, None,
-            Some(&|c, layer| parked(c, layer) == 0), true, false, None, None, None,
+        finder.search(
+            start,
+            goal,
+            SURFACE_GROUND,
+            SearchOptions {
+                extra_cost: Some(&parked),
+                line_cell_ok: Some(&|c, layer| parked(c, layer) == 0),
+                seed_line_to_goal: true,
+                ..Default::default()
+            },
         )
     };
     assert_eq!(search(false).unwrap_err(), 0);
-    assert!(search(true).is_ok(), "the gap on the far side is still found");
+    assert!(
+        search(true).is_ok(),
+        "the gap on the far side is still found"
+    );
 }

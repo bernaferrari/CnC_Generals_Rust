@@ -2,8 +2,8 @@
 // A* Pathfinding Algorithm - Faithful C++ Port
 // Reference: /GeneralsMD/Code/GameEngine/Source/GameLogic/AI/AIPathfind.cpp
 //
-// The A* search itself: grid storage, the C++ internalFindPath() entry-point
-// ladder and its main expansion loop, the examineCellsCallback line seed,
+// The A* search itself: grid storage, the C++ internalFindPath()
+// expansion loop, the examineCellsCallback line seed,
 // path reconstruction and checkChangeLayers.
 
 use std::collections::{BTreeSet, HashSet};
@@ -14,7 +14,40 @@ use super::cell::{
     PathfindCellType, PathfindLayerEnum, SURFACE_AIR, ZONE_IMPASSABLE_COST,
 };
 use super::open_set::{AStarNode, OpenSet, SearchKey, SearchVisit, SearchVisits};
-use super::passability::ObstacleIgnore;
+
+/// Inputs for callers using the grid's own occupancy and tunneling rules.
+#[derive(Default)]
+pub struct GroundOptions<'a> {
+    pub is_crusher: bool,
+    pub allow_partial: bool,
+    pub ignore_cells: Option<&'a HashSet<GridCoord>>,
+    pub extra_cost: Option<&'a dyn Fn(GridCoord, PathfindLayerEnum) -> u32>,
+    pub ground_height: Option<&'a dyn Fn(GridCoord) -> f32>,
+}
+
+/// Movement rules and live observations borrowed for a single path request.
+/// Unspecified layers resolve to ground. No callbacks are retained by the finder.
+#[derive(Default)]
+pub struct SearchOptions<'a> {
+    pub start_layer: PathfindLayerEnum,
+    pub dest_layer: PathfindLayerEnum,
+    pub is_crusher: bool,
+    pub allow_partial: bool,
+    pub ignore_cells: Option<&'a HashSet<GridCoord>>,
+    /// Includes any host occupancy penalty or hard rejection.
+    pub extra_cost: Option<&'a dyn Fn(GridCoord, PathfindLayerEnum) -> u32>,
+    pub downhill_only: bool,
+    pub ground_height: Option<&'a dyn Fn(GridCoord) -> f32>,
+    pub force_passable: Option<&'a dyn Fn(GridCoord) -> bool>,
+    /// Abort a line seed at disallowed cells without suppressing ordinary expansion.
+    pub line_cell_ok: Option<&'a dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
+    pub seed_line_to_goal: bool,
+    pub starts_tunneling: bool,
+    pub cell_allowed: Option<&'a dyn Fn(GridCoord) -> bool>,
+    /// Permits a dozer step through a friendly obstacle without opening diagonal gaps.
+    pub dozer_obstacle_ok: Option<&'a dyn Fn(GridCoord) -> bool>,
+    pub blocked_by_ally: Option<&'a dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
+}
 
 const LAYER_GRID_SLOTS: usize = LAYER_LAST as usize + 1;
 
@@ -26,7 +59,7 @@ const NEIGHBOR_DY: [i32; 8] = [0, 1, 0, -1, 1, 1, -1, -1];
 /// (0|1), (1|2), (2|3), (3|0) — mirrors `ADJACENT = [0, 1, 2, 3, 0]`.
 const DIAG_ADJ_MASK: [u8; 4] = [0b0011, 0b0110, 0b1100, 0b1001];
 
-/// Reusable instance-owned scratch buffers for `find_path_*`.
+/// Reusable instance-owned scratch buffers for `search`.
 struct SearchScratch {
     open_set: OpenSet,
     visits: SearchVisits,
@@ -144,7 +177,7 @@ pub struct AStarPathfinder {
     /// (generation-stamped flat visited grid, node arena, open heap — zero per-query
     /// hashing or heap allocations).
     pub(super) hier_scratch: super::hierarchical::HierSearchScratch,
-    /// Reusable instance-owned scratch buffers for `find_path_*` (generation-stamped
+    /// Reusable instance-owned scratch buffers for `search` (generation-stamped
     /// ground visit table, line-seed predicate cache, and open heap).
     search_scratch: Mutex<Option<SearchScratch>>,
     /// C++ PathfindZoneManager block passability, indexed by block coordinate.
@@ -407,439 +440,51 @@ impl AStarPathfinder {
         self.height
     }
 
-    /// Find path using A* algorithm
-    /// Matches C++ Pathfinder::internalFindPath() at AIPathfind.cpp:6438-6694
-    #[allow(clippy::too_many_arguments)]
-    pub fn find_path(
+    /// Ground search with built-in occupancy, line seeding and escape from an
+    /// obstacle start. Layer-aware hosts supply these decisions to `search` directly.
+    pub fn ground_path(
         &self,
         start: GridCoord,
         goal: GridCoord,
         surfaces: u32,
-        is_crusher: bool,
-        max_iterations: usize,
-        allow_partial: bool,
-        ignore_cells: Option<&HashSet<GridCoord>>,
+        options: GroundOptions<'_>,
     ) -> Option<(Vec<GridCoord>, usize)> {
-        self.find_path_ex(
-            start,
-            goal,
-            surfaces,
-            is_crusher,
-            max_iterations,
-            allow_partial,
-            ignore_cells,
-            None,
-        )
-    }
-
-    /// A* with optional per-cell extra cost and downhill-only filter.
-    ///
-    /// `extra_cost`: C++ allyFixedCount / allyMoving penalties.
-    /// `downhill_only`: C++ locomotorSet.isDownhillOnly() — reject uphill steps.
-    /// `ground_height`: world ground Z at cell center (for downhill + cliff |dz|).
-    #[allow(clippy::too_many_arguments)]
-    pub fn find_path_ex(
-        &self,
-        start: GridCoord,
-        goal: GridCoord,
-        surfaces: u32,
-        is_crusher: bool,
-        max_iterations: usize,
-        allow_partial: bool,
-        ignore_cells: Option<&HashSet<GridCoord>>,
-        extra_cost: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> u32>,
-    ) -> Option<(Vec<GridCoord>, usize)> {
-        self.find_path_ex_with_ground_height(
-            start,
-            goal,
-            surfaces,
-            is_crusher,
-            max_iterations,
-            allow_partial,
-            ignore_cells,
-            extra_cost,
-            None,
-        )
-    }
-
-    /// A* with explicit terrain heights for downhill and cliff cost decisions.
-    ///
-    /// The callback is evaluated at each cell center in pathfinding-cell coordinates.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn find_path_ex_with_ground_height(
-        &self,
-        start: GridCoord,
-        goal: GridCoord,
-        surfaces: u32,
-        is_crusher: bool,
-        max_iterations: usize,
-        allow_partial: bool,
-        ignore_cells: Option<&HashSet<GridCoord>>,
-        extra_cost: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> u32>,
-        ground_height: Option<&dyn Fn(GridCoord) -> f32>,
-    ) -> Option<(Vec<GridCoord>, usize)> {
-        // Thin callers (host find_path_via_crate) used to skip layers/zones/
-        // occupancy/tunneling. Apply C++ internalFindPath defaults here.
-        let start_is_obstacle = self.get_cell_type(start) == Some(PathfindCellType::Obstacle);
-        let occupancy = |cell: GridCoord, layer: PathfindLayerEnum| -> u32 {
-            extra_cost.map(|f| f(cell, layer)).unwrap_or(0) + self.cell_occupancy_cost(cell, layer)
+        let starts_tunneling = self.get_cell_type(start) == Some(PathfindCellType::Obstacle);
+        let cost = |cell, layer| {
+            options
+                .extra_cost
+                .map_or(0, |f| f(cell, layer))
+                .saturating_add(self.cell_occupancy_cost(cell, layer))
         };
-        let line_ok = |cell: GridCoord, layer: PathfindLayerEnum| -> bool {
-            extra_cost
-                .map(|f| f(cell, layer) < OCCUPANCY_REJECT_COST)
-                .unwrap_or(true)
+        let line_ok = |cell, layer| {
+            options
+                .extra_cost
+                .is_none_or(|f| f(cell, layer) < OCCUPANCY_REJECT_COST)
         };
-        self.find_path_ex6(
-            start,
-            goal,
-            surfaces,
-            is_crusher,
-            max_iterations,
-            allow_partial,
-            ignore_cells,
-            Some(&occupancy as &dyn Fn(GridCoord, PathfindLayerEnum) -> u32),
-            false,
-            ground_height,
-            None,
-            Some(&line_ok as &dyn Fn(GridCoord, PathfindLayerEnum) -> bool),
-            !start_is_obstacle,
-            start_is_obstacle,
-            None,
-            None,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn find_path_ex2(
-        &self,
-        start: GridCoord,
-        goal: GridCoord,
-        surfaces: u32,
-        is_crusher: bool,
-        max_iterations: usize,
-        allow_partial: bool,
-        ignore_cells: Option<&HashSet<GridCoord>>,
-        extra_cost: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> u32>,
-        downhill_only: bool,
-        ground_height: Option<&dyn Fn(GridCoord) -> f32>,
-    ) -> Option<(Vec<GridCoord>, usize)> {
-        self.find_path_ex3(
-            start,
-            goal,
-            surfaces,
-            is_crusher,
-            max_iterations,
-            allow_partial,
-            ignore_cells,
-            extra_cost,
-            downhill_only,
-            ground_height,
-            None,
-        )
-    }
-
-    /// Like find_path_ex2 plus optional neighbor override for tunneling/dozer.
-    /// `force_passable(cell)` → treat as passable even if map says not (tunneling/dozer).
-    #[allow(clippy::too_many_arguments)]
-    pub fn find_path_ex3(
-        &self,
-        start: GridCoord,
-        goal: GridCoord,
-        surfaces: u32,
-        is_crusher: bool,
-        max_iterations: usize,
-        allow_partial: bool,
-        ignore_cells: Option<&HashSet<GridCoord>>,
-        extra_cost: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> u32>,
-        downhill_only: bool,
-        ground_height: Option<&dyn Fn(GridCoord) -> f32>,
-        force_passable: Option<&dyn Fn(GridCoord) -> bool>,
-    ) -> Option<(Vec<GridCoord>, usize)> {
-        self.find_path_ex4(
-            start,
-            goal,
-            surfaces,
-            is_crusher,
-            max_iterations,
-            allow_partial,
-            ignore_cells,
-            extra_cost,
-            downhill_only,
-            ground_height,
-            force_passable,
-            None,
-            false,
-        )
-    }
-
-    /// Like find_path_ex3 plus C++ examineCellsCallback line-to-goal seeding.
-    ///
-    /// When `seed_line_to_goal` and not downhill-only / not tunneling, each expanded
-    /// parent walks Bresenham cells toward the goal and inserts clear cells at
-    /// `costSoFar + 0.5*COST_ORTHOGONAL` (AIPathfind.cpp:5996-6093, 6120).
-    /// `line_cell_ok(cell, from_layer)` returns false to abort the line (enemyFixed/allyFixed/etc).
-    #[allow(clippy::too_many_arguments)]
-    pub fn find_path_ex4(
-        &self,
-        start: GridCoord,
-        goal: GridCoord,
-        surfaces: u32,
-        is_crusher: bool,
-        max_iterations: usize,
-        allow_partial: bool,
-        ignore_cells: Option<&HashSet<GridCoord>>,
-        extra_cost: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> u32>,
-        downhill_only: bool,
-        ground_height: Option<&dyn Fn(GridCoord) -> f32>,
-        force_passable: Option<&dyn Fn(GridCoord) -> bool>,
-        line_cell_ok: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
-        seed_line_to_goal: bool,
-    ) -> Option<(Vec<GridCoord>, usize)> {
-        self.find_path_ex5(
-            start,
-            goal,
-            surfaces,
-            is_crusher,
-            max_iterations,
-            allow_partial,
-            ignore_cells,
-            extra_cost,
-            downhill_only,
-            ground_height,
-            force_passable,
-            line_cell_ok,
-            seed_line_to_goal,
-            false,
-            None,
-        )
-    }
-
-    /// Like find_path_ex4 plus C++ m_isTunneling start flag and expand-time clear.
-    #[allow(clippy::too_many_arguments)]
-    pub fn find_path_ex5(
-        &self,
-        start: GridCoord,
-        goal: GridCoord,
-        surfaces: u32,
-        is_crusher: bool,
-        max_iterations: usize,
-        allow_partial: bool,
-        ignore_cells: Option<&HashSet<GridCoord>>,
-        extra_cost: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> u32>,
-        downhill_only: bool,
-        ground_height: Option<&dyn Fn(GridCoord) -> f32>,
-        force_passable: Option<&dyn Fn(GridCoord) -> bool>,
-        line_cell_ok: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
-        seed_line_to_goal: bool,
-        starts_tunneling: bool,
-        cell_allowed: Option<&dyn Fn(GridCoord) -> bool>,
-    ) -> Option<(Vec<GridCoord>, usize)> {
-        self.find_path_ex6(
-            start,
-            goal,
-            surfaces,
-            is_crusher,
-            max_iterations,
-            allow_partial,
-            ignore_cells,
-            extra_cost,
-            downhill_only,
-            ground_height,
-            force_passable,
-            line_cell_ok,
-            seed_line_to_goal,
+        let options = SearchOptions {
+            is_crusher: options.is_crusher,
+            allow_partial: options.allow_partial,
+            ignore_cells: options.ignore_cells,
+            ground_height: options.ground_height,
+            extra_cost: Some(&cost),
+            line_cell_ok: Some(&line_ok),
+            seed_line_to_goal: !starts_tunneling,
             starts_tunneling,
-            cell_allowed,
-            None,
-        )
+            ..Default::default()
+        };
+        self.search_coordinates(start, goal, surfaces, options)
     }
 
-    /// Like find_path_ex5 plus C++ dozerHack (AIPathfind.cpp:6207-6226).
-    ///
-    /// `dozer_obstacle_ok(cell)` is true when the unit is a dozer and the cell's
-    /// obstacle is a non-enemy (KINDOF_DOZER + !ENEMIES). That cell is treated as
-    /// passable for this step but does **not** set neighborFlags (no diagonal squeeze).
-    #[allow(clippy::too_many_arguments)]
-    pub fn find_path_ex6(
+    /// Discard layer metadata and failed-search charges for coordinate-only users.
+    pub(super) fn search_coordinates(
         &self,
         start: GridCoord,
         goal: GridCoord,
         surfaces: u32,
-        is_crusher: bool,
-        max_iterations: usize,
-        allow_partial: bool,
-        ignore_cells: Option<&HashSet<GridCoord>>,
-        extra_cost: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> u32>,
-        downhill_only: bool,
-        ground_height: Option<&dyn Fn(GridCoord) -> f32>,
-        force_passable: Option<&dyn Fn(GridCoord) -> bool>,
-        line_cell_ok: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
-        seed_line_to_goal: bool,
-        starts_tunneling: bool,
-        cell_allowed: Option<&dyn Fn(GridCoord) -> bool>,
-        dozer_obstacle_ok: Option<&dyn Fn(GridCoord) -> bool>,
+        options: SearchOptions<'_>,
     ) -> Option<(Vec<GridCoord>, usize)> {
-        self.find_path_with_start_layer(
-            start,
-            goal,
-            PathfindLayerEnum::Ground,
-            PathfindLayerEnum::Ground,
-            surfaces,
-            is_crusher,
-            max_iterations,
-            allow_partial,
-            ignore_cells,
-            extra_cost,
-            downhill_only,
-            ground_height,
-            force_passable,
-            line_cell_ok,
-            seed_line_to_goal,
-            starts_tunneling,
-            cell_allowed,
-            dozer_obstacle_ok,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn find_path_with_start_layer(
-        &self,
-        start: GridCoord,
-        goal: GridCoord,
-        start_layer: PathfindLayerEnum,
-        dest_layer: PathfindLayerEnum,
-        surfaces: u32,
-        is_crusher: bool,
-        max_iterations: usize,
-        allow_partial: bool,
-        ignore_cells: Option<&HashSet<GridCoord>>,
-        extra_cost: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> u32>,
-        downhill_only: bool,
-        ground_height: Option<&dyn Fn(GridCoord) -> f32>,
-        force_passable: Option<&dyn Fn(GridCoord) -> bool>,
-        line_cell_ok: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
-        seed_line_to_goal: bool,
-        starts_tunneling: bool,
-        cell_allowed: Option<&dyn Fn(GridCoord) -> bool>,
-        dozer_obstacle_ok: Option<&dyn Fn(GridCoord) -> bool>,
-    ) -> Option<(Vec<GridCoord>, usize)> {
-        self.find_path_with_start_layer_and_layers(
-            start,
-            goal,
-            start_layer,
-            dest_layer,
-            surfaces,
-            is_crusher,
-            max_iterations,
-            allow_partial,
-            ignore_cells,
-            extra_cost,
-            downhill_only,
-            ground_height,
-            force_passable,
-            line_cell_ok,
-            seed_line_to_goal,
-            starts_tunneling,
-            cell_allowed,
-            dozer_obstacle_ok,
-            None,
-        )
-        .map(|(path, examined)| (path.into_iter().map(|node| node.coord).collect(), examined))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn find_path_with_start_layer_and_layers(
-        &self,
-        start: GridCoord,
-        goal: GridCoord,
-        start_layer: PathfindLayerEnum,
-        dest_layer: PathfindLayerEnum,
-        surfaces: u32,
-        is_crusher: bool,
-        max_iterations: usize,
-        allow_partial: bool,
-        ignore_cells: Option<&HashSet<GridCoord>>,
-        extra_cost: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> u32>,
-        downhill_only: bool,
-        ground_height: Option<&dyn Fn(GridCoord) -> f32>,
-        force_passable: Option<&dyn Fn(GridCoord) -> bool>,
-        line_cell_ok: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
-        seed_line_to_goal: bool,
-        starts_tunneling: bool,
-        cell_allowed: Option<&dyn Fn(GridCoord) -> bool>,
-        dozer_obstacle_ok: Option<&dyn Fn(GridCoord) -> bool>,
-        blocked_by_ally: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
-    ) -> Option<(Vec<SearchPathNode>, usize)> {
-        self.find_path_with_start_layer_and_layers_counted(
-            start,
-            goal,
-            start_layer,
-            dest_layer,
-            surfaces,
-            is_crusher,
-            max_iterations,
-            allow_partial,
-            ignore_cells,
-            extra_cost,
-            downhill_only,
-            ground_height,
-            force_passable,
-            line_cell_ok,
-            seed_line_to_goal,
-            starts_tunneling,
-            cell_allowed,
-            dozer_obstacle_ok,
-            blocked_by_ally,
-        )
-        .ok()
-    }
-
-    /// Failed exact searches still consume the path queue's cell budget.
-    /// Err carries the number of expansions before exhaustion.
-    #[allow(clippy::too_many_arguments)]
-    pub fn find_path_with_start_layer_and_layers_counted(
-        &self,
-        start: GridCoord,
-        goal: GridCoord,
-        start_layer: PathfindLayerEnum,
-        dest_layer: PathfindLayerEnum,
-        surfaces: u32,
-        is_crusher: bool,
-        max_iterations: usize,
-        allow_partial: bool,
-        ignore_cells: Option<&HashSet<GridCoord>>,
-        extra_cost: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> u32>,
-        downhill_only: bool,
-        ground_height: Option<&dyn Fn(GridCoord) -> f32>,
-        force_passable: Option<&dyn Fn(GridCoord) -> bool>,
-        line_cell_ok: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
-        seed_line_to_goal: bool,
-        starts_tunneling: bool,
-        cell_allowed: Option<&dyn Fn(GridCoord) -> bool>,
-        dozer_obstacle_ok: Option<&dyn Fn(GridCoord) -> bool>,
-        blocked_by_ally: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
-    ) -> Result<(Vec<SearchPathNode>, usize), usize> {
-        self.find_path_with_start_layer_and_layers_policy(
-            start,
-            goal,
-            start_layer,
-            dest_layer,
-            surfaces,
-            is_crusher,
-            max_iterations,
-            allow_partial,
-            ObstacleIgnore::Cells(ignore_cells),
-            extra_cost,
-            downhill_only,
-            ground_height,
-            force_passable,
-            line_cell_ok,
-            seed_line_to_goal,
-            starts_tunneling,
-            cell_allowed,
-            dozer_obstacle_ok,
-            blocked_by_ally,
-        )
+        let (nodes, examined) = self.search(start, goal, surfaces, options).ok()?;
+        Some((nodes.into_iter().map(|node| node.coord).collect(), examined))
     }
 
     /// Whether nothing on the ground leads from `start` to `goal`, found by
@@ -880,53 +525,102 @@ impl AStarPathfinder {
         true
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn find_path_with_start_layer_and_layers_policy(
+    /// A missing or impassable elevated slot resolves to its ground cell.
+    /// Key the search on the actual cell so reconstruction cannot invent a bridge.
+    fn search_endpoint(
+        &self,
+        coord: GridCoord,
+        layer: PathfindLayerEnum,
+    ) -> (PathfindLayerEnum, Option<&PathfindCell>) {
+        let layer = match layer {
+            PathfindLayerEnum::Invalid => PathfindLayerEnum::Ground,
+            other => other,
+        };
+        let cell = self.get_cell_on_layer(coord, layer);
+        (cell.map_or(layer, PathfindCell::get_layer), cell)
+    }
+
+    /// A clear seeded line wins the next heap pop. Recognize that route before
+    /// allocating search scratch, preserving the two-cell charge and callback order.
+    fn clear_ground_line(
         &self,
         start: GridCoord,
         goal: GridCoord,
-        start_layer: PathfindLayerEnum,
-        dest_layer: PathfindLayerEnum,
         surfaces: u32,
-        is_crusher: bool,
-        // C++ exact A* is uncapped (AIPathfind.cpp:6589-6633); retained for
-        // signature compatibility with the wrapper chain.
-        _max_iterations: usize,
-        allow_partial: bool,
-        ignore: ObstacleIgnore<'_>,
-        extra_cost: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> u32>,
-        downhill_only: bool,
-        ground_height: Option<&dyn Fn(GridCoord) -> f32>,
-        force_passable: Option<&dyn Fn(GridCoord) -> bool>,
-        line_cell_ok: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
-        seed_line_to_goal: bool,
-        starts_tunneling: bool,
-        cell_allowed: Option<&dyn Fn(GridCoord) -> bool>,
-        dozer_obstacle_ok: Option<&dyn Fn(GridCoord) -> bool>,
-        blocked_by_ally: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
+        options: &SearchOptions<'_>,
+    ) -> Option<Vec<SearchPathNode>> {
+        let can_crush_fence = self.has_crusher_fence(options.is_crusher);
+        let node = |coord| SearchPathNode {
+            coord,
+            layer: PathfindLayerEnum::Ground,
+            blocked_by_ally: false,
+            is_cliff: false,
+        };
+        let mut path = vec![node(start)];
+        super::visit_cell_line((start.x, start.y), (goal.x, goal.y), |_, xy| {
+            let c = GridCoord::new(xy.0, xy.1);
+            if options.cell_allowed.is_some_and(|ok| !ok(c)) {
+                return false;
+            }
+            let Some(cell) = self.get_ground_cell(c) else {
+                // Preserve force_passable call ordering if an OOB goal was admitted.
+                let _ = options.force_passable.is_some_and(|f| f(c));
+                return false;
+            };
+            if (!self.is_passable_resolved(
+                c,
+                cell.get_type(),
+                cell.get_layer(),
+                surfaces,
+                options.is_crusher,
+                options.ignore_cells,
+                can_crush_fence,
+            ) && !options.force_passable.is_some_and(|f| f(c)))
+                || !self.zone_passable_in_bounds(xy.0 as usize, xy.1 as usize)
+                || cell.is_pinched()
+                || cell.get_type() == PathfindCellType::Cliff
+                || options.line_cell_ok.is_some_and(|ok| !ok(c, PathfindLayerEnum::Ground))
+            {
+                return false;
+            }
+            path.push(node(c));
+            c != goal
+        });
+        path.last().is_some_and(|node| node.coord == goal).then_some(path)
+    }
+
+    /// Exact A* returns the examined cell count even on failure so the host
+    /// can charge its path budget. The search itself has no iteration cap.
+    pub fn search(
+        &self,
+        start: GridCoord,
+        goal: GridCoord,
+        surfaces: u32,
+        options: SearchOptions<'_>,
     ) -> Result<(Vec<SearchPathNode>, usize), usize> {
-        let start_layer = match start_layer {
-            PathfindLayerEnum::Invalid => PathfindLayerEnum::Ground,
-            layer => layer,
-        };
-        let dest_layer = match dest_layer {
-            PathfindLayerEnum::Invalid => PathfindLayerEnum::Ground,
-            layer => layer,
-        };
-        // C++ getCell identity: the node IS the resolved cell. When the
-        // requested elevated slot is absent or CELL_IMPASSABLE, getCell
-        // returns the ground cell (AIPathfind.h:899-917), so start/dest
-        // nodes key on the resolved layer — never a phantom elevated node
-        // over a ground cell.
-        let start_cell = self.get_cell_on_layer(start, start_layer);
-        let start_layer = start_cell.map_or(start_layer, PathfindCell::get_layer);
-        let goal_cell = self.get_cell_on_layer(goal, dest_layer);
-        let dest_layer = goal_cell.map_or(dest_layer, PathfindCell::get_layer);
+        let SearchOptions {
+            start_layer,
+            dest_layer,
+            is_crusher,
+            allow_partial,
+            ignore_cells: ignore,
+            extra_cost,
+            downhill_only,
+            ground_height,
+            force_passable,
+            line_cell_ok,
+            seed_line_to_goal,
+            starts_tunneling,
+            cell_allowed,
+            dozer_obstacle_ok,
+            blocked_by_ally,
+        } = options;
+        let (start_layer, start_cell) = self.search_endpoint(start, start_layer);
+        let (dest_layer, goal_cell) = self.search_endpoint(goal, dest_layer);
         let start_key: SearchKey = (start, start_layer);
         let mut best_key = start_key;
         let mut best_dist = start.diagonal_distance(&goal);
 
-        let has_ignore = self.ignore_is_active(ignore);
         let can_crush_fence = self.has_crusher_fence(is_crusher);
 
         // C++ getClippedCell(obj->getLayer(), from) / getCell(destinationLayer, to).
@@ -939,7 +633,6 @@ impl AStarPathfinder {
                     surfaces,
                     is_crusher,
                     ignore,
-                    has_ignore,
                     can_crush_fence,
                 )
             {
@@ -961,58 +654,16 @@ impl AStarPathfinder {
             && !starts_tunneling
             && start_layer == PathfindLayerEnum::Ground
             && dest_layer == start_layer;
-        // A clear line seed costs half an orthogonal step per visited cell.
-        // Even two such steps cost less than the diagonal heuristic. The goal
-        // therefore wins the next pop. Keep the same cells and queue charge
-        // without building the heap and grid-sized visit tables for each mover.
         if ordinary_ground
             && seed_line_to_goal
             && !downhill_only
-            && start_cell.is_some_and(|c| {
-                c.get_connect_layer() == PathfindLayerEnum::Invalid
-                    && c.get_type() != PathfindCellType::Cliff
+            && start_cell.is_some_and(|cell| {
+                cell.get_connect_layer() == PathfindLayerEnum::Invalid
+                    && cell.get_type() != PathfindCellType::Cliff
             })
+            && let Some(path) = self.clear_ground_line(start, goal, surfaces, &options)
         {
-            let node = |coord| SearchPathNode {
-                coord,
-                layer: start_layer,
-                blocked_by_ally: false,
-                is_cliff: false,
-            };
-            let mut path = vec![node(start)];
-            super::visit_cell_line((start.x, start.y), (goal.x, goal.y), |_, xy| {
-                let c = GridCoord::new(xy.0, xy.1);
-                if cell_allowed.is_some_and(|ok| !ok(c)) {
-                    return false;
-                }
-                let Some(cell) = self.get_ground_cell(c) else {
-                    // Preserve force_passable call ordering if an OOB goal was admitted.
-                    let _ = force_passable.is_some_and(|f| f(c));
-                    return false;
-                };
-                if (!self.is_passable_resolved(
-                    c,
-                    cell.get_type(),
-                    cell.get_layer(),
-                    surfaces,
-                    is_crusher,
-                    ignore,
-                    has_ignore,
-                    can_crush_fence,
-                ) && !force_passable.is_some_and(|f| f(c)))
-                    || !self.zone_passable_in_bounds(xy.0 as usize, xy.1 as usize)
-                    || cell.is_pinched()
-                    || cell.get_type() == PathfindCellType::Cliff
-                    || line_cell_ok.is_some_and(|ok| !ok(c, start_layer))
-                {
-                    return false;
-                }
-                path.push(node(c));
-                c != goal
-            });
-            if path.last().is_some_and(|n| n.coord == goal) {
-                return Ok((path, 2));
-            }
+            return Ok((path, 2));
         }
 
         // On an unlayered map both normal entry and line seeding must
@@ -1198,7 +849,6 @@ impl AStarPathfinder {
                     surfaces,
                     is_crusher,
                     ignore,
-                    has_ignore,
                     can_crush_fence,
                     force_passable,
                     line_cell_ok,
@@ -1299,14 +949,8 @@ impl AStarPathfinder {
 
                 let cell_type = cell.get_type();
                 let neighbor_pinched = cell.is_pinched();
-                let is_ignored = has_ignore
-                    && cell_type == PathfindCellType::Obstacle
-                    && self.is_ignored_obstacle_resolved(
-                        neighbor_coord,
-                        neighbor_layer,
-                        cell_type,
-                        ignore,
-                    );
+                let is_ignored = cell_type == PathfindCellType::Obstacle
+                    && ignore.is_some_and(|cells| cells.contains(&neighbor_coord));
                 let crusher_fence = can_crush_fence
                     && cell_type == PathfindCellType::Obstacle
                     && !is_ignored
@@ -1515,7 +1159,7 @@ impl AStarPathfinder {
         goal: GridCoord,
         surfaces: u32,
         is_crusher: bool,
-        ignore: ObstacleIgnore<'_>,
+        ignore: Option<&HashSet<GridCoord>>,
         force_passable: Option<&dyn Fn(GridCoord) -> bool>,
         line_cell_ok: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
         cell_allowed: Option<&dyn Fn(GridCoord) -> bool>,
@@ -1526,7 +1170,6 @@ impl AStarPathfinder {
         let parent_layer = self
             .get_cell_with_layer_grid(parent, layer_grid)
             .map(PathfindCell::get_layer);
-        let has_ignore = self.ignore_is_active(ignore);
         let can_crush_fence = self.has_crusher_fence(is_crusher);
         self.examine_cells_toward_goal_cached(
             parent,
@@ -1537,7 +1180,6 @@ impl AStarPathfinder {
             surfaces,
             is_crusher,
             ignore,
-            has_ignore,
             can_crush_fence,
             force_passable,
             line_cell_ok,
@@ -1557,8 +1199,7 @@ impl AStarPathfinder {
         goal: GridCoord,
         surfaces: u32,
         is_crusher: bool,
-        ignore: ObstacleIgnore<'_>,
-        has_ignore: bool,
+        ignore: Option<&HashSet<GridCoord>>,
         can_crush_fence: bool,
         force_passable: Option<&dyn Fn(GridCoord) -> bool>,
         line_cell_ok: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
@@ -1607,7 +1248,6 @@ impl AStarPathfinder {
                     surfaces,
                     is_crusher,
                     ignore,
-                    has_ignore,
                     can_crush_fence,
                 ) && !force_passable.is_some_and(|ok| ok(to))
                 {

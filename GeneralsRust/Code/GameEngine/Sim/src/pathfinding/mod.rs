@@ -21,12 +21,9 @@
 //! begin with `starts_tunneling` set; the main loop in [`astar`] applies the
 //! `10 * COST_ORTHOGONAL` invalid-step surcharge while tunneling and clears the
 //! flag with `is_tunneling = false` as soon as it expands into a valid
-//! non-pinched cell. See
-//! [`AStarPathfinder::find_path_with_start_layer_and_layers`]
-//! ([`astar::AStarPathfinder`]).
+//! non-pinched cell.
 //!
-//! [`AStarPathfinder::find_path_with_start_layer_and_layers`] and
-//! [`AStarPathfinder::find_path_ex6_with_obstacle_owner`] return [`SearchPathNode`]
+//! [`AStarPathfinder::search`] returns [`SearchPathNode`]
 //! values carrying ally-blocking and cliff metadata for path construction.
 //! Callers provide the ally-blocking observation from the same movement
 //! context as their occupancy cost and line-seed checks.
@@ -49,7 +46,7 @@ mod route;
 mod schedule;
 mod zones;
 
-pub use astar::{AStarPathfinder, OCCUPANCY_REJECT_COST, SearchPathNode};
+pub use astar::{AStarPathfinder, GroundOptions, OCCUPANCY_REJECT_COST, SearchOptions, SearchPathNode};
 pub use cell::{
     COST_DIAGONAL, COST_ORTHOGONAL, CellFlags, GridCoord, LAYER_LAST, LAYER_WALL,
     LAYER_Z_CLOSE_ENOUGH_F, LocomotorSurfaceTypeMask, MAX_FRAMES_AHEAD, MAX_PATH_ITERATIONS,

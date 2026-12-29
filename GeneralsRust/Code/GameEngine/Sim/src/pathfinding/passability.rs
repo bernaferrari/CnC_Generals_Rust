@@ -17,33 +17,7 @@ use super::cell::{
 #[cfg(test)]
 use super::open_set::SearchKey;
 
-
-/// Distinguish explicit coordinate exclusions from C++ obstacle identity.
-#[derive(Clone, Copy)]
-pub(crate) enum ObstacleIgnore<'a> {
-    Cells(Option<&'a HashSet<GridCoord>>),
-}
-
 impl AStarPathfinder {
-    /// Fast path when the caller already holds the resolved cell from `get_cell_on_layer`.
-    /// Avoids redundant cell lookups and skips transparency/owner table walks.
-    #[inline]
-    pub(super) fn is_ignored_obstacle_resolved(
-        &self,
-        coord: GridCoord,
-        resolved_layer: PathfindLayerEnum,
-        cell_type: PathfindCellType,
-        ignore: ObstacleIgnore<'_>,
-    ) -> bool {
-        if cell_type != PathfindCellType::Obstacle {
-            return false;
-        }
-        match ignore {
-            ObstacleIgnore::Cells(Some(cells)) => cells.contains(&coord),
-            ObstacleIgnore::Cells(None) => false,
-        }
-    }
-
     #[inline]
     pub(super) fn is_cell_passable_resolved(
         cell_type: PathfindCellType,
@@ -82,7 +56,7 @@ impl AStarPathfinder {
         match cell_type {
             PathfindCellType::Clear | PathfindCellType::Water | PathfindCellType::Rubble => {}
             PathfindCellType::Cliff => {
-                // Base cliff surcharge applied when height unavailable; find_path_ex2
+                // Base cliff surcharge applied when height unavailable; the search
                 // adjusts via ground_height when |dz| is known (C++ AIPathfind.cpp:6263-6276).
                 cost += 7 * COST_DIAGONAL;
             }
@@ -133,34 +107,23 @@ impl AStarPathfinder {
     }
 
     #[inline]
-    pub(super) fn ignore_is_active(&self, ignore: ObstacleIgnore<'_>) -> bool {
-        match ignore {
-            ObstacleIgnore::Cells(Some(cells)) => !cells.is_empty(),
-            ObstacleIgnore::Cells(None) => false,
-        }
-    }
-
-    #[inline]
     pub(super) fn has_crusher_fence(&self, is_crusher: bool) -> bool {
         is_crusher && self.fence_cell_count != 0
     }
 
     #[inline]
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn is_passable_resolved(
+    pub(super) fn is_passable_resolved(
         &self,
         coord: GridCoord,
         cell_type: PathfindCellType,
         resolved_layer: PathfindLayerEnum,
         surfaces: u32,
         is_crusher: bool,
-        ignore: ObstacleIgnore<'_>,
-        has_ignore: bool,
+        ignore: Option<&HashSet<GridCoord>>,
         can_crush_fence: bool,
     ) -> bool {
         if cell_type == PathfindCellType::Obstacle {
-            if has_ignore && self.is_ignored_obstacle_resolved(coord, resolved_layer, cell_type, ignore)
-            {
+            if ignore.is_some_and(|cells| cells.contains(&coord)) {
                 return true;
             }
             if can_crush_fence && self.crusher_may_cross_obstacle(coord, resolved_layer, is_crusher)
@@ -213,27 +176,10 @@ impl AStarPathfinder {
         is_crusher: bool,
         ignore_cells: Option<&HashSet<GridCoord>>,
     ) -> bool {
-        self.is_passable_on_layer_with_policy(
-            coord,
-            layer,
-            surfaces,
-            is_crusher,
-            ObstacleIgnore::Cells(ignore_cells),
-        )
-    }
-
-    pub(crate) fn is_passable_on_layer_with_policy(
-        &self,
-        coord: GridCoord,
-        layer: PathfindLayerEnum,
-        surfaces: u32,
-        is_crusher: bool,
-        ignore: ObstacleIgnore<'_>,
-    ) -> bool {
         let Some(cell) = self.get_cell_on_layer(coord, layer) else {
             return false;
         };
-        let has_ignore = self.ignore_is_active(ignore);
+
         let can_crush_fence = self.has_crusher_fence(is_crusher);
         // Note: Pinched cells are passable but have higher cost in resolved_step_cost.
         // This matches C++ behavior where pinched cells add COST_DIAGONAL but are not blocked.
@@ -243,8 +189,7 @@ impl AStarPathfinder {
             cell.get_layer(),
             surfaces,
             is_crusher,
-            ignore,
-            has_ignore,
+            ignore_cells,
             can_crush_fence,
         )
     }
@@ -267,9 +212,8 @@ impl AStarPathfinder {
         };
         let cell_type = to_cell.get_type();
         let resolved_layer = to_cell.get_layer();
-        let ignore = ObstacleIgnore::Cells(ignore_cells);
-        let is_ignored = self.ignore_is_active(ignore)
-            && self.is_ignored_obstacle_resolved(to, resolved_layer, cell_type, ignore);
+        let is_ignored = cell_type == PathfindCellType::Obstacle
+            && ignore_cells.is_some_and(|cells| cells.contains(&to));
         let crusher_fence = cell_type == PathfindCellType::Obstacle
             && !is_ignored
             && self.has_crusher_fence(is_crusher)
