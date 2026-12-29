@@ -169,6 +169,15 @@ impl GameLogic {
             for &id in object_ids {
                 if let Some(obj) = self.objects.get_mut(&id) {
                     obj.note_progress();
+                    // Pinned where no other way out exists: brush past for a second.
+                    let held = obj.motion.blocking.standstill.1;
+                    if held >= 420 && held % 150 == 120 {
+                        obj.motion.collision.ignore_collisions_until_frame = self.timing.frame.saturating_add(30);
+                    }
+                    if obj.aimless() && obj.motion.blocking.standstill.1 > Object::IMPATIENT {
+                        obj.motion.blocking.standstill.1 = 0;
+                        self.logistics.field_operations.fieldcraft.halt.push(id);
+                    }
                 }
             }
         }

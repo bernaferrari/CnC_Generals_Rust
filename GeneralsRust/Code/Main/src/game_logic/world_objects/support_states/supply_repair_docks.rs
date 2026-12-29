@@ -353,6 +353,15 @@ impl GameLogic {
         );
     }
 
+    /// How far from the middle of a repair yard its crew still gets to a
+    /// vehicle. The yard is solid, so nobody drives into its middle.
+    pub(super) fn repair_reach(&self, yard: ObjectId, vehicle: ObjectId) -> f32 {
+        let near = crate::game_logic::host_repair::HOST_REPAIR_INTERACT_RANGE;
+        if !self.rules.motion_rules.enhanced() { return near; }
+        let wide = |id| self.objects.get(&id).map_or(0., |o| o.geometry_info().bounding_circle_radius());
+        (wide(yard) + wide(vehicle) + crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL).max(near)
+    }
+
     /// DockUpdate::onEnterReached releases the slot after the docker reaches
     /// DockStart, while the dock retains its active docker.
     pub(crate) fn host_dock_enter_reached(&mut self, dock_id: ObjectId, docker_id: ObjectId) {
@@ -477,6 +486,9 @@ impl GameLogic {
         let arrival = match dock_kind {
             DockKind::RailedTransport => DockApproachArrival::Railed,
             // Hulls and helicopters are solid: the exact spot may be taken.
+            _ if is_repair && self.rules.motion_rules.enhanced() => {
+                DockApproachArrival::Alongside(self.repair_reach(dock_id, docker_id))
+            }
             DockKind::SupplyWarehouse | DockKind::SupplyCenter if self.rules.motion_rules.enhanced() => {
                 let flies = docker.is_some_and(|object| object.motion.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0);
                 let hull = docker.map_or(0., |object| object.geometry_info().bounding_circle_radius());

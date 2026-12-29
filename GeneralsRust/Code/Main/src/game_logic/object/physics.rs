@@ -310,7 +310,8 @@ impl Object {
             self.motion.locomotor.desired_speed = 999_999.;
         }
         if !going {
-            self.motion.blocking.standstill = (here, 0);
+            let waited = if self.aimless() { self.motion.blocking.standstill.1.saturating_add(1) } else { 0 };
+            self.motion.blocking.standstill = (here, waited);
             return;
         }
         if (here - self.motion.blocking.standstill.0).with_y(0.).length_squared() > 36. {
@@ -326,6 +327,18 @@ impl Object {
             return;
         }
         self.motion.blocking.standstill.1 = self.motion.blocking.standstill.1.saturating_add(1);
+    }
+
+    /// On a march that leads nowhere: it was called off halfway and nobody
+    /// told him, so he would stand to attention for the rest of the war.
+    pub(crate) fn aimless(&self) -> bool {
+        let way = &self.motion.navigation;
+        let marching = self.ai_state() == AIState::Moving
+            || self.ai_state() == AIState::Attacking && self.attack_substate() == crate::game_logic::AttackSubState::ApproachTarget;
+        marching && self.can_move() && self.movement.path.is_empty() && self.movement.target_position.is_none()
+            && way.requested_destination.is_none() && way.pending_move.is_none() && !way.waiting_for_path && way.queue_for_path_frame == 0
+            && self.unit_ai_runtime.parent_state().is_none() && self.transit.contained_by.is_none()
+            && self.physical_velocity().length_squared() < 1.
     }
 
     /// Held up for so long that the route itself may be wrong: something was

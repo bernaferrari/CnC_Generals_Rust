@@ -320,7 +320,8 @@ impl GameLogic {
             return Ok(());
         }
 
-        if position.distance(support_target_pos) > INTERACT_RANGE {
+        let reach = if support_target_is_airfield { INTERACT_RANGE } else { self.repair_reach(support_target_id, object_id) };
+        if position.distance(support_target_pos) > reach {
             // Keep a moving, target-valid A* path rather than restarting it
             // every frame. Re-path only after the endpoint ceased to be a
             // viable interaction point or the mover stopped, retaining
@@ -329,7 +330,7 @@ impl GameLogic {
                 obj.status.moving
                     && obj.movement.path_cursor.current().is_some()
                     && obj.movement.path.last().is_some_and(|endpoint| {
-                        endpoint.distance(support_target_pos) <= INTERACT_RANGE
+                        endpoint.distance(support_target_pos) <= reach
                     })
             });
             if can_move && !has_valid_active_approach_path {
