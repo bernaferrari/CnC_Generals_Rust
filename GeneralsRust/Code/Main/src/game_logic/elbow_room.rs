@@ -122,21 +122,16 @@ impl ElbowRoom {
         self.berths.get(&id).is_some_and(|b| b.at.distance(to) < 2.)
     }
 
-    pub(super) fn post_count(&self) -> usize {
-        self.berths.len()
-    }
-
-    pub(super) fn post_ids(&self) -> impl Iterator<Item = ObjectId> + '_ {
+    pub(super) fn post_ids(&self) -> impl ExactSizeIterator<Item = ObjectId> + '_ {
         self.berths.keys().copied()
     }
 
-    pub(super) fn marching(&self, o: &Object) -> bool {
-        self.berths.get(&o.id).is_some_and(|b| b.mass) && self.on_formation_move(o)
-    }
-
-    /// Only a live, unmodified ground order may use coordinated movement.
-    pub(super) fn on_formation_move(&self, o: &Object) -> bool {
-        o.ai_state() == AIState::Moving
+    /// Explicit waypoints, tactical legs and temporary sidesteps belong
+    /// to their own controllers, even while the old post remains reserved.
+    fn marching_post(&self, o: &Object) -> Option<&Berth> {
+        let berth = self.berths.get(&o.id)?;
+        let goal = o.requested_destination?;
+        (o.ai_state() == AIState::Moving
             && !o.movement_yield.is_moving_away()
             && !o.moving_backwards
             && !o.is_kind_of(KindOf::Aircraft)
@@ -148,11 +143,22 @@ impl ElbowRoom {
                     | super::LocomotorAppearance::Motorcycle
             )
             && !reserved_leg(o)
-            && o.requested_destination.is_some_and(|goal| {
-                self.berths
-                    .get(&o.id)
-                    .is_some_and(|b| b.at.distance_squared(goal.xz()) < 4.)
-            })
+            && berth.at.distance_squared(goal.xz()) < 4.)
+            .then_some(berth)
+    }
+
+    pub(super) fn on_formation_move(&self, o: &Object) -> bool {
+        self.marching_post(o).is_some()
+    }
+
+    // The order has changed but the previous path may still be installed.
+    // Its last node cannot steer or finish the new order, even for a pair.
+    pub(super) fn awaiting_route(&self, o: &Object) -> bool {
+        o.waiting_for_path && self.on_formation_move(o)
+    }
+
+    pub(super) fn marching(&self, o: &Object) -> bool {
+        self.marching_post(o).is_some_and(|b| b.mass)
     }
 
     // A halted rank is still part of its formation. Other members must
@@ -243,6 +249,7 @@ impl GameLogic {
             .iter()
             .filter_map(|id| {
                 let o = self.objects.get(id)?;
+                // Deferred requests can still have an empty or superseded path.
                 let to = if self.fieldcraft.experiment.rank_by_destination {
                     o.requested_destination
                         .or_else(|| o.movement.path.last().copied())?

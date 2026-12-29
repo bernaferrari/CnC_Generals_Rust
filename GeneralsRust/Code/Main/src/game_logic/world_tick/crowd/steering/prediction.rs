@@ -261,6 +261,7 @@ impl<'a> HeadingSearch<'a> {
             headings: Headings::prepare(&directions, pace, me.disc_offset),
             free: [Vec4::splat(look); GROUPS],
             crossing: 0,
+            in_column: false,
             parked_ahead: None,
             candidates: Vec::new(),
         }
@@ -361,9 +362,9 @@ impl<'a> HeadingSearch<'a> {
         // A wedged hull may scrape its corners. Weighing them again each tick
         // only has him turn to and fro on the spot.
         let turning_room = !me.is_walker && o.needs_turning_room() && !o.wedged();
-        // A clear straight lane costs at most 0.14 * look, even facing
-        // backwards. Every other lane leaves at least sin(0.18) * look
-        // to travel. A stalled chassis must still test its current yaw.
+        // A detour leaves at least half the look distance times the chord
+        // between headings. Its turn savings are capped below that bound.
+        // A stalled chassis must still test its current yaw.
         if !turning_room && free[0] == look {
             return 0;
         }
@@ -373,15 +374,31 @@ impl<'a> HeadingSearch<'a> {
         } else {
             me.axis
         };
+        // In a column, changing sides forces the following rank to react
+        // too. Price the chord of a turn at cruising speed, allowing for a
+        // turn back toward the goal. Use facing so a sideways shove won't
+        // reverse a passing decision. Keep the lighter momentum preference
+        // for doorway guidance and recovery, where a sharp turn may be vital.
+        let turn_radius = if !fed_up && !turning_room && self.in_column && !crowd.guided(me.id) {
+            let rate = o.march_turn_rate(generals_sim::world_rules::MotionRules::Enhanced);
+            (1.5 * self.pace / rate.max(0.01)).min(look * 0.35)
+        } else {
+            0.
+        };
         let far = |i: usize| {
             let (cos, _, turn) = crowd.fan[i];
             let f = free[i];
-            // What is left to go from the end of the free stretch. A change of
-            // mind costs a little, and all agree to pass on the same side.
-            let swing = 1. - directions[i].dot(forward);
+            // Break otherwise equal choices toward the same passing side.
+            let bias = if turn < 0. { 0.02 } else { 0. };
+            let turn_cost = if turn_radius > 0. {
+                turn_radius * me.axis.distance(directions[i]) + bias * look
+            } else {
+                let swing = 1. - directions[i].dot(forward);
+                look * (0.07 * swing + bias)
+            };
             (look * look + f * f - 2. * look * f * cos).max(0.).sqrt()
                 + if fed_up { 0.7 * (look - f).max(0.) } else { 0. }
-                + look * (0.07 * swing + if turn < 0. { 0.02 } else { 0. })
+                + turn_cost
         };
         let costs: [f32; LANES] = std::array::from_fn(far);
         let from = o.get_position();
@@ -477,4 +494,39 @@ fn clear_forward_lane_matches_full_search_even_when_reversing() {
         blocked[0] = 0.;
         assert_ne!(search.choose(&crowd, &grid, &driver, &blocked, false), 0);
     }
+}
+
+#[test]
+fn a_committed_passing_side_survives_a_tie_but_yields_to_a_blockage() {
+    let world = GameLogic::new();
+    let grid = PathfindingGrid::new(400., 400., 10.);
+    let mut template = ThingTemplate::new("CrossingWalker");
+    template.add_kind_of(KindOf::Infantry).set_health(100.);
+    let mut walker = Object::new(template, ObjectId(1), Team::USA);
+    walker.loco_appearance = LocomotorAppearance::LegsTwo;
+    walker.set_position(Vec3::new(200., 0., 200.));
+    walker.movement.turn_rate = std::f32::consts::TAU;
+    walker.movement.max_speed = 30.;
+    walker.set_orientation(FAN[1]);
+    // A nudge toward the opposite shoulder does not change the facing.
+    walker.set_physical_velocity(Vec3::Z * 8.);
+    let me = Body::from_object(&world, &walker).unwrap();
+    let crowd = Crowd {
+        fan: steering_fan(),
+        ..Crowd::default()
+    };
+    let mut search = HeadingSearch::new(&crowd, &me, Vec2::X, 30., 45.);
+    search.in_column = true;
+    let pick = |free| search.choose(&crowd, &grid, &walker, &free, false);
+    let mut free = [0.; LANES];
+    // Two open shoulders with the direct heading blocked.
+    free[1] = search.look;
+    free[2] = search.look;
+    let lane = pick(free);
+    assert!(search.directions[lane].dot(me.axis) > 0.999);
+    // A real loss of clearance overrides that preference immediately.
+    free[lane] = 0.;
+    assert!(search.directions[pick(free)].y > 0.);
+    free[0] = search.look;
+    assert_eq!(pick(free), 0);
 }

@@ -2,8 +2,9 @@
 //! once per visited cell, independent of transient occupancy. On a retry, price
 //! parked hulls separately and check that the vehicle can enter its first leg.
 //! Special surfaces and difficult searches fall back to the layered solver.
-pub(in crate::game_logic) mod capacity;
+mod capacity;
 use super::{GridPos, KindOf, Object, PathfindingGrid, SURFACE_GROUND};
+pub(in crate::game_logic) use capacity::FormationRoutes;
 use glam::Vec3;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -17,8 +18,15 @@ pub(in crate::game_logic) struct RankRoutes {
     heap: BinaryHeap<Reverse<(u32, u32, usize)>>,
     generation: u32,
     avoid_parked: bool,
-    pub(in crate::game_logic) searches: usize,
-    pub(in crate::game_logic) expanded: usize,
+    searches: usize,
+    expanded: usize,
+}
+
+fn open_ground(grid: &PathfindingGrid, p: GridPos) -> bool {
+    grid.is_valid_pos(p)
+        && grid.in_logical_extent(p)
+        && !grid.is_static_blocked(p)
+        && grid.cell_passable_for(p, SURFACE_GROUND, false)
 }
 
 impl RankRoutes {
@@ -28,11 +36,7 @@ impl RankRoutes {
         }
         let i = (p.y * grid.width + p.x) as usize;
         if self.clearance[i] == u8::MAX {
-            let open = |at| {
-                grid.in_logical_extent(at)
-                    && !grid.is_static_blocked(at)
-                    && grid.cell_passable_for(at, SURFACE_GROUND, false)
-            };
+            let open = |at| open_ground(grid, at);
             self.clearance[i] = if !open(p) {
                 0
             } else if (-1..=1).all(|x| (-1..=1).all(|y| open(GridPos::new(p.x + x, p.y + y)))) {
@@ -75,6 +79,7 @@ impl RankRoutes {
         true
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn route(
         &mut self,
         grid: &PathfindingGrid,
@@ -99,9 +104,6 @@ impl RankRoutes {
                 return None;
             }
             self.clearance.resize(n, u8::MAX);
-            self.seen.resize(n, 0);
-            self.cost.resize(n, 0);
-            self.parent.resize(n, 0);
         }
         self.searches += 1;
         self.avoid_parked = retry && !grid.parked.is_empty();
@@ -133,13 +135,24 @@ impl RankRoutes {
             Vec3::new(x, from.y, z)
         };
         let can_leave = |cell| !sweep_exit || grid.ground_step_clear(actor, from, point(cell));
-        if self.clear(grid, a, b, width) && can_leave(b) {
+        // The search uses grid centers. A unit standing near a cell edge
+        // can cross a different row on the actual first or last segment.
+        let exact = |a, b| grid.ground_leg_clear(a, b, SURFACE_GROUND, false);
+        if self.clear(grid, a, b, width) && can_leave(b) && exact(from, to) {
             return Some(vec![from, to]);
         }
         if a == b {
             return None;
         }
 
+        // Most orders cross open ground. Only a detour needs the much
+        // larger A* tables. Each later search reuses them by generation.
+        if self.seen.is_empty() {
+            let n = self.clearance.len();
+            self.seen.resize(n, 0);
+            self.cost.resize(n, 0);
+            self.parent.resize(n, 0);
+        }
         let index = |p: GridPos| (p.y * grid.width + p.x) as usize;
         let pos = |i: usize| GridPos::new(i as i32 % grid.width, i as i32 / grid.width);
         let h = |p: GridPos| {
@@ -203,7 +216,7 @@ impl RankRoutes {
                     0
                 };
                 let queue = load.map_or(0, |(traffic, price)| {
-                    (price * traffic.cost(q, x, y)) as u32
+                    (price * traffic.cost(grid, q, x, y)) as u32
                 });
                 let g = cost + toll + queue + if diagonal { 14 } else { 10 };
                 let j = index(q);
@@ -233,6 +246,10 @@ impl RankRoutes {
         }
         path.push(from);
         path.reverse();
+        let last = path.len() - 1;
+        if !exact(from, path[1]) || !exact(path[last - 1], to) {
+            return None;
+        }
         Some(path)
     }
 }
@@ -261,6 +278,37 @@ mod tests {
         };
         actor.set_position(at);
         actor
+    }
+
+    #[test]
+    fn an_off_center_start_cannot_clip_a_wall_missed_by_the_cell_line() {
+        let mut grid = PathfindingGrid::new(240., 120., 10.);
+        let from = Vec3::new(51., 0., 19.);
+        let to = Vec3::new(151., 0., 49.);
+        grid.set_blocked(GridPos::new(6, 2), true);
+        let walker = mover(KindOf::Infantry, from);
+        assert!(!grid.ground_leg_clear(from, to, SURFACE_GROUND, false));
+        if let Some(path) = RankRoutes::default().route(&grid, &walker, to, false) {
+            assert!(path.len() > 2);
+            assert!(
+                path.windows(2)
+                    .all(|leg| { grid.ground_leg_clear(leg[0], leg[1], SURFACE_GROUND, false) })
+            );
+        }
+    }
+
+    #[test]
+    fn a_clear_column_needs_no_search_tables_until_it_meets_a_wall() {
+        let mut grid = PathfindingGrid::new(400., 400., 10.);
+        let (from, to) = (Vec3::new(45., 0., 45.), Vec3::new(345., 0., 45.));
+        let tank = mover(KindOf::Vehicle, from);
+        let mut routes = RankRoutes::default();
+        grid.set_blocked(GridPos::new(20, 12), true);
+        assert_eq!(routes.route(&grid, &tank, to, false).unwrap(), [from, to]);
+        assert!(routes.seen.is_empty() && routes.cost.is_empty() && routes.parent.is_empty());
+        let next = Vec3::new(345., 0., 195.);
+        assert!(routes.route(&grid, &tank, next, false).unwrap().len() > 2);
+        assert_eq!(routes.generation, 1);
     }
 
     #[test]

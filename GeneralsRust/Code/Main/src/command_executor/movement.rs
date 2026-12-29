@@ -200,7 +200,17 @@ impl<'a> CommandExecutor<'a> {
         let common = ground.iter().fold(u32::MAX, |all, m| all & ways(m.id));
         let common = if common == 0 { ground.iter().fold(0, |any, m| any | ways(m.id)) } else { common };
         let middle = ground.iter().fold(glam::Vec2::ZERO, |sum, m| sum + glam::Vec2::new(m.position.x, m.position.z)) / ground.len() as f32;
-        let camp = grid.camp(glam::Vec2::new(destination.x, destination.z), middle, reach * 1.3, common);
+        // Reserve through traffic only when the rest of the site has
+        // enough room for every rank, including the widest vehicle.
+        let parking_area = (ground.len() >= group_movement::MASS_ORDER).then(|| {
+            let pitch = ground.iter().filter(|m| !m.infantry)
+                .map(|m| 2. * m.bounding_radius + 2.).fold(0., f32::max);
+            ground.iter().map(|m| if m.infantry { 100. } else { pitch * pitch }).sum()
+        });
+        let camp = grid.camp(
+            glam::Vec2::new(destination.x, destination.z), middle,
+            reach * 1.3, common, parking_area,
+        );
         // Reinforcements take the near edge of an occupied rally point. Driving
         // through the first line and pushing it out of the way creates a cycle
         // of yielding and returning, especially when armor joins infantry.

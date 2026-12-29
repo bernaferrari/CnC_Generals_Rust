@@ -102,6 +102,42 @@ fn a_stalled_driver_checks_the_nose_before_committing_to_a_turn() {
 }
 
 #[test]
+fn a_short_final_lead_only_stops_a_driver_at_the_assigned_post() {
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.pathfinding_system.grid = PathfindingGrid::new(640., 640., 10.);
+    let mut template = ThingTemplate::new("RedirectedTank");
+    template.add_kind_of(KindOf::Vehicle).set_health(100.);
+    template.geometry_info.authored = true;
+    template.geometry_info.major_radius = 16.;
+    template.geometry_info.minor_radius = 8.;
+    let id = ObjectId(1);
+    let mut driver = Object::new(template, id, Team::USA);
+    driver.loco_appearance = LocomotorAppearance::Treads;
+    let at = Vec3::new(200., 0., 200.);
+    let lead = at - Vec3::X * 3.;
+    driver.set_position(at);
+    driver.set_orientation(0.);
+    driver.set_ai_state(
+        AIState::Moving,
+        1,
+        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+    );
+    driver.movement.set_path_coords(vec![at, lead]);
+    driver.movement.path_cursor = driver.movement.path.cursor_at_ordinal(1);
+    driver.movement.target_position = Some(lead);
+    world.objects.insert(id, driver);
+
+    for (post, stop) in [(at + Vec3::Z * 300., false), (lead, true)] {
+        world.objects.get_mut(&id).unwrap().requested_destination = Some(post);
+        world.share_berths(&[id]);
+        let mut crowd = Crowd::survey(&world);
+        world.find_way(&mut crowd, &world.objects[&id], -Vec3::X, 3.);
+        assert_eq!(crowd.stop_at_post.contains(&id), stop, "post {post:?}");
+    }
+}
+
+#[test]
 fn special_routes_clear_the_nearest_blocker_without_losing_the_order() {
     let mut world = GameLogic::new();
     world.pathfinding_system.grid = PathfindingGrid::new(640., 640., 10.);

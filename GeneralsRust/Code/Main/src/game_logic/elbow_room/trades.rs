@@ -24,7 +24,7 @@ enum Participation {
 }
 
 impl Berth {
-    fn participation(&mut self, o: &Object) -> Participation {
+    fn participation(&mut self, o: &Object, room: &ElbowRoom) -> Participation {
         if !o.is_alive()
             || o.contained_by.is_some()
             || (o.ai_state() == AIState::Moving && reserved_leg(o))
@@ -38,6 +38,7 @@ impl Berth {
         } else {
             o.geometry_info().bounding_circle_radius()
         };
+        let post_radius = 2.5 * size;
         let parked = match o.ai_state() {
             AIState::Moving if o.movement_yield.is_moving_away() => return Participation::KeepPost,
             AIState::Idle if !infantry && o.movement_yield.is_moving_away() => {
@@ -49,7 +50,16 @@ impl Berth {
             {
                 false
             }
-            AIState::Idle if at.distance(self.at) < 2.5 * size => true,
+            // The sidestep can be longer than the parking radius. Its timer
+            // may expire while the return lane is still occupied.
+            AIState::Idle
+                if room
+                    .errand(o.id)
+                    .is_some_and(|e| e.post.distance(self.at) < post_radius) =>
+            {
+                return Participation::KeepPost;
+            }
+            AIState::Idle if at.distance(self.at) < post_radius => true,
             _ => return Participation::Release,
         };
 
@@ -209,7 +219,7 @@ impl GameLogic {
             let Some(o) = self.objects.get(&id) else {
                 return false;
             };
-            match berth.participation(o) {
+            match berth.participation(o, &self.fieldcraft.room) {
                 Participation::Release => false,
                 Participation::KeepPost => true,
                 Participation::CanTrade(member) => {

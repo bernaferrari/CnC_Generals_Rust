@@ -405,6 +405,58 @@ fn a_completed_sidestep_returns_before_the_yield_timeout_and_a_new_order_cancels
 }
 
 #[test]
+fn displaced_walker_keeps_its_post_until_the_return_trip_ends() {
+    let mut world = GameLogic::new();
+    world.motion_rules = MotionRules::Enhanced;
+    world.pathfinding_system.grid = crate::game_logic::PathfindingGrid::new(640., 640., 10.);
+    let mut walker = ThingTemplate::new("YieldingWalker");
+    walker.add_kind_of(KindOf::Infantry).set_health(100.);
+    world.templates.insert("YieldingWalker".into(), walker);
+    let home = Vec3::new(400., 0., 400.);
+    let id = world
+        .create_object("YieldingWalker", Team::USA, home)
+        .unwrap();
+    let unit = world.host_object_mut(id).unwrap();
+    unit.owner_player_id = Some(1);
+    unit.movement.max_speed = 30.;
+    unit.loco_appearance = crate::game_logic::LocomotorAppearance::LegsTwo;
+    world.fieldcraft.room.assign([(id, home.xz())].into_iter());
+    let shoulder = home + Vec3::X * 16.;
+    assert!(world.stroll(id, ObjectId(99), shoulder.xz()));
+    world.fieldcraft.room.ask(id, home.xz(), 0);
+    let (unit, partition) = world.host_object_and_partition_mut(id).unwrap();
+    unit.set_position_with_partition_owner(shoulder, 1, &mut Default::default(), partition);
+    unit.stop_moving(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
+    world.trade_places();
+    assert!(world.fieldcraft.room.bound_for(id, home.xz()));
+
+    // Finishing the temporary move does not cancel a pending return.
+    let unit = world.host_object_mut(id).unwrap();
+    for _ in 0..unit.movement_yield.move_away_frames {
+        unit.tick_move_away_state(None);
+    }
+    assert!(!unit.movement_yield.is_moving_away());
+    world.trade_places();
+    assert!(world.fieldcraft.room.bound_for(id, home.xz()));
+    world.frame = 42;
+    world.go_back();
+    assert_eq!(
+        world.objects[&id].movement.target_position.map(|p| p.xz()),
+        Some(home.xz())
+    );
+
+    // An unsuccessful return must not reserve the post indefinitely.
+    let unit = world.host_object_mut(id).unwrap();
+    for _ in 0..unit.movement_yield.move_away_frames {
+        unit.tick_move_away_state(None);
+    }
+    world.frame = 82;
+    world.go_back();
+    world.trade_places();
+    assert!(!world.fieldcraft.room.bound_for(id, home.xz()));
+}
+
+#[test]
 fn returning_to_a_post_checks_only_live_traffic_on_the_same_layer() {
     use generals_sim::pathfinding::PathfindLayerEnum;
     let (mut world, ids) = parked_tanks(&[365., 400.]);

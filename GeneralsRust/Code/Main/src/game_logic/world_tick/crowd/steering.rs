@@ -55,6 +55,7 @@ struct HeadingSearch<'a> {
     headings: [Headings; GROUPS],
     free: [Vec4; GROUPS],
     crossing: u32,
+    in_column: bool,
     parked_ahead: Option<(f32, Body)>,
     candidates: Vec<YieldCandidate>,
 }
@@ -147,13 +148,18 @@ impl Sight<'_> {
             plan.course = Some(Course::hold(me));
             return Some(plan);
         };
+        // A short steering lead can still belong to the previous route.
+        // Only settle a vehicle that is also close to its assigned post.
+        let stop_radius = 0.35 * (me.disc_offset + me.radius);
         plan.stop_at_post = !me.is_walker
             && !reserved_leg(o)
-            && goal.left < 0.35 * (me.disc_offset + me.radius)
+            && goal.left < stop_radius
             && goal.want.dot(me.axis) < 0.7
             && !o.movement.has_next_path_node()
-            && o.requested_destination
-                .is_some_and(|to| self.room.bound_for(me.id, to.xz()));
+            && o.requested_destination.is_some_and(|to| {
+                me.at.distance_squared(to.xz()) < stop_radius * stop_radius
+                    && self.room.bound_for(me.id, to.xz())
+            });
         let pace = o
             .march_speed(generals_sim::world_rules::MotionRules::Enhanced)
             .min(o.desired_speed.max(1.))
@@ -231,7 +237,11 @@ impl Sight<'_> {
         let wedged = goal.stalled_walker(me);
         // A moving friendly pedestrian only slows a chassis at a one-lane
         // approach. In an open field this pair cannot affect any heading.
-        let mut narrow = None;
+        // A vehicle must remain free to line up for a turn before the
+        // queue issues its first bay or lead. Reuse this for walker priority.
+        let narrow = !me.is_walker
+            && self.room.gaps.iter().any(|gap| gap.within_approach(at));
+        search.in_column = !narrow && self.room.in_rank(o);
         let passage_goal = o
             .requested_destination
             .filter(|_| me.is_walker && o.ai_state() == AIState::Moving)
@@ -254,9 +264,7 @@ impl Sight<'_> {
                 if soft
                     && peer.moving
                     && !peer.may_yield
-                    && !*narrow.get_or_insert_with(|| {
-                        self.room.gaps.iter().any(|gap| gap.within_approach(at))
-                    })
+                    && !narrow
                 {
                     continue;
                 }
@@ -490,7 +498,7 @@ impl GameLogic {
                 // accept_march_route holds a redirected rank until its new
                 // path arrives. Keep its body visible to other drivers.
                 if o.moving_backwards
-                    || (o.waiting_for_path && room.marching(o))
+                    || room.awaiting_route(o)
                     || GroundRole::active(o).is_none()
                 {
                     return None;

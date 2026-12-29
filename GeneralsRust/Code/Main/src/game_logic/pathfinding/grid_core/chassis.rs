@@ -18,8 +18,8 @@ impl PathfindingGrid {
         })
     }
 
-    /// Passing needs clearance from terrain as well as objects.
-    #[cfg(test)]
+    /// A planned passing lane must be clear even at its start. Only a unit
+    /// already touching a wall can use steering's overlap escape rule.
     pub(crate) fn passing_lane_end(
         &self,
         from: Vec3,

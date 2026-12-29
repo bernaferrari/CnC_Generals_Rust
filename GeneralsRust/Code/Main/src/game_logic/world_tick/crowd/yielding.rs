@@ -153,13 +153,9 @@ impl GameLogic {
         }
 
         let mover = crowd.body(request.driver)?;
-        // Successive requests may move a vehicle only a short distance from
-        // its original post. Infantry can filter through the column freely.
-        let post = if body.is_walker {
-            None
-        } else {
-            room.yield_post(body.id, body.at)
-        };
+        // Measure each step from the assigned post. Otherwise a column
+        // can walk a bystander across the map one small request at a time.
+        let post = room.yield_post(body.id, body.at);
         let clearance = (body.radius + body.disc_offset + mover.radius + 4.).max(12.);
         let destination = request.destinations(body, mover)?.find(|&p| {
             post.is_none_or(|home| p.distance_squared(home) <= clearance * clearance)
@@ -224,6 +220,40 @@ fn parked_tanks(positions: &[(ObjectId, f32, f32)]) -> GameLogic {
         world.objects.insert(id, tank);
     }
     world
+}
+
+#[test]
+fn another_passing_vehicle_cannot_walk_a_soldier_away_from_its_post() {
+    let [driver, walker] = [ObjectId(1), ObjectId(2)];
+    let post = Vec2::splat(120.);
+    let mut world = parked_tanks(&[(driver, 72., 108.)]);
+    let mut template = ThingTemplate::new("PostedWalker");
+    template.add_kind_of(KindOf::Infantry).set_health(100.);
+    let mut soldier = Object::new(template, walker, Team::USA);
+    soldier.loco_appearance = LocomotorAppearance::LegsTwo;
+    soldier.set_position(Vec3::new(120., 0., 108.));
+    world.objects.insert(walker, soldier);
+    let crowd = Crowd::survey(&world);
+    let request = YieldRequest {
+        driver,
+        direction: Vec2::X,
+    };
+    let step = |world: &GameLogic| {
+        world
+            .courtesy_step(
+                &crowd,
+                &Reservations::default(),
+                crowd.body(walker).unwrap(),
+                request,
+            )
+            .unwrap()
+    };
+    // Without an assigned post the nearest shoulder is available.
+    assert!(step(&world).destination.y < 108.);
+    world.fieldcraft.room.assign([(walker, post)].into_iter());
+    let next = step(&world);
+    assert_eq!(next.return_to, post);
+    assert!(next.destination.distance(post) < 12.);
 }
 
 #[test]

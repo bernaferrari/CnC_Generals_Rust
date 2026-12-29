@@ -4,6 +4,7 @@
 //! Approaches, queue spacing and waiting bays come from the same crowd
 //! snapshot used by steering. Distances below are world units in XZ.
 use super::super::*;
+use super::contact_geometry::Hull;
 use super::crowd::{Body, Crowd};
 use crate::game_logic::elbow_room::Gap;
 use generals_sim::pathfinding::{PathfindLayerEnum, SURFACE_GROUND};
@@ -385,16 +386,19 @@ impl Gap {
         }
         let along = self.forward();
         let lateral = self.axis.perp();
-        let error = self.aside(unit.get_position().xz());
+        let across = Vec3::new(lateral.x, 0., lateral.y);
+        let hull = Hull::of(unit);
+        let error = self.aside(hull.center.xz());
         let v = unit.physical_velocity();
-        let width = unit.geometry_info().minor_radius;
-        let centered = error.abs() <= self.width * 0.5 - width;
-        let straight = unit.unit_direction_vector_2d().dot(self.axis * self.flow) >= 0.99999;
-        let velocity = if centered && straight {
+        // Use the same projected corners as contact resolution. The tolerance
+        // admits an exact fit facing back down the axis (sin(π) rounds off).
+        let fits = error.abs() + hull.span(across) <= self.width * 0.5 + 1e-5;
+        let facing_forward = unit.unit_direction_vector_2d().dot(self.axis * self.flow) > 0.;
+        let velocity = if fits && facing_forward {
             along * along.dot(v).max(0.)
         } else {
             let correction = (-error / dt).clamp(-speed, speed);
-            Vec3::new(lateral.x, 0., lateral.y) * correction
+            across * correction
         };
         unit.set_physical_velocity(velocity.with_y(v.y));
     }
@@ -605,7 +609,7 @@ impl Passage {
         now: u32,
     ) {
         let occupants = crowd
-            .near(self.gap.at, self.gap.half + 60.)
+            .occupants(self.gap.at, self.gap.half + 60.)
             .filter_map(|body| {
                 let heading = headings[*crowd.places.get(&body.id)? as usize]?;
                 self.gap.occupant(body, heading)
@@ -673,8 +677,9 @@ impl GameLogic {
             return None;
         }
         let unit = self.objects.get(&body.id)?;
-        // Supply traffic uses the dock’s own reservation queue.
-        if unit.on_supply_run {
+        // Dock traffic has its own queue. A redirected vehicle still
+        // occupies the road but cannot reserve it for the old heading.
+        if unit.on_supply_run || self.fieldcraft.room.awaiting_route(unit) {
             return None;
         }
         let next = unit
@@ -794,6 +799,72 @@ impl GameLogic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_outdated_path_cannot_reserve_a_passage_after_a_reversal() {
+        let mut world = GameLogic::new();
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        let mut template = ThingTemplate::new("QueuedTank");
+        template.add_kind_of(KindOf::Vehicle).set_health(100.);
+        let id = ObjectId(1);
+        let mut tank = Object::new(template, id, Team::USA);
+        let at = Vec3::new(200., 0., 200.);
+        tank.set_position(at);
+        tank.loco_appearance = LocomotorAppearance::Treads;
+        tank.owner_player_id = Some(1);
+        tank.set_ai_state(AIState::Moving, 1, &mut ObjectAudio::record(&mut Vec::new()));
+        tank.movement.target_position = Some(at + Vec3::X * 80.);
+        tank.requested_destination = Some(at - Vec3::X * 80.);
+        tank.waiting_for_path = true;
+        world.objects.insert(id, tank);
+        world.share_berths(&[id]);
+        let crowd = Crowd::survey(&world);
+        let body = &crowd.bodies[0];
+        assert_eq!(world.doorway_heading(body), None);
+        let tank = world.objects.get_mut(&id).unwrap();
+        tank.waiting_for_path = false;
+        tank.movement.target_position = tank.requested_destination;
+        assert_eq!(world.doorway_heading(body), Some(-Vec2::X));
+    }
+
+    #[test]
+    fn channel_clearance_accounts_for_yaw_and_offset_in_both_directions() {
+        let mut template = ThingTemplate::new("DoorwayTank");
+        template.add_kind_of(KindOf::Vehicle).set_health(100.);
+        template.geometry_info.authored = true;
+        template.geometry_info.geom_type = HostGeometryType::Box;
+        template.geometry_info.major_radius = 15.;
+        template.geometry_info.minor_radius = 10.;
+        template.geometry_info.height = 10.;
+        let mut tank = Object::new(template, ObjectId(1), Team::USA);
+        tank.loco_appearance = LocomotorAppearance::Treads;
+        for (flow, yaw) in [(1., 0.), (-1., std::f32::consts::PI)] {
+            let mut gap = Gap {
+                at: Vec2::splat(200.),
+                axis: Vec2::X,
+                half: 10.,
+                width: 20.,
+                flow,
+                seen: 0,
+            };
+            let forward = Vec3::new(18. * flow, 1., 0.);
+            let mut drive = |gap: &Gap, heading: f32, offset: f32| {
+                tank.set_position(Vec3::new(200. - flow * 30., 0., 200. + offset));
+                tank.set_orientation(heading);
+                tank.set_physical_velocity(forward);
+                gap.align_velocity(&mut tank, 1. / 30., 30.);
+                tank.physical_velocity()
+            };
+            assert_eq!(drive(&gap, yaw, 0.), forward);
+            assert_eq!(drive(&gap, yaw + 0.004, 0.), Vec3::Y);
+            gap.width = 20.2;
+            assert_eq!(drive(&gap, yaw + 0.005, 0.), forward);
+            let recenter = drive(&gap, yaw + 0.005, 0.05);
+            assert_eq!(recenter.x, 0.);
+            assert!(recenter.z < 0.);
+            assert_eq!(recenter.y, 1.);
+        }
+    }
 
     #[test]
     fn parallel_probes_preserve_known_and_new_queues_in_survey_order() {

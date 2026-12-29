@@ -135,11 +135,21 @@ impl PositionIndex {
 
 /// Optional tuning for a traffic lab world. Ordinary matches, recordings
 /// and restored worlds always start with the normal routing policy.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct TrafficExperiment {
     pub(crate) lane_strength: f32,
     pub(crate) congestion_price: f32,
     pub(crate) rank_by_destination: bool,
+}
+
+impl Default for TrafficExperiment {
+    fn default() -> Self {
+        Self {
+            lane_strength: 0.2,
+            congestion_price: 2.0,
+            rank_by_destination: true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]

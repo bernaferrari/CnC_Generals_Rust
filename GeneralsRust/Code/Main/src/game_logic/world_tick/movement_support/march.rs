@@ -388,6 +388,13 @@ impl MarchAim {
         self.direction = heading;
         self.flat_target = self.current_pos + heading * self.dist;
     }
+
+    fn follow_channel(&mut self, forward: Vec3, rates: &mut DriveRates) {
+        self.redirect(forward);
+        // Countersteer against uneven grip. Otherwise the extra yaw toward the
+        // softer track makes an exact fit brake again as soon as it accelerates.
+        rates.pull = 0.;
+    }
 }
 
 impl Object {
@@ -570,7 +577,7 @@ impl GameLogic {
             self.ground_surface.as_ref(),
             goal.ground_y,
         );
-        let rates = self.drive_rates(obj, grip, goal.ground_y);
+        let mut rates = self.drive_rates(obj, grip, goal.ground_y);
         let traffic = if goal.angle_position_goal.is_none() {
             let left = if obj.movement.has_next_path_node() {
                 f32::INFINITY
@@ -601,9 +608,8 @@ impl GameLogic {
         if obj.wedged() {
             travel_pass.crowd.channels.remove(&id);
         }
-        let channel = travel_pass.crowd.channels.get(&id).copied();
-        if let Some(gap) = channel {
-            aim.redirect(gap.forward());
+        if let Some(gap) = travel_pass.crowd.channels.get(&id) {
+            aim.follow_channel(gap.forward(), &mut rates);
         }
         let current_pos = aim.current_pos;
         let approach = goal.approach(obj, speed, &aim, rates);
@@ -639,6 +645,32 @@ impl GameLogic {
         Ok(!reached
             || self.arrive_at_goal(id, &goal, Arrival::Travel, outcome, travel_pass, effects))
     }
+}
+
+#[test]
+fn following_a_channel_countersteers_without_restoring_lost_traction() {
+    let mut aim = MarchAim {
+        current_pos: Vec3::ZERO,
+        flat_target: 25. * Vec3::X,
+        direction: Vec3::X,
+        angle: 0.,
+        dist: 25.,
+        departure: None,
+    };
+    let mut rates = DriveRates {
+        cruise: 60.,
+        acceleration: 120.,
+        grip: 0.7,
+        braking: 80.,
+        pull: -0.02,
+        traction: 0.65,
+    };
+    aim.follow_channel(-Vec3::Z, &mut rates);
+    assert_eq!(aim.flat_target, -25. * Vec3::Z);
+    assert_eq!(rates.pull, 0.);
+    assert_eq!(rates.grip, 0.7);
+    assert_eq!(rates.traction, 0.65);
+    assert_eq!(rates.braking, 80.);
 }
 
 #[test]

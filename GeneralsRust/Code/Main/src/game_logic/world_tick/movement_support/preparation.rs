@@ -370,7 +370,7 @@ impl GameLogic {
         }
         // A redirect can wait behind an entire preceding army.
         // The old route must not finish or steer in the meantime.
-        if enhanced && obj.waiting_for_path && self.fieldcraft.room.marching(obj) {
+        if enhanced && self.fieldcraft.room.awaiting_route(obj) {
             obj.set_physical_velocity(Vec3::Y * obj.physical_velocity().y);
             self.apply_owned_locomotor_z_with_effects(id, None, pose_frame, effects)?;
             return Ok(None);

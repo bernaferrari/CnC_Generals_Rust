@@ -548,10 +548,9 @@ impl GameLogic {
         if self.motion_rules.enhanced() && self.pathfinding_system.pending_path_count() > 0 {
             self.survey_parked_hulls();
         }
-        use crate::game_logic::pathfinding::rank_routes::{RankRoutes, capacity::Capacity};
-        let mut ranks = RankRoutes::default();
-        let mut capacity = Capacity::default();
-        while self.pathfinding_system.pathfind_budget_remaining() && ranks.searches < 128 && ranks.expanded < 16_384 {
+        use crate::game_logic::pathfinding::rank_routes::FormationRoutes;
+        let mut formations = FormationRoutes::default();
+        while self.pathfinding_system.pathfind_budget_remaining() && formations.has_budget() {
             let Some(mut queued) = self.pathfinding_system.pop_pending_path() else {
                 break;
             };
@@ -572,14 +571,12 @@ impl GameLogic {
             req.waypoints = std::mem::take(&mut queued.waypoints);
             let appends = std::mem::take(&mut queued.follow_path_appends);
             let actor = &self.objects[&unit];
-            if self.motion_rules.enhanced() && req.waypoints.is_empty() && appends.is_empty()
-                && actor.can_move() && !actor.is_blocked_and_stuck && actor.ignored_obstacle_id.is_none()
-                && actor.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
-                && (actor.locomotor_surfaces == 0 || actor.locomotor_surfaces & generals_sim::pathfinding::SURFACE_GROUND != 0)
-                && self.fieldcraft.room.on_formation_move(actor)
+            if self.motion_rules.enhanced()
+                && req.waypoints.is_empty()
+                && appends.is_empty()
                 && let Some(goal) = actor.requested_destination
                 && self.path_layer_for_point(goal) == actor.pathfind_layer
-                && let Some(points) = capacity.route(&mut ranks, self, actor, goal)
+                && let Some(points) = formations.route(self, actor, goal)
             {
                 let start = actor.get_position();
                 let path = self.route_for_points(points);

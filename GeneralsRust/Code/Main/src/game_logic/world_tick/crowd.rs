@@ -194,7 +194,7 @@ impl Crowd {
         let step = post - at;
         let radius = walker_radius(unit);
         let reach = 0.5 * step.length() + self.widest + radius;
-        self.near(at.lerp(post, 0.5), reach).all(|body| {
+        self.occupants(at.lerp(post, 0.5), reach).all(|body| {
             if body.id == unit.id || body.layer != unit.pathfind_layer {
                 return true;
             }
@@ -209,7 +209,16 @@ impl Crowd {
         })
     }
 
-    pub(super) fn near(&self, at: Vec2, reach: f32) -> impl Iterator<Item = &Body> {
+    /// Inspect every body in the overlapping cells before granting a post
+    /// or a passage. A late arrival can be the only occupant of the lane.
+    pub(super) fn occupants(&self, at: Vec2, reach: f32) -> impl Iterator<Item = &Body> {
+        bins::cells(cell(at - reach), cell(at + reach))
+            .flat_map(|key| self.cells.get(key))
+            .map(|&i| &self.bodies[i as usize])
+    }
+
+    /// Bounded steering sample for estimates such as a parked row's width.
+    fn near(&self, at: Vec2, reach: f32) -> impl Iterator<Item = &Body> {
         let (lo, hi) = (cell(at - reach), cell(at + reach));
         self.cells.nearby(lo, hi, 0).map(|i| &self.bodies[i])
     }
@@ -263,7 +272,10 @@ impl GameLogic {
         }
         // A retry may have deliberately routed around parked armor.
         // Preserve its bends until the unit is moving freely again.
-        if reserved_leg(o) || self.fieldcraft.room.stalled(o.id, self.frame) {
+        if reserved_leg(o)
+            || self.fieldcraft.room.awaiting_route(o)
+            || self.fieldcraft.room.stalled(o.id, self.frame)
+        {
             return None;
         }
         let is_walker = o.is_kind_of(KindOf::Infantry);
@@ -334,8 +346,51 @@ impl GameLogic {
 }
 
 #[test]
+fn occupied_post_after_a_full_steering_window_stays_blocked() {
+    let mut template = ThingTemplate::new("ReturningWalker");
+    template.add_kind_of(KindOf::Infantry).set_health(100.);
+    let mut walker = Object::new(template, ObjectId(1), Team::USA);
+    walker.loco_appearance = LocomotorAppearance::LegsTwo;
+    walker.set_position(Vec3::new(8., 0., 12.));
+    let post = Vec2::new(24., 12.);
+    let mut peer = Body::from_object(&GameLogic::new(), &walker).unwrap();
+    peer.at = Vec2::splat(36.);
+    let mut crowd = Crowd {
+        widest: peer.radius,
+        ..Crowd::default()
+    };
+    for id in 2..=65 {
+        crowd.bodies.push(Body {
+            id: ObjectId(id),
+            ..peer
+        });
+    }
+    crowd.cells = bins::Bins::build(&crowd.bodies);
+    assert!(crowd.open_walker_approach(&walker, post));
+    crowd.bodies.push(Body {
+        id: ObjectId(66),
+        at: post,
+        ..peer
+    });
+    for _ in 0..2 {
+        crowd.cells = bins::Bins::build(&crowd.bodies);
+        assert_eq!(crowd.near(post, 1.).count(), 64);
+        assert_eq!(crowd.occupants(post, 1.).count(), 65);
+        assert!(!crowd.open_walker_approach(&walker, post));
+        crowd.bodies.reverse();
+    }
+}
+
+#[test]
 fn waiting_rank_keeps_its_footprint_but_only_plans_after_rerouting() {
     use generals_sim::object::group_movement::MASS_ORDER;
+    for count in [2, MASS_ORDER] {
+        check_waiting_formation(count);
+    }
+}
+
+#[cfg(test)]
+fn check_waiting_formation(count: usize) {
     let mut world = GameLogic::new();
     world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     world.pathfinding_system.grid = PathfindingGrid::new(800., 800., 10.);
@@ -343,7 +398,7 @@ fn waiting_rank_keeps_its_footprint_but_only_plans_after_rerouting() {
     template.add_kind_of(KindOf::Vehicle).set_health(100.);
     let mut posts = Vec::new();
     let waiting = ObjectId(1);
-    for i in 0..MASS_ORDER as u32 {
+    for i in 0..count as u32 {
         let id = ObjectId(i + 1);
         let mut actor = Object::new(template.clone(), id, Team::USA);
         actor.loco_appearance = LocomotorAppearance::Treads;
@@ -419,6 +474,17 @@ fn corner_cutting_keeps_special_routes_banks_and_fire_detours() {
         .movement
         .path
         .set_node_can_optimize(1, true);
+    let unit = world.objects.get_mut(&id).unwrap();
+    unit.set_ai_state(
+        AIState::Moving,
+        1,
+        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+    );
+    unit.requested_destination = Some(start - Vec3::X * 50.);
+    unit.waiting_for_path = true;
+    world.share_berths(&[id]);
+    assert_eq!(advance(&mut world), Some(bend), "pending redirect");
+    world.objects.get_mut(&id).unwrap().waiting_for_path = false;
     let bank = start + Vec3::X * 30.;
     let cell = world.pathfinding_system.grid.world_to_grid(bank);
     world

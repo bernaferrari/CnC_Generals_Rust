@@ -8,48 +8,46 @@ use generals_sim::object::group_movement::MASS_ORDER;
 use generals_sim::pathfinding::PathfindLayerEnum;
 use glam::{Vec2, Vec3Swizzles};
 
+// A road tile spans four navigation cells in each direction. Only
+// measure terrain when a route actually reads a projected traffic tile.
+type Tile = (i32, i32);
 const SIDE: i32 = 4;
+const HORIZON: usize = 48;
 const GROUND: u8 = PathfindLayerEnum::Ground as u8;
 
 #[derive(Default)]
 struct Road {
-    area: f32,
+    area: std::cell::OnceCell<f32>,
     demand: f32,
     flow: Vec2,
 }
 
 impl Road {
-    fn measure(grid: &PathfindingGrid, x: i32, z: i32) -> Self {
+    fn measure(grid: &PathfindingGrid, (x, z): Tile) -> f32 {
         let mut open = 0;
         for row in z * SIDE..(z + 1) * SIDE {
             for col in x * SIDE..(x + 1) * SIDE {
                 let p = GridPos::new(col, row);
-                if grid.is_valid_pos(p)
-                    && grid.in_logical_extent(p)
-                    && !grid.is_static_blocked(p)
-                    && grid.cell_passable_for(p, SURFACE_GROUND, false)
-                {
+                if super::open_ground(grid, p) {
                     open += 1;
                 }
             }
         }
-        Self {
-            area: open.max(1) as f32 * grid.grid_size().powi(2),
-            ..Self::default()
-        }
+        open.max(1) as f32 * grid.grid_size().powi(2)
     }
 
-    fn pressure(&self, heading: Vec2) -> f32 {
+    fn pressure(&self, grid: &PathfindingGrid, tile: Tile, heading: Vec2) -> f32 {
+        let area = *self.area.get_or_init(|| Self::measure(grid, tile));
         // Following traffic can file through. Opposing traffic needs room
         // to pass, and crossing traffic ties up both streams.
         let load = self.demand - 0.65 * self.flow.dot(heading);
-        (load / self.area - 1.).clamp(0., 6.)
+        (load / area - 1.).clamp(0., 6.)
     }
 }
 
 #[derive(Default)]
 pub(super) struct Traffic {
-    roads: FxHashMap<(i32, i32), Road>,
+    roads: FxHashMap<Tile, Road>,
     count: usize,
 }
 
@@ -62,19 +60,44 @@ fn footprint(actor: &Object) -> f32 {
     }
 }
 
+// The supercover is cheap, but a cell center can clear a jamb that
+// catches the outside track. Sweep only candidates that improve the score.
+fn bend_clear(grid: &PathfindingGrid, actor: &Object, from: Vec3, via: Vec3, to: Vec3) -> bool {
+    use crate::game_logic::HostGeometryType;
+    let shape = actor.geometry_info();
+    let radii = Vec2::new(shape.major_radius, shape.minor_radius);
+    let hull =
+        shape.authored && shape.geom_type == HostGeometryType::Box && radii.min_element() > 0.;
+    [(from, via), (via, to)].into_iter().all(|(a, b)| {
+        grid.ground_leg_clear(a, b, SURFACE_GROUND, false)
+            && (!hull
+                || (b - a).xz().try_normalize().is_some_and(|heading| {
+                    grid.passing_lane_end(a, b, heading, radii, false).is_none()
+                }))
+    })
+}
+
 impl Traffic {
-    pub(super) fn cost(&self, p: GridPos, x: i32, y: i32) -> f32 {
-        let Some(road) = self
-            .roads
-            .get(&(p.x.div_euclid(SIDE), p.y.div_euclid(SIDE)))
-        else {
+    // A* chooses which side of a solid barrier to take. Long open
+    // straights skip A* and use the same pressure in spread() below.
+    pub(super) fn cost(&self, grid: &PathfindingGrid, p: GridPos, x: i32, y: i32) -> f32 {
+        let tile = Self::tile(p);
+        let Some(road) = self.roads.get(&tile) else {
             return 0.;
         };
-        road.pressure(Vec2::new(x as f32, y as f32).normalize())
+        let heading = Vec2::new(x as f32, y as f32);
+        road.pressure(
+            grid,
+            tile,
+            if x != 0 && y != 0 {
+                heading * std::f32::consts::FRAC_1_SQRT_2
+            } else {
+                heading
+            },
+        )
     }
 
-    fn tile(grid: &PathfindingGrid, at: Vec3) -> (i32, i32) {
-        let p = grid.world_to_grid(at);
+    fn tile(p: GridPos) -> Tile {
         (p.x.div_euclid(SIDE), p.y.div_euclid(SIDE))
     }
 
@@ -87,7 +110,7 @@ impl Traffic {
     ) {
         let mut prev = from;
         let mut last = None;
-        let mut left = 48;
+        let mut left = HORIZON;
         for to in path.take(8) {
             let Some(dir) = (to - prev).xz().try_normalize() else {
                 continue;
@@ -97,18 +120,16 @@ impl Traffic {
                 .max(1.) as usize;
             for i in 0..=n.min(left) {
                 let at = prev.lerp(to, i as f32 / n as f32);
-                if !grid.is_valid_pos(grid.world_to_grid(at)) {
+                let cell = grid.world_to_grid(at);
+                if !grid.is_valid_pos(cell) {
                     return;
                 }
-                let key = Self::tile(grid, at);
+                let key = Self::tile(cell);
                 if last == Some(key) {
                     continue;
                 }
                 last = Some(key);
-                let road = self
-                    .roads
-                    .entry(key)
-                    .or_insert_with(|| Road::measure(grid, key.0, key.1));
+                let road = self.roads.entry(key).or_default();
                 road.demand += area;
                 road.flow += dir * area;
             }
@@ -127,12 +148,13 @@ impl Traffic {
         };
         let steps = (delta.length() / (grid.grid_size() * SIDE as f32))
             .ceil()
-            .clamp(1., 48.) as u32;
+            .clamp(1., HORIZON as f32) as u32;
         let mut sum = 0.;
         for i in 0..steps {
             let p = from.lerp(to, (i as f32 + 0.5) / steps as f32);
-            if let Some(road) = self.roads.get(&Self::tile(grid, p)) {
-                sum += road.pressure(heading);
+            let tile = Self::tile(grid.world_to_grid(p));
+            if let Some(road) = self.roads.get(&tile) {
+                sum += road.pressure(grid, tile, heading);
             }
         }
         sum * delta.length() / steps as f32
@@ -175,7 +197,9 @@ impl Traffic {
             for offset in [3., -3., 6., -6., 10., -10., 15., -15.] {
                 let bend = via + Vec3::new(side.x, 0., side.y) * offset;
                 let p = grid.world_to_grid(bend);
-                if !grid.is_valid_pos(p) || routes.clearance(grid, p) < width {
+                if routes.clearance(grid, p) < width
+                    || (routes.avoid_parked && grid.parked.get(&p) == Some(&true))
+                {
                     continue;
                 }
                 let (x, z) = grid.cell_center_xz(p);
@@ -184,8 +208,11 @@ impl Traffic {
                 if distance > original * 1.18 || distance >= best {
                     continue;
                 }
-                if !routes.clear(grid, a, p, width)
+                let score = distance + strength * cost(point);
+                if score >= best
+                    || !routes.clear(grid, a, p, width)
                     || !routes.clear(grid, p, b, width)
+                    || !bend_clear(grid, actor, from, point, to)
                     || (retry
                         && width == 2
                         && i == 1
@@ -193,11 +220,8 @@ impl Traffic {
                 {
                     continue;
                 }
-                let score = distance + strength * cost(point);
-                if score < best {
-                    best = score;
-                    choice = Some(point);
-                }
+                best = score;
+                choice = Some(point);
             }
             if let Some(at) = choice {
                 if direct {
@@ -211,15 +235,20 @@ impl Traffic {
 }
 
 #[derive(Default)]
-pub(in crate::game_logic) struct Capacity {
+pub(in crate::game_logic) struct FormationRoutes {
+    ranks: RankRoutes,
     by_owner: Option<FxHashMap<u32, Traffic>>,
 }
 
-impl Capacity {
+impl FormationRoutes {
+    pub(in crate::game_logic) fn has_budget(&self) -> bool {
+        self.ranks.searches < 128 && self.ranks.expanded < 16_384
+    }
+
     fn survey(world: &GameLogic) -> FxHashMap<u32, Traffic> {
         let mut by_owner = FxHashMap::<u32, Traffic>::default();
         let room = &world.fieldcraft.room;
-        if room.post_count() < MASS_ORDER {
+        if room.post_ids().len() < MASS_ORDER {
             return by_owner;
         }
         let grid = &world.pathfinding_system.grid;
@@ -251,13 +280,10 @@ impl Capacity {
                 traffic.record(grid, from, path, area);
             }
             if let Some(goal) = actor.requested_destination {
-                let key = Traffic::tile(grid, goal);
-                if grid.is_valid_pos(grid.world_to_grid(goal)) {
-                    traffic
-                        .roads
-                        .entry(key)
-                        .or_insert_with(|| Road::measure(grid, key.0, key.1))
-                        .demand += 2. * area;
+                let end = grid.world_to_grid(goal);
+                if grid.is_valid_pos(end) {
+                    // Parked ranks need space on both sides to maneuver.
+                    traffic.roads.entry(Traffic::tile(end)).or_default().demand += 2. * area;
                 }
             }
         }
@@ -267,13 +293,22 @@ impl Capacity {
 
     pub(in crate::game_logic) fn route(
         &mut self,
-        ranks: &mut RankRoutes,
         world: &GameLogic,
         actor: &Object,
         goal: Vec3,
     ) -> Option<Vec<Vec3>> {
         let room = &world.fieldcraft.room;
         let grid = &world.pathfinding_system.grid;
+        if actor.contained_by.is_some()
+            || !actor.can_move()
+            || actor.is_blocked_and_stuck
+            || actor.ignored_obstacle_id.is_some()
+            || actor.pathfind_layer != GROUND
+            || actor.locomotor_surfaces != 0 && actor.locomotor_surfaces & SURFACE_GROUND == 0
+            || !room.on_formation_move(actor)
+        {
+            return None;
+        }
         let strength = world.fieldcraft.experiment.lane_strength;
         let price = world.fieldcraft.experiment.congestion_price;
         let traffic = if strength != 0. || price > 0. {
@@ -293,10 +328,10 @@ impl Capacity {
             .as_deref()
             .filter(|_| price > 0.)
             .map(|t| (t, price));
-        let mut path = ranks.search(grid, actor, goal, retry, load)?;
+        let mut path = self.ranks.search(grid, actor, goal, retry, load)?;
         if let Some(traffic) = traffic {
             if strength > 0. {
-                traffic.spread(ranks, grid, actor, &mut path, strength, retry);
+                traffic.spread(&mut self.ranks, grid, actor, &mut path, strength, retry);
             }
             if path
                 .windows(2)
@@ -323,21 +358,24 @@ mod tests {
     #[test]
     fn lost_road_width_and_oncoming_traffic_raise_crossing_cost() {
         let mut grid = PathfindingGrid::new(400., 400., 10.);
-        let mut road = Road::measure(&grid, 2, 2);
+        let tile = (2, 2);
+        let open = Road::measure(&grid, tile);
+        let mut road = Road::default();
+        road.area.set(open).unwrap();
         for x in 8..12 {
             for z in [8, 9] {
                 grid.set_blocked(GridPos::new(x, z), true);
             }
         }
-        let mut narrow = Road::measure(&grid, 2, 2);
-        assert_eq!(narrow.area * 2., road.area);
+        let mut narrow = Road::default();
+        assert_eq!(Road::measure(&grid, tile) * 2., open);
         for r in [&mut road, &mut narrow] {
             r.demand = 1800.;
             r.flow = Vec2::X * 1200.;
         }
-        assert!(narrow.pressure(Vec2::Y) > road.pressure(Vec2::Y));
-        assert!(road.pressure(-Vec2::X) > road.pressure(Vec2::Y));
-        assert!(road.pressure(Vec2::Y) > road.pressure(Vec2::X));
+        assert!(narrow.pressure(&grid, tile, Vec2::Y) > road.pressure(&grid, tile, Vec2::Y));
+        assert!(road.pressure(&grid, tile, -Vec2::X) > road.pressure(&grid, tile, Vec2::Y));
+        assert!(road.pressure(&grid, tile, Vec2::Y) > road.pressure(&grid, tile, Vec2::X));
     }
 
     #[test]
@@ -386,6 +424,101 @@ mod tests {
     }
 
     #[test]
+    fn an_outgoing_heading_cannot_start_inside_the_wall_it_is_leaving() {
+        let mut grid = PathfindingGrid::new(240., 240., 10.);
+        let from = Vec3::new(55., 0., 205.);
+        let via = Vec3::new(105., 0., 175.);
+        let to = Vec3::new(155., 0., 205.);
+        let mut actor = mover(KindOf::Vehicle, from);
+        let mut shape = *actor.geometry_info();
+        shape.major_radius = 15.;
+        shape.minor_radius = 10.;
+        actor.set_geometry_shape(shape);
+        assert!(bend_clear(&grid, &actor, from, via, to));
+        grid.set_blocked(GridPos::new(9, 15), true);
+        let radii = Vec2::new(15., 10.);
+        let heading = (to - via).xz().normalize();
+        assert!(
+            grid.steering_contact(via, to, heading, radii, false)
+                .is_none()
+        );
+        assert!(
+            grid.passing_lane_end(via, to, heading, radii, false)
+                .is_some()
+        );
+        assert!(!bend_clear(&grid, &actor, from, via, to));
+    }
+
+    #[test]
+    fn a_free_center_cell_cannot_hide_a_grazing_flank_or_a_parked_bend() {
+        let from = Vec3::new(55., 0., 205.);
+        let to = Vec3::new(545., 0., 205.);
+        let actor = mover(KindOf::Vehicle, from);
+        let mut grid = PathfindingGrid::new(600., 400., 10.);
+        let grazing = Vec3::new(305., 0., 105.);
+        grid.set_blocked(GridPos::new(30, 8), true);
+        let mut routes = RankRoutes::default();
+        let mut path = routes.route(&grid, &actor, to, true).unwrap();
+        assert_eq!(routes.clearance(&grid, grid.world_to_grid(grazing)), 2);
+        assert!(!bend_clear(&grid, &actor, from, grazing, to));
+        let mut traffic = Traffic::default();
+        for _ in 0..12 {
+            traffic.record(&grid, to, std::iter::once(from), footprint(&actor));
+        }
+        traffic.spread(&mut routes, &grid, &actor, &mut path, 1., true);
+        assert_eq!(path.len(), 3);
+        assert!(bend_clear(&grid, &actor, from, path[1], to));
+        let chosen = grid.world_to_grid(path[1]);
+        grid.parked.insert(chosen, true);
+        let mut retry = routes.route(&grid, &actor, to, true).unwrap();
+        traffic.spread(&mut routes, &grid, &actor, &mut retry, 1., true);
+        assert!(retry.iter().all(|&p| grid.world_to_grid(p) != chosen));
+    }
+
+    #[test]
+    fn competing_routes_choose_the_less_loaded_side_of_a_wall() {
+        let mut grid = PathfindingGrid::new(600., 440., 10.);
+        let from = Vec3::new(55., 0., 205.);
+        let to = Vec3::new(545., 0., 205.);
+        let tank = mover(KindOf::Vehicle, from);
+        for row in 13..=28 {
+            grid.set_blocked(GridPos::new(30, row), true);
+        }
+        let mut routes = RankRoutes::default();
+        for congested_above in [true, false] {
+            let mut traffic = Traffic::default();
+            // Load every road tile on only one side. A cost attached to a
+            // shortcut alone cannot change which side of a wall we take.
+            for row in 0..11 {
+                if (row < 5) != congested_above {
+                    continue;
+                }
+                let z = (row * 40 + 5) as f32;
+                for _ in 0..12 {
+                    traffic.record(
+                        &grid,
+                        Vec3::new(405., 0., z),
+                        std::iter::once(Vec3::new(205., 0., z)),
+                        footprint(&tank),
+                    );
+                }
+            }
+            let path = routes
+                .search(&grid, &tank, to, false, Some((&traffic, 2.)))
+                .unwrap();
+            assert_eq!(path.last(), Some(&to));
+            assert!(
+                path.iter().any(|point| if congested_above {
+                    point.z > 290.
+                } else {
+                    point.z < 130.
+                }),
+                "{path:?}"
+            );
+        }
+    }
+
+    #[test]
     fn separate_orders_share_only_their_owners_live_ground_routes() {
         use crate::game_logic::{AIState, ObjectAudio, ObjectId};
         let mut world = GameLogic::new();
@@ -411,21 +544,37 @@ mod tests {
         }
         world.share_berths(&ids[..1]);
         world.share_berths(&ids[1..]);
-        let roads = Capacity::survey(&world);
+        let roads = FormationRoutes::survey(&world);
         assert_eq!(roads[&1].count, MASS_ORDER + 1);
         assert!(roads[&1].delay(&world.pathfinding_system.grid, left, right) > 0.);
+        world.fieldcraft.experiment.lane_strength = 1.;
+        let driver = &world.objects[&ids[0]];
+        let mut batch = FormationRoutes::default();
+        let path = batch.route(&world, driver, right).unwrap();
+        assert_eq!(
+            path.len(),
+            3,
+            "the smaller order should see the opposing column"
+        );
+        assert_eq!(path.last(), Some(&right));
         // A capture, bridge traversal and replaced order each invalidate the
         // previous traffic projection before the next path queue runs.
         world.objects.get_mut(&ids[0]).unwrap().owner_player_id = Some(2);
-        assert_eq!(Capacity::survey(&world)[&1].count, MASS_ORDER);
+        assert_eq!(FormationRoutes::survey(&world)[&1].count, MASS_ORDER);
+        let captured = &world.objects[&ids[0]];
+        assert!(
+            FormationRoutes::default()
+                .route(&world, captured, right)
+                .is_none()
+        );
         world.objects.get_mut(&ids[1]).unwrap().pathfind_layer = PathfindLayerEnum::Bridge1 as u8;
-        assert!(Capacity::survey(&world).is_empty());
+        assert!(FormationRoutes::survey(&world).is_empty());
         world.objects.get_mut(&ids[1]).unwrap().pathfind_layer = GROUND;
         world
             .objects
             .get_mut(&ids[2])
             .unwrap()
             .requested_destination = Some(right);
-        assert!(Capacity::survey(&world).is_empty());
+        assert!(FormationRoutes::survey(&world).is_empty());
     }
 }
