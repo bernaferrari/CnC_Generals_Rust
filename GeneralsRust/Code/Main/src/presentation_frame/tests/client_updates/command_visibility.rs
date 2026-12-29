@@ -75,26 +75,36 @@ fn apply_to_ui_state_overwrites_live_identity_after_mutation() {
     );
 
     let mut hud = crate::ui::GameHUD::new();
+    hud.set_show_selection_health(true);
+    snap.apply_to_game_hud_with_selection(&mut hud, ui.selected_unit_infos.clone());
+    assert!(std::ptr::eq(
+        hud.selected_unit_infos(),
+        ui.selected_unit_infos.as_ref()
+    ));
     hud.set_show_selection_health(false);
     snap.apply_to_game_hud_with_selection(&mut hud, ui.selected_unit_infos.clone());
     assert_eq!(hud.selected_unit_ids(), &[id]);
     assert_eq!(hud.selection_panel().health_current, 0.0);
+    assert_eq!(hud.selected_unit_infos()[0].health_current, 0.0);
+    assert_eq!(ui.selected_unit_infos[0].health_current, 100.0);
     assert_eq!(ui.selection_panel.health_current, 100.0);
     assert_eq!(snap.control_bar_selection_panel().health_current, 100.0);
 }
 
+#[cfg(feature = "game_client")]
 #[test]
-fn apply_to_ui_state_copies_scripted_camera_fade() {
+fn camera_fade_is_frozen_from_the_receiving_interpreter() {
+    use generals_sim::scripting::frame::{ScriptFade, TFade};
     let mut logic = GameLogic::new();
-    let mut snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    snap.camera.fade = crate::presentation_frame::PresentationCameraFade {
-        fade: 4,
-        intensity: 0.5,
-        diffuse: 0xff80_8080,
-    };
-    let mut ui = crate::ui::GameUIState::default();
-    snap.apply_to_ui_state(&mut ui);
-    assert_eq!(ui.camera_fade, Some((4, 0.5, 0xff80_8080)));
+    logic.script_interpreter().unwrap().frame_mut().fade =
+        ScriptFade::start(TFade::Multiply, 0.5, 1.0, 10, 0, 10);
+    let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    logic.script_interpreter().unwrap().frame_mut().fade = ScriptFade::default();
+    let next = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    assert_eq!(snap.camera.fade.fade, 4);
+    assert_eq!(snap.camera.fade.intensity, 0.5);
+    assert_eq!(snap.camera.fade.diffuse, 0xff7f_7f7f);
+    assert_eq!(next.camera.fade.fade, 0);
 }
 
 #[test]

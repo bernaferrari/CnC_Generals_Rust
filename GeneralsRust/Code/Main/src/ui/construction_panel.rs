@@ -654,6 +654,7 @@ mod tests {
             can_make: CANMAKE_MAXED_OUT_FOR_PLAYER,
             available: false,
             help_status: Some("Cannot build unit because maximum number reached".into()),
+            ..Default::default()
         }]);
         assert!(!panel.is_item_enabled("AmericaInfantryColonelBurton", 10_000));
         let bi = panel

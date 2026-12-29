@@ -2,6 +2,16 @@ use super::*;
 use crate::game_logic::AudioEventRequest;
 include!("command_set_strip.rs");
 
+#[cfg(feature = "game_client")]
+use game_client::gui::{
+    control_bar::{
+        ControlBar, PresentationAvailabilityResidual, SelectedContextFacts,
+        SelectedObjectCommandFacts, SelectedUnitPortrait,
+    },
+    game_window::WindowEventEffects,
+    window_manager::WindowManager,
+};
+
 #[cfg(all(test, feature = "game_client"))]
 #[path = "control_bar_power_tests.rs"]
 mod control_bar_power_tests;
@@ -27,6 +37,20 @@ pub struct PreResolvedPresentationAudio {
 impl PreResolvedPresentationAudio {
     pub(crate) fn retain_seek_controls(&mut self) {
         self.events.retain(|pre| pre.event.is_playback_control());
+    }
+}
+
+/// A message at the origin still appears in the log, without a positional ping.
+struct RadarEvent<'a> {
+    text: &'a str,
+    args: &'a [generals_presentation::events::TextArg],
+    position: Vec3,
+    kind: crate::ui::RadarPingKind,
+}
+
+impl RadarEvent<'_> {
+    fn ping_position(&self) -> Option<Vec3> {
+        (self.position.length_squared() > 0.0001).then_some(self.position)
     }
 }
 
@@ -84,6 +108,15 @@ impl PresentationFrame {
         infos
     }
 
+    pub(crate) fn selection_rows(&self) -> crate::ui::hud_state::SelectionRows {
+        let infos = self.selected_unit_display_infos();
+        if infos.is_empty() {
+            Default::default()
+        } else {
+            infos.into()
+        }
+    }
+
     fn unit_display_info_from_renderable(ro: &RenderableObject) -> crate::ui::UnitDisplayInfo {
         let (production_template, production_progress, production_is_upgrade) = ro
             .production.queue
@@ -138,13 +171,13 @@ impl PresentationFrame {
     /// so a prior live `update_ui_state` walk cannot leave stale identity when a frame
     /// is available.
     pub fn apply_to_ui_state(&self, ui: &mut crate::ui::GameUIState) {
-        self.apply_to_ui_state_with_selection(ui, self.selected_unit_display_infos());
+        self.apply_to_ui_state_with_selection(ui, self.selection_rows());
     }
 
     pub(crate) fn apply_to_ui_state_with_selection(
         &self,
         ui: &mut crate::ui::GameUIState,
-        infos: Vec<crate::ui::UnitDisplayInfo>,
+        infos: crate::ui::hud_state::SelectionRows,
     ) {
         let hud = self.hud_read_model();
         self.apply_can_make_cameos_to_ui_state(ui);
@@ -153,7 +186,8 @@ impl PresentationFrame {
         ui.skill_points = self.local.skill_points;
         ui.science_purchase_points = self.local.science_purchase_points;
         ui.rank_progress_percent = self.local.rank_progress_percent;
-        ui.superweapon_timers = self.ui_superweapon_timers();
+        ui.superweapon_timers
+            .clone_from(&self.indicators.superweapon_timers);
         use crate::game_logic::victory::PlayerOutcome;
 
         ui.current_game_time = hud.total_play_time_seconds;
@@ -175,48 +209,8 @@ impl PresentationFrame {
         ui.military_caption.clone_from(&self.captions.military_caption);
         ui.radar_enabled = hud.radar_ui_enabled;
         ui.radar_forced = hud.radar_forced;
-        // Script named-timer / cameo / superweapon residual from snapshot.
-        ui.named_timers = self.indicators.named_timers.clone();
-        ui.named_timer_display_shown = self.indicators.named_timer_display_shown;
-        ui.cameo_flash = self.indicators.cameo_flash.clone();
-        ui.superweapon_display_enabled = self.indicators.superweapon_display_enabled;
-        ui.superweapon_hidden_objects = self.indicators.superweapon_hidden_objects.clone();
-        ui.objectives = hud.objectives.to_vec();
-        ui.pending_movie = self.messages.pending_movie.clone();
-        ui.pending_radar_movie = self.messages.pending_radar_movie.clone();
-        ui.pending_music_stop = self.messages.pending_music_stop;
-        ui.pending_popup_messages = hud
-            .pending_popup_messages
-            .iter()
-            .map(|p| p.message.clone())
-            .collect();
-        ui.script_time_frozen = self.timing.script_time_frozen;
-        ui.script_camera_time_frozen = self.timing.script_camera_time_frozen;
-        ui.time_frozen_for_simulation = self.timing.time_frozen_for_simulation;
-        ui.script_fps_limit = self.timing.script_fps_limit;
-        ui.view_guardband = self.camera.view_guardband;
-        ui.camera_focus = self.camera.focus;
-        ui.camera_bw_mode = self.camera.bw_mode;
-        ui.camera_fade = if self.camera.fade.fade == 0 {
-            None
-        } else {
-            Some((
-                self.camera.fade.fade,
-                self.camera.fade.intensity,
-                self.camera.fade.diffuse,
-            ))
-        };
-        ui.camera_shakers = self.camera.shakers.clone();
-        ui.camera_motion_blur_count = self.camera.motion_blur_count;
-        ui.camera_zoom = self.camera.zoom;
-        ui.camera_zoom_reset = self.camera.zoom_reset;
-        ui.camera_pitch = self.camera.pitch;
-        ui.camera_rotate = self.camera.rotate;
-        ui.camera_look_toward = self.look_toward.position;
-        ui.camera_slave_enable = self.camera.slave_enable.clone();
-        ui.camera_slave_disable = self.camera.slave_disable;
-        ui.screen_shakes = self.camera.screen_shakes.clone();
-        ui.script_skybox_enabled = self.effects.script_skybox_enabled;
+        // Camera, media and script requests stay on the frame for their owning consumers.
+        ui.objectives.clone_from(&self.messages.objectives);
         ui.new_beacons.clone_from(&self.messages.new_beacons);
         self.apply_roster_to_ui(ui);
         // ControlBar/WND selection panel health must come from snapshot, not live re-read.
@@ -234,7 +228,7 @@ impl PresentationFrame {
     }
 
     fn apply_radar_events(&self, ui: &mut crate::ui::GameUIState) {
-        use crate::ui::{RadarMessageEntry, RadarPing, RadarPingKind};
+        use crate::ui::RadarPing;
 
         // Trim only channels that received new events on this frame.
         fn trim_new_entries<T>(entries: &mut Vec<T>, before: usize) {
@@ -245,35 +239,16 @@ impl PresentationFrame {
 
         let messages = ui.radar_messages.len();
         let pings = ui.radar_pings.len();
-        for event in &self.events {
-            let PresentationEvent::RadarMessage {
-                text,
-                position,
-                kind,
-                ..
-            } = event
-            else {
-                continue;
-            };
-            let kind = match kind {
-                1 => RadarPingKind::Attack,
-                2 => RadarPingKind::Ally,
-                _ => RadarPingKind::Generic,
-            };
-            ui.radar_messages.push(text.clone());
-            ui.radar_events.push(RadarMessageEntry {
-                text: text.clone(),
-                position: Some(*position),
-                kind,
-            });
-            if position.length_squared() > 0.0001 {
+        for event in self.radar_events() {
+            ui.push_radar_message(event.text, event.position, event.kind);
+            if let Some(position) = event.ping_position() {
                 ui.radar_pings.push(RadarPing {
-                    position: *position,
+                    position,
                     intensity: 1.0,
                     age_seconds: 0.0,
-                    kind,
+                    kind: event.kind,
                 });
-                ui.last_radar_ping = Some(*position);
+                ui.last_radar_ping = Some(position);
             }
         }
         trim_new_entries(&mut ui.radar_messages, messages);
@@ -440,22 +415,6 @@ impl PresentationFrame {
             })
     }
 
-    fn ui_superweapon_timers(&self) -> Vec<crate::ui::hud_state::UiSuperweaponTimer> {
-        self.indicators
-            .superweapon_timers
-            .iter()
-            .map(|t| crate::ui::hud_state::UiSuperweaponTimer {
-                name: t.name.clone(),
-                template_name: t.template_name.clone(),
-                icon: t.icon.clone(),
-                recharge_time: t.recharge_time,
-                remaining: t.remaining,
-                ready: t.ready,
-                unlocked: t.unlocked,
-            })
-            .collect()
-    }
-
     /// Feed InGameUI PublicTimer residual into ConstructionPanel superweapon timers.
     pub fn apply_superweapon_timers_to_panel(
         &self,
@@ -480,73 +439,25 @@ impl PresentationFrame {
     }
 
     pub fn apply_to_game_hud(&self, hud: &mut crate::ui::GameHUD) {
-        self.apply_to_game_hud_with_selection(hud, self.selected_unit_display_infos());
+        self.apply_to_game_hud_with_selection(hud, self.selection_rows());
     }
 
     pub(crate) fn apply_to_game_hud_with_selection(
         &self,
         hud: &mut crate::ui::GameHUD,
-        infos: Vec<crate::ui::UnitDisplayInfo>,
+        infos: crate::ui::hud_state::SelectionRows,
     ) {
-        // InGameUI PublicTimer residual freeze onto HUD strip.
-        hud.apply_presentation_superweapon_timers(&self.ui_superweapon_timers());
-
-        // ControlBar construction button enable residual from CanMake freeze.
-        hud.apply_can_make_cameos(
-            &self
-                .commands.can_make_cameos
-                .iter()
-                .map(|c| {
-                    (
-                        c.template_name.as_str(),
-                        c.available,
-                        c.can_make,
-                        c.help_status.as_deref(),
-                    )
-                })
-                .collect::<Vec<_>>(),
-        );
-        // Production queue residual for primary selected producer.
-        // HUD queue residual fail-closed on sold/unusable primary
-        // (parity with control_bar_selection_panel Wave 1108).
-        {
-            let mut queue_items: Vec<(String, f32, i32, f32, bool)> = Vec::new();
-            let usable = |o: &&RenderableObject| {
-                o.selected && o.eligible_for_selection_ui()
-            };
-            if let Some(id) = self
-                .selected
-                .first()
-                .copied()
-                .or_else(|| self.objects.iter().find(usable).map(|o| o.id))
-            {
-                if let Some(ro) = self
-                    .objects.matching(id, RenderableObject::eligible_for_selection_ui)
-                {
-                    if self.is_owned_by_local(ro) {
-                        for p in &ro.production.queue {
-                            queue_items.push((
-                                p.template_name.clone(),
-                                p.progress_ratio,
-                                p.cost_supplies as i32,
-                                p.total_time.max(0.01),
-                                p.is_upgrade,
-                            ));
-                        }
-                    }
-                }
-            }
-            hud.sync_production_queue_from_presentation(&queue_items);
-        }
+        hud.apply_presentation_superweapon_timers(&self.indicators.superweapon_timers);
+        hud.apply_can_make_cameos(&self.commands.can_make_cameos);
+        let queue = self
+            .primary_command_object()
+            .filter(|ro| self.is_owned_by_local(ro))
+            .map_or(&[][..], |producer| producer.production.queue.as_slice());
+        hud.sync_production_queue_from_presentation(queue);
         let (credits, power, max_power) = self.hud_resource_triple();
         hud.update_resources(credits, power, max_power);
         hud.update_minimap(self.hud_minimap_rows());
-        // Prefer explicit player selection list; if empty but infos came from
-        // object.selected flags, mirror those IDs onto the HUD strip.
-        let mut ids = self.selected.clone();
-        if ids.is_empty() {
-            ids = infos.iter().map(|i| i.object_id).collect();
-        }
+        let ids = self.display_selection_ids(&infos).collect();
         hud.sync_selection_from_presentation(ids, infos);
         // ControlBar unit command: keep holes, portraits, clocks.
         let cmds = self.unit_command_buttons();
@@ -565,47 +476,30 @@ impl PresentationFrame {
         if !hud.begin_presentation_event_apply(self.frame.0) {
             return;
         }
-        for ev in &self.events {
-            match ev {
-                PresentationEvent::RadarMessage {
-                    text,
-                    args,
-                    position,
-                    kind,
-                    ..
-                } => {
-                    use crate::ui::RadarPingKind;
-                    let ping_kind = match kind {
-                        1 => RadarPingKind::Attack,
-                        2 => RadarPingKind::Ally,
-                        _ => RadarPingKind::Generic,
-                    };
-                    let pos = if position.length_squared() > 0.0001 {
-                        Some(*position)
-                    } else {
-                        None
-                    };
-                    hud.add_radar_label(text, args, pos, ping_kind);
-                }
-                // C++: VoiceCreated / getVoiceTaskComplete / Eva SideSounds only.
-                PresentationEvent::ConstructionComplete { .. }
-                | PresentationEvent::UpgradeComplete { .. }
-                | PresentationEvent::ProductionComplete { .. }
-                | PresentationEvent::OwnerChanged { .. }
-                | PresentationEvent::EvaAlert { .. }
-                | PresentationEvent::Victory { .. }
-                | PresentationEvent::AttackTargeted { .. }
-                | PresentationEvent::MoveOrdered { .. }
-                | PresentationEvent::HealApplied { .. }
-                | PresentationEvent::DamageApplied { .. }
-                | PresentationEvent::ObjectDestroyed { .. }
-                | PresentationEvent::EconomyChanged { .. }
-                | PresentationEvent::ParticleSystemSpawned { .. }
-                | PresentationEvent::WeaponFireLoopStarted { .. }
-                | PresentationEvent::WeaponFireLoopStopped { .. }
-                | PresentationEvent::WeaponDischarged { .. } => {}
-            }
+        for event in self.radar_events() {
+            hud.add_radar_label(event.text, event.args, event.ping_position(), event.kind);
         }
+    }
+
+    fn radar_events(&self) -> impl Iterator<Item = RadarEvent<'_>> {
+        self.events.iter().filter_map(|event| {
+            let PresentationEvent::RadarMessage {
+                text,
+                args,
+                position,
+                kind,
+                ..
+            } = event
+            else {
+                return None;
+            };
+            Some(RadarEvent {
+                text,
+                args,
+                position: *position,
+                kind: crate::ui::RadarPingKind::from_event(*kind),
+            })
+        })
     }
 
     fn object_sound(&self, id: ObjectId, name: &str) -> AudioEventRequest {
@@ -885,6 +779,36 @@ impl PresentationFrame {
         n
     }
 
+    /// Preserve explicit player IDs, including holes and repetitions. Only a
+    /// missing player list delegates selection to the displayed object flags.
+    fn display_selection_ids<'a>(
+        &'a self,
+        infos: &'a [crate::ui::UnitDisplayInfo],
+    ) -> impl Iterator<Item = ObjectId> + 'a {
+        let fallback = if self.selected.is_empty() { infos } else { &[] };
+        self.selected
+            .iter()
+            .copied()
+            .chain(fallback.iter().map(|info| info.object_id))
+    }
+
+    /// The first *eligible* duplicate supplies commands and production even if
+    /// the selected display row with the same ID came from later in the frame.
+    fn command_object(&self, id: ObjectId) -> Option<&RenderableObject> {
+        self.objects
+            .matching(id, RenderableObject::eligible_for_selection_ui)
+    }
+
+    fn primary_command_object(&self) -> Option<&RenderableObject> {
+        let id = self.selected.first().copied().or_else(|| {
+            self.objects
+                .iter()
+                .find(|o| o.selected && o.eligible_for_selection_ui())
+                .map(|o| o.id)
+        })?;
+        self.command_object(id)
+    }
+
     /// Snapshot-owned ControlBar / WND selection panel (health + name).
     pub fn control_bar_selection_panel(&self) -> crate::ui::ControlBarSelectionPanelState {
         let infos = self.selected_unit_display_infos();
@@ -901,10 +825,9 @@ impl PresentationFrame {
         Option<&RenderableObject>,
     ) {
         let mut panel = crate::ui::ControlBarSelectionPanelState::from_primary(infos);
-        let primary = panel.primary_object_id.and_then(|id| {
-            self.objects
-                .matching(id, RenderableObject::eligible_for_selection_ui)
-        });
+        let primary = panel
+            .primary_object_id
+            .and_then(|id| self.command_object(id));
         if let Some(ro) = primary {
             panel.production_queue = ro
                 .production
@@ -953,24 +876,12 @@ impl PresentationFrame {
         &self,
         panel: &mut crate::ui::construction_panel::ConstructionPanel,
     ) {
-        panel.apply_can_make_cameos(&self.ui_can_make_cameos());
-    }
-
-    fn ui_can_make_cameos(&self) -> Vec<crate::ui::hud_state::CanMakeCameoUi> {
-        self.commands
-            .can_make_cameos
-            .iter()
-            .map(|c| crate::ui::hud_state::CanMakeCameoUi {
-                template_name: c.template_name.clone(),
-                can_make: c.can_make,
-                available: c.available,
-                help_status: c.help_status.clone(),
-            })
-            .collect()
+        panel.apply_can_make_cameos(&self.commands.can_make_cameos);
     }
 
     pub fn apply_can_make_cameos_to_ui_state(&self, ui: &mut crate::ui::hud_state::GameUIState) {
-        ui.can_make_cameos = self.ui_can_make_cameos();
+        ui.can_make_cameos
+            .clone_from(&self.commands.can_make_cameos);
         ui.can_make_producer_id = self.commands.can_make_producer_id;
     }
 
@@ -991,11 +902,11 @@ impl PresentationFrame {
     fn control_bar_object_availability(
         &self,
         object: Option<&RenderableObject>,
-    ) -> game_client::gui::control_bar::PresentationAvailabilityResidual {
+    ) -> PresentationAvailabilityResidual {
         let applied = object
             .map(|object| object.applied_upgrades.as_ref())
             .unwrap_or_default();
-        let mut residual = game_client::gui::control_bar::PresentationAvailabilityResidual {
+        let mut residual = PresentationAvailabilityResidual {
             completed_upgrades: self.with_unlocked_sciences(applied.to_vec()),
             object_applied_upgrades: applied.to_vec(),
             player_completed_upgrades: self.local.completed_upgrades.clone(),
@@ -1014,23 +925,16 @@ impl PresentationFrame {
             residual.occupant_count = ro.occupants.occupant_count as usize;
             residual.rappeller_count = self.host_rappeller_count(ro);
             residual.hacking_packing_or_unpacking = ro.orders.hacking_packing_or_unpacking;
-            residual.overcharge_active = ro.power.overcharge_enabled;
-            residual.special_power_in_use = ro.orders.using_ability;
             residual.weapon_reload_time = ro.weapon.reload_time;
             residual.weapon_fire_status = ro.weapon.fire_status;
             residual.has_primary_weapon = ro.weapon.present;
             residual.has_secondary_weapon = ro.weapon.set.has_secondary_weapon;
-            residual.has_tertiary_weapon =
-                ro.weapon.projectile_clip_statuses[2].is_some() || ro.weapon.active_weapon_slot == 2;
+            residual.has_tertiary_weapon = Self::has_tertiary_weapon(ro);
             residual.active_weapon_slot = ro.weapon.active_weapon_slot;
-            residual.battle_plan_bombardment = ro.weapon.bonuses.battle_plan_bombardment;
-            residual.battle_plan_hold_the_line = ro.weapon.bonuses.battle_plan_hold_the_line;
-            residual.battle_plan_search_and_destroy =
-                ro.weapon.bonuses.battle_plan_search_and_destroy;
             residual.script_disabled = ro.disables.script_disabled;
             residual.script_unpowered = ro.disables.script_underpowered;
             residual.unmanned = ro.disables.unmanned;
-            residual.is_dozer_task_pending = ro.construction.is_dozer_task_pending && !self.commands.builders_queue;
+            residual.is_dozer_task_pending = self.dozer_order_blocks_construction(ro);
             residual.script_unsellable = ro.construction.script_unsellable;
             residual.disabled_subdued = ro.disables.subdued;
             residual.single_use_used = ro.commands.single_use_command_used;
@@ -1042,9 +946,9 @@ impl PresentationFrame {
     #[cfg(feature = "game_client")]
     pub fn apply_to_control_bar(
         &self,
-        control_bar: &mut game_client::gui::control_bar::ControlBar,
-        manager: &mut game_client::gui::window_manager::WindowManager,
-        effects: &mut game_client::gui::game_window::WindowEventEffects<'_>,
+        control_bar: &mut ControlBar,
+        manager: &mut WindowManager,
+        effects: &mut WindowEventEffects<'_>,
     ) {
         self.apply_to_control_bar_with_selection(
             control_bar,
@@ -1060,15 +964,11 @@ impl PresentationFrame {
     #[cfg(feature = "game_client")]
     pub(crate) fn apply_to_control_bar_with_selection<R>(
         &self,
-        control_bar: &mut game_client::gui::control_bar::ControlBar,
-        manager: &mut game_client::gui::window_manager::WindowManager,
-        effects: &mut game_client::gui::game_window::WindowEventEffects<'_>,
+        control_bar: &mut ControlBar,
+        manager: &mut WindowManager,
+        effects: &mut WindowEventEffects<'_>,
         infos: &[crate::ui::UnitDisplayInfo],
-        update: impl FnOnce(
-            &mut game_client::gui::control_bar::ControlBar,
-            &mut game_client::gui::window_manager::WindowManager,
-            &mut game_client::gui::game_window::WindowEventEffects<'_>,
-        ) -> R,
+        update: impl FnOnce(&mut ControlBar, &mut WindowManager, &mut WindowEventEffects<'_>) -> R,
     ) -> R {
         // The frame's receiving world owns the catalog this bar resolves.
         if self.hud.command_definitions.is_some() {
@@ -1078,36 +978,15 @@ impl PresentationFrame {
             );
         }
         let (mut panel, primary) = self.control_bar_selection_primary(infos);
-        let ids: Vec<u32> = if !self.selected.is_empty() {
-            self.selected.iter().map(|id| id.0).collect()
-        } else {
-            infos.iter().map(|u| u.object_id.0).collect()
-        };
-        control_bar.apply_presentation_money(self.local.supplies as i32);
-        control_bar.apply_presentation_beacon_limit(self.local.beacon_button_enabled);
-        control_bar.apply_presentation_command_overrides(&self.hud.control_bar_overrides);
-        control_bar.apply_presentation_cameo_flashes(&self.indicators.cameo_flash);
-        control_bar.apply_receiving_shortcuts(self.commands.receiving_shortcuts.clone(), manager, effects);
-        control_bar.apply_presentation_power(self.local.power_produced, self.local.power_consumed);
-        control_bar.apply_production_quotes(
-            self.commands.can_make_cameos.iter().map(|c| (c.template_name.as_str(), c.can_make, c.build_cost)),
-        );
-        control_bar.apply_presentation_buildable_hidden(
-            self.commands.can_make_cameos
-                .iter()
-                .filter(|cameo| cameo.buildable_hidden)
-                .map(|cameo| cameo.template_name.clone())
-                .collect(),
-        );
-
+        let ids = self.display_selection_ids(infos).map(|id| id.0).collect();
+        self.apply_control_bar_resources(control_bar, manager, effects);
         let controllable = primary.is_some_and(|o| self.is_owned_by_local(o));
         control_bar.sync_selection_controllable_from_presentation(controllable);
         control_bar.apply_presentation_production_images(&self.commands.selected_production_images);
         let selected_player = primary.map(|object| {
-            let id = object.owner_player_id.or_else(|| {
-                self.is_owned_by_local(object)
-                    .then_some(self.local.player_id)
-            });
+            let id = object
+                .owner_player_id
+                .or_else(|| controllable.then_some(self.local.player_id));
             id.and_then(|id| self.commands.selected_players.get(&id))
                 .cloned()
                 .unwrap_or_default()
@@ -1121,7 +1000,7 @@ impl PresentationFrame {
         let completed_upgrades =
             self.with_unlocked_sciences(std::mem::take(&mut panel.applied_upgrades));
         let controlled = controllable.then_some(&panel);
-        let sync_display = |bar: &mut game_client::gui::control_bar::ControlBar| {
+        let sync_display = |bar: &mut ControlBar| {
             bar.sync_selection_display_from_presentation(
                 panel.visible.then_some(panel.primary_name.as_str()),
                 panel.health_current,
@@ -1137,120 +1016,13 @@ impl PresentationFrame {
             );
         };
         sync_display(control_bar);
-        let garrisonable = primary.is_some_and(|o| o.capture.capture_garrisonable && o.occupants.max_garrison > 0);
-        let neutral_garrison =
-            primary.is_some_and(|o| o.team == crate::game_logic::Team::Neutral && garrisonable);
-        let ocl_timer_kind = primary.map(|object| {
-            game_client::gui::control_bar::control_bar_ocl_timer::ocl_timer_button_kind(
-                Self::object_has_kind(object, crate::game_logic::KindOf::TechBuilding),
-                Self::object_has_kind(object, crate::game_logic::KindOf::AutoRallypoint),
-            )
-        });
-        control_bar.apply_presentation_selected_context(
-            game_client::gui::control_bar::SelectedContextFacts {
-                controllable,
-                beacon,
-                neutral_garrison,
-                garrisonable,
-                ocl_timer_kind,
-                disabled: primary.is_some_and(|object| object.disables.disabled),
-                disabled_only_underpowered: primary
-                    .is_some_and(|object| self.commands.disabled_only_underpowered.contains(&object.id.0)),
-            },
+        self.apply_control_bar_context(control_bar, manager, primary, &panel, controllable, beacon);
+        self.apply_control_bar_commands(
+            control_bar,
+            primary.filter(|_| controllable),
+            ids,
+            controllable || beacon,
         );
-        let beacon_caption = primary
-            .filter(|_| beacon)
-            .and_then(|object| object.indicators.beacon_caption.clone())
-            .unwrap_or_default();
-        control_bar.apply_presentation_beacon_caption(beacon_caption);
-        let garrison_max = if controllable || neutral_garrison {
-            panel.max_garrison
-        } else {
-            0
-        };
-        let occupants = primary
-            .filter(|_| garrison_max > 0)
-            .map(|ro| self.presentation_inventory_occupants(ro))
-            .unwrap_or_default();
-        control_bar.sync_presentation_occupants(occupants);
-        control_bar.sync_structure_context_from_presentation(
-            garrison_max,
-            if garrison_max > 0 {
-                panel.garrisoned_count
-            } else {
-                0
-            },
-            controllable && panel.under_construction,
-            controlled.map_or(0.0, |p| p.construction_percent),
-        );
-        // OCL timer residual into ControlBar OclTimer dual path.
-        control_bar.sync_ocl_timer_from_presentation(
-            controlled.map_or(0, |p| p.ocl_timer_seconds),
-            manager,
-        );
-        control_bar.apply_presentation_availability(
-            self.control_bar_object_availability(primary.filter(|_| controllable)),
-        );
-        let selected_object_facts = ids
-            .iter()
-            .filter_map(|id| {
-                let object = self.objects.by_id(ObjectId(*id))?;
-                Some(game_client::gui::control_bar::SelectedObjectCommandFacts {
-                    object_id: *id,
-                    context: game_client::gui::control_bar::SelectedContextFacts {
-                        controllable: self.is_owned_by_local(object),
-                        disabled: object.disables.disabled,
-                        disabled_only_underpowered: self.commands.disabled_only_underpowered.contains(id),
-                        ..Default::default()
-                    },
-                    availability: self.control_bar_object_availability(Some(object)),
-                    special_power_module_states: object.special_power.module_states.to_vec(),
-                    special_power_ready: object.special_power.ready,
-                    ignored_in_gui: Self::object_has_kind(
-                        object,
-                        crate::game_logic::KindOf::IgnoredInGui,
-                    ),
-                })
-            })
-            .collect();
-        control_bar.apply_presentation_selected_objects(selected_object_facts);
-
-        // Multi-select count residual excludes sold/unusable.
-        // Disabled completed structures still own their command set
-        // (C++ ControlBarCommand.cpp:1048-1078).
-        let usable_selected = |o: &&RenderableObject| {
-            o.selected && o.eligible_for_selection_ui()
-        };
-        let selected_count = if !self.selected.is_empty() {
-            self.selected
-                .iter()
-                .filter(|id| {
-                    self.objects.matching(**id, |o| usable_selected(&o)).is_some()
-                })
-                .count()
-        } else {
-            self.objects.iter().filter(usable_selected).count()
-        };
-        control_bar.apply_receiving_purchase_sciences(self.commands.purchase_science.clone());
-        control_bar.apply_presentation_science_hide_names(&self.local.unlocked_sciences);
-        control_bar.apply_presentation_science_ids(Some(
-            self.local.receiving_science_player
-                .as_deref()
-                .map(|player| player.science_ids())
-                .unwrap_or_default(),
-        ));
-        if !controllable && !beacon {
-            control_bar.sync_command_set_from_presentation(None);
-        } else if selected_count > 1 {
-            let names = self.selected_command_set_names();
-            control_bar.sync_multi_select_command_sets_from_presentation(&names);
-        } else {
-            control_bar.sync_command_set_from_presentation(
-                self.selected_command_set_name()
-                    .or_else(|| self.command_set_name_including_disabled()),
-            );
-        }
-        control_bar.admit_presentation_selection(self.local.player_id, ids);
         let update_result = update(control_bar, manager, effects);
         // Re-project the frozen selection identity after context evaluation:
         // C++ updateContextCommand's queue branch swaps the portrait for the
@@ -1284,7 +1056,7 @@ impl PresentationFrame {
         );
         let portrait = primary
             .and_then(|object| self.commands.selected_portraits.get(&object.id))
-            .map(|image| game_client::gui::control_bar::SelectedUnitPortrait {
+            .map(|image| SelectedUnitPortrait {
                 image: image.as_deref(),
                 veterancy: panel.veterancy_overlay.as_deref(),
             });
@@ -1293,11 +1065,189 @@ impl PresentationFrame {
         update_result
     }
 
+    #[cfg(feature = "game_client")]
+    fn apply_control_bar_resources(
+        &self,
+        control_bar: &mut ControlBar,
+        manager: &mut WindowManager,
+        effects: &mut WindowEventEffects<'_>,
+    ) {
+        control_bar.apply_presentation_money(self.local.supplies as i32);
+        control_bar.apply_presentation_beacon_limit(self.local.beacon_button_enabled);
+        control_bar.apply_presentation_command_overrides(&self.hud.control_bar_overrides);
+        control_bar.apply_presentation_cameo_flashes(&self.indicators.cameo_flash);
+        control_bar.apply_receiving_shortcuts(
+            self.commands.receiving_shortcuts.clone(),
+            manager,
+            effects,
+        );
+        control_bar.apply_presentation_power(self.local.power_produced, self.local.power_consumed);
+        control_bar.apply_production_quotes(
+            self.commands
+                .can_make_cameos
+                .iter()
+                .map(|c| (c.template_name.as_str(), c.can_make, c.build_cost)),
+        );
+        control_bar.apply_presentation_buildable_hidden(
+            self.commands
+                .can_make_cameos
+                .iter()
+                .filter(|cameo| cameo.buildable_hidden)
+                .map(|cameo| cameo.template_name.clone())
+                .collect(),
+        );
+    }
+
+    #[cfg(feature = "game_client")]
+    fn apply_control_bar_context(
+        &self,
+        control_bar: &mut ControlBar,
+        manager: &mut WindowManager,
+        primary: Option<&RenderableObject>,
+        panel: &crate::ui::ControlBarSelectionPanelState,
+        controllable: bool,
+        beacon: bool,
+    ) {
+        let garrisonable =
+            primary.is_some_and(|o| o.capture.capture_garrisonable && o.occupants.max_garrison > 0);
+        let neutral_garrison =
+            primary.is_some_and(|o| o.team == crate::game_logic::Team::Neutral && garrisonable);
+        let controlled = controllable.then_some(panel);
+        control_bar.apply_presentation_selected_context(SelectedContextFacts {
+            controllable,
+            beacon,
+            neutral_garrison,
+            garrisonable,
+            ocl_timer_kind: primary.map(Self::ocl_timer_kind),
+            disabled: primary.is_some_and(|object| object.disables.disabled),
+            disabled_only_underpowered: primary.is_some_and(|object| {
+                self.commands
+                    .disabled_only_underpowered
+                    .contains(&object.id.0)
+            }),
+        });
+        let beacon_caption = primary
+            .filter(|_| beacon)
+            .and_then(|object| object.indicators.beacon_caption.clone())
+            .unwrap_or_default();
+        control_bar.apply_presentation_beacon_caption(beacon_caption);
+        let garrison_max = if controllable || neutral_garrison {
+            panel.max_garrison
+        } else {
+            0
+        };
+        let occupants = primary
+            .filter(|_| garrison_max > 0)
+            .map(|ro| self.presentation_inventory_occupants(ro))
+            .unwrap_or_default();
+        control_bar.sync_presentation_occupants(occupants);
+        control_bar.sync_structure_context_from_presentation(
+            garrison_max,
+            if garrison_max > 0 {
+                panel.garrisoned_count
+            } else {
+                0
+            },
+            controllable && panel.under_construction,
+            controlled.map_or(0.0, |p| p.construction_percent),
+        );
+        // OCL timer residual into ControlBar OclTimer dual path.
+        control_bar.sync_ocl_timer_from_presentation(
+            controlled.map_or(0, |p| p.ocl_timer_seconds),
+            manager,
+        );
+    }
+
+    #[cfg(feature = "game_client")]
+    fn apply_control_bar_commands(
+        &self,
+        control_bar: &mut ControlBar,
+        controlled: Option<&RenderableObject>,
+        ids: Vec<u32>,
+        show_commands: bool,
+    ) {
+        control_bar
+            .apply_presentation_availability(self.control_bar_object_availability(controlled));
+        let selected_object_facts = ids
+            .iter()
+            .filter_map(|&id| {
+                let object = self.objects.by_id(ObjectId(id))?;
+                // A duplicate ID can resolve to another row. Reuse the primary's
+                // computed facts only when the two rows are actually identical.
+                let availability = if controlled.is_some_and(|ro| std::ptr::eq(ro, object)) {
+                    control_bar.presentation_availability().clone()
+                } else {
+                    self.control_bar_object_availability(Some(object))
+                };
+                Some(SelectedObjectCommandFacts {
+                    object_id: id,
+                    context: SelectedContextFacts {
+                        controllable: self.is_owned_by_local(object),
+                        disabled: object.disables.disabled,
+                        disabled_only_underpowered: self
+                            .commands
+                            .disabled_only_underpowered
+                            .contains(&id),
+                        ..Default::default()
+                    },
+                    availability,
+                    special_power_module_states: object.special_power.module_states.to_vec(),
+                    special_power_ready: object.special_power.ready,
+                    ignored_in_gui: Self::object_has_kind(
+                        object,
+                        crate::game_logic::KindOf::IgnoredInGui,
+                    ),
+                })
+            })
+            .collect();
+        control_bar.apply_presentation_selected_objects(selected_object_facts);
+        control_bar.apply_receiving_purchase_sciences(self.commands.purchase_science.clone());
+        control_bar.apply_presentation_science_hide_names(&self.local.unlocked_sciences);
+        control_bar.apply_presentation_science_ids(Some(
+            self.local
+                .receiving_science_player
+                .as_deref()
+                .map(|player| player.science_ids())
+                .unwrap_or_default(),
+        ));
+        if !show_commands {
+            control_bar.sync_command_set_from_presentation(None);
+        } else if self.has_multiple_command_objects() {
+            let names = self.selected_command_set_names();
+            control_bar.sync_multi_select_command_sets_from_presentation(&names);
+        } else {
+            control_bar.sync_command_set_from_presentation(
+                self.selected_command_set_name().or_else(|| {
+                    self.primary_command_object()
+                        .map(|ro| ro.commands.effective_set_name())
+                        .filter(|name| !name.is_empty())
+                }),
+            );
+        }
+        control_bar.admit_presentation_selection(self.local.player_id, ids);
+    }
+
+    // Disabled completed structures count, sold or unusable rows do not
+    // (ControlBarCommand.cpp:1048-1078). Stop at the second eligible ID.
+    #[cfg(feature = "game_client")]
+    fn has_multiple_command_objects(&self) -> bool {
+        let usable = |o: &RenderableObject| o.selected && o.eligible_for_selection_ui();
+        if self.selected.is_empty() {
+            self.objects.iter().filter(|o| usable(o)).nth(1).is_some()
+        } else {
+            self.selected
+                .iter()
+                .filter_map(|&id| self.objects.matching(id, usable))
+                .nth(1)
+                .is_some()
+        }
+    }
+
     /// Selection IDs for multi-consumer apply (player list or object.selected flags).
     pub fn selection_ids_for_consumers(&self) -> Vec<crate::game_logic::ObjectId> {
         let mut ids = Vec::with_capacity(self.selected.len());
         for &id in &self.selected {
-            if self.objects.matching(id, RenderableObject::eligible_for_selection_ui).is_some() {
+            if self.command_object(id).is_some() {
                 ids.push(id);
             }
         }
@@ -1331,17 +1281,6 @@ impl PresentationFrame {
             self.selection_ids_for_consumers(),
         );
         panel.apply_commands(self.unit_command_buttons());
-    }
-
-    /// C++ ControlBarCommand.cpp:1048-1078 — disabled completed structures
-    /// still populate their command set (Sell/Stop/Rally stay evaluable).
-    fn command_set_name_including_disabled(&self) -> Option<&str> {
-        let primary = self.selected.first().copied().or_else(|| {
-            self.objects.iter().find(|o| o.selected && o.eligible_for_selection_ui()).map(|o| o.id)
-        })?;
-        let object = self.objects.matching(primary, RenderableObject::eligible_for_selection_ui)?;
-        let name = object.commands.effective_set_name();
-        (!name.is_empty()).then_some(name)
     }
 
     fn host_rappeller_count(&self, ro: &RenderableObject) -> usize {

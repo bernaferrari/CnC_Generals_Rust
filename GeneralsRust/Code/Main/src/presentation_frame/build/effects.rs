@@ -177,17 +177,12 @@ pub(super) fn freeze_events(
     }
     // Freeze pending radar texts (UI drain later remains authoritative consumer).
     for entry in radar_notifications {
-        let kind = match entry.kind {
-            crate::game_logic::radar_notifications::RadarKind::Generic => 0u8,
-            crate::game_logic::radar_notifications::RadarKind::Attack => 1u8,
-            crate::game_logic::radar_notifications::RadarKind::Ally => 2u8,
-        };
         events.push(PresentationEvent::RadarMessage {
             team: Team::Neutral, // host residual: text is global/team-agnostic here
             text: entry.text,
             args: entry.args,
             position: entry.position,
-            kind,
+            kind: entry.kind as u8,
         });
     }
     // Drain: freeze this frame's completions into the snapshot (sole consumer).

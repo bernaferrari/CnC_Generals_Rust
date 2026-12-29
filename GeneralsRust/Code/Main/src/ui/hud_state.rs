@@ -102,26 +102,12 @@ pub enum UiTextureId {
     User(u64),
 }
 
-/// Presentation-fed PublicTimer superweapon (InGameUI countdown).
-#[derive(Debug, Clone, PartialEq)]
-pub struct UiSuperweaponTimer {
-    pub name: String,
-    pub template_name: String,
-    pub icon: String,
-    pub recharge_time: f32,
-    pub remaining: f32,
-    pub unlocked: bool,
-    pub ready: bool,
-}
+pub use crate::game_logic::radar_notifications::RadarKind as RadarPingKind;
+pub use crate::presentation_frame::PresentationCanMakeCameo as CanMakeCameoUi;
+pub use generals_presentation::PresentationSuperweaponTimer as UiSuperweaponTimer;
 
-/// ControlBar CanMake residual UI freeze.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct CanMakeCameoUi {
-    pub template_name: String,
-    pub can_make: u32,
-    pub available: bool,
-    pub help_status: Option<String>,
-}
+/// The HUD and control bar share the same frozen rows until a display option masks health.
+pub type SelectionRows = std::sync::Arc<[UnitDisplayInfo]>;
 
 /// UI State extracted from game logic.
 #[derive(Debug, Clone)]
@@ -141,20 +127,17 @@ pub struct GameUIState {
     pub science_purchase_points: i32,
     /// ControlBar rank bar 0..100.
     pub rank_progress_percent: i32,
-    /// PublicTimer superweapon countdown (presentation-fed).
     pub can_make_cameos: Vec<CanMakeCameoUi>,
     pub can_make_producer_id: Option<u32>,
     pub superweapon_timers: Vec<UiSuperweaponTimer>,
     pub selected_units: Vec<ObjectId>,
-    pub selected_unit_infos: Vec<UnitDisplayInfo>,
+    pub selected_unit_infos: SelectionRows,
     /// ControlBar/WND selection panel (health/name) from PresentationFrame when available.
     pub selection_panel: ControlBarSelectionPanelState,
     pub build_queue: Vec<BuildQueueEntry>,
     pub is_game_paused: bool,
     pub current_game_time: f32,
     pub fps: f32,
-    /// FPS counter.
-    pub show_fps: bool,
     pub match_over: bool,
     pub player_outcome: Option<PlayerOutcome>,
     pub victory_summary: Option<VictorySummary>,
@@ -175,60 +158,6 @@ pub struct GameUIState {
     pub cinematic_letterbox: bool,
     pub cinematic_text: Option<String>,
     pub military_caption: Option<String>,
-    /// Pending script movie residual from PresentationFrame.
-    pub pending_movie: Option<String>,
-    /// Pending radar movie residual from PresentationFrame.
-    pub pending_radar_movie: Option<String>,
-    /// Pending music-stop residual from PresentationFrame.
-    pub pending_music_stop: bool,
-    /// Pending popup message texts residual from PresentationFrame.
-    pub pending_popup_messages: Vec<String>,
-    /// Script time-freeze residual from PresentationFrame.
-    pub script_time_frozen: bool,
-    /// Script camera time-freeze residual from PresentationFrame.
-    pub script_camera_time_frozen: bool,
-    /// Combined sim freeze (script + camera).
-    pub time_frozen_for_simulation: bool,
-    /// Pending script FPS limit.
-    pub script_fps_limit: Option<i32>,
-    /// Persistent owning-view guardband configuration (x,y world-space bias).
-    pub view_guardband: Option<(f32, f32)>,
-    /// Pending camera focus.
-    pub camera_focus: Option<[f32; 3]>,
-    /// Pending BW mode (enabled, frames).
-    pub camera_bw_mode: Option<(bool, i32)>,
-    /// Pending camera shaker (epicenter xyz, amplitude, duration, radius).
-    pub camera_shakers: Vec<([f32; 3], f32, f32, f32)>,
-    /// Pending camera motion-blur request count.
-    pub camera_motion_blur_count: usize,
-    /// Pending camera zoom (zoom, duration).
-    pub camera_zoom: Option<(f32, f32)>,
-    pub camera_zoom_reset: bool,
-    /// Pending camera pitch (pitch, duration).
-    pub camera_pitch: Option<(f32, f32)>,
-    /// Pending camera rotate (rotations, duration).
-    pub camera_rotate: Option<(f32, f32)>,
-    /// Frozen C++ `W3DStatusCircle` camera fade (type, intensity, packed ARGB).
-    pub camera_fade: Option<(u8, f32, u32)>,
-    /// Pending look-toward.
-    pub camera_look_toward: Option<[f32; 3]>,
-    /// Pending slave-mode enable (template, bone).
-    pub camera_slave_enable: Option<(String, String)>,
-    pub camera_slave_disable: bool,
-    /// Active script named timers (name, text, countdown).
-    pub named_timers: Vec<(String, String, bool)>,
-    /// Cameo flash (button, count).
-    pub cameo_flash: Vec<(String, i32)>,
-    /// Pending screen-shake intensities.
-    pub screen_shakes: Vec<i32>,
-    /// Script skybox enable.
-    pub script_skybox_enabled: bool,
-    /// Superweapon display enable.
-    pub superweapon_display_enabled: bool,
-    /// Named-timer display shown.
-    pub named_timer_display_shown: bool,
-    /// Hidden superweapon object ids.
-    pub superweapon_hidden_objects: Vec<u32>,
     pub radar_enabled: bool,
     pub radar_forced: bool,
     pub objectives: Vec<ObjectiveDisplay>,
@@ -252,13 +181,12 @@ impl Default for GameUIState {
             can_make_producer_id: None,
             superweapon_timers: Vec::new(),
             selected_units: Vec::new(),
-            selected_unit_infos: Vec::new(),
+            selected_unit_infos: SelectionRows::default(),
             selection_panel: ControlBarSelectionPanelState::default(),
             build_queue: Vec::new(),
             is_game_paused: false,
             current_game_time: 0.0,
             fps: 60.0,
-            show_fps: false,
             match_over: false,
             player_outcome: None,
             victory_summary: None,
@@ -277,34 +205,6 @@ impl Default for GameUIState {
             cinematic_letterbox: false,
             cinematic_text: None,
             military_caption: None,
-            pending_movie: None,
-            pending_radar_movie: None,
-            pending_music_stop: false,
-            pending_popup_messages: Vec::new(),
-            script_time_frozen: false,
-            script_camera_time_frozen: false,
-            time_frozen_for_simulation: false,
-            script_fps_limit: None,
-            view_guardband: None,
-            camera_focus: None,
-            camera_bw_mode: None,
-            camera_shakers: Vec::new(),
-            camera_motion_blur_count: 0,
-            camera_zoom: None,
-            camera_zoom_reset: false,
-            camera_pitch: None,
-            camera_rotate: None,
-            camera_look_toward: None,
-            camera_fade: None,
-            camera_slave_enable: None,
-            camera_slave_disable: false,
-            named_timers: Vec::new(),
-            cameo_flash: Vec::new(),
-            screen_shakes: Vec::new(),
-            script_skybox_enabled: false,
-            superweapon_display_enabled: true,
-            named_timer_display_shown: false,
-            superweapon_hidden_objects: Vec::new(),
             radar_enabled: true,
             radar_forced: false,
             objectives: Vec::new(),
@@ -312,7 +212,7 @@ impl Default for GameUIState {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct RadarPing {
     pub position: Vec3,
     pub intensity: f32,
@@ -327,12 +227,15 @@ pub struct RadarMessageEntry {
     pub kind: RadarPingKind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum RadarPingKind {
-    #[default]
-    Generic,
-    Attack,
-    Ally,
+impl GameUIState {
+    pub(crate) fn push_radar_message(&mut self, text: &str, position: Vec3, kind: RadarPingKind) {
+        self.radar_messages.push(text.to_owned());
+        self.radar_events.push(RadarMessageEntry {
+            text: text.to_owned(),
+            position: Some(position),
+            kind,
+        });
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

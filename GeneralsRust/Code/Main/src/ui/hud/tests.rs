@@ -504,13 +504,17 @@ fn lmb_upgrade_queue_slot_emits_cancel_upgrade_production() {
     let mut hud = GameHUD::new();
     hud.initialize().expect("init");
     hud.construction_panel.visible = true;
-    hud.sync_production_queue_from_presentation(&[(
-        "Upgrade_AmericaFlashBangGrenade".into(),
-        0.4,
-        400,
-        10.0,
-        true,
-    )]);
+    hud.sync_production_queue_from_presentation(&[
+        crate::presentation_frame::PresentationProductionItem {
+            runtime_entry_identity: 0,
+            template_name: "Upgrade_AmericaFlashBangGrenade".into(),
+            progress: 0.4 * 10.0,
+            progress_ratio: 0.4,
+            cost_supplies: 400,
+            total_time: 10.0,
+            is_upgrade: true,
+        },
+    ]);
     let slot = hud.construction_panel.building_queue[0].position;
     let ev = hud
         .handle_mouse_click(slot.0 + 8, slot.1 + 8, MouseButton::Left)
@@ -585,7 +589,17 @@ fn radar_labels_are_formatted_from_the_owning_client_catalog() {
 fn game_hud_does_not_locally_tick_production_queue() {
     let mut hud = GameHUD::new();
     hud.initialize().expect("init");
-    hud.sync_production_queue_from_presentation(&[("Ranger".into(), 0.9, 225, 5.0, false)]);
+    hud.sync_production_queue_from_presentation(&[
+        crate::presentation_frame::PresentationProductionItem {
+            runtime_entry_identity: 0,
+            template_name: "Ranger".into(),
+            progress: 0.9 * 5.0,
+            progress_ratio: 0.9,
+            cost_supplies: 225,
+            total_time: 5.0,
+            is_upgrade: false,
+        },
+    ]);
     assert_eq!(hud.construction_panel.building_queue.len(), 1);
     let remaining_before = hud.construction_panel.building_queue[0].remaining_time;
     hud.update(10.0).expect("update");

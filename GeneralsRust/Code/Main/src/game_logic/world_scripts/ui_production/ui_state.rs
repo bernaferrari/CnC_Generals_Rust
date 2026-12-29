@@ -3,10 +3,7 @@
 use generals_game_domain::math::PortableMath as _;
 use super::*;
 
-use crate::ui::{
-    BuildQueueEntry, GameUIState, MinimapDot, RadarMessageEntry, RadarPing, RadarPingKind,
-    UnitDisplayInfo,
-};
+use crate::ui::{BuildQueueEntry, GameUIState, MinimapDot, RadarPing, UnitDisplayInfo};
 use radar_notifications::RadarKind;
 
 fn unit_display_info(object_id: ObjectId, obj: &Object) -> UnitDisplayInfo {
@@ -202,17 +199,8 @@ impl GameLogic {
         let mut latest_by_kind: [Option<RadarEntry>; 3] = [None, None, None];
         let alerts = &mut self.mission.alerts;
         for entry in alerts.radar_notifications.drain() {
-            let (idx, kind) = match entry.kind {
-                RadarKind::Generic => (0, RadarPingKind::Generic),
-                RadarKind::Attack => (1, RadarPingKind::Attack),
-                RadarKind::Ally => (2, RadarPingKind::Ally),
-            };
-            ui.radar_messages.push(entry.text.clone());
-            ui.radar_events.push(RadarMessageEntry {
-                text: entry.text.clone(),
-                position: Some(entry.position),
-                kind,
-            });
+            let kind = entry.kind;
+            ui.push_radar_message(&entry.text, entry.position, kind);
             let age = (ui.current_game_time - entry.timestamp).max(0.0);
             if age <= RADAR_PING_LIFETIME {
                 // Fade out linearly and add a soft pulse to mimic C++ radar blips.
@@ -226,7 +214,7 @@ impl GameLogic {
                     kind,
                 });
             }
-            let slot = &mut latest_by_kind[idx];
+            let slot = &mut latest_by_kind[kind as usize];
             if slot.as_ref().is_none_or(|e| entry.timestamp >= e.timestamp) {
                 *slot = Some(entry);
             }

@@ -251,14 +251,6 @@ fn presentation_feeds_shake_skybox_superweapon() {
     assert!(!frame.indicators.superweapon_display_enabled);
     assert!(frame.indicators.named_timer_display_shown);
     assert!(frame.indicators.superweapon_hidden_objects.contains(&42));
-
-    let mut ui = crate::ui::GameUIState::default();
-    frame.apply_to_ui_state(&mut ui);
-    assert!(ui.screen_shakes.contains(&5));
-    assert!(ui.script_skybox_enabled);
-    assert!(!ui.superweapon_display_enabled);
-    assert!(ui.named_timer_display_shown);
-    assert!(ui.superweapon_hidden_objects.contains(&42));
 }
 
 #[test]
@@ -309,17 +301,6 @@ fn presentation_feeds_camera_controls() {
             .iter()
             .any(|(b, c)| b == "Command_AmericaRanger" && *c == 3)
     );
-
-    let mut ui = crate::ui::GameUIState::default();
-    frame.apply_to_ui_state(&mut ui);
-    assert_eq!(ui.camera_zoom, Some((0.55, 1.5)));
-    assert!(ui.camera_zoom_reset);
-    assert!(ui.named_timers.iter().any(|(n, _, _)| n == "TimerA"));
-    assert!(
-        ui.cameo_flash
-            .iter()
-            .any(|(b, c)| b.contains("Ranger") && *c == 3)
-    );
 }
 
 #[test]
@@ -350,16 +331,6 @@ fn presentation_feeds_script_camera() {
                 && (*d - 0.4).abs() < 1e-5
                 && (*r - 120.0).abs() < 1e-5)
     );
-
-    let mut ui = crate::ui::GameUIState::default();
-    frame.apply_to_ui_state(&mut ui);
-    assert!(ui.script_time_frozen);
-    assert!(ui.time_frozen_for_simulation);
-    assert_eq!(ui.script_fps_limit, Some(15));
-    assert_eq!(ui.view_guardband, Some((0.25, -0.10)));
-    assert_eq!(ui.camera_focus, Some([100.0, 0.0, 200.0]));
-    assert_eq!(ui.camera_bw_mode, Some((true, 30)));
-    assert!(!ui.camera_shakers.is_empty());
 }
 
 #[test]
@@ -379,17 +350,6 @@ fn presentation_feeds_media_queue() {
             .messages.pending_popup_messages
             .iter()
             .any(|m| m.message.contains("hold the line"))
-    );
-
-    let mut ui = crate::ui::GameUIState::default();
-    frame.apply_to_ui_state(&mut ui);
-    assert_eq!(ui.pending_movie.as_deref(), Some("EALogo.bik"));
-    assert_eq!(ui.pending_radar_movie.as_deref(), Some("RadarIntro.bik"));
-    assert!(ui.pending_music_stop);
-    assert!(
-        ui.pending_popup_messages
-            .iter()
-            .any(|m| m.contains("hold the line"))
     );
 }
 

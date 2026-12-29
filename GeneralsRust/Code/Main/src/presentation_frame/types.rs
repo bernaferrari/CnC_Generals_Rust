@@ -1,7 +1,7 @@
 use super::*;
 
 /// ControlBar production cameo CanMake residual frozen for presentation/UI.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PresentationCanMakeCameo {
     pub template_name: String,
     /// C++ CanMakeType ordinal (CANMAKE_*).

@@ -12,11 +12,24 @@ pub struct RadarEntry {
     pub kind: RadarKind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Numeric values are part of the frozen radar event format.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(u8)]
 pub enum RadarKind {
-    Generic,
-    Attack,
-    Ally,
+    #[default]
+    Generic = 0,
+    Attack = 1,
+    Ally = 2,
+}
+
+impl RadarKind {
+    pub(crate) fn from_event(code: u8) -> Self {
+        match code {
+            1 => Self::Attack,
+            2 => Self::Ally,
+            _ => Self::Generic,
+        }
+    }
 }
 
 /// Pending UI notifications owned by one match. Producers and the UI drain

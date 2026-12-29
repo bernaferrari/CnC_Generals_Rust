@@ -278,7 +278,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         self.host_attach_client_bridge_state(&mut pres, false, false);
         // Seed the same instance HUD used by input and ordinary frame updates.
-        let selection = pres.selected_unit_display_infos();
+        let selection = pres.selection_rows();
         self.apply_presentation_to_huds(&pres, selection.clone());
         #[cfg(feature = "game_client")]
         self.host_apply_presentation_control_bar(&pres, &selection);

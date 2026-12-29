@@ -272,7 +272,7 @@ impl CnCGameEngine {
     pub(super) fn apply_presentation_to_huds(
         &mut self,
         pres: &crate::presentation_frame::PresentationFrame,
-        selection: Vec<crate::ui::UnitDisplayInfo>,
+        selection: crate::ui::hud_state::SelectionRows,
     ) {
         // One HUD receives each snapshot apply; events are applied once per LogicFrame.
         // Resources/minimap/selection re-sync every render; events apply once

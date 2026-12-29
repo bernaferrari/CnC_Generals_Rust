@@ -350,9 +350,6 @@ impl CnCGameEngine {
         {
             pres.messages.pending_popup_messages.clear();
         }
-        if let Some(ui) = self.control.last_ui_state.as_mut() {
-            ui.pending_popup_messages.clear();
-        }
     }
 
     /// C++ ControlBarCommandProcessing.cpp:167-178 — first SINGLE_USE click greys the strip.

@@ -65,21 +65,7 @@ pub struct BeaconDot {
     pub color: UiColor,
 }
 
-/// Radar ping with fade/pulse metadata
-#[derive(Debug, Clone, Copy)]
-pub struct RadarPing {
-    pub world_pos: Vec3,
-    pub intensity: f32,
-    pub age_seconds: f32,
-    pub kind: RadarPingKind,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RadarPingKind {
-    Generic,
-    Attack,
-    Ally,
-}
+pub use crate::ui::hud_state::{RadarPing, RadarPingKind};
 
 #[derive(Debug, Clone, Copy)]
 pub struct BeaconHighlight {

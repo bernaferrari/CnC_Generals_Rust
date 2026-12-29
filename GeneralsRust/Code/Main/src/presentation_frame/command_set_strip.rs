@@ -10,11 +10,14 @@
 use super::*;
 use crate::ui::{UnitCommandAvailability, UnitCommandButton};
 use game_engine::common::ini::ini_command_button::{
-    CommandButton as IniCommandButton, map_gui_command_to_command_type,
+    CommandButton as IniCommandButton, ControlBar as IniButtons, map_gui_command_to_command_type,
 };
 use game_engine::common::message_stream::CommandType;
 use game_engine::common::rts::{SCIENCE_INVALID, WeaponSlotType};
 use generals_game_domain::command_options::SpecialPowerCommandOption as CommandOptions;
+
+// The WND exposes 14 of the 18 slots the INI parser can store.
+const COMMAND_STRIP_SLOTS: usize = 14;
 
 /// The receiving instance's CommandButton/CommandSet catalog frozen on this frame.
 type Defs<'a> = Option<&'a game_engine::common::ini::command_definitions::CommandDefinitions>;
@@ -43,12 +46,7 @@ impl PresentationFrame {
         let Some(&primary) = selected.first() else {
             return Vec::new();
         };
-        // Match the control bar: the selected display row supplies the ID,
-        // while commands use the first eligible row of that ID.
-        let Some(ro) = self
-            .objects
-            .matching(primary.id, RenderableObject::eligible_for_selection_ui)
-        else {
+        let Some(ro) = self.command_object(primary.id) else {
             return Vec::new();
         };
         let multi = selected.len() > 1;
@@ -173,11 +171,15 @@ impl PresentationFrame {
         selected: &[&RenderableObject],
     ) {
         use UnitCommandAvailability::{Active, Available, Hidden, Restricted};
+        let buttons = self
+            .hud
+            .command_definitions
+            .as_ref()
+            .map(|defs| defs.buttons());
         for slot in cmds.iter_mut().filter(|slot| !slot.command_name.is_empty()) {
-            let definition = self
-                .hud.command_definitions
+            let definition = buttons
                 .as_ref()
-                .and_then(|defs| defs.find_command_button(&slot.command_name));
+                .and_then(|catalog| catalog.find_command_button_resolved(&slot.command_name));
             let operation = definition.as_ref().map_or(CommandType::Invalid, |button| {
                 map_gui_command_to_command_type(&button.command)
             });
@@ -194,7 +196,7 @@ impl PresentationFrame {
                     .get(&object.id)
                     .or_else(|| (object.id == primary.id).then_some(&self.commands.restrict_a));
                 availability =
-                    self.selection_command_availability(object, &button, operation, restrict);
+                    self.selection_command_availability(object, button, operation, restrict);
                 if availability == Hidden {
                     break;
                 }
@@ -283,7 +285,7 @@ impl PresentationFrame {
             || (ro.disables.subdued && matches!(operation, Sell | Evacuate | Exit))
             || (opts.contains(CommandOptions::NOT_QUEUEABLE) && !ro.production.queue.is_empty())
             || (queue_full && matches!(operation, QueueUnitCreate | QueueUpgrade))
-            || (operation == DozerConstruct && ro.construction.is_dozer_task_pending && !self.commands.builders_queue)
+            || (operation == DozerConstruct && self.dozer_order_blocks_construction(ro))
         {
             return Restricted;
         }
@@ -356,10 +358,7 @@ impl PresentationFrame {
                 let (index, equipped) = match button.weapon_slot {
                     WeaponSlotType::Primary => (0, ro.weapon.present),
                     WeaponSlotType::Secondary => (1, ro.weapon.set.has_secondary_weapon),
-                    WeaponSlotType::Tertiary => (
-                        2,
-                        ro.weapon.projectile_clip_statuses[2].is_some() || ro.weapon.active_weapon_slot == 2,
-                    ),
+                    WeaponSlotType::Tertiary => (2, Self::has_tertiary_weapon(ro)),
                 };
                 if !equipped {
                     if operation == CommandType::FireWeapon
@@ -449,6 +448,14 @@ impl PresentationFrame {
         }
     }
 
+    fn dozer_order_blocks_construction(&self, object: &RenderableObject) -> bool {
+        object.construction.is_dozer_task_pending && !self.commands.builders_queue
+    }
+
+    fn has_tertiary_weapon(object: &RenderableObject) -> bool {
+        object.weapon.projectile_clip_statuses[2].is_some() || object.weapon.active_weapon_slot == 2
+    }
+
     /// The remote detonate button needs at least one live charge bonded to the planter.
     fn has_remote_charge(&self, planter: ObjectId) -> bool {
         self.objects
@@ -518,49 +525,41 @@ impl PresentationFrame {
         }
     }
 
-    fn apply_command_set_can_make(&self, cmds: &mut Vec<UnitCommandButton>, ro: &RenderableObject) {
+    fn apply_command_set_can_make(&self, cmds: &mut [UnitCommandButton], ro: &RenderableObject) {
         if self.commands.can_make_producer_id != Some(ro.id.0) {
             return;
         }
-        let queue_full = ro.production.queue.len()
+        let blocked = self.dozer_order_blocks_construction(ro) || ro.production.queue.len()
             == crate::game_logic::host_production_buildable_command_residual::MAX_BUILD_QUEUE_BUTTONS_RESIDUAL;
-        for cmd in cmds.iter_mut() {
-            let cn = cmd.command_name.to_ascii_lowercase();
-            let target = command_button_build_target(self.hud.command_definitions.as_ref(), &cmd.command_name);
-            if target.is_none() && !cn.contains("construct") {
+        let buttons = self
+            .hud
+            .command_definitions
+            .as_ref()
+            .map(|defs| defs.buttons());
+        for cmd in cmds.iter_mut().filter(|cmd| !cmd.command_name.is_empty()) {
+            let target = buttons
+                .as_ref()
+                .and_then(|catalog| catalog.find_command_button_resolved(&cmd.command_name))
+                .filter(|button| {
+                    matches!(button.command.as_str(), "UNIT_BUILD" | "DOZER_CONSTRUCT")
+                })
+                .map(|button| button.object.as_str());
+            let name = cmd.command_name.to_ascii_lowercase();
+            if target.is_none() && !name.contains("construct") {
                 continue;
             }
-            if self.commands.can_make_cameos.iter().any(|cameo| {
-                cameo.buildable_hidden
-                    && target.as_deref().map_or_else(
-                        || cn.contains(&cameo.template_name.to_ascii_lowercase()),
-                        |target| target == cameo.template_name,
-                    )
-            }) {
-                *cmd = UnitCommandButton::default();
-            }
-        }
-        for cmd in cmds.iter_mut() {
-            let cn = cmd.command_name.to_ascii_lowercase();
-            let target = command_button_build_target(self.hud.command_definitions.as_ref(), &cmd.command_name);
-            if target.is_none() && !cn.contains("construct") {
-                continue;
-            }
-            if ro.construction.is_dozer_task_pending && !self.commands.builders_queue {
-                cmd.enabled = false;
-                continue;
-            }
-            if queue_full {
-                cmd.enabled = false;
-                continue;
-            }
-            if let Some(cameo) = self.commands.can_make_cameos.iter().find(|cameo| {
-                target.as_deref().map_or_else(
-                    || cn.contains(&cameo.template_name.to_ascii_lowercase()),
+            let mut matching = self.commands.can_make_cameos.iter().filter(|cameo| {
+                target.map_or_else(
+                    || name.contains(&cameo.template_name.to_ascii_lowercase()),
                     |target| target == cameo.template_name,
                 )
-            }) {
-                cmd.enabled = cameo.available;
+            });
+            // Any hidden match removes the slot. Otherwise the first quote wins.
+            let first = matching.next();
+            if first.is_some_and(|c| c.buildable_hidden) || matching.any(|c| c.buildable_hidden) {
+                *cmd = UnitCommandButton::default();
+            } else {
+                cmd.enabled = !blocked && first.map_or(cmd.enabled, |c| c.available);
             }
         }
     }
@@ -571,7 +570,7 @@ impl PresentationFrame {
         let extra_slots: usize = ro
             .occupants.garrisoned_units
             .iter()
-            .filter_map(|id| self.objects.iter().find(|o| o.id == *id && !o.destroyed))
+            .filter_map(|id| self.objects.matching(*id, |o| !o.destroyed))
             .map(|o| o.transport.transport_slot_count.max(1).saturating_sub(1))
             .sum();
         let transport_max = if ro.occupants.max_garrison > 0 {
@@ -617,32 +616,26 @@ impl PresentationFrame {
         &self,
         ro: &RenderableObject,
     ) -> Vec<generals_presentation::hud::StructureInventoryOccupant> {
-        // C++ Object::getContain()->getContainedObjects() is a single list; the
-        // host carries it split across garrisoned_units (structures) and
-        // occupants (transports), so both feed inventory/exit binding.
-        // Contained riders are render-excluded (drawable-hidden) so the exit
-        // button binds the roster id itself when no portrait residual exists
-        // (C++ doTransportInventoryUI binds the contain-list identity).
-        let mut contained: Vec<ObjectId> = Vec::new();
-        for id in ro.occupants.garrisoned_units.iter() {
-            if !contained.contains(id) {
-                contained.push(*id);
-            }
-        }
-        contained
-            .iter()
-            .filter_map(|id| self.commands.inventory_occupants.get(&id.0).cloned())
+        // Keep contain-list order. Duplicated IDs only bind one inventory slot.
+        let ids = &ro.occupants.garrisoned_units;
+        ids.iter()
+            .enumerate()
+            .filter(|(index, id)| !ids[..*index].contains(id))
+            .filter_map(|(_, id)| self.commands.inventory_occupants.get(&id.0).cloned())
             .collect()
+    }
+
+    fn ocl_timer_kind(ro: &RenderableObject) -> generals_presentation::hud::OclTimerButtonKind {
+        generals_presentation::hud::ocl_timer_button_kind(
+            Self::object_has_kind(ro, crate::game_logic::KindOf::TechBuilding),
+            Self::object_has_kind(ro, crate::game_logic::KindOf::AutoRallypoint),
+        )
     }
 
     /// C++ `populateOCLTimer` — countdown display plus Sell or SetRallyPoint.
     fn populate_ocl_timer_strip(&self, ro: &RenderableObject) -> Vec<UnitCommandButton> {
-        use generals_presentation::hud::{
-            OclTimerButtonKind, format_ocl_timer_display, ocl_timer_button_kind,
-        };
-        let is_tech = Self::object_has_kind(ro, crate::game_logic::KindOf::TechBuilding);
-        let is_rally = Self::object_has_kind(ro, crate::game_logic::KindOf::AutoRallypoint);
-        let kind = ocl_timer_button_kind(is_tech, is_rally);
+        use generals_presentation::hud::{OclTimerButtonKind, format_ocl_timer_display};
+        let kind = Self::ocl_timer_kind(ro);
         let (text, _) = format_ocl_timer_display(ro.indicators.ocl_timer_seconds, 0.0);
         let mut cmds = vec![UnitCommandButton {
             command_name: String::new(),
@@ -687,8 +680,8 @@ impl PresentationFrame {
         }
         let slot_count = max_capacity.min(MAX_STRUCTURE_INVENTORY_BUTTONS);
         let contained = occupants.len();
-        let mut cmds = Vec::with_capacity(14);
-        for i in 0..14 {
+        let mut cmds = Vec::with_capacity(COMMAND_STRIP_SLOTS);
+        for i in 0..COMMAND_STRIP_SLOTS {
             if i < MAX_STRUCTURE_INVENTORY_BUTTONS {
                 if i < slot_count {
                     let occ = occupants.get(i);
@@ -732,53 +725,28 @@ fn command_set_slots_for(
     set_name: &str,
     overrides: &generals_sim::command::ControlBarOverrides,
 ) -> Option<Vec<Option<String>>> {
-    // C++ TheControlBar->findCommandSet (ControlBar.cpp) resolves only the
-    // session's loaded CommandSet.ini; a missing set shows no buttons.
-    let mut slots = command_set_slots_from_ini(defs, set_name)?;
-    apply_receiving_control_bar_overrides(defs, set_name, &mut slots, overrides);
-    Some(slots)
-}
-
-/// C++ `CommandSet::getCommandButton` (`ControlBar.cpp:810-817`).
-fn apply_receiving_control_bar_overrides(
-    defs: Defs<'_>,
-    set_name: &str,
-    slots: &mut [Option<String>],
-    overrides: &generals_sim::command::ControlBarOverrides,
-) {
-    if set_name.is_empty() {
-        return;
-    }
-    for (i, slot) in slots.iter_mut().enumerate() {
-        match overrides.button(set_name, i as i32) {
-            None => {}
-            Some(None) => *slot = None,
-            Some(Some(name)) => {
-                *slot = if command_is_script_only(defs, name) {
-                    None
-                } else {
-                    Some(name.to_string())
-                };
-            }
-        }
-    }
-}
-
-fn command_set_slots_from_ini(defs: Defs<'_>, set_name: &str) -> Option<Vec<Option<String>>> {
     if set_name.is_empty() {
         return None;
     }
-    let set = defs?.find_command_set_nocase(set_name)?;
+    let defs = defs?;
+    let set = defs.find_command_set_nocase(set_name)?;
     if set.is_empty() {
         return None;
     }
-    let mut slots = vec![None; 14];
-    for (i, button) in set.buttons.iter().take(14).enumerate() {
-        match button {
-            Some(name) if !command_is_script_only(defs, name) => {
-                slots[i] = Some(name.clone());
-            }
-            _ => {}
+    let mut slots = set.buttons;
+    slots.resize(COMMAND_STRIP_SLOTS, None);
+    let buttons = defs.buttons();
+    for (index, slot) in slots.iter_mut().enumerate() {
+        if let Some(replacement) = overrides.button(set_name, index as i32) {
+            *slot = replacement.map(str::to_owned);
+        }
+        if let Some(name) = slot
+            && (name.to_ascii_uppercase().contains("FAKECOMMAND")
+                || buttons
+                    .find_command_button_resolved(name)
+                    .is_some_and(|button| button.options.scripted_only))
+        {
+            *slot = None;
         }
     }
     Some(slots)
@@ -794,15 +762,20 @@ fn intersect_command_set_slots<'a>(
     let Some(mut last_set) = names.next() else {
         return Vec::new();
     };
-    let mut common = vec![None; 14];
+    let mut common = vec![None; COMMAND_STRIP_SLOTS];
     let Some(mut slots) = command_set_slots_for(defs, last_set, overrides) else {
         return common;
     };
-    for (output, input) in common.iter_mut().zip(&slots) {
-        if let Some(cmd) = input
-            && command_ok_for_multi_select(defs, cmd)
-        {
-            *output = Some(cmd.clone());
+    // Release the button read guard before resolving any more sets. Both
+    // catalogs can share one receiving UI lock.
+    if let Some(defs) = defs {
+        let buttons = defs.buttons();
+        for (output, input) in common.iter_mut().zip(&slots) {
+            if let Some(cmd) = input
+                && command_ok_for_multi_select(&buttons, cmd)
+            {
+                *output = Some(cmd.clone());
+            }
         }
     }
 
@@ -811,7 +784,7 @@ fn intersect_command_set_slots<'a>(
         // run the intersection for each member, including AttackMove handling.
         if name != last_set {
             let Some(resolved) = command_set_slots_for(defs, name, overrides) else {
-                return vec![None; 14];
+                return vec![None; COMMAND_STRIP_SLOTS];
             };
             slots = resolved;
             last_set = name;
@@ -843,20 +816,12 @@ fn command_is_attack_move(name: &str) -> bool {
         .any(|part| part.eq_ignore_ascii_case(NEEDLE))
 }
 
-fn command_ok_for_multi_select(defs: Defs<'_>, name: &str) -> bool {
-    if let Some(button) = defs.and_then(|defs| defs.find_command_button(name)) {
+fn command_ok_for_multi_select(buttons: &IniButtons, name: &str) -> bool {
+    if let Some(button) = buttons.find_command_button_resolved(name) {
         return button.options.ok_for_multi_select;
     }
     let n = name.to_ascii_lowercase();
     n.contains("attackmove") || n.contains("guard") || n.ends_with("stop") || n.contains("evacuate")
-}
-
-fn command_is_script_only(defs: Defs<'_>, name: &str) -> bool {
-    if name.to_ascii_uppercase().contains("FAKECOMMAND") {
-        return true;
-    }
-    defs.and_then(|defs| defs.find_command_button(name))
-        .is_some_and(|button| button.options.scripted_only)
 }
 
 /// C++ GUI_COMMAND_SPECIAL_POWER* readiness. Capture/detonate/drop stay on their own gates.
@@ -876,12 +841,6 @@ fn host_command_uses_special_power_ready(n: &str) -> bool {
         || n.contains("sneakattack")
         || n.contains("ciaintelligence")
         || n.contains("gpsscrambler")
-}
-
-fn command_button_build_target(defs: Defs<'_>, name: &str) -> Option<String> {
-    let button = defs?.find_command_button(name)?;
-    matches!(button.command.as_str(), "UNIT_BUILD" | "DOZER_CONSTRUCT")
-        .then(|| button.object.clone())
 }
 
 /// The authored remote-charge detonate buttons gated by

@@ -376,7 +376,39 @@ fn control_bar_override_hides_and_replaces_strip_slots() {
 
     logic.set_control_bar_override(FIXTURE_SET, 0, None);
     logic.set_control_bar_override(FIXTURE_SET, 2, Some("Command_Guard"));
-    let cmds = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap().unit_command_buttons();
+    logic.set_control_bar_override(FIXTURE_SET, 4, Some("Command_ConstructFixtureUnit"));
+    logic.set_control_bar_override(FIXTURE_SET, 5, Some("Command_FakeCommand"));
+    let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    frame.commands.can_make_producer_id = Some(id.0);
+    let quote = PresentationCanMakeCameo {
+        template_name: "FixtureUnit".into(),
+        can_make: 0,
+        build_cost: None,
+        available: true,
+        help_status: None,
+        buildable_hidden: false,
+    };
+    frame.commands.can_make_cameos = vec![
+        quote.clone(),
+        PresentationCanMakeCameo {
+            available: false,
+            ..quote
+        },
+    ];
+    let cmds = frame.unit_command_buttons();
+    assert!(
+        cmds[4].enabled,
+        "the first matching quote controls availability"
+    );
+    assert!(
+        cmds[5].command_name.is_empty(),
+        "script-only replacements stay hidden"
+    );
+    frame.commands.can_make_cameos[1].buildable_hidden = true;
+    assert!(
+        frame.unit_command_buttons()[4].command_name.is_empty(),
+        "a later hidden match takes precedence over the first quote"
+    );
     assert!(
         cmds.len() >= 14,
         "override strip must keep 14 WND slots: {:?}",

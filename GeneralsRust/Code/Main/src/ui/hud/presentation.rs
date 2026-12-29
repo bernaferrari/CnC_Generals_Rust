@@ -242,38 +242,37 @@ impl GameHUD {
     /// for the primary selected producer (C++ ControlBar queue strip).
     pub fn sync_production_queue_from_presentation(
         &mut self,
-        items: &[(String, f32, i32, f32, bool)],
+        items: &[crate::presentation_frame::PresentationProductionItem],
     ) {
-        // items: (template_name, progress 0..1, cost, build_time, is_upgrade)
         self.construction_panel.building_queue.clear();
-        for (idx, (name, progress, cost, build_time, is_upgrade)) in items.iter().enumerate() {
-            let progress = progress.clamp(0.0, 1.0);
-            let build_time = build_time.max(0.01);
+        for (idx, item) in items.iter().enumerate() {
+            let progress = item.progress_ratio.clamp(0.0, 1.0);
+            let build_time = item.total_time.max(0.01);
             let remaining = build_time * (1.0 - progress);
             self.construction_panel.building_queue.push(BuildQueueItem {
-                item_name: name.clone(),
-                display_name: localized_entry(name),
+                item_name: item.template_name.clone(),
+                display_name: localized_entry(&item.template_name),
                 progress,
-                cost: *cost,
+                cost: item.cost_supplies as i32,
                 build_time,
                 remaining_time: remaining,
                 production_id: idx as u32,
                 queue_index: idx,
                 position: (0, 0),
                 size: (0, 0),
-                is_upgrade: *is_upgrade,
+                is_upgrade: item.is_upgrade,
             });
         }
         self.construction_panel.layout_queue_slots();
     }
 
-    pub fn apply_can_make_cameos(&mut self, cameos: &[(&str, bool, u32, Option<&str>)]) {
+    pub fn apply_can_make_cameos(&mut self, cameos: &[crate::ui::CanMakeCameoUi]) {
         if cameos.is_empty() {
             return;
         }
         let lookup: std::collections::HashMap<String, bool> = cameos
             .iter()
-            .map(|(n, a, _, _)| (n.to_ascii_lowercase(), *a))
+            .map(|c| (c.template_name.to_ascii_lowercase(), c.available))
             .collect();
         self.construction_panel.apply_can_make_availability(&lookup);
     }
@@ -294,7 +293,7 @@ impl GameHUD {
             ),
             minimap_panel: MinimapUIState::default(),
             selected_units: Vec::new(),
-            selected_unit_infos: Vec::new(),
+            selected_unit_infos: Default::default(),
             selection_panel: ControlBarSelectionPanelState::default(),
             screen_size,
             visible: true,
@@ -355,14 +354,14 @@ impl GameHUD {
     pub fn sync_selection_from_presentation(
         &mut self,
         unit_ids: Vec<ObjectId>,
-        unit_infos: Vec<UnitDisplayInfo>,
+        unit_infos: crate::ui::hud_state::SelectionRows,
     ) {
         let selection_changed = self.selected_units != unit_ids;
         self.selected_units = unit_ids;
         self.selected_unit_infos = unit_infos;
         if !self.show_selection_health {
             // Options residual: hide health numbers/bars on selection strip.
-            for info in &mut self.selected_unit_infos {
+            for info in std::sync::Arc::make_mut(&mut self.selected_unit_infos) {
                 info.health_current = 0.0;
                 info.health_maximum = 0.0;
             }
@@ -443,26 +442,7 @@ impl GameHUD {
         self.minimap_panel.world_min = world_min;
         self.minimap_panel.world_max = world_max;
         self.minimap_panel.radar_pings.clear();
-        for ping in pings {
-            self.minimap_panel
-                .radar_pings
-                .push(crate::ui::minimap_panel::RadarPing {
-                    world_pos: ping.position,
-                    intensity: ping.intensity,
-                    age_seconds: ping.age_seconds,
-                    kind: match ping.kind {
-                        crate::ui::RadarPingKind::Generic => {
-                            crate::ui::minimap_panel::RadarPingKind::Generic
-                        }
-                        crate::ui::RadarPingKind::Attack => {
-                            crate::ui::minimap_panel::RadarPingKind::Attack
-                        }
-                        crate::ui::RadarPingKind::Ally => {
-                            crate::ui::minimap_panel::RadarPingKind::Ally
-                        }
-                    },
-                });
-        }
+        self.minimap_panel.radar_pings.extend_from_slice(pings);
         // Clear beacon highlight when new radar overlays are applied to avoid stale glow.
         self.minimap_panel.beacon_highlight = None;
     }

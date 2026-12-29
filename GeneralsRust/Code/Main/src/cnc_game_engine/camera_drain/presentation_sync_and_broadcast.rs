@@ -411,7 +411,7 @@ impl CnCGameEngine {
         // Update HUD + ControlBar selection panel from presentation when available
         // (resources + minimap + selection health). ControlBar health is snapshot-owned.
         if let Some(pres) = self.last_presentation_frame.clone() {
-            let selection = pres.selected_unit_display_infos();
+            let selection = pres.selection_rows();
             self.apply_presentation_to_huds(&pres, selection.clone());
             // Presentation audio already dispatched via dispatch_audio_events_direct
             // (BuildingComplete/UnitReady/UpgradeComplete). Do not dual-play engine SFX.
