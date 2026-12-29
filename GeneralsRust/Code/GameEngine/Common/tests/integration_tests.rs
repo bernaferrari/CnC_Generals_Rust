@@ -15,13 +15,13 @@ fn test_global_data_comprehensive() {
     let mut global = global_data::GlobalData::default();
 
     // C++ GlobalData.cpp:578,589,801: constructor values precede GameData.ini.
-    assert!(!global.use_trees);
-    assert_eq!(global.max_shell_screens, 0);
-    assert_eq!(global.camera_height, 0.0);
+    assert!(!global.terrain.use_trees);
+    assert_eq!(global.display.max_shell_screens, 0);
+    assert_eq!(global.camera.camera_height, 0.0);
 
     // Test time of day
     assert!(global.set_time_of_day(global_data::TimeOfDay::Night));
-    assert_eq!(global.time_of_day, global_data::TimeOfDay::Night);
+    assert_eq!(global.lighting.time_of_day, global_data::TimeOfDay::Night);
 
     // Test overrides
     global.set_override("test_key", global_data::GlobalValue::Int(42));
@@ -36,7 +36,7 @@ fn test_global_data_comprehensive() {
         global.get_override("test_key"),
         Some(&global_data::GlobalValue::Int(42))
     );
-    assert_eq!(global.time_of_day, global_data::TimeOfDay::Night);
+    assert_eq!(global.lighting.time_of_day, global_data::TimeOfDay::Night);
     global.clear_override("test_key");
     assert!(global.get_override("test_key").is_none());
 }
@@ -87,11 +87,9 @@ fn test_os_display_modes() {
     let mode = os_display::DisplayMode::new(1920, 1080, 32, 60);
     assert_eq!(mode.width, 1920);
     assert_eq!(mode.height, 1080);
-    assert!(mode.is_16_9());
-    assert!(!mode.is_4_3());
+    assert_eq!(mode.aspect_ratio(), 16.0 / 9.0);
 
     let mode_4_3 = os_display::DisplayMode::new(1024, 768, 32, 60);
-    assert!(mode_4_3.is_4_3());
-    assert!(!mode_4_3.is_16_9());
+    assert_eq!(mode_4_3.aspect_ratio(), 4.0 / 3.0);
 }
 
